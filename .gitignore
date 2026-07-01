@@ -1,0 +1,32 @@
+# Tuist
+.tuist/
+Derived/
+*.xcodeproj
+*.xcworkspace
+
+# SPM
+.build/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# IDE
+.vscode/
+*.swp
+*.swo
+*~
+.idea/
+
+# Environment
+.env
+.env.local
+
+# Postgres (Docker volume)
+.postgres/
+postgres_data/
+
+# Misc
+*.log
+*.swiftdeps
