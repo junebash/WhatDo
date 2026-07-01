@@ -87,7 +87,10 @@ let package = Package(
       ]),
     .target(
       name: "SyncEngine",
-      dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]),
+      dependencies: [
+        "DatabaseClient", "ApiClient", "SharedAPI", "SharedMutations", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]),
     .target(
       name: "UrgencyEngine",
       dependencies: [
@@ -152,7 +155,16 @@ let package = Package(
         "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "HummingbirdTesting", package: "hummingbird"),
-      ]), .testTarget(name: "SyncEngineTests", dependencies: ["SyncEngine"]),
+      ]),
+    .testTarget(
+      name: "SyncEngineTests",
+      dependencies: [
+        "SyncEngine", "DatabaseClient", "ApiClient", "SharedAPI", "SharedModels", "SharedMutations",
+        "SharedUtilities", .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "Tagged", package: "swift-tagged"),
+      ]),
     .testTarget(
       name: "UrgencyEngineTests",
       dependencies: [

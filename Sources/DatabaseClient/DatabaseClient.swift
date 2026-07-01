@@ -33,6 +33,17 @@ public struct DatabaseClient: Sendable {
   /// Remove acknowledged mutations from the outbox by id.
   public var acknowledge: @Sendable (_ ids: [ID<Mutation>]) throws -> Void
 
+  /// Rebuild the whole materialized projection from authoritative server state,
+  /// discarding any optimistic effect the server did not accept — the rollback
+  /// primitive (PRD §8.10). Given `serverLog`, the full server-ordered log from
+  /// the beginning, this atomically clears the materialized tables, folds the
+  /// authoritative log, re-folds whatever is still pending in the outbox on top
+  /// (so surviving optimistic writes are preserved), and sets the pull cursor.
+  /// Callers first drop the rejected mutation(s) from the outbox via
+  /// ``acknowledge(_:)`` so the rejected effect does not get re-folded.
+  public var rebuildFromServerLog:
+    @Sendable (_ serverLog: [Mutation], _ cursor: PullCursor) throws -> Void
+
   /// The not-yet-acknowledged mutations, in FIFO push order.
   public var pendingMutations: @Sendable () throws -> [Mutation]
 
@@ -46,6 +57,7 @@ public struct DatabaseClient: Sendable {
     enqueue: @escaping @Sendable (Mutation) throws -> Void,
     applyServerMutations: @escaping @Sendable ([Mutation]) throws -> Void,
     acknowledge: @escaping @Sendable ([ID<Mutation>]) throws -> Void,
+    rebuildFromServerLog: @escaping @Sendable ([Mutation], PullCursor) throws -> Void,
     pendingMutations: @escaping @Sendable () throws -> [Mutation],
     pullCursor: @escaping @Sendable () throws -> PullCursor,
     setPullCursor: @escaping @Sendable (PullCursor) throws -> Void
@@ -53,6 +65,7 @@ public struct DatabaseClient: Sendable {
     self.enqueue = enqueue
     self.applyServerMutations = applyServerMutations
     self.acknowledge = acknowledge
+    self.rebuildFromServerLog = rebuildFromServerLog
     self.pendingMutations = pendingMutations
     self.pullCursor = pullCursor
     self.setPullCursor = setPullCursor
@@ -89,6 +102,22 @@ extension DatabaseClient {
       @Dependency(\.defaultDatabase) var database
       let rawIDs = ids.map(\.rawValue)
       try database.write { db in try OutboxRecord.where { $0.id.in(rawIDs) }.delete().execute(db) }
+    },
+    rebuildFromServerLog: { serverLog, cursor in
+      @Dependency(\.defaultDatabase) var database
+      try database.write { db in
+        // Drop the whole materialized projection so no optimistic effect the
+        // server rejected can survive as a stale row.
+        try ActionRecord.delete().execute(db)
+        try CoefficientRecord.delete().execute(db)
+        // Fold the authoritative log, then re-fold the still-pending outbox on
+        // top so un-acknowledged optimistic writes are preserved.
+        for mutation in serverLog { try materialize(mutation, into: db) }
+        for record in try OutboxRecord.pending.fetchAll(db) {
+          try materialize(record.mutation, into: db)
+        }
+        try writeCursor(cursor, into: db)
+      }
     },
     pendingMutations: {
       @Dependency(\.defaultDatabase) var database
