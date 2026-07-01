@@ -1,5 +1,9 @@
 // SharedAPI
 //
 // Placeholder for the SharedAPI module. Types and behavior land here as later
-// JB-* issues fill in the vertical slice; this empty file keeps the target
-// compiling and fixes the module name in the graph.
+// JB-* issues fill in the vertical slice. The imports below prove the external
+// packages this module will build on resolve and compile in the graph.
+
+import Parsing
+import Tagged
+import URLRouting

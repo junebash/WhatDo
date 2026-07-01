@@ -11,8 +11,10 @@ import PackageDescription
 //   Tests/<Module>Tests/     tests for that module
 //
 // Every target below is an empty skeleton: it exists so the module graph — the
-// contract later issues fill in — is fixed and named correctly. Dependencies
-// between modules are intentionally left unwired until the modules gain code.
+// contract later issues fill in — is fixed and named correctly. Inter-module
+// dependencies are intentionally left unwired until the modules gain code, but
+// each target already declares the external package products it will need so
+// the dependency graph resolves and builds on both macOS and Linux.
 
 let package = Package(
   name: "WhatDo", platforms: [.macOS("26.0")],
@@ -31,17 +33,51 @@ let package = Package(
     .library(name: "ServerCore", targets: ["ServerCore"]),
     .executable(name: "server", targets: ["server"]),
   ],
+  dependencies: [
+    .package(url: "https://github.com/pointfreeco/swift-parsing", from: "0.15.0"),
+    .package(url: "https://github.com/pointfreeco/swift-url-routing", from: "0.6.2"),
+    .package(url: "https://github.com/pointfreeco/swift-tagged", from: "0.10.0"),
+    .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.14.1"),
+    .package(url: "https://github.com/pointfreeco/sqlite-data", from: "1.6.6"),
+    .package(url: "https://github.com/hummingbird-project/hummingbird", from: "2.25.0"),
+    .package(url: "https://github.com/vapor/postgres-nio", from: "1.33.0"),
+    .package(url: "https://github.com/apple/swift-log", from: "1.14.0"),
+  ],
   targets: [
     // MARK: Shared (imported by both client and server)
-    .target(name: "SharedModels"), .target(name: "SharedMutations"), .target(name: "SharedAPI"),
-    .target(name: "SharedUtilities"),
+    .target(name: "SharedModels"), .target(name: "SharedMutations"),
+    .target(
+      name: "SharedAPI",
+      dependencies: [
+        .product(name: "Parsing", package: "swift-parsing"),
+        .product(name: "URLRouting", package: "swift-url-routing"),
+        .product(name: "Tagged", package: "swift-tagged"),
+      ]), .target(name: "SharedUtilities"),
 
     // MARK: Client
-    .target(name: "DatabaseClient"), .target(name: "ApiClient"), .target(name: "SyncEngine"),
-    .target(name: "UrgencyEngine"), .target(name: "ListFeature"), .target(name: "AppFeature"),
+    .target(
+      name: "DatabaseClient", dependencies: [.product(name: "SQLiteData", package: "sqlite-data")]),
+    .target(
+      name: "ApiClient",
+      dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]),
+    .target(
+      name: "SyncEngine",
+      dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]),
+    .target(name: "UrgencyEngine"), .target(name: "ListFeature"),
+    .target(
+      name: "AppFeature",
+      dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]),
 
     // MARK: Server
-    .target(name: "ServerDatabase"), .target(name: "ServerCore"), .executableTarget(name: "server"),
+    .target(
+      name: "ServerDatabase", dependencies: [.product(name: "PostgresNIO", package: "postgres-nio")]
+    ),
+    .target(
+      name: "ServerCore",
+      dependencies: [
+        .product(name: "Hummingbird", package: "hummingbird"),
+        .product(name: "Logging", package: "swift-log"),
+      ]), .executableTarget(name: "server"),
 
     // MARK: Tests
     .testTarget(name: "SharedModelsTests", dependencies: ["SharedModels"]),

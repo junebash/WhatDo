@@ -1,5 +1,7 @@
 // ServerDatabase
 //
 // Placeholder for the ServerDatabase module. Types and behavior land here as later
-// JB-* issues fill in the vertical slice; this empty file keeps the target
-// compiling and fixes the module name in the graph.
+// JB-* issues fill in the vertical slice. The import below proves the external
+// package this module will build on resolves and compiles in the graph.
+
+import PostgresNIO
