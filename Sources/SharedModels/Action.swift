@@ -1,0 +1,65 @@
+import Foundation
+import SharedUtilities
+import Tagged
+
+/// The executable unit of work — what the engage list ranks (PRD §8.1).
+///
+/// This is the first-vertical-slice subset of the action model: just the fields
+/// the urgency sort and the sync round-trip need. Deferred fields (tags, energy,
+/// time-available, links) are intentionally absent; the shape is kept extensible
+/// so they can be added without reworking the boundary.
+///
+/// `Action` is a pure value type with no platform imports, so the identical
+/// shape crosses the sync boundary and persists on both the SQLite client and
+/// the Postgres server.
+public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
+  /// Client-generated, stable identifier, assigned at creation offline
+  /// (PRD §8.10). Phantom-typed so an `ID<Action>` can't be confused with any
+  /// other entity's id.
+  public var id: ID<Action>
+
+  /// The action's human-readable title.
+  public var title: String
+
+  /// Where the action sits in its lifecycle (PRD §8.4). New captures default to
+  /// ``ActionStatusCategory/triage``.
+  public var status: ActionStatusCategory
+
+  /// The action's priority level; a coefficient source for urgency (PRD §8.2).
+  public var priority: Priority
+
+  /// The container this action is filed under. `nil` only while in Triage
+  /// (PRD §8.4); the invariant is enforced by the mutation layer, not the type.
+  public var parent: ActionParent?
+
+  /// Hard deadline; feeds the due-proximity urgency term (PRD §8.2/§8.3).
+  public var dueDate: Date?
+
+  /// Available date; gates availability and anchors age accrual. A
+  /// deferred-future action is hidden from engage until this date (PRD §8.2).
+  public var deferDate: Date?
+
+  /// Soft scheduling date ("do this when"); feeds urgency but does not gate
+  /// availability (PRD §8.2/§8.3).
+  public var plannedDate: Date?
+
+  /// When the action was created. Anchors age accrual when no defer date is set
+  /// (PRD §8.3).
+  public var createdAt: Date
+
+  public init(
+    id: ID<Action> = .generate(), title: String, status: ActionStatusCategory = .triage,
+    priority: Priority = .none, parent: ActionParent? = nil, dueDate: Date? = nil,
+    deferDate: Date? = nil, plannedDate: Date? = nil, createdAt: Date = currentDate()
+  ) {
+    self.id = id
+    self.title = title
+    self.status = status
+    self.priority = priority
+    self.parent = parent
+    self.dueDate = dueDate
+    self.deferDate = deferDate
+    self.plannedDate = plannedDate
+    self.createdAt = createdAt
+  }
+}

@@ -45,7 +45,10 @@ let package = Package(
   ],
   targets: [
     // MARK: Shared (imported by both client and server)
-    .target(name: "SharedModels"), .target(name: "SharedMutations"),
+    .target(
+      name: "SharedModels",
+      dependencies: ["SharedUtilities", .product(name: "Tagged", package: "swift-tagged")]),
+    .target(name: "SharedMutations"),
     .target(
       name: "SharedAPI",
       dependencies: [
@@ -86,7 +89,7 @@ let package = Package(
       ]), .executableTarget(name: "server"),
 
     // MARK: Tests
-    .testTarget(name: "SharedModelsTests", dependencies: ["SharedModels"]),
+    .testTarget(name: "SharedModelsTests", dependencies: ["SharedModels", "SharedUtilities"]),
     .testTarget(name: "SharedMutationsTests", dependencies: ["SharedMutations"]),
     .testTarget(name: "SharedAPITests", dependencies: ["SharedAPI"]),
     .testTarget(name: "SharedUtilitiesTests", dependencies: ["SharedUtilities"]),

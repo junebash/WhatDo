@@ -1,7 +1,102 @@
+import Dependencies
+import Foundation
 import Testing
 
 @testable import SharedModels
+@testable import SharedUtilities
 
 @Suite("SharedModels") struct SharedModelsTests {
-  // Tests land here as the SharedModels module gains behavior.
+  /// A whole-second date survives the shared ISO-8601 wire format's
+  /// millisecond precision, so JSON round-trips stay exactly equal.
+  private static let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+  @Test("Action init applies slice defaults") func actionDefaults() {
+    let action = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      Action(title: "Buy milk", createdAt: Self.fixedDate)
+    }
+
+    #expect(action.title == "Buy milk")
+    #expect(action.status == .triage)
+    #expect(action.priority == .none)
+    #expect(action.parent == nil)
+    #expect(action.dueDate == nil)
+    #expect(action.deferDate == nil)
+    #expect(action.plannedDate == nil)
+    #expect(action.createdAt == Self.fixedDate)
+  }
+
+  @Test("Action id defaults to a generated, injectable UUID") func generatedID() {
+    let action = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      Action(title: "Deterministic", createdAt: Self.fixedDate)
+    }
+
+    #expect(action.id.rawValue == UUID(uuidString: "00000000-0000-0000-0000-000000000000"))
+  }
+
+  @Test("Minimal Action round-trips through the shared JSON coders") func roundTripMinimal() throws
+  {
+    let action = Action(
+      id: ID(rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID()),
+      title: "Triage me", createdAt: Self.fixedDate)
+
+    let data = try JSONEncoder.whatDo.encode(action)
+    let decoded = try JSONDecoder.whatDo.decode(Action.self, from: data)
+
+    #expect(decoded == action)
+  }
+
+  @Test("Fully-populated Action round-trips through the shared JSON coders") func roundTripFull()
+    throws
+  {
+    let action = Action(
+      id: ID(rawValue: UUID(uuidString: "22222222-2222-2222-2222-222222222222") ?? UUID()),
+      title: "Ship the slice", status: .toDo, priority: .high,
+      parent: .project(
+        ID(rawValue: UUID(uuidString: "33333333-3333-3333-3333-333333333333") ?? UUID())),
+      dueDate: Self.fixedDate.addingTimeInterval(86_400),
+      deferDate: Self.fixedDate.addingTimeInterval(-86_400), plannedDate: Self.fixedDate,
+      createdAt: Self.fixedDate)
+
+    let data = try JSONEncoder.whatDo.encode(action)
+    let decoded = try JSONDecoder.whatDo.decode(Action.self, from: data)
+
+    #expect(decoded == action)
+  }
+
+  @Test("Area parent round-trips and stays distinct from a project parent")
+  func roundTripAreaParent() throws {
+    let action = Action(
+      id: ID(rawValue: UUID(uuidString: "44444444-4444-4444-4444-444444444444") ?? UUID()),
+      title: "Filed in an area", status: .backlog,
+      parent: .area(
+        ID(rawValue: UUID(uuidString: "55555555-5555-5555-5555-555555555555") ?? UUID())),
+      createdAt: Self.fixedDate)
+
+    let data = try JSONEncoder.whatDo.encode(action)
+    let decoded = try JSONDecoder.whatDo.decode(Action.self, from: data)
+
+    #expect(decoded == action)
+    #expect(decoded.parent != nil)
+  }
+
+  @Test(
+    "Every ActionStatusCategory round-trips through JSON", arguments: ActionStatusCategory.allCases)
+  func statusRoundTrip(_ category: ActionStatusCategory) throws {
+    let data = try JSONEncoder.whatDo.encode(category)
+    let decoded = try JSONDecoder.whatDo.decode(ActionStatusCategory.self, from: data)
+
+    #expect(decoded == category)
+  }
+
+  @Test("Every Priority round-trips through JSON", arguments: Priority.allCases)
+  func priorityRoundTrip(_ priority: Priority) throws {
+    let data = try JSONEncoder.whatDo.encode(priority)
+    let decoded = try JSONDecoder.whatDo.decode(Priority.self, from: data)
+
+    #expect(decoded == priority)
+  }
 }
