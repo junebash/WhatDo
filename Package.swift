@@ -15,10 +15,7 @@ import PackageDescription
 // between modules are intentionally left unwired until the modules gain code.
 
 let package = Package(
-  name: "WhatDo",
-  platforms: [
-    .macOS("26.0")
-  ],
+  name: "WhatDo", platforms: [.macOS("26.0")],
   products: [
     .library(name: "SharedModels", targets: ["SharedModels"]),
     .library(name: "SharedMutations", targets: ["SharedMutations"]),
@@ -32,27 +29,19 @@ let package = Package(
     .library(name: "AppFeature", targets: ["AppFeature"]),
     .library(name: "ServerDatabase", targets: ["ServerDatabase"]),
     .library(name: "ServerCore", targets: ["ServerCore"]),
-    .executable(name: "server", targets: ["server"])
+    .executable(name: "server", targets: ["server"]),
   ],
   targets: [
     // MARK: Shared (imported by both client and server)
-    .target(name: "SharedModels"),
-    .target(name: "SharedMutations"),
-    .target(name: "SharedAPI"),
+    .target(name: "SharedModels"), .target(name: "SharedMutations"), .target(name: "SharedAPI"),
     .target(name: "SharedUtilities"),
 
     // MARK: Client
-    .target(name: "DatabaseClient"),
-    .target(name: "ApiClient"),
-    .target(name: "SyncEngine"),
-    .target(name: "UrgencyEngine"),
-    .target(name: "ListFeature"),
-    .target(name: "AppFeature"),
+    .target(name: "DatabaseClient"), .target(name: "ApiClient"), .target(name: "SyncEngine"),
+    .target(name: "UrgencyEngine"), .target(name: "ListFeature"), .target(name: "AppFeature"),
 
     // MARK: Server
-    .target(name: "ServerDatabase"),
-    .target(name: "ServerCore"),
-    .executableTarget(name: "server"),
+    .target(name: "ServerDatabase"), .target(name: "ServerCore"), .executableTarget(name: "server"),
 
     // MARK: Tests
     .testTarget(name: "SharedModelsTests", dependencies: ["SharedModels"]),
@@ -66,6 +55,5 @@ let package = Package(
     .testTarget(name: "ListFeatureTests", dependencies: ["ListFeature"]),
     .testTarget(name: "AppFeatureTests", dependencies: ["AppFeature"]),
     .testTarget(name: "ServerDatabaseTests", dependencies: ["ServerDatabase"]),
-    .testTarget(name: "ServerCoreTests", dependencies: ["ServerCore"])
-  ]
-)
+    .testTarget(name: "ServerCoreTests", dependencies: ["ServerCore"]),
+  ])

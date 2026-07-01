@@ -1,0 +1,10 @@
+{
+  "indentation": {
+    "spaces": 2
+  },
+  "lineLength": 100,
+  "useSingleLinePropertyGetterSetter": false,
+  "indentConditionalCompilationBlocks": true,
+  "respectsExistingLineBreaks": false,
+  "spacesAroundSubscriptBrackets": false
+}
