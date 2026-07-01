@@ -1,0 +1,224 @@
+import Dependencies
+import Foundation
+import SQLiteData
+import SharedModels
+import SharedMutations
+import SharedUtilities
+import Tagged
+
+// The client's local-first store (PRD §8.10). It is a persistent projection of
+// the same append-only mutation log the server folds into Postgres: a
+// materialized view of live entity state (``ActionRecord`` + ``CoefficientRecord``),
+// plus a local ``OutboxRecord`` of not-yet-acknowledged mutations and a single
+// ``PullCursorRecord`` bookmarking how far through the server-ordered log this
+// client has read. The list UI observes the materialized tables reactively with
+// `@FetchAll`/`@FetchOne`; ``DatabaseClient`` writes to them.
+//
+// The materialized records mirror the ``SharedModels`` value types rather than
+// storing them directly, because those types are pure and platform-free (they
+// also compile on the Linux server) and must not depend on SQLiteData. Each
+// record therefore carries `init(_:)`/`value` conversions to its domain type.
+
+// MARK: - Query representations
+
+// The two `String`-raw domain enums gain a SQLite column representation here, on
+// the client side only, so ``SharedModels`` stays free of any persistence
+// dependency. `QueryBindable` is satisfied for free via their `RawValue: String`.
+extension Priority: QueryBindable {}
+
+extension ActionStatusCategory: QueryBindable {}
+
+// MARK: - ActionRecord
+
+/// The materialized state of one ``SharedModels/Action`` (plus a `tombstoned`
+/// flag), mirroring the server's `actions` projection. Tombstoned rows are kept
+/// so a soft-delete is terminal — a later write or re-create is ignored — exactly
+/// as ``SharedMutations/WorldState`` models it.
+@Table("actions") public struct ActionRecord: Identifiable, Equatable, Sendable {
+  public let id: UUID
+  public var title: String
+  public var status: ActionStatusCategory
+  public var priority: Priority
+  @Column(as: ActionParent?.JSONRepresentation.self) public var parent: ActionParent?
+  public var dueDate: Date?
+  public var deferDate: Date?
+  public var plannedDate: Date?
+  public var createdAt: Date
+  public var tombstoned: Bool
+
+  public init(
+    id: UUID, title: String, status: ActionStatusCategory, priority: Priority,
+    parent: ActionParent?, dueDate: Date?, deferDate: Date?, plannedDate: Date?, createdAt: Date,
+    tombstoned: Bool
+  ) {
+    self.id = id
+    self.title = title
+    self.status = status
+    self.priority = priority
+    self.parent = parent
+    self.dueDate = dueDate
+    self.deferDate = deferDate
+    self.plannedDate = plannedDate
+    self.createdAt = createdAt
+    self.tombstoned = tombstoned
+  }
+}
+
+extension ActionRecord {
+  /// The set of live (non-tombstoned) actions, in the same stable order the
+  /// server materializer uses (creation time, then id).
+  public static let live = ActionRecord.where { !$0.tombstoned }.order { ($0.createdAt, $0.id) }
+
+  /// Build a record from a domain ``SharedModels/Action``.
+  public init(_ action: Action, tombstoned: Bool = false) {
+    self.init(
+      id: action.id.rawValue, title: action.title, status: action.status, priority: action.priority,
+      parent: action.parent, dueDate: action.dueDate, deferDate: action.deferDate,
+      plannedDate: action.plannedDate, createdAt: action.createdAt, tombstoned: tombstoned)
+  }
+
+  /// The domain ``SharedModels/Action`` this row materializes.
+  public var action: Action {
+    Action(
+      id: SharedUtilities.ID<Action>(rawValue: id), title: title, status: status,
+      priority: priority, parent: parent, dueDate: dueDate, deferDate: deferDate,
+      plannedDate: plannedDate, createdAt: createdAt)
+  }
+}
+
+// MARK: - CoefficientRecord
+
+/// The materialized per-priority urgency multiplier the user set (PRD §8.2), the
+/// client-side projection of the coefficient-config entity's fields.
+@Table("coefficients") public struct CoefficientRecord: Identifiable, Equatable, Sendable {
+  @Column(primaryKey: true) public var priority: Priority
+  public var value: Double
+
+  public var id: Priority { priority }
+
+  public init(priority: Priority, value: Double) {
+    self.priority = priority
+    self.value = value
+  }
+}
+
+// MARK: - OutboxRecord
+
+/// One locally-minted mutation awaiting server acknowledgement (PRD §8.10,
+/// optimistic offline writes). The whole ``SharedMutations/Mutation`` is stored
+/// as JSON so the outbox is uniform across every operation kind; `clientTimestamp`
+/// is denormalized out of the payload only to give a stable FIFO push order.
+@Table("outbox") public struct OutboxRecord: Identifiable, Equatable, Sendable {
+  public let id: UUID
+  public var clientTimestamp: Date
+  @Column(as: Mutation.JSONRepresentation.self) public var mutation: Mutation
+
+  public init(id: UUID, clientTimestamp: Date, mutation: Mutation) {
+    self.id = id
+    self.clientTimestamp = clientTimestamp
+    self.mutation = mutation
+  }
+
+  /// Enqueue a mutation into the outbox, keyed and timestamped from the mutation
+  /// itself so the envelope and the row can't disagree.
+  public init(_ mutation: Mutation) {
+    self.init(id: mutation.id.rawValue, clientTimestamp: mutation.timestamp, mutation: mutation)
+  }
+}
+
+extension OutboxRecord {
+  /// Pending mutations in FIFO push order (client timestamp, then id).
+  public static let pending = OutboxRecord.order { ($0.clientTimestamp, $0.id) }
+}
+
+// MARK: - PullCursorRecord
+
+/// The single-row projection of the ``SharedMutations/PullCursor`` — how far
+/// through the server-ordered log this client has durably applied (PRD §8.10).
+@Table("pullCursor") public struct PullCursorRecord: Identifiable, Equatable, Sendable {
+  @Column(primaryKey: true) public var id: Int
+  public var lastSequence: Int?
+
+  public init(id: Int, lastSequence: Int?) {
+    self.id = id
+    self.lastSequence = lastSequence
+  }
+}
+
+extension PullCursorRecord {
+  /// The fixed primary key of the one cursor row.
+  public static let singletonID = 0
+}
+
+// MARK: - Migrations & bootstrap
+
+/// The client SQLite schema and its migrator.
+public enum WhatDoDatabase {
+  /// A ``DatabaseMigrator`` that creates the client schema. Migrations are
+  /// append-only; in DEBUG the database is erased when the schema changes so
+  /// local iteration never fights a stale store.
+  public static func migrator() -> DatabaseMigrator {
+    var migrator = DatabaseMigrator()
+    #if DEBUG
+      migrator.eraseDatabaseOnSchemaChange = true
+    #endif
+    migrator.registerMigration("Create actions, coefficients, outbox, pullCursor") { db in
+      try #sql(
+        """
+        CREATE TABLE "actions" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "title" TEXT NOT NULL,
+          "status" TEXT NOT NULL,
+          "priority" TEXT NOT NULL,
+          "parent" TEXT,
+          "dueDate" TEXT,
+          "deferDate" TEXT,
+          "plannedDate" TEXT,
+          "createdAt" TEXT NOT NULL,
+          "tombstoned" INTEGER NOT NULL DEFAULT 0
+        ) STRICT
+        """
+      ).execute(db)
+
+      try #sql(
+        """
+        CREATE TABLE "coefficients" (
+          "priority" TEXT PRIMARY KEY NOT NULL,
+          "value" REAL NOT NULL
+        ) STRICT
+        """
+      ).execute(db)
+
+      try #sql(
+        """
+        CREATE TABLE "outbox" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "clientTimestamp" TEXT NOT NULL,
+          "mutation" TEXT NOT NULL
+        ) STRICT
+        """
+      ).execute(db)
+
+      try #sql(
+        """
+        CREATE TABLE "pullCursor" (
+          "id" INTEGER PRIMARY KEY NOT NULL,
+          "lastSequence" INTEGER
+        ) STRICT
+        """
+      ).execute(db)
+    }
+    return migrator
+  }
+}
+
+extension DependencyValues {
+  /// Open the client database (on-disk when live, in-memory under tests and
+  /// previews), run migrations, and install it as ``defaultDatabase``. Call once
+  /// at the app entry point via `prepareDependencies`, and in test suite traits.
+  public mutating func bootstrapDatabase() throws {
+    let database = try SQLiteData.defaultDatabase()
+    try WhatDoDatabase.migrator().migrate(database)
+    defaultDatabase = database
+  }
+}

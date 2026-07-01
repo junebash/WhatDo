@@ -1,7 +1,189 @@
-// DatabaseClient
-//
-// Placeholder for the DatabaseClient module. Types and behavior land here as later
-// JB-* issues fill in the vertical slice. The import below proves the external
-// package this module will build on resolves and compiles in the graph.
-
+import Dependencies
+import Foundation
 import SQLiteData
+import SharedModels
+import SharedMutations
+import SharedUtilities
+
+/// The client's local store, as a `swift-dependencies` dependency (PRD §8.10).
+///
+/// ``DatabaseClient`` is the write side of the local-first store: it folds
+/// mutations into the materialized tables and maintains the outbox and pull
+/// cursor. The read side is the SQLite database itself — the list UI observes
+/// ``ActionRecord``/``CoefficientRecord`` reactively with `@FetchAll`/`@FetchOne`
+/// against ``Dependencies/DependencyValues/defaultDatabase``, so reads need no
+/// indirection through this type.
+///
+/// Every operation resolves the database from `defaultDatabase` at call time, so
+/// the same client runs against an on-disk store in the app and an in-memory
+/// store under tests and previews — the "live vs in-memory" split is realized by
+/// ``Dependencies/DependencyValues/bootstrapDatabase()``, not by two separate
+/// client implementations.
+public struct DatabaseClient: Sendable {
+  /// Apply a locally-minted mutation optimistically: fold it into the
+  /// materialized tables **and** enqueue it in the outbox, atomically, so an
+  /// offline write shows up in the UI immediately and is queued for the next push.
+  public var enqueue: @Sendable (_ mutation: Mutation) throws -> Void
+
+  /// Apply a batch of server-ordered mutations pulled from the log: fold each into
+  /// the materialized tables, drop any that the outbox was still holding (now
+  /// acknowledged), and advance the pull cursor — all atomically.
+  public var applyServerMutations: @Sendable (_ mutations: [Mutation]) throws -> Void
+
+  /// Remove acknowledged mutations from the outbox by id.
+  public var acknowledge: @Sendable (_ ids: [ID<Mutation>]) throws -> Void
+
+  /// The not-yet-acknowledged mutations, in FIFO push order.
+  public var pendingMutations: @Sendable () throws -> [Mutation]
+
+  /// The current pull cursor (``PullCursor/initial`` if never pulled).
+  public var pullCursor: @Sendable () throws -> PullCursor
+
+  /// Persist the pull cursor.
+  public var setPullCursor: @Sendable (_ cursor: PullCursor) throws -> Void
+
+  public init(
+    enqueue: @escaping @Sendable (Mutation) throws -> Void,
+    applyServerMutations: @escaping @Sendable ([Mutation]) throws -> Void,
+    acknowledge: @escaping @Sendable ([ID<Mutation>]) throws -> Void,
+    pendingMutations: @escaping @Sendable () throws -> [Mutation],
+    pullCursor: @escaping @Sendable () throws -> PullCursor,
+    setPullCursor: @escaping @Sendable (PullCursor) throws -> Void
+  ) {
+    self.enqueue = enqueue
+    self.applyServerMutations = applyServerMutations
+    self.acknowledge = acknowledge
+    self.pendingMutations = pendingMutations
+    self.pullCursor = pullCursor
+    self.setPullCursor = setPullCursor
+  }
+}
+
+// MARK: - Live implementation
+
+extension DatabaseClient {
+  /// The real client. All operations resolve ``defaultDatabase`` at call time and
+  /// run inside a single write transaction where they mutate state, so the
+  /// materialized tables, outbox, and cursor never drift.
+  public static let live = DatabaseClient(
+    enqueue: { mutation in
+      @Dependency(\.defaultDatabase) var database
+      try database.write { db in
+        try materialize(mutation, into: db)
+        try OutboxRecord.upsert { OutboxRecord(mutation) }.execute(db)
+      }
+    },
+    applyServerMutations: { mutations in
+      @Dependency(\.defaultDatabase) var database
+      try database.write { db in
+        var cursor = try readCursor(db)
+        for mutation in mutations {
+          try materialize(mutation, into: db)
+          try OutboxRecord.where { $0.id.eq(mutation.id.rawValue) }.delete().execute(db)
+          cursor.advance(past: mutation)
+        }
+        try writeCursor(cursor, into: db)
+      }
+    },
+    acknowledge: { ids in
+      @Dependency(\.defaultDatabase) var database
+      let rawIDs = ids.map(\.rawValue)
+      try database.write { db in try OutboxRecord.where { $0.id.in(rawIDs) }.delete().execute(db) }
+    },
+    pendingMutations: {
+      @Dependency(\.defaultDatabase) var database
+      return try database.read { db in try OutboxRecord.pending.fetchAll(db).map(\.mutation) }
+    },
+    pullCursor: {
+      @Dependency(\.defaultDatabase) var database
+      return try database.read { db in try readCursor(db) }
+    },
+    setPullCursor: { cursor in
+      @Dependency(\.defaultDatabase) var database
+      try database.write { db in try writeCursor(cursor, into: db) }
+    })
+}
+
+// MARK: - Materialization
+
+extension DatabaseClient {
+  /// Fold one mutation into the materialized tables, mirroring
+  /// ``SharedMutations/WorldState/apply(_:)`` and the server's Postgres
+  /// materializer. Applied inside the caller's write transaction.
+  static func materialize(_ mutation: Mutation, into db: Database) throws {
+    switch mutation.operation {
+    case .createAction(let action):
+      guard mutation.entityKind == .action else { return }
+      // A tombstone is terminal: a re-create of an already-deleted action is
+      // ignored, matching `WorldState`.
+      let existing = try ActionRecord.find(action.id.rawValue).fetchOne(db)
+      if existing?.tombstoned == true { return }
+      try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+
+    case .setFields(let changes):
+      for change in changes {
+        try apply(change, entityID: mutation.entityID, kind: mutation.entityKind, into: db)
+      }
+
+    case .delete:
+      guard mutation.entityKind == .action else { return }
+      try ActionRecord.where { $0.id.eq(mutation.entityID) }.update { $0.tombstoned = true }
+        .execute(db)
+    }
+  }
+
+  /// Apply one field write. Action-field writes never touch a tombstoned row, and
+  /// a write to an action not yet created is a no-op (the `WHERE` matches nothing).
+  private static func apply(
+    _ change: FieldChange, entityID: UUID, kind: EntityKind, into db: Database
+  ) throws {
+    if case .coefficient(let priority, let value) = change {
+      try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }.execute(
+        db)
+      return
+    }
+
+    guard kind == .action else { return }
+    let live = ActionRecord.where { $0.id.eq(entityID) }.where { !$0.tombstoned }
+    switch change {
+    case .title(let value): try live.update { $0.title = value }.execute(db)
+    case .status(let value): try live.update { $0.status = value }.execute(db)
+    case .priority(let value): try live.update { $0.priority = value }.execute(db)
+    case .parent(let value): try live.update { $0.parent = #bind(value) }.execute(db)
+    case .dueDate(let value): try live.update { $0.dueDate = value }.execute(db)
+    case .deferDate(let value): try live.update { $0.deferDate = value }.execute(db)
+    case .plannedDate(let value): try live.update { $0.plannedDate = value }.execute(db)
+    case .coefficient: return
+    }
+  }
+
+  static func readCursor(_ db: Database) throws -> PullCursor {
+    guard let row = try PullCursorRecord.find(PullCursorRecord.singletonID).fetchOne(db) else {
+      return .initial
+    }
+    return PullCursor(lastSequence: row.lastSequence)
+  }
+
+  static func writeCursor(_ cursor: PullCursor, into db: Database) throws {
+    try PullCursorRecord.upsert {
+      PullCursorRecord(id: PullCursorRecord.singletonID, lastSequence: cursor.lastSequence)
+    }.execute(db)
+  }
+}
+
+// MARK: - Dependency registration
+
+extension DatabaseClient: DependencyKey {
+  public static var liveValue: DatabaseClient { .live }
+
+  // The operations are database-agnostic; under tests they run against the
+  // in-memory `defaultDatabase` installed by `bootstrapDatabase()`.
+  public static var testValue: DatabaseClient { .live }
+}
+
+extension DependencyValues {
+  public var databaseClient: DatabaseClient {
+    get { self[DatabaseClient.self] }
+    set { self[DatabaseClient.self] = newValue }
+  }
+}

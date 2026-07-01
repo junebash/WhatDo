@@ -71,7 +71,13 @@ let package = Package(
 
     // MARK: Client
     .target(
-      name: "DatabaseClient", dependencies: [.product(name: "SQLiteData", package: "sqlite-data")]),
+      name: "DatabaseClient",
+      dependencies: [
+        "SharedModels", "SharedMutations", "SharedUtilities",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Tagged", package: "swift-tagged"),
+      ]),
     .target(
       name: "ApiClient",
       dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]),
@@ -121,7 +127,15 @@ let package = Package(
         "SharedAPI", "SharedMutations", "SharedModels", "SharedUtilities",
         .product(name: "URLRouting", package: "swift-url-routing"),
       ]), .testTarget(name: "SharedUtilitiesTests", dependencies: ["SharedUtilities"]),
-    .testTarget(name: "DatabaseClientTests", dependencies: ["DatabaseClient"]),
+    .testTarget(
+      name: "DatabaseClientTests",
+      dependencies: [
+        "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "Tagged", package: "swift-tagged"),
+      ]),
     .testTarget(name: "ApiClientTests", dependencies: ["ApiClient"]),
     .testTarget(name: "SyncEngineTests", dependencies: ["SyncEngine"]),
     .testTarget(name: "UrgencyEngineTests", dependencies: ["UrgencyEngine"]),
