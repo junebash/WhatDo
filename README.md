@@ -77,3 +77,71 @@ just generate && just build
 ```
 
 All three tools should run without errors.
+
+## "MVP works" checklist (PRD §8.11 acceptance loop)
+
+This is the repeatable proof that the whole vertical slice holds together: an
+action created on the client syncs through the append-only, server-ordered
+mutation log into Postgres, persists, reloads on relaunch, appears on a second
+client, and stays urgency-sorted with a user-set coefficient.
+
+### Automated (steps 1, 2, 4, 5)
+
+The `IntegrationTests` suite drives the real `AppFeature` / `SyncEngine` client
+stack (`ApiClient.live` + an on-disk SQLite store) against a **live** server
+process (real Hummingbird + Postgres). It is opt-in: it only runs when
+`WHATDO_INTEGRATION_SERVER` names a reachable server, so a normal `swift test`
+skips it.
+
+```bash
+just verify-slice
+```
+
+`verify-slice` resets Postgres, boots the server, and runs the suite, which
+asserts:
+
+1. **Create → appears in list.** Two actions are created through the list
+   model; both show up in the engage list immediately (optimistic write), then
+   push to the server (2 mutations accepted).
+2. **Set a coefficient → reorders by urgency.** With default coefficients the
+   high-priority action ranks first; bumping the low-priority coefficient above
+   high's flips the order — recomputed, never stored.
+4. **Quit/relaunch → state reloads, order preserved.** Reopening the same
+   on-disk store reloads the materialized projection with the urgency order
+   intact.
+5. **Second client → sees it (pulled/replayed).** A brand-new store that never
+   saw the writes syncs, pulls and replays the server log, and reconstructs the
+   same urgency-sorted state — proving the server is the source of truth.
+
+### Manual confirmation (step 3 — Postgres, and the actual GUI)
+
+**Step 3 — confirm it reached Postgres.** After `just verify-slice` (or any run
+against the live server), inspect the append-only log and the materialized
+projection (`psql` isn't installed locally, so go through the container):
+
+```bash
+docker compose exec postgres psql -U whatdo -d whatdo \
+  -c "SELECT sequence, entity_kind FROM mutation_log ORDER BY sequence;" \
+  -c "SELECT title, status, priority, tombstoned FROM actions ORDER BY created_at;"
+```
+
+You should see the server-ordered `mutation_log` rows (create-action,
+set-fields, coefficient) and the materialized `actions`.
+
+**The GUI loop — requires manual confirmation.** The macOS window itself is not
+scriptable here, so the on-screen loop is confirmed by hand. Exact steps:
+
+1. `just db-up` — start Postgres.
+2. `just run-server` — boot the sync server (in a second terminal).
+3. `just run-app` — launch the macOS app (in a third terminal).
+4. In the app: type a title, click **Add** → the row appears in
+   *Engage — urgency sorted*.
+5. Add a second task; set the two rows to different priorities via the row
+   picker → the higher-priority one sorts to the top.
+6. In *Priority coefficients*, raise the lower task's priority coefficient above
+   the higher one's → the list reorders live.
+7. Click **Sync now** (toolbar) → the summary line reads
+   "Synced — N pushed, 0 pulled".
+8. Confirm Postgres received it (the `psql` command above).
+9. Quit the app (⌘Q) and `just run-app` again → the tasks and order reload.
+10. Run a second `just run-app` instance → the same tasks appear there too.

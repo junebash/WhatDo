@@ -212,4 +212,15 @@ let package = Package(
         "SharedUtilities", .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "HummingbirdTesting", package: "hummingbird"),
       ]),
+
+    // The §8.11 acceptance loop, driven against a *live* server (real
+    // Hummingbird + Postgres). Opt-in: skipped unless `WHATDO_INTEGRATION_SERVER`
+    // names a reachable server. Run it via `just verify-slice`.
+    .testTarget(
+      name: "IntegrationTests",
+      dependencies: [
+        "AppFeature", "ListFeature", "DatabaseClient", "ApiClient", "SyncEngine", "SharedModels",
+        "SharedMutations", "SharedUtilities", .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]),
   ])
