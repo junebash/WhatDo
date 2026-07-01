@@ -107,7 +107,10 @@ let package = Package(
       ]),
     .target(
       name: "AppFeature",
-      dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]),
+      dependencies: [
+        "ApiClient", "DatabaseClient", "ListFeature", "SharedAPI", "SyncEngine", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]),
 
     // MARK: Server
     .target(
@@ -188,7 +191,13 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
       ]),
-    .testTarget(name: "AppFeatureTests", dependencies: ["AppFeature"]),
+    .testTarget(
+      name: "AppFeatureTests",
+      dependencies: [
+        "AppFeature", "ApiClient", "DatabaseClient", "SharedAPI", "SharedMutations",
+        "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+      ]),
     .testTarget(
       name: "ServerDatabaseTests",
       dependencies: [
