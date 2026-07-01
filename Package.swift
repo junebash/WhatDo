@@ -85,14 +85,22 @@ let package = Package(
 
     // MARK: Server
     .target(
-      name: "ServerDatabase", dependencies: [.product(name: "PostgresNIO", package: "postgres-nio")]
-    ),
+      name: "ServerDatabase",
+      dependencies: [
+        "SharedModels", "SharedMutations", "SharedUtilities",
+        .product(name: "PostgresNIO", package: "postgres-nio"),
+        .product(name: "Logging", package: "swift-log"),
+        .product(name: "Tagged", package: "swift-tagged"),
+      ]),
     .target(
       name: "ServerCore",
       dependencies: [
         .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "Logging", package: "swift-log"),
-      ]), .executableTarget(name: "server"),
+      ]),
+    .executableTarget(
+      name: "server",
+      dependencies: ["ServerDatabase", .product(name: "Logging", package: "swift-log")]),
 
     // MARK: Tests
     .testTarget(name: "SharedModelsTests", dependencies: ["SharedModels", "SharedUtilities"]),
@@ -114,6 +122,11 @@ let package = Package(
     .testTarget(name: "UrgencyEngineTests", dependencies: ["UrgencyEngine"]),
     .testTarget(name: "ListFeatureTests", dependencies: ["ListFeature"]),
     .testTarget(name: "AppFeatureTests", dependencies: ["AppFeature"]),
-    .testTarget(name: "ServerDatabaseTests", dependencies: ["ServerDatabase"]),
-    .testTarget(name: "ServerCoreTests", dependencies: ["ServerCore"]),
+    .testTarget(
+      name: "ServerDatabaseTests",
+      dependencies: [
+        "ServerDatabase", "SharedModels", "SharedMutations", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Tagged", package: "swift-tagged"),
+      ]), .testTarget(name: "ServerCoreTests", dependencies: ["ServerCore"]),
   ])
