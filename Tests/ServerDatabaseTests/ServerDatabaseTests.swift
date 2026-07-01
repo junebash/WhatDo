@@ -322,4 +322,55 @@ struct ServerDatabasePostgresTests {
       }
     }
   }
+
+  /// JB-259: `mutations(since:)` bounds a single page at
+  /// ``ServerDatabase/mutationPullPageSize`` against real Postgres, not just the
+  /// in-memory store, and looping the cursor forward still recovers the full,
+  /// correctly-ordered tail.
+  @Test("Postgres: mutations(since:) bounds a page and a looped pull recovers the full tail")
+  func pullPageIsBounded() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // A distinct action per mutation (fresh ids so this re-runs against a
+        // dirty DB) means every mutation is independently visible in the log.
+        let count = mutationPullPageSize + 20
+        var pushed: [ID<Mutation>] = []
+        pushed.reserveCapacity(count)
+        for _ in 0..<count {
+          let mutationID = ID<Mutation>(rawValue: UUID())
+          _ = try await store.append(
+            .create(
+              Action(id: ID<Action>(rawValue: UUID()), title: "page-test", priority: .none),
+              id: mutationID))
+          pushed.append(mutationID)
+        }
+
+        var cursor = PullCursor(lastSequence: 0)
+        var collected: [Mutation] = []
+        var pages = 0
+        while true {
+          let page = try await store.mutations(since: cursor)
+          #expect(page.count <= mutationPullPageSize)
+          if page.isEmpty { break }
+          collected.append(contentsOf: page)
+          cursor = PullCursor(lastSequence: page.last?.sequence)
+          pages += 1
+          if page.count < mutationPullPageSize { break }
+        }
+
+        // Only assert on this test's own mutations — a dirty DB may carry rows
+        // from earlier runs before the cursor this test started reading from.
+        let ours = collected.filter { pushed.contains($0.id) }
+        #expect(pages > 1)
+        #expect(ours.map(\.id) == pushed)
+        #expect(zip(ours, ours.dropFirst()).allSatisfy { ($0.sequence ?? 0) < ($1.sequence ?? 0) })
+      }
+    }
+  }
 }

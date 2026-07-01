@@ -39,9 +39,12 @@ public actor InMemoryMutationStore: MutationStore {
 
   public func mutations(since cursor: PullCursor) async throws -> [Mutation] {
     let after = cursor.lastSequence ?? Int.min
-    return log.filter { ($0.sequence ?? Int.min) > after }.sorted {
-      ($0.sequence ?? Int.min) < ($1.sequence ?? Int.min)
-    }
+    return
+      log
+      .filter { ($0.sequence ?? Int.min) > after }
+      .sorted { ($0.sequence ?? Int.min) < ($1.sequence ?? Int.min) }
+      .prefix(mutationPullPageSize)
+      .map { $0 }
   }
 
   public func materializedActions() async throws -> [Action] {

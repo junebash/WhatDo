@@ -128,4 +128,69 @@ import Testing
       }
     }
   }
+
+  /// JB-259 "Done when": a client that pushed N mutations and a second client
+  /// that pulls from cursor 0 receive the same ordered log.
+  ///
+  /// N deliberately exceeds ``ServerDatabase/mutationPullPageSize`` so the
+  /// "second client" must loop the pull — each request bounded to at most a
+  /// page — until it has caught the whole tail, proving both the ordering and
+  /// the page bound end to end over HTTP.
+  @Test(
+    "POST /sync/pull, looped from cursor 0, reassembles the exact ordered log a client pushed"
+  )
+  func pullFromZeroReassemblesPushedLog() async throws {
+    let store = InMemoryMutationStore()
+    let app = buildApplication(mutationStore: store)
+
+    let mutationCount = mutationPullPageSize + 37
+    let mutations = (0..<mutationCount).map { n in
+      Mutation.create(
+        Self.sampleAction(1, title: "action \(n)"),
+        id: ID<Mutation>(rawValue: UUID()), timestamp: Self.fixedDate)
+    }
+    let pushRequest = try Self.httpRequest(for: .push(PushRequest(mutations: mutations)))
+
+    try await app.test(.router) { client in
+      // First client: push the whole batch in one request.
+      try await client.execute(
+        uri: pushRequest.uri, method: pushRequest.method, body: pushRequest.body
+      ) { response in
+        #expect(response.status == .ok)
+        let decoded = try JSONDecoder.whatDo.decode(
+          PushResponse.self, from: Data(buffer: response.body))
+        #expect(decoded.accepted == mutations.map(\.id))
+        #expect(decoded.rejected.isEmpty)
+      }
+
+      // Second client: catch up from an empty cursor, looping pages until the
+      // tail is reached (a page shorter than the bound).
+      var cursor = PullCursor.initial
+      var pulled: [Mutation] = []
+      var pageCount = 0
+      repeat {
+        let pullRequest = try Self.httpRequest(for: .pull(PullRequest(cursor: cursor)))
+        var page: PullResponse?
+        try await client.execute(
+          uri: pullRequest.uri, method: pullRequest.method, body: pullRequest.body
+        ) { response in
+          #expect(response.status == .ok)
+          page = try JSONDecoder.whatDo.decode(PullResponse.self, from: Data(buffer: response.body))
+        }
+        let decoded = try #require(page)
+        #expect(decoded.mutations.count <= mutationPullPageSize)
+        pulled.append(contentsOf: decoded.mutations)
+        cursor = decoded.cursor
+        pageCount += 1
+        if decoded.mutations.count < mutationPullPageSize { break }
+      } while pageCount < mutationCount  // hard stop against an infinite loop on a bug
+
+      // Every page after the first was bounded exactly at the page size, so
+      // reaching the tail took strictly more than one pull.
+      #expect(pageCount > 1)
+      #expect(pulled.map(\.id) == mutations.map(\.id))
+      #expect(pulled.map(\.sequence) == Array(1...mutationCount))
+      #expect(cursor.lastSequence == mutationCount)
+    }
+  }
 }

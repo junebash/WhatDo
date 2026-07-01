@@ -101,6 +101,7 @@ public struct PostgresMutationStore: MutationStore {
       SELECT sequence, payload::text FROM mutation_log
       WHERE sequence > \(after)
       ORDER BY sequence ASC
+      LIMIT \(Int64(mutationPullPageSize))
       """, logger: logger)
 
     var result: [Mutation] = []
