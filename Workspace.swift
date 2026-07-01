@@ -2,9 +2,11 @@ import ProjectDescription
 
 // One workspace opens the whole project.
 //
-// For now it contains only the Tuist-generated macOS app project. The local
-// SPM package (SharedModels / ... / server) is added here once it exists so a
-// single workspace builds both the app and the shared/server code.
+// It contains the Tuist-generated `WhatDo` project, which defines the `WhatDo`
+// app and `server` schemes and depends on the local SPM package (declared at
+// the repo root in Package.swift). Tuist resolves that dependency and pulls the
+// package into the workspace, so a single workspace builds both the app and the
+// shared/server code.
 let workspace = Workspace(
   name: "WhatDo",
   projects: [
