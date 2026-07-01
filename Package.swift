@@ -80,7 +80,11 @@ let package = Package(
       ]),
     .target(
       name: "ApiClient",
-      dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]),
+      dependencies: [
+        "SharedAPI", "SharedMutations", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "URLRouting", package: "swift-url-routing"),
+      ]),
     .target(
       name: "SyncEngine",
       dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]),
@@ -136,8 +140,14 @@ let package = Package(
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
       ]),
-    .testTarget(name: "ApiClientTests", dependencies: ["ApiClient"]),
-    .testTarget(name: "SyncEngineTests", dependencies: ["SyncEngine"]),
+    .testTarget(
+      name: "ApiClientTests",
+      dependencies: [
+        "ApiClient", "ServerCore", "ServerDatabase", "SharedAPI", "SharedMutations", "SharedModels",
+        "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Hummingbird", package: "hummingbird"),
+        .product(name: "HummingbirdTesting", package: "hummingbird"),
+      ]), .testTarget(name: "SyncEngineTests", dependencies: ["SyncEngine"]),
     .testTarget(name: "UrgencyEngineTests", dependencies: ["UrgencyEngine"]),
     .testTarget(name: "ListFeatureTests", dependencies: ["ListFeature"]),
     .testTarget(name: "AppFeatureTests", dependencies: ["AppFeature"]),
