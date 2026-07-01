@@ -88,7 +88,12 @@ let package = Package(
     .target(
       name: "SyncEngine",
       dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]),
-    .target(name: "UrgencyEngine"), .target(name: "ListFeature"),
+    .target(
+      name: "UrgencyEngine",
+      dependencies: [
+        "SharedModels", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]), .target(name: "ListFeature"),
     .target(
       name: "AppFeature",
       dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]),
@@ -148,8 +153,13 @@ let package = Package(
         .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "HummingbirdTesting", package: "hummingbird"),
       ]), .testTarget(name: "SyncEngineTests", dependencies: ["SyncEngine"]),
-    .testTarget(name: "UrgencyEngineTests", dependencies: ["UrgencyEngine"]),
-    .testTarget(name: "ListFeatureTests", dependencies: ["ListFeature"]),
+    .testTarget(
+      name: "UrgencyEngineTests",
+      dependencies: [
+        "UrgencyEngine", "SharedModels", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+      ]), .testTarget(name: "ListFeatureTests", dependencies: ["ListFeature"]),
     .testTarget(name: "AppFeatureTests", dependencies: ["AppFeature"]),
     .testTarget(
       name: "ServerDatabaseTests",
