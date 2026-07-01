@@ -95,12 +95,17 @@ let package = Package(
     .target(
       name: "ServerCore",
       dependencies: [
+        "ServerDatabase", "SharedAPI", "SharedMutations", "SharedUtilities",
         .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "Logging", package: "swift-log"),
+        .product(name: "URLRouting", package: "swift-url-routing"),
       ]),
     .executableTarget(
       name: "server",
-      dependencies: ["ServerDatabase", .product(name: "Logging", package: "swift-log")]),
+      dependencies: [
+        "ServerCore", "ServerDatabase", .product(name: "Hummingbird", package: "hummingbird"),
+        .product(name: "Logging", package: "swift-log"),
+      ]),
 
     // MARK: Tests
     .testTarget(name: "SharedModelsTests", dependencies: ["SharedModels", "SharedUtilities"]),
@@ -128,5 +133,12 @@ let package = Package(
         "ServerDatabase", "SharedModels", "SharedMutations", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]), .testTarget(name: "ServerCoreTests", dependencies: ["ServerCore"]),
+      ]),
+    .testTarget(
+      name: "ServerCoreTests",
+      dependencies: [
+        "ServerCore", "ServerDatabase", "SharedAPI", "SharedMutations", "SharedModels",
+        "SharedUtilities", .product(name: "Hummingbird", package: "hummingbird"),
+        .product(name: "HummingbirdTesting", package: "hummingbird"),
+      ]),
   ])
