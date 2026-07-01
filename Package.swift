@@ -48,7 +48,11 @@ let package = Package(
     .target(
       name: "SharedModels",
       dependencies: ["SharedUtilities", .product(name: "Tagged", package: "swift-tagged")]),
-    .target(name: "SharedMutations"),
+    .target(
+      name: "SharedMutations",
+      dependencies: [
+        "SharedModels", "SharedUtilities", .product(name: "Tagged", package: "swift-tagged"),
+      ]),
     .target(
       name: "SharedAPI",
       dependencies: [
@@ -90,8 +94,12 @@ let package = Package(
 
     // MARK: Tests
     .testTarget(name: "SharedModelsTests", dependencies: ["SharedModels", "SharedUtilities"]),
-    .testTarget(name: "SharedMutationsTests", dependencies: ["SharedMutations"]),
-    .testTarget(name: "SharedAPITests", dependencies: ["SharedAPI"]),
+    .testTarget(
+      name: "SharedMutationsTests",
+      dependencies: [
+        "SharedMutations", "SharedModels", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]), .testTarget(name: "SharedAPITests", dependencies: ["SharedAPI"]),
     .testTarget(name: "SharedUtilitiesTests", dependencies: ["SharedUtilities"]),
     .testTarget(name: "DatabaseClientTests", dependencies: ["DatabaseClient"]),
     .testTarget(name: "ApiClientTests", dependencies: ["ApiClient"]),
