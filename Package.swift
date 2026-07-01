@@ -96,7 +96,15 @@ let package = Package(
       dependencies: [
         "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]), .target(name: "ListFeature"),
+      ]),
+    .target(
+      name: "ListFeature",
+      dependencies: [
+        "DatabaseClient", "SyncEngine", "ApiClient", "UrgencyEngine", "SharedModels",
+        "SharedMutations", "SharedAPI", "SharedUtilities",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]),
     .target(
       name: "AppFeature",
       dependencies: [.product(name: "Dependencies", package: "swift-dependencies")]),
@@ -171,7 +179,15 @@ let package = Package(
         "UrgencyEngine", "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
-      ]), .testTarget(name: "ListFeatureTests", dependencies: ["ListFeature"]),
+      ]),
+    .testTarget(
+      name: "ListFeatureTests",
+      dependencies: [
+        "ListFeature", "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+      ]),
     .testTarget(name: "AppFeatureTests", dependencies: ["AppFeature"]),
     .testTarget(
       name: "ServerDatabaseTests",

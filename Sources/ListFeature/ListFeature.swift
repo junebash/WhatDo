@@ -1,5 +1,249 @@
 // ListFeature
 //
-// Placeholder for the ListFeature module. Types and behavior land here as later
-// JB-* issues fill in the vertical slice; this empty file keeps the target
-// compiling and fixes the module name in the graph.
+// The bare "engage list" surface of the vertical slice (PRD §8.11) — a plain
+// SwiftUI `List`, deliberately *not* the design-system UI. It proves the loop is
+// observable from the top: a locally-minted action shows up immediately,
+// urgency-sorted; a user-set coefficient reorders the list; and "Sync now"
+// drives the ``SyncEngine`` round-trip.
+//
+// ``ListModel`` is an `@Observable` model that reads the materialized store
+// reactively (`@FetchAll` over ``DatabaseClient``'s ``ActionRecord`` /
+// ``CoefficientRecord`` tables) and routes every write through the
+// ``SyncEngine`` as an optimistic mutation. Ranking is delegated to the pure
+// ``UrgencyEngine``, recomputed from the fetched inputs plus `now` — never a
+// stored order (PRD Cornerstone 1). Everything is resolved via
+// `swift-dependencies`, so the same model runs live, in tests, and in previews.
+
+import ApiClient
+import DatabaseClient
+import Dependencies
+import Foundation
+import SQLiteData
+import SharedAPI
+import SharedModels
+import SharedMutations
+import SharedUtilities
+import SwiftUI
+import SyncEngine
+import UrgencyEngine
+
+// MARK: - Model
+
+/// The observable model behind the engage list. Holds the text-field draft and
+/// the last sync summary as observed state; reads actions and coefficients
+/// reactively from the local store; and exposes add / set-priority / complete /
+/// set-coefficient / sync intents that all go through the ``SyncEngine``.
+@MainActor @Observable public final class ListModel {
+  /// Live (non-tombstoned) actions, observed reactively from the local store.
+  /// `@ObservationIgnored` because the `@FetchAll` wrapper drives its own
+  /// observation; the `@Observable` macro must not also wrap the stored value.
+  @ObservationIgnored @FetchAll(ActionRecord.live) public var actionRecords: [ActionRecord]
+
+  /// The user-set per-priority urgency multipliers, observed reactively.
+  @ObservationIgnored @FetchAll public var coefficientRecords: [CoefficientRecord]
+
+  /// The add-task text field's current contents.
+  public var newActionTitle: String = ""
+
+  /// A short, non-blocking summary of the last ``syncNow()`` pass (PRD §8.10:
+  /// rejects are surfaced, never silent), or `nil` before the first sync.
+  public var syncSummary: String?
+
+  /// The last local-write failure, if any, surfaced non-blockingly.
+  public var lastErrorMessage: String?
+
+  @ObservationIgnored @Dependency(\.syncEngine) private var syncEngine
+  @ObservationIgnored @Dependency(\.date) private var date
+
+  public init() {}
+
+  // MARK: Derived state
+
+  /// The engage list: live, still-open actions sorted by descending urgency,
+  /// recomputed fresh from `now` and the current coefficients. Completed and
+  /// cancelled actions drop out (they are terminal — PRD §8.4).
+  public var engageActions: [Action] {
+    actionRecords.map(\.action).filter { $0.status != .done && $0.status != .cancelled }
+      .sortedByUrgency(now: date.now, scorer: scorer)
+  }
+
+  /// This action's total urgency at `now`, using the user's current
+  /// coefficients — the number shown next to each row.
+  public func urgency(for action: Action) -> Double { scorer.score(for: action, now: date.now) }
+
+  /// The coefficient the user has set for `priority`, or the engine default if
+  /// none has been set yet.
+  public func coefficient(for priority: Priority) -> Double { priorityCoefficients[priority] ?? 0 }
+
+  /// The urgency scorer built from the user's current coefficients, falling back
+  /// to the engine defaults for any level the user hasn't tuned.
+  private var scorer: UrgencyScorer {
+    .standard(priority: PriorityTerm(coefficients: priorityCoefficients))
+  }
+
+  private var priorityCoefficients: [Priority: Double] {
+    var result = PriorityTerm.defaultCoefficients
+    for record in coefficientRecords { result[record.priority] = record.value }
+    return result
+  }
+
+  // MARK: Intents
+
+  /// Add the drafted title as a new, actionable action and clear the field.
+  /// Blank / whitespace-only titles are ignored.
+  public func addAction() {
+    let title = newActionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !title.isEmpty else { return }
+    write(.create(Action(title: title, status: .toDo)))
+    newActionTitle = ""
+  }
+
+  /// Set an action's priority level (a coefficient source, so this can reorder
+  /// the list).
+  public func setPriority(_ priority: Priority, for action: Action) {
+    write(.setActionFields(action.id, [.priority(priority)]))
+  }
+
+  /// Mark an action done so it drops out of the engage list.
+  public func complete(_ action: Action) { write(.setActionFields(action.id, [.status(.done)])) }
+
+  /// Set the urgency multiplier the user assigns to a priority level — the knob
+  /// that makes reordering visible.
+  public func setCoefficient(_ priority: Priority, to value: Double) {
+    write(.setCoefficient(priority, to: value))
+  }
+
+  /// Manually drive one ``SyncEngine`` round-trip (push, pull, roll back any
+  /// rejects) and record a short summary. Never throws to the caller.
+  public func syncNow() async {
+    do {
+      let outcome = try await syncEngine.sync()
+      syncSummary =
+        outcome.rejectionMessage ?? "Synced — \(outcome.accepted) pushed, \(outcome.pulled) pulled."
+    } catch { syncSummary = "Sync failed: \(error.localizedDescription)" }
+  }
+
+  /// Force the reactive queries to reload synchronously — for tests and
+  /// previews that assert on state right after a write, without waiting on the
+  /// observation scheduler.
+  public func load() async throws {
+    try await $actionRecords.load()
+    try await $coefficientRecords.load()
+  }
+
+  /// Apply a locally-minted mutation optimistically through the sync engine,
+  /// surfacing (rather than throwing) any failure.
+  private func write(_ mutation: Mutation) {
+    do { try syncEngine.write(mutation) } catch { lastErrorMessage = error.localizedDescription }
+  }
+}
+
+// MARK: - View
+
+/// The plain SwiftUI engage list: add a task, see titles + live urgency, tune a
+/// per-priority coefficient to reorder, and sync manually.
+public struct ListView: View {
+  @State private var model: ListModel
+
+  public init(model: ListModel = ListModel()) { _model = State(wrappedValue: model) }
+
+  public var body: some View {
+    List {
+      Section("Add a task") {
+        HStack {
+          TextField("New task", text: $model.newActionTitle).textFieldStyle(.roundedBorder).onSubmit
+          { model.addAction() }
+          Button("Add") { model.addAction() }.disabled(
+            model.newActionTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+      }
+
+      Section("Engage — urgency sorted") {
+        if model.engageActions.isEmpty { Text("No actions yet.").foregroundStyle(.secondary) }
+        ForEach(model.engageActions) { action in
+          ActionRow(
+            action: action, urgency: model.urgency(for: action),
+            onSetPriority: { model.setPriority($0, for: action) },
+            onComplete: { model.complete(action) })
+        }
+      }
+
+      Section("Priority coefficients") {
+        ForEach(Priority.allCases, id: \.self) { priority in
+          Stepper(
+            value: Binding(
+              get: { model.coefficient(for: priority) },
+              set: { model.setCoefficient(priority, to: $0) }), in: 0...100, step: 1
+          ) {
+            LabeledContent(
+              priority.rawValue.capitalized, value: model.coefficient(for: priority),
+              format: .number.precision(.fractionLength(1)))
+          }
+        }
+      }
+
+      if let summary = model.syncSummary {
+        Section { Text(summary).font(.callout).foregroundStyle(.secondary) }
+      }
+    }.toolbar { Button("Sync now") { Task { await model.syncNow() } } }
+  }
+}
+
+/// One engage-list row: title, its live urgency, a priority picker (a coefficient
+/// source, so changing it can reorder the list), and a complete button.
+private struct ActionRow: View {
+  let action: Action
+  let urgency: Double
+  let onSetPriority: (Priority) -> Void
+  let onComplete: () -> Void
+
+  @State private var priority: Priority
+
+  init(
+    action: Action, urgency: Double, onSetPriority: @escaping (Priority) -> Void,
+    onComplete: @escaping () -> Void
+  ) {
+    self.action = action
+    self.urgency = urgency
+    self.onSetPriority = onSetPriority
+    self.onComplete = onComplete
+    _priority = State(initialValue: action.priority)
+  }
+
+  var body: some View {
+    HStack {
+      VStack(alignment: .leading) {
+        Text(action.title)
+        Text("urgency \(urgency, format: .number.precision(.fractionLength(1)))").font(.caption)
+          .foregroundStyle(.secondary)
+      }
+      Spacer()
+      Picker("Priority", selection: $priority) {
+        ForEach(Priority.allCases, id: \.self) { priority in
+          Text(priority.rawValue.capitalized).tag(priority)
+        }
+      }.labelsHidden().fixedSize().onChange(of: priority) { _, newValue in onSetPriority(newValue) }
+      Button(action: onComplete) { Image(systemName: "checkmark.circle") }.buttonStyle(.borderless)
+        .help("Complete")
+    }
+  }
+}
+
+// MARK: - Previews
+
+#Preview("Engage list") {
+  let _ = prepareDependencies {
+    try? $0.bootstrapDatabase()
+    // In-memory sync so "Sync now" completes without a server.
+    $0.apiClient = .mock(pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+    try? $0.defaultDatabase.write { db in
+      for action in [
+        Action(title: "Refactor the sync engine", status: .toDo, priority: .high),
+        Action(title: "Reply to the design handoff", status: .toDo, priority: .medium),
+        Action(title: "Water the plants", status: .toDo, priority: .low),
+      ] { try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
+    }
+  }
+
+  ListView().frame(width: 480, height: 640)
+}
