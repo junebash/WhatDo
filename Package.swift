@@ -36,6 +36,7 @@ let package = Package(
   dependencies: [
     .package(url: "https://github.com/pointfreeco/swift-parsing", from: "0.15.0"),
     .package(url: "https://github.com/pointfreeco/swift-url-routing", from: "0.6.2"),
+    .package(url: "https://github.com/pointfreeco/swift-case-paths", from: "1.1.0"),
     .package(url: "https://github.com/pointfreeco/swift-tagged", from: "0.10.0"),
     .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.14.1"),
     .package(url: "https://github.com/pointfreeco/sqlite-data", from: "1.6.6"),
@@ -56,8 +57,9 @@ let package = Package(
     .target(
       name: "SharedAPI",
       dependencies: [
-        .product(name: "Parsing", package: "swift-parsing"),
+        "SharedMutations", "SharedUtilities", .product(name: "Parsing", package: "swift-parsing"),
         .product(name: "URLRouting", package: "swift-url-routing"),
+        .product(name: "CasePaths", package: "swift-case-paths"),
         .product(name: "Tagged", package: "swift-tagged"),
       ]),
     .target(
@@ -99,8 +101,13 @@ let package = Package(
       dependencies: [
         "SharedMutations", "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]), .testTarget(name: "SharedAPITests", dependencies: ["SharedAPI"]),
-    .testTarget(name: "SharedUtilitiesTests", dependencies: ["SharedUtilities"]),
+      ]),
+    .testTarget(
+      name: "SharedAPITests",
+      dependencies: [
+        "SharedAPI", "SharedMutations", "SharedModels", "SharedUtilities",
+        .product(name: "URLRouting", package: "swift-url-routing"),
+      ]), .testTarget(name: "SharedUtilitiesTests", dependencies: ["SharedUtilities"]),
     .testTarget(name: "DatabaseClientTests", dependencies: ["DatabaseClient"]),
     .testTarget(name: "ApiClientTests", dependencies: ["ApiClient"]),
     .testTarget(name: "SyncEngineTests", dependencies: ["SyncEngine"]),
