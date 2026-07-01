@@ -35,15 +35,23 @@ struct SyncEndpoints<Store: MutationStore>: Sendable {
         for: request, context: context, expecting: "push")
     else { throw HTTPError(.badRequest, message: "Expected a sync push request.") }
 
-    // The whole batch lands in one ordered transaction (JB-258): either every
-    // mutation is totally-ordered and materialized, or none is. On failure we
-    // reject the batch explicitly — never silently (PRD §8.10).
+    // The whole batch lands in one ordered transaction (JB-258): accepted
+    // mutations get a contiguous, totally-ordered block of sequences. Within
+    // that transaction each mutation is independently validated (JB-260): one
+    // referencing a tombstoned/unknown entity is rejected with a reason and
+    // never touches materialized state, while the rest of the batch still
+    // lands — never silently (PRD §8.10). Only a genuine store failure (e.g.
+    // lost DB connectivity) falls to the catch below, which rejects the whole
+    // batch explicitly rather than leaving the client's push unanswered.
     do {
-      let ordered = try await mutationStore.appendBatch(pushRequest.mutations)
+      let result = try await mutationStore.appendBatch(pushRequest.mutations)
       var cursor = PullCursor.initial
-      for mutation in ordered { cursor.advance(past: mutation) }
+      for mutation in result.accepted { cursor.advance(past: mutation) }
+      let rejected = result.rejected.map {
+        RejectedMutation(id: $0.id, reason: SyncRejectionReason($0.reason))
+      }
       return try jsonResponse(
-        PushResponse(accepted: ordered.map(\.id), rejected: [], cursor: cursor))
+        PushResponse(accepted: result.accepted.map(\.id), rejected: rejected, cursor: cursor))
     } catch {
       context.logger.error("Rejected push batch", metadata: ["error": "\(error)"])
       let rejected = pushRequest.mutations.map {

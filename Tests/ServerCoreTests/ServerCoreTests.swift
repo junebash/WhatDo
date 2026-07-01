@@ -105,6 +105,53 @@ import Testing
     }
   }
 
+  /// JB-260 "Done when": a push containing an invalid mutation (here, a
+  /// `setFields` against an action the server never saw a `create` for) comes
+  /// back with that mutation as rejected and a human-readable reason, the rest
+  /// of the batch still accepted, and the server's materialized state stays
+  /// consistent — no ghost row for the unknown entity.
+  @Test(
+    "POST /sync/push rejects a mutation referencing an unknown entity, without corrupting state")
+  func pushRejectsUnknownEntityReference() async throws {
+    let store = InMemoryMutationStore()
+    let app = buildApplication(mutationStore: store)
+
+    let known = Self.sampleAction(5, title: "Known action")
+    let create = Mutation.create(
+      known, id: ID<Mutation>(rawValue: Self.uuid(15)), timestamp: Self.fixedDate)
+    let validRename = Mutation.setActionFields(
+      known.id, [.title("Known action, renamed")], id: ID<Mutation>(rawValue: Self.uuid(16)),
+      timestamp: Self.fixedDate)
+    let ghostID = ID<Action>(rawValue: Self.uuid(99))
+    let ghostRename = Mutation.setActionFields(
+      ghostID, [.title("A ghost")], id: ID<Mutation>(rawValue: Self.uuid(17)),
+      timestamp: Self.fixedDate)
+    let request = try Self.httpRequest(
+      for: .push(PushRequest(mutations: [create, validRename, ghostRename])))
+
+    try await app.test(.router) { client in
+      try await client.execute(uri: request.uri, method: request.method, body: request.body) {
+        response in
+        #expect(response.status == .ok)
+        let decoded = try JSONDecoder.whatDo.decode(
+          PushResponse.self, from: Data(buffer: response.body))
+        #expect(decoded.accepted == [create.id, validRename.id])
+        #expect(decoded.rejected == [RejectedMutation(id: ghostRename.id, reason: .unknownEntity)])
+        // The rejected mutation didn't consume a sequence: the two accepted
+        // mutations still land at 1 and 2.
+        #expect(decoded.cursor.lastSequence == 2)
+      }
+    }
+
+    // State stayed consistent: the known action got the valid rename, and the
+    // rejected mutation never created a row (or any state) for the ghost id.
+    let renamed = try await store.materializedAction(id: known.id)
+    #expect(renamed?.title == "Known action, renamed")
+    #expect(try await store.materializedAction(id: ghostID) == nil)
+    let log = try await store.mutations(since: .initial)
+    #expect(log.map(\.id) == [create.id, validRename.id])
+  }
+
   // MARK: /sync/pull
 
   @Test("POST /sync/pull returns the ordered log tail and an advanced cursor")
@@ -136,9 +183,7 @@ import Testing
   /// "second client" must loop the pull — each request bounded to at most a
   /// page — until it has caught the whole tail, proving both the ordering and
   /// the page bound end to end over HTTP.
-  @Test(
-    "POST /sync/pull, looped from cursor 0, reassembles the exact ordered log a client pushed"
-  )
+  @Test("POST /sync/pull, looped from cursor 0, reassembles the exact ordered log a client pushed")
   func pullFromZeroReassemblesPushedLog() async throws {
     let store = InMemoryMutationStore()
     let app = buildApplication(mutationStore: store)
@@ -146,8 +191,8 @@ import Testing
     let mutationCount = mutationPullPageSize + 37
     let mutations = (0..<mutationCount).map { n in
       Mutation.create(
-        Self.sampleAction(1, title: "action \(n)"),
-        id: ID<Mutation>(rawValue: UUID()), timestamp: Self.fixedDate)
+        Self.sampleAction(1, title: "action \(n)"), id: ID<Mutation>(rawValue: UUID()),
+        timestamp: Self.fixedDate)
     }
     let pushRequest = try Self.httpRequest(for: .push(PushRequest(mutations: mutations)))
 

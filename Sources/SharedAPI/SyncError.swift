@@ -38,6 +38,19 @@ public enum SyncRejectionReason: Codable, Sendable, Equatable, Hashable {
   case other(String)
 }
 
+extension SyncRejectionReason {
+  /// Lift a ``SharedMutations/MutationRejectionReason`` — the
+  /// ``ServerDatabase/MutationStore``'s pure, storage-layer verdict (JB-260) —
+  /// into the wire reason a ``RejectedMutation`` carries.
+  public init(_ reason: MutationRejectionReason) {
+    switch reason {
+    case .tombstonedReference: self = .tombstonedReference
+    case .unknownEntity: self = .unknownEntity
+    case .malformedOperation: self = .malformedOperation
+    }
+  }
+}
+
 /// A single mutation the server refused, paired with the reason.
 ///
 /// The push response returns these alongside the accepted ids so the client can

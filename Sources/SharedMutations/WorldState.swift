@@ -88,7 +88,11 @@ extension WorldState {
 
   /// Fold a single mutation into the state. Assumes it is applied in
   /// total order (see ``materialize(_:)``).
-  mutating func apply(_ mutation: Mutation) {
+  ///
+  /// Public so a ``MutationStore`` can maintain a running projection
+  /// incrementally (one fold per accepted append) instead of replaying the
+  /// whole log on every write — see ``ServerDatabase/InMemoryMutationStore``.
+  public mutating func apply(_ mutation: Mutation) {
     switch mutation.operation {
     case .createAction(let action):
       let id = ID<Action>(rawValue: mutation.entityID)

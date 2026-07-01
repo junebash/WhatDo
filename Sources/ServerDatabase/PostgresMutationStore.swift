@@ -29,24 +29,35 @@ public struct PostgresMutationStore: MutationStore {
   @discardableResult public func append(_ mutation: Mutation) async throws -> Mutation {
     try await client.withTransaction(logger: logger) { connection in
       try await Self.lockLog(on: connection, logger: logger)
-      return try await Self.appendOne(mutation, on: connection, logger: logger)
+      switch try await Self.appendOne(mutation, on: connection, logger: logger) {
+      case .accepted(let ordered): return ordered
+      case .rejected(let rejection): throw MutationStoreError.rejected(rejection.reason)
+      }
     }
   }
 
-  @discardableResult public func appendBatch(_ mutations: [Mutation]) async throws -> [Mutation] {
-    guard !mutations.isEmpty else { return [] }
+  @discardableResult public func appendBatch(_ mutations: [Mutation]) async throws
+    -> BatchAppendResult
+  {
+    guard !mutations.isEmpty else { return BatchAppendResult(accepted: [], rejected: []) }
     return try await client.withTransaction(logger: logger) { connection in
       // One ordered transaction for the whole push (PRD §8.10, JB-258): the
       // advisory lock serializes concurrent appenders so BIGSERIAL sequence
       // assignment and materialization stay in lock-step, and the batch's
-      // mutations get a contiguous, totally-ordered block of sequences.
+      // accepted mutations get a contiguous, totally-ordered block of sequences.
+      // A per-mutation reject (JB-260) skips both the insert and the
+      // materialization write, so it can't corrupt the projection.
       try await Self.lockLog(on: connection, logger: logger)
-      var ordered: [Mutation] = []
-      ordered.reserveCapacity(mutations.count)
+      var accepted: [Mutation] = []
+      var rejected: [RejectedAppend] = []
+      accepted.reserveCapacity(mutations.count)
       for mutation in mutations {
-        ordered.append(try await Self.appendOne(mutation, on: connection, logger: logger))
+        switch try await Self.appendOne(mutation, on: connection, logger: logger) {
+        case .accepted(let ordered): accepted.append(ordered)
+        case .rejected(let rejection): rejected.append(rejection)
+        }
       }
-      return ordered
+      return BatchAppendResult(accepted: accepted, rejected: rejected)
     }
   }
 
@@ -60,17 +71,64 @@ public struct PostgresMutationStore: MutationStore {
     _ = try await connection.query("SELECT pg_advisory_xact_lock(0x7768_6174)", logger: logger)
   }
 
+  /// The outcome of appending one mutation: ordered (and materialized), or
+  /// refused per ``SharedMutations/MutationValidation`` (JB-260).
+  private enum AppendOutcome {
+    case accepted(Mutation)
+    case rejected(RejectedAppend)
+  }
+
+  /// Look up whether `mutationID` is already in the log (the idempotency key,
+  /// PRD §8.10) and, if so, its assigned sequence.
+  private static func existingSequence(
+    for mutationID: UUID, on connection: PostgresConnection, logger: Logger
+  ) async throws -> Int64? {
+    let rows = try await connection.query(
+      "SELECT sequence FROM mutation_log WHERE mutation_id = \(mutationID)", logger: logger)
+    for try await row in rows { return try row.decode(Int64.self) }
+    return nil
+  }
+
+  /// The materialized status of the entity `mutation` targets, per the
+  /// `actions` projection (JB-260). The coefficient config has no create/delete
+  /// lifecycle, so it is always `.live`.
+  private static func targetStatus(
+    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+  ) async throws -> EntityStatus {
+    guard mutation.entityKind == .action else { return .live }
+    let rows = try await connection.query(
+      "SELECT tombstoned FROM actions WHERE id = \(mutation.entityID)", logger: logger)
+    for try await row in rows { return try row.decode(Bool.self) ? .tombstoned : .live }
+    return .unknown
+  }
+
   /// Insert one log row (letting BIGSERIAL assign the total-order sequence) and
-  /// fold it into the materialized state. Re-appending the same mutation id is a
-  /// no-op that still returns the sequence already assigned (idempotent push
-  /// retries, PRD §8.10): the log's `mutation_id` is the idempotency key, so a
-  /// re-push never gets a second sequence. Re-folding is harmless because every
-  /// op carries an *absolute* value (set title to X, tombstone), so materializing
-  /// twice lands the same state — the definition of not double-applying here.
-  /// Must run inside ``lockLog(on:logger:)``.
+  /// fold it into the materialized state — or reject it (JB-260) without
+  /// touching either.
+  ///
+  /// Re-appending the same mutation id is a no-op that still returns the
+  /// sequence already assigned (idempotent push retries, PRD §8.10): the log's
+  /// `mutation_id` is the idempotency key, so a re-push never gets a second
+  /// sequence, is never re-validated, and is never re-materialized — an
+  /// idempotent retry can't be rejected by a status change its own first
+  /// application caused (e.g. a retried delete after the entity it just
+  /// tombstoned). Must run inside ``lockLog(on:logger:)``.
   private static func appendOne(
     _ mutation: Mutation, on connection: PostgresConnection, logger: Logger
-  ) async throws -> Mutation {
+  ) async throws -> AppendOutcome {
+    if let sequence = try await existingSequence(
+      for: mutation.id.rawValue, on: connection, logger: logger)
+    {
+      var ordered = mutation
+      ordered.sequence = Int(sequence)
+      return .accepted(ordered)
+    }
+
+    let status = try await targetStatus(for: mutation, on: connection, logger: logger)
+    if let reason = MutationValidation.reject(mutation, targetStatus: status) {
+      return .rejected(RejectedAppend(id: mutation.id, reason: reason))
+    }
+
     let payload = try encodePayload(mutation)
     let rows = try await connection.query(
       """
@@ -79,7 +137,6 @@ public struct PostgresMutationStore: MutationStore {
       VALUES
         (\(mutation.id.rawValue), \(mutation.entityID), \(mutation.entityKind.rawValue),
          \(mutation.author.rawValue), \(mutation.timestamp), \(payload)::jsonb)
-      ON CONFLICT (mutation_id) DO UPDATE SET mutation_id = mutation_log.mutation_id
       RETURNING sequence
       """, logger: logger)
 
@@ -91,7 +148,7 @@ public struct PostgresMutationStore: MutationStore {
 
     var ordered = mutation
     ordered.sequence = Int(sequence)
-    return ordered
+    return .accepted(ordered)
   }
 
   public func mutations(since cursor: PullCursor) async throws -> [Mutation] {

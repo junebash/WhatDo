@@ -99,11 +99,103 @@ import Testing
       // The same `create` id appears twice in the batch — the duplicate must not
       // get its own sequence or re-apply.
       let ordered = try await store.appendBatch([create, create, rename])
-      #expect(ordered.map(\.sequence) == [1, 1, 2])
+      #expect(ordered.accepted.map(\.sequence) == [1, 1, 2])
+      #expect(ordered.rejected.isEmpty)
 
       let log = try await store.mutations(since: .initial)
       #expect(log.map(\.id) == [create.id, rename.id])
       #expect(try await store.materializedAction(id: action.id)?.title == "renamed")
+    }
+  }
+
+  // MARK: Reject path (JB-260)
+
+  /// A `setFields` against an action the server never saw a `create` for is
+  /// rejected — and, crucially, a valid mutation elsewhere in the same batch
+  /// still lands, so one bad reference can't sink the whole push.
+  @Test("appendBatch rejects a setFields against an unknown entity, without sinking the batch")
+  func appendBatchRejectsUnknownEntity() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let known = Self.action(title: "known")
+      let unknownID = ID<Action>(rawValue: UUID())
+
+      let create = Mutation.create(known, id: Self.mutationID(1))
+      let validRename = Mutation.setActionFields(
+        known.id, [.title("renamed")], id: Self.mutationID(2))
+      let badRename = Mutation.setActionFields(unknownID, [.title("ghost")], id: Self.mutationID(3))
+
+      let result = try await store.appendBatch([create, validRename, badRename])
+      #expect(result.accepted.map(\.id) == [create.id, validRename.id])
+      #expect(result.rejected == [RejectedAppend(id: badRename.id, reason: .unknownEntity)])
+
+      // The rejected mutation never got a sequence, never touched the log, and
+      // never touched materialized state.
+      let log = try await store.mutations(since: .initial)
+      #expect(log.map(\.id) == [create.id, validRename.id])
+      #expect(try await store.materializedAction(id: known.id)?.title == "renamed")
+      #expect(try await store.materializedAction(id: unknownID) == nil)
+    }
+  }
+
+  /// A tombstoned entity is terminal (PRD §8.10): a later write against it is
+  /// rejected rather than silently dropped, and the tombstone itself is
+  /// unaffected.
+  @Test("appendBatch rejects a write against a tombstoned entity")
+  func appendBatchRejectsTombstonedReference() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let action = Self.action(title: "doomed")
+
+      _ = try await store.append(.create(action, id: Self.mutationID(1)))
+      _ = try await store.append(.deleteAction(action.id, id: Self.mutationID(2)))
+
+      let staleRename = Mutation.setActionFields(
+        action.id, [.title("too late")], id: Self.mutationID(3))
+      let recreate = Mutation.create(Action(id: action.id, title: "reborn"), id: Self.mutationID(4))
+
+      let result = try await store.appendBatch([staleRename, recreate])
+      #expect(
+        result.rejected == [
+          RejectedAppend(id: staleRename.id, reason: .tombstonedReference),
+          RejectedAppend(id: recreate.id, reason: .tombstonedReference),
+        ])
+      #expect(result.accepted.isEmpty)
+      #expect(try await store.materializedAction(id: action.id) == nil)
+    }
+  }
+
+  /// A `setFields` mixing a coefficient write into an action-kind mutation (or
+  /// vice versa) is malformed for its target's entity kind — rejected before
+  /// it can touch either projection.
+  @Test("appendBatch rejects a setFields whose changes don't match its entity kind")
+  func appendBatchRejectsMalformedOperation() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let action = Self.action(title: "one")
+      _ = try await store.append(.create(action, id: Self.mutationID(1)))
+
+      let malformed = Mutation.setActionFields(
+        action.id, [.coefficient(.high, 2)], id: Self.mutationID(2))
+
+      let result = try await store.appendBatch([malformed])
+      #expect(result.rejected == [RejectedAppend(id: malformed.id, reason: .malformedOperation)])
+      #expect(try await store.materializedAction(id: action.id)?.title == "one")
+    }
+  }
+
+  /// A single `append` (not a batch) throws rather than silently applying an
+  /// invalid mutation.
+  @Test("append throws MutationStoreError.rejected for an invalid mutation")
+  func appendThrowsOnRejection() async throws {
+    await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let unknownID = ID<Action>(rawValue: UUID())
+      let badRename = Mutation.setActionFields(unknownID, [.title("ghost")])
+
+      await #expect(throws: MutationStoreError.rejected(.unknownEntity)) {
+        try await store.append(badRename)
+      }
     }
   }
 
@@ -261,6 +353,52 @@ struct ServerDatabasePostgresTests {
 
         _ = try await store.append(.deleteAction(action.id, id: ID<Mutation>(rawValue: UUID())))
         #expect(try await store.materializedAction(id: action.id) == nil)
+      }
+    }
+  }
+
+  /// The real-Postgres analogue of the in-memory reject-path tests (JB-260): a
+  /// push batch with one mutation referencing a tombstoned entity comes back
+  /// with that mutation rejected and a reason, while a valid mutation
+  /// elsewhere in the same batch still lands and the tombstoned row stays
+  /// tombstoned (never resurrected, never corrupted).
+  @Test(
+    "Postgres: appendBatch rejects a write against a tombstoned entity, without corrupting state")
+  func rejectsTombstonedReference() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // Fresh random ids so this re-runs against a dirty DB.
+        let doomed = Action(id: ID<Action>(rawValue: UUID()), title: "doomed \(UUID())")
+        let known = Action(id: ID<Action>(rawValue: UUID()), title: "known \(UUID())")
+        _ = try await store.append(.create(doomed, id: ID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(known, id: ID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.deleteAction(doomed.id, id: ID<Mutation>(rawValue: UUID())))
+
+        let staleRename = Mutation.setActionFields(
+          doomed.id, [.title("too late")], id: ID<Mutation>(rawValue: UUID()))
+        let validRename = Mutation.setActionFields(
+          known.id, [.title("renamed \(UUID())")], id: ID<Mutation>(rawValue: UUID()))
+
+        let result = try await store.appendBatch([staleRename, validRename])
+        #expect(result.accepted.map(\.id) == [validRename.id])
+        #expect(
+          result.rejected == [RejectedAppend(id: staleRename.id, reason: .tombstonedReference)])
+
+        #expect(try await store.materializedAction(id: doomed.id) == nil)
+        let renamed = try #require(try await store.materializedAction(id: known.id))
+        guard case .setFields(let changes) = validRename.operation,
+          case .title(let expected) = changes[0]
+        else {
+          Issue.record("expected a title setFields")
+          return
+        }
+        #expect(renamed.title == expected)
       }
     }
   }

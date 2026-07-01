@@ -29,28 +29,61 @@ import SharedUtilities
 /// reached the tail.
 public let mutationPullPageSize = 500
 
+/// One mutation from a push batch that the server refused to order, paired
+/// with why (JB-260). See ``MutationStore/appendBatch(_:)``.
+public struct RejectedAppend: Sendable, Equatable {
+  public var id: ID<Mutation>
+  public var reason: MutationRejectionReason
+
+  public init(id: ID<Mutation>, reason: MutationRejectionReason) {
+    self.id = id
+    self.reason = reason
+  }
+}
+
+/// The result of ``MutationStore/appendBatch(_:)``: every input mutation ends
+/// up in exactly one of these two lists (JB-260, PRD §8.10) — never both, never
+/// neither. Accepted mutations are stamped with their assigned sequence, in
+/// input order; rejected ones carry the reason and never touched materialized
+/// state or got a sequence, so a reject can't corrupt the log.
+public struct BatchAppendResult: Sendable, Equatable {
+  public var accepted: [Mutation]
+  public var rejected: [RejectedAppend]
+
+  public init(accepted: [Mutation], rejected: [RejectedAppend]) {
+    self.accepted = accepted
+    self.rejected = rejected
+  }
+}
+
 public protocol MutationStore: Sendable {
   /// Append `mutation` to the log, assign it the next server sequence, and
   /// materialize its effect. Returns the mutation stamped with its assigned
   /// ``SharedMutations/Mutation/sequence``. Idempotent by
   /// ``SharedMutations/Mutation/id``.
+  ///
+  /// Throws ``MutationStoreError/rejected(_:)`` if the mutation fails
+  /// ``SharedMutations/MutationValidation`` (JB-260) — e.g. it references a
+  /// tombstoned or unknown entity. A rejected mutation is never appended and
+  /// never materialized.
   @discardableResult func append(_ mutation: Mutation) async throws -> Mutation
 
   /// Append a whole push batch in **one ordered transaction** (PRD §8.10).
   ///
-  /// Every mutation is assigned the next server
-  /// ``SharedMutations/Mutation/sequence`` in the order given and materialized —
-  /// all atomically, so the batch either lands as one contiguous, totally-ordered
-  /// block or not at all. Because sequences are assigned in array order and each
-  /// materialization write is applied in that same order, a straight per-field
-  /// overwrite realizes per-field last-writer-wins with the server sequence as the
-  /// tiebreak (see ``SharedMutations/WorldState``).
+  /// Each mutation is independently validated (JB-260,
+  /// ``SharedMutations/MutationValidation``) against the materialized state as
+  /// of its turn in the batch: a mutation that references a tombstoned or
+  /// unknown entity lands in ``BatchAppendResult/rejected`` instead of being
+  /// ordered, while the rest of the batch still lands as one contiguous,
+  /// totally-ordered block. Because sequences are assigned in array order and
+  /// each materialization write is applied in that same order, a straight
+  /// per-field overwrite realizes per-field last-writer-wins with the server
+  /// sequence as the tiebreak (see ``SharedMutations/WorldState``).
   ///
   /// Idempotent per ``SharedMutations/Mutation/id``: a mutation already in the log
   /// (from an earlier push or earlier in this same batch) keeps its original
-  /// sequence and is not re-applied. Returns each input mutation stamped with its
-  /// server sequence, in the input order.
-  @discardableResult func appendBatch(_ mutations: [Mutation]) async throws -> [Mutation]
+  /// sequence and is not re-validated or re-applied.
+  @discardableResult func appendBatch(_ mutations: [Mutation]) async throws -> BatchAppendResult
 
   /// The next page of mutations strictly after `cursor`, ascending by
   /// ``SharedMutations/Mutation/sequence`` and bounded to at most
@@ -78,4 +111,9 @@ public enum MutationStoreError: Error, Sendable, Equatable {
   /// A stored payload could not be decoded back into a value — the row is
   /// corrupt or was written by an incompatible schema version.
   case corruptRow(String)
+
+  /// ``append(_:)`` refused the mutation per ``SharedMutations/MutationValidation``
+  /// (JB-260). ``appendBatch(_:)`` never throws this — it reports per-mutation
+  /// rejections in ``BatchAppendResult/rejected`` instead.
+  case rejected(MutationRejectionReason)
 }
