@@ -52,7 +52,13 @@ let package = Package(
         .product(name: "Parsing", package: "swift-parsing"),
         .product(name: "URLRouting", package: "swift-url-routing"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]), .target(name: "SharedUtilities"),
+      ]),
+    .target(
+      name: "SharedUtilities",
+      dependencies: [
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Tagged", package: "swift-tagged"),
+      ]),
 
     // MARK: Client
     .target(
