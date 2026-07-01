@@ -16,6 +16,19 @@ public actor InMemoryMutationStore: MutationStore {
   public init(startingSequence: Int = 1) { self.nextSequence = startingSequence }
 
   @discardableResult public func append(_ mutation: Mutation) async throws -> Mutation {
+    orderAndAppend(mutation)
+  }
+
+  @discardableResult public func appendBatch(_ mutations: [Mutation]) async throws -> [Mutation] {
+    // No `await` inside the loop, so the actor runs the whole batch without
+    // interleaving another task's append — the in-memory analogue of the
+    // server's single ordered transaction.
+    mutations.map(orderAndAppend)
+  }
+
+  /// Assign the next sequence and append, or return the already-ordered entry if
+  /// this id is already in the log (idempotency key is the mutation id).
+  private func orderAndAppend(_ mutation: Mutation) -> Mutation {
     if let existing = log.first(where: { $0.id == mutation.id }) { return existing }
     var ordered = mutation
     ordered.sequence = nextSequence

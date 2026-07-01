@@ -26,6 +26,22 @@ public protocol MutationStore: Sendable {
   /// ``SharedMutations/Mutation/id``.
   @discardableResult func append(_ mutation: Mutation) async throws -> Mutation
 
+  /// Append a whole push batch in **one ordered transaction** (PRD §8.10).
+  ///
+  /// Every mutation is assigned the next server
+  /// ``SharedMutations/Mutation/sequence`` in the order given and materialized —
+  /// all atomically, so the batch either lands as one contiguous, totally-ordered
+  /// block or not at all. Because sequences are assigned in array order and each
+  /// materialization write is applied in that same order, a straight per-field
+  /// overwrite realizes per-field last-writer-wins with the server sequence as the
+  /// tiebreak (see ``SharedMutations/WorldState``).
+  ///
+  /// Idempotent per ``SharedMutations/Mutation/id``: a mutation already in the log
+  /// (from an earlier push or earlier in this same batch) keeps its original
+  /// sequence and is not re-applied. Returns each input mutation stamped with its
+  /// server sequence, in the input order.
+  @discardableResult func appendBatch(_ mutations: [Mutation]) async throws -> [Mutation]
+
   /// The ordered mutations strictly after `cursor`, ascending by
   /// ``SharedMutations/Mutation/sequence``. Every returned mutation carries a
   /// non-nil sequence.

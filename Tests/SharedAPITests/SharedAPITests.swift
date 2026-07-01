@@ -95,7 +95,7 @@ import URLRouting
         RejectedMutation(id: ID<Mutation>(rawValue: Self.uuid(4)), reason: .tombstonedReference),
         RejectedMutation(
           id: ID<Mutation>(rawValue: Self.uuid(5)), reason: .other("clock skew too large")),
-      ])
+      ], cursor: PullCursor(lastSequence: 42))
 
     let data = try JSONEncoder.whatDo.encode(response)
     let decoded = try JSONDecoder.whatDo.decode(PushResponse.self, from: data)

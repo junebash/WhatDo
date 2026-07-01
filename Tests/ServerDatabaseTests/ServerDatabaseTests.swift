@@ -88,46 +88,108 @@ import Testing
     }
   }
 
-  // MARK: Postgres integration (opt-in)
+  @Test("appendBatch orders a whole batch and dedupes ids within it")
+  func appendBatchOrdersAndDedupes() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let action = Self.action(title: "one")
+      let create = Mutation.create(action, id: Self.mutationID(1))
+      let rename = Mutation.setActionFields(action.id, [.title("renamed")], id: Self.mutationID(2))
 
-  /// Runs the real Postgres path end-to-end. Gated behind `WHATDO_POSTGRES_TESTS`
-  /// so the default `swift test` needs no database. Bring one up with
-  /// `just db-up && just db-migrate`, then run:
-  ///
-  ///     WHATDO_POSTGRES_TESTS=1 swift test --filter postgresRoundTrip
-  @Test(
-    "Postgres: migrate, append, and read back a mutation",
-    .enabled(if: ProcessInfo.processInfo.environment["WHATDO_POSTGRES_TESTS"] == "1"))
-  func postgresRoundTrip() async throws {
-    let logger = Logger(label: "whatdo.tests.serverdatabase")
-    let configuration = try PostgresDatabase.configurationFromEnvironment()
+      // The same `create` id appears twice in the batch — the duplicate must not
+      // get its own sequence or re-apply.
+      let ordered = try await store.appendBatch([create, create, rename])
+      #expect(ordered.map(\.sequence) == [1, 1, 2])
 
-    try await withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Date(timeIntervalSince1970: 0))
-    } operation: {
-      try await PostgresDatabase.withClient(configuration: configuration, logger: logger) {
-        client in
-        try await MigrationRunner.migrate(client: client, logger: logger)
-        let store = PostgresMutationStore(client: client, logger: logger)
+      let log = try await store.mutations(since: .initial)
+      #expect(log.map(\.id) == [create.id, rename.id])
+      #expect(try await store.materializedAction(id: action.id)?.title == "renamed")
+    }
+  }
 
-        let action = Self.action(title: "round-trip \(UUID())", priority: .medium)
-        let created = try await store.append(.create(action))
-        #expect(created.sequence != nil)
+  // MARK: Convergence — concurrent / overlapping pushes (JB-258)
 
-        let tail = try await store.mutations(
-          since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
-        let readBack = try #require(tail.first { $0.id == created.id })
-        #expect(readBack.sequence == created.sequence)
-        #expect(readBack.entityID == action.id.rawValue)
+  /// Per-field LWW: two concurrent pushes that write *different* fields commute,
+  /// so both writes survive regardless of the order the server ordered them in.
+  @Test("concurrent writes to different fields both survive, order-independently")
+  func concurrentDisjointFieldsConverge() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let action = Self.action(title: "orig", priority: .none)
+      _ = try await store.append(.create(action, id: Self.mutationID(1)))
 
-        let materialized = try #require(try await store.materializedAction(id: action.id))
-        #expect(materialized.title == action.title)
-        #expect(materialized.priority == .medium)
+      // Built up-front (deterministic ids); only the appends race.
+      let renameBatch = [
+        Mutation.setActionFields(action.id, [.title("renamed")], id: Self.mutationID(2))
+      ]
+      let repriceBatch = [
+        Mutation.setActionFields(action.id, [.priority(.high)], id: Self.mutationID(3))
+      ]
 
-        _ = try await store.append(.deleteAction(action.id))
-        #expect(try await store.materializedAction(id: action.id) == nil)
+      await withThrowingTaskGroup(of: Void.self) { group in
+        group.addTask { _ = try await store.appendBatch(renameBatch) }
+        group.addTask { _ = try await store.appendBatch(repriceBatch) }
+        try? await group.waitForAll()
       }
+
+      let materialized = try #require(try await store.materializedAction(id: action.id))
+      #expect(materialized.title == "renamed")
+      #expect(materialized.priority == .high)
+
+      // Convergence invariant: the persisted projection equals the reference fold
+      // of the totally-ordered log, and the log has no duplicate entries.
+      let log = try await store.mutations(since: .initial)
+      #expect(log.count == 3)
+      #expect(try await store.materializedActions() == WorldState.materialize(log).liveActions)
+    }
+  }
+
+  /// Conflicting writes to the *same* field: many concurrent pushes race to set
+  /// the title. The server picks one total order; the highest-sequence writer
+  /// wins, and the materialized state matches replaying the log by sequence — the
+  /// same deterministic result every observer sees.
+  @Test("conflicting same-field writes converge to the highest-sequence writer")
+  func concurrentSameFieldConverges() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let action = Self.action(title: "orig")
+      _ = try await store.append(.create(action, id: Self.mutationID(1)))
+
+      let batches = (0..<8).map { i in
+        [
+          Mutation.setActionFields(
+            action.id, [.title("title-\(i)")], id: Self.mutationID(UInt8(10 + i)))
+        ]
+      }
+
+      await withThrowingTaskGroup(of: Void.self) { group in
+        for batch in batches { group.addTask { _ = try await store.appendBatch(batch) } }
+        try? await group.waitForAll()
+      }
+
+      let log = try await store.mutations(since: .initial)
+      // Idempotency / no torn sequences: create + 8 title writes, all distinct.
+      #expect(log.count == 9)
+      #expect(Set(log.map(\.id)).count == 9)
+      #expect(Set(log.compactMap(\.sequence)).count == 9)
+
+      // The winner is the title carried by the highest-sequence setFields.
+      let winner = try #require(
+        log.filter { if case .setFields = $0.operation { return true } else { return false } }.max {
+          ($0.sequence ?? 0) < ($1.sequence ?? 0)
+        })
+      guard case .setFields(let changes) = winner.operation,
+        case .title(let winningTitle) = changes[0]
+      else {
+        Issue.record("expected a title setFields winner")
+        return
+      }
+
+      let materialized = try #require(try await store.materializedAction(id: action.id))
+      #expect(materialized.title == winningTitle)
+      // And the persisted projection matches the reference fold — deterministic
+      // given the server's chosen order.
+      #expect(try await store.materializedActions() == WorldState.materialize(log).liveActions)
     }
   }
 
@@ -147,5 +209,117 @@ import Testing
 
   static func action(title: String, priority: Priority = .none) -> Action {
     Action(id: .generate(), title: title, priority: priority)
+  }
+
+  /// A stable, explicit mutation id so concurrent tests don't depend on the order
+  /// racing tasks mint ids in.
+  static func mutationID(_ n: UInt8) -> ID<Mutation> {
+    ID<Mutation>(rawValue: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, n)))
+  }
+}
+
+/// Opt-in tests that hit a real Postgres. Gated behind `WHATDO_POSTGRES_TESTS`
+/// so the default `swift test` needs no database. Bring one up with
+/// `just db-up && just db-migrate`, then run:
+///
+///     WHATDO_POSTGRES_TESTS=1 swift test --filter Postgres
+///
+/// `.serialized`: these share one database (and run their own `migrate`), so they
+/// must not run concurrently with each other — only the concurrency *inside* a
+/// test (racing `appendBatch` calls) is under test.
+@Suite(
+  "ServerDatabase Postgres (opt-in)", .serialized,
+  .enabled(if: ProcessInfo.processInfo.environment["WHATDO_POSTGRES_TESTS"] == "1"))
+struct ServerDatabasePostgresTests {
+  private static let logger = Logger(label: "whatdo.tests.serverdatabase")
+
+  @Test("Postgres: migrate, append, and read back a mutation") func roundTrip() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // Random action id so the test re-runs against a dirty DB (a fixed id
+        // would stay terminally tombstoned after the first run).
+        let action = Action(
+          id: ID<Action>(rawValue: UUID()), title: "round-trip \(UUID())", priority: .medium)
+        let created = try await store.append(.create(action, id: ID<Mutation>(rawValue: UUID())))
+        #expect(created.sequence != nil)
+
+        let tail = try await store.mutations(
+          since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        let readBack = try #require(tail.first { $0.id == created.id })
+        #expect(readBack.sequence == created.sequence)
+        #expect(readBack.entityID == action.id.rawValue)
+
+        let materialized = try #require(try await store.materializedAction(id: action.id))
+        #expect(materialized.title == action.title)
+        #expect(materialized.priority == .medium)
+
+        _ = try await store.append(.deleteAction(action.id, id: ID<Mutation>(rawValue: UUID())))
+        #expect(try await store.materializedAction(id: action.id) == nil)
+      }
+    }
+  }
+
+  /// The real-Postgres analogue of the in-memory convergence test: concurrent
+  /// `appendBatch` calls race through the connection pool. The transaction-level
+  /// advisory lock serializes their sequence assignment + materialization, so the
+  /// projection converges to the highest-sequence title writer — deterministic
+  /// given the server order. Uses fresh random ids so it re-runs against a dirty DB.
+  @Test("Postgres: concurrent appendBatch pushes converge to the log's total order")
+  func concurrentConvergence() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // Fresh random ids on every mutation so this test never collides with a
+        // prior run's log rows or a sibling test's ids.
+        let actionID = ID<Action>(rawValue: UUID())
+        let action = Action(id: actionID, title: "start", priority: .medium)
+        let createdSeq = try #require(
+          try await store.append(.create(action, id: ID<Mutation>(rawValue: UUID()))).sequence)
+
+        // Build the racing batches up-front; only the appends race.
+        let batches: [[Mutation]] = (0..<12).map { i in
+          [
+            Mutation.setActionFields(
+              actionID, [.title("t-\(i)")], id: ID<Mutation>(rawValue: UUID()),
+              timestamp: Date(timeIntervalSince1970: 1_700_000_000 + Double(i)))
+          ]
+        }
+
+        await withThrowingTaskGroup(of: Void.self) { group in
+          for batch in batches { group.addTask { _ = try await store.appendBatch(batch) } }
+          try? await group.waitForAll()
+        }
+
+        // The winner per the server's chosen total order: the highest-sequence
+        // title write against this action, read straight from the ordered log.
+        let tail = try await store.mutations(since: PullCursor(lastSequence: createdSeq - 1))
+        let winner = try #require(
+          tail.filter { $0.entityID == actionID.rawValue }.filter {
+            if case .setFields = $0.operation { return true } else { return false }
+          }.max { ($0.sequence ?? 0) < ($1.sequence ?? 0) })
+        guard case .setFields(let changes) = winner.operation,
+          case .title(let winningTitle) = changes[0]
+        else {
+          Issue.record("expected a title setFields winner")
+          return
+        }
+
+        let materialized = try #require(try await store.materializedAction(id: actionID))
+        #expect(materialized.title == winningTitle)
+
+        _ = try await store.append(.deleteAction(actionID, id: ID<Mutation>(rawValue: UUID())))
+      }
+    }
   }
 }

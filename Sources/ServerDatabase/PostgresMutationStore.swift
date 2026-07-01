@@ -27,32 +27,71 @@ public struct PostgresMutationStore: MutationStore {
   }
 
   @discardableResult public func append(_ mutation: Mutation) async throws -> Mutation {
-    let payload = try Self.encodePayload(mutation)
+    try await client.withTransaction(logger: logger) { connection in
+      try await Self.lockLog(on: connection, logger: logger)
+      return try await Self.appendOne(mutation, on: connection, logger: logger)
+    }
+  }
+
+  @discardableResult public func appendBatch(_ mutations: [Mutation]) async throws -> [Mutation] {
+    guard !mutations.isEmpty else { return [] }
     return try await client.withTransaction(logger: logger) { connection in
-      // Insert the log row, letting BIGSERIAL assign the total-order sequence.
-      // Re-appending the same mutation id is a no-op that still returns the
-      // sequence already assigned (idempotent push retries, PRD §8.10).
-      let rows = try await connection.query(
-        """
-        INSERT INTO mutation_log
-          (mutation_id, entity_id, entity_kind, author_id, client_timestamp, payload)
-        VALUES
-          (\(mutation.id.rawValue), \(mutation.entityID), \(mutation.entityKind.rawValue),
-           \(mutation.author.rawValue), \(mutation.timestamp), \(payload)::jsonb)
-        ON CONFLICT (mutation_id) DO UPDATE SET mutation_id = mutation_log.mutation_id
-        RETURNING sequence
-        """, logger: logger)
-
-      var sequence: Int64?
-      for try await row in rows { sequence = try row.decode(Int64.self) }
-      guard let sequence else { throw MutationStoreError.sequenceNotReturned }
-
-      try await Self.materialize(mutation, on: connection, logger: logger)
-
-      var ordered = mutation
-      ordered.sequence = Int(sequence)
+      // One ordered transaction for the whole push (PRD §8.10, JB-258): the
+      // advisory lock serializes concurrent appenders so BIGSERIAL sequence
+      // assignment and materialization stay in lock-step, and the batch's
+      // mutations get a contiguous, totally-ordered block of sequences.
+      try await Self.lockLog(on: connection, logger: logger)
+      var ordered: [Mutation] = []
+      ordered.reserveCapacity(mutations.count)
+      for mutation in mutations {
+        ordered.append(try await Self.appendOne(mutation, on: connection, logger: logger))
+      }
       return ordered
     }
+  }
+
+  /// Serialize the append path across connections for the duration of the
+  /// transaction. Materialization applies straight column writes assuming inputs
+  /// arrive in server-sequence order; holding this lock guarantees that two
+  /// concurrent pushes can't interleave their `INSERT … RETURNING sequence` and
+  /// their `UPDATE`s such that an older sequence overwrites a newer one.
+  private static func lockLog(on connection: PostgresConnection, logger: Logger) async throws {
+    // A fixed, arbitrary key namespacing the single append lock.
+    _ = try await connection.query("SELECT pg_advisory_xact_lock(0x7768_6174)", logger: logger)
+  }
+
+  /// Insert one log row (letting BIGSERIAL assign the total-order sequence) and
+  /// fold it into the materialized state. Re-appending the same mutation id is a
+  /// no-op that still returns the sequence already assigned (idempotent push
+  /// retries, PRD §8.10): the log's `mutation_id` is the idempotency key, so a
+  /// re-push never gets a second sequence. Re-folding is harmless because every
+  /// op carries an *absolute* value (set title to X, tombstone), so materializing
+  /// twice lands the same state — the definition of not double-applying here.
+  /// Must run inside ``lockLog(on:logger:)``.
+  private static func appendOne(
+    _ mutation: Mutation, on connection: PostgresConnection, logger: Logger
+  ) async throws -> Mutation {
+    let payload = try encodePayload(mutation)
+    let rows = try await connection.query(
+      """
+      INSERT INTO mutation_log
+        (mutation_id, entity_id, entity_kind, author_id, client_timestamp, payload)
+      VALUES
+        (\(mutation.id.rawValue), \(mutation.entityID), \(mutation.entityKind.rawValue),
+         \(mutation.author.rawValue), \(mutation.timestamp), \(payload)::jsonb)
+      ON CONFLICT (mutation_id) DO UPDATE SET mutation_id = mutation_log.mutation_id
+      RETURNING sequence
+      """, logger: logger)
+
+    var sequence: Int64?
+    for try await row in rows { sequence = try row.decode(Int64.self) }
+    guard let sequence else { throw MutationStoreError.sequenceNotReturned }
+
+    try await materialize(mutation, on: connection, logger: logger)
+
+    var ordered = mutation
+    ordered.sequence = Int(sequence)
+    return ordered
   }
 
   public func mutations(since cursor: PullCursor) async throws -> [Mutation] {

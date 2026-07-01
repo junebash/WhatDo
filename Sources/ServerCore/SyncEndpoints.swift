@@ -35,19 +35,22 @@ struct SyncEndpoints<Store: MutationStore>: Sendable {
         for: request, context: context, expecting: "push")
     else { throw HTTPError(.badRequest, message: "Expected a sync push request.") }
 
-    var accepted: [ID<Mutation>] = []
-    var rejected: [RejectedMutation] = []
-    for mutation in pushRequest.mutations {
-      do {
-        let ordered = try await mutationStore.append(mutation)
-        accepted.append(ordered.id)
-      } catch {
-        context.logger.error(
-          "Rejected mutation", metadata: ["mutation.id": "\(mutation.id)", "error": "\(error)"])
-        rejected.append(RejectedMutation(id: mutation.id, reason: .other("\(error)")))
+    // The whole batch lands in one ordered transaction (JB-258): either every
+    // mutation is totally-ordered and materialized, or none is. On failure we
+    // reject the batch explicitly — never silently (PRD §8.10).
+    do {
+      let ordered = try await mutationStore.appendBatch(pushRequest.mutations)
+      var cursor = PullCursor.initial
+      for mutation in ordered { cursor.advance(past: mutation) }
+      return try jsonResponse(
+        PushResponse(accepted: ordered.map(\.id), rejected: [], cursor: cursor))
+    } catch {
+      context.logger.error("Rejected push batch", metadata: ["error": "\(error)"])
+      let rejected = pushRequest.mutations.map {
+        RejectedMutation(id: $0.id, reason: .other("\(error)"))
       }
+      return try jsonResponse(PushResponse(accepted: [], rejected: rejected, cursor: .initial))
     }
-    return try jsonResponse(PushResponse(accepted: accepted, rejected: rejected))
   }
 
   func handlePull(_ request: Request, _ context: some RequestContext) async throws -> Response {

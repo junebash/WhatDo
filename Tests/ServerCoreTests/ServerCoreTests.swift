@@ -69,11 +69,40 @@ import Testing
           PushResponse.self, from: Data(buffer: response.body))
         #expect(decoded.accepted == [mutation.id])
         #expect(decoded.rejected.isEmpty)
+        #expect(decoded.cursor.lastSequence == 1)
       }
     }
 
     let materialized = try await store.materializedAction(id: action.id)
     #expect(materialized?.title == "Buy milk")
+  }
+
+  @Test("POST /sync/push orders a whole batch and returns the batch's top cursor")
+  func pushOrdersBatchAndReturnsCursor() async throws {
+    let store = InMemoryMutationStore()
+    let app = buildApplication(mutationStore: store)
+
+    let first = Self.sampleAction(3, title: "First")
+    let second = Self.sampleAction(4, title: "Second")
+    let mutations = [
+      Mutation.create(first, id: ID<Mutation>(rawValue: Self.uuid(13)), timestamp: Self.fixedDate),
+      Mutation.create(second, id: ID<Mutation>(rawValue: Self.uuid(14)), timestamp: Self.fixedDate),
+    ]
+    let request = try Self.httpRequest(for: .push(PushRequest(mutations: mutations)))
+
+    try await app.test(.router) { client in
+      try await client.execute(uri: request.uri, method: request.method, body: request.body) {
+        response in
+        #expect(response.status == .ok)
+        let decoded = try JSONDecoder.whatDo.decode(
+          PushResponse.self, from: Data(buffer: response.body))
+        #expect(decoded.accepted == mutations.map(\.id))
+        #expect(decoded.rejected.isEmpty)
+        // Two mutations ordered into an empty log get sequences 1 and 2; the
+        // returned cursor is the batch's top so the client can advance past both.
+        #expect(decoded.cursor.lastSequence == 2)
+      }
+    }
   }
 
   // MARK: /sync/pull

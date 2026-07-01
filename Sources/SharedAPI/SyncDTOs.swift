@@ -16,8 +16,8 @@ public struct PushRequest: Codable, Sendable, Equatable {
   public init(mutations: [Mutation]) { self.mutations = mutations }
 }
 
-/// The result of a **push**: which mutations the server ordered and which it
-/// refused.
+/// The result of a **push**: which mutations the server ordered, which it
+/// refused, and the new cursor.
 ///
 /// Every id in the request appears in exactly one of ``accepted`` or
 /// ``rejected``. The client advances its optimistic state for the accepted ones
@@ -30,9 +30,18 @@ public struct PushResponse: Codable, Sendable, Equatable {
   /// Mutations the server refused, each with its reason.
   public var rejected: [RejectedMutation]
 
-  public init(accepted: [ID<Mutation>], rejected: [RejectedMutation]) {
+  /// The cursor reflecting the highest server ``SharedMutations/Mutation/sequence``
+  /// assigned to this batch, so the client can advance past its own just-ordered
+  /// writes without re-pulling them. It only ever moves the client's cursor
+  /// *forward* (merge by taking the max); a push that accepted nothing carries
+  /// ``SharedMutations/PullCursor/initial`` and must not regress a client's
+  /// existing cursor.
+  public var cursor: PullCursor
+
+  public init(accepted: [ID<Mutation>], rejected: [RejectedMutation], cursor: PullCursor) {
     self.accepted = accepted
     self.rejected = rejected
+    self.cursor = cursor
   }
 }
 
