@@ -33,6 +33,7 @@ let project = Project(
         "LSMinimumSystemVersion": "26.0"
       ]),
       sources: ["App/Sources/**"],
+      entitlements: .file(path: "App/Resources/WhatDo.entitlements"),
       dependencies: [
         .package(product: "AppFeature")
       ]
