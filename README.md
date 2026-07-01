@@ -42,9 +42,17 @@ just run-app
 Start the local Postgres + Hummingbird server:
 
 ```bash
-docker compose up -d
+just db-up
 just run-server
 ```
+
+`just db-up` brings up Postgres via Docker Compose (pinned `postgres:16.4` image, named
+volume, healthcheck) and waits until it reports healthy. Connection info is read from
+`DATABASE_URL`, which defaults to `postgres://whatdo:whatdo@localhost:5432/whatdo` — override
+it in your shell to point at a different instance. Since `psql` isn't installed locally,
+inspect the database via `docker compose exec postgres psql -U whatdo -d whatdo`.
+
+Other db recipes: `just db-down` (stop, keep data), `just db-reset` (wipe volume, re-migrate).
 
 ## Project Structure
 

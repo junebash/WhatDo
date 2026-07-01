@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: postgres:16.4
+    container_name: whatdo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: whatdo
+      POSTGRES_PASSWORD: whatdo
+      POSTGRES_DB: whatdo
+    ports:
+      - "5432:5432"
+    volumes:
+      - whatdo-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U whatdo -d whatdo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  whatdo-postgres-data:

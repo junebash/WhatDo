@@ -1,5 +1,8 @@
 # WhatDo command shorthands.
 
+# Connection string for the local Postgres instance (matches docker-compose.yml).
+export DATABASE_URL := env_var_or_default("DATABASE_URL", "postgres://whatdo:whatdo@localhost:5432/whatdo")
+
 # Show available recipes.
 default:
     @just --list
@@ -25,9 +28,10 @@ run-server:
 run-app:
     tuist run WhatDo
 
-# Start local Postgres via Docker Compose.
+# Start local Postgres via Docker Compose and wait until it's reachable.
 db-up:
-    docker compose up -d
+    docker compose up -d --wait
+    @echo "Postgres is up. DATABASE_URL={{DATABASE_URL}}"
 
 # Stop local Postgres (containers removed, volume kept).
 db-down:
@@ -37,8 +41,8 @@ db-down:
 db-migrate:
     swift run server migrate
 
-# Drop and recreate the local Postgres database, then re-apply migrations.
-db-reset: db-down
+# Drop and recreate the local Postgres database (volume included), then re-apply migrations.
+db-reset:
     docker compose down --volumes
     just db-up
     just db-migrate
