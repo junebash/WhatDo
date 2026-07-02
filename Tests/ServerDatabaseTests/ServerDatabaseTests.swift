@@ -211,6 +211,42 @@ import Testing
     }
   }
 
+  /// JB-276: the containment invariant fires at server reconcile too. The store
+  /// must evaluate a `setFields` batch against the *materialized* state of its
+  /// target — moving a parentless Triage action to To Do without a parent is
+  /// refused, while the same move carrying a parent is accepted.
+  @Test("appendBatch enforces the §8.4 parent-required-unless-Triage invariant")
+  func appendBatchEnforcesContainment() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      // A parentless capture (Triage) is accepted.
+      let action = Action(id: .generate(), title: "captured")
+      _ = try await store.append(.create(action, id: Self.mutationID(1)))
+
+      // Promoting it to To Do without a parent is rejected against the
+      // materialized Triage/parentless state.
+      let orphanPromote = Mutation.setActionFields(
+        action.id, [.status(.toDo)], id: Self.mutationID(2))
+      let rejected = try await store.appendBatch([orphanPromote])
+      #expect(rejected.rejected == [RejectedAppend(id: orphanPromote.id, reason: .missingParent)])
+
+      // The same promotion carrying a parent in one batch is accepted.
+      let filedPromote = Mutation.setActionFields(
+        action.id, [.status(.toDo), .parent(.area(ID<Area>(rawValue: UUID())))],
+        id: Self.mutationID(3))
+      let accepted = try await store.appendBatch([filedPromote])
+      #expect(accepted.rejected.isEmpty)
+      #expect(try await store.materializedAction(id: action.id)?.status == .toDo)
+
+      // A parentless non-Triage create is refused up front.
+      let orphanCreate = Mutation.create(
+        Action(id: .generate(), title: "floating", status: .toDo), id: Self.mutationID(4))
+      let createResult = try await store.appendBatch([orphanCreate])
+      #expect(
+        createResult.rejected == [RejectedAppend(id: orphanCreate.id, reason: .missingParent)])
+    }
+  }
+
   @Test("appendBatch orders a whole batch and dedupes ids within it")
   func appendBatchOrdersAndDedupes() async throws {
     try await Self.withFrozenClock {

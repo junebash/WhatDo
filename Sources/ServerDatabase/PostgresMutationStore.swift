@@ -114,6 +114,28 @@ public struct PostgresMutationStore: MutationStore {
     return .unknown
   }
 
+  /// The containment-relevant snapshot of the live action `mutation` targets, so
+  /// ``SharedMutations/MutationValidation`` can evaluate a `setFields` batch
+  /// against the resulting state (JB-276). `nil` for a non-action target or an
+  /// action not currently live — a `createAction` carries its own snapshot, and
+  /// an unknown/tombstoned target is caught by the existence pass first.
+  private static func currentActionContainment(
+    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+  ) async throws -> ActionContainment? {
+    guard mutation.entityKind == .action else { return nil }
+    let rows = try await connection.query(
+      "SELECT status, parent::text FROM actions WHERE id = \(mutation.entityID) AND tombstoned = false",
+      logger: logger)
+    for try await row in rows {
+      let (status, parent) = try row.decode((String, String?).self)
+      guard let statusCategory = ActionStatusCategory(rawValue: status) else {
+        throw MutationStoreError.corruptRow("unknown action status '\(status)'")
+      }
+      return ActionContainment(status: statusCategory, parent: try decodeParent(parent))
+    }
+    return nil
+  }
+
   /// Insert one log row (letting BIGSERIAL assign the total-order sequence) and
   /// fold it into the materialized state — or reject it (JB-260) without
   /// touching either.
@@ -137,7 +159,11 @@ public struct PostgresMutationStore: MutationStore {
     }
 
     let status = try await targetStatus(for: mutation, on: connection, logger: logger)
-    if let reason = MutationValidation.reject(mutation, targetStatus: status) {
+    let containment = try await currentActionContainment(
+      for: mutation, on: connection, logger: logger)
+    if let reason = MutationValidation.reject(
+      mutation, targetStatus: status, currentAction: containment)
+    {
       return .rejected(RejectedAppend(id: mutation.id, reason: reason))
     }
 

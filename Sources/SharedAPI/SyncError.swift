@@ -32,6 +32,11 @@ public enum SyncRejectionReason: Codable, Sendable, Equatable, Hashable {
   /// (e.g. a `createAction` op against the coefficient config).
   case malformedOperation
 
+  /// The mutation would leave an action with no parent while its resulting
+  /// status is non-Triage (PRD §8.1/§8.4). There are no floating actions:
+  /// Triage is the only category in which an action may be parentless.
+  case missingParent
+
   /// A rejection reason not covered by the cases above. Carries a
   /// human-readable detail and lets an older client decode a newer server's
   /// reason without failing.
@@ -47,6 +52,7 @@ extension SyncRejectionReason {
     case .tombstonedReference: self = .tombstonedReference
     case .unknownEntity: self = .unknownEntity
     case .malformedOperation: self = .malformedOperation
+    case .missingParent: self = .missingParent
     }
   }
 }

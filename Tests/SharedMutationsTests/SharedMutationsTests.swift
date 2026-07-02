@@ -582,4 +582,117 @@ import Testing
       MutationValidation.reject(.deleteArea(Self.areaID(1)), targetStatus: .tombstoned)
         == .tombstonedReference)
   }
+
+  // MARK: Single-parent containment (§8.1/§8.4, JB-276)
+
+  private static func action(_ n: Int, status: ActionStatusCategory, parent: ActionParent?)
+    -> Action
+  { Action(id: actionID(n), title: "a\(n)", status: status, parent: parent, createdAt: t0) }
+
+  @Test("A Triage action may be parentless; any other category requires a parent on create")
+  func containmentOnCreate() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      containmentOnCreateBody()
+    }
+  }
+
+  private func containmentOnCreateBody() {
+    // Triage is the only legal parentless state — capture's default.
+    #expect(
+      MutationValidation.reject(
+        .create(Self.action(1, status: .triage, parent: nil)), targetStatus: .unknown) == nil)
+    // A Triage action may still carry a parent (file-into-an-area-now).
+    #expect(
+      MutationValidation.reject(
+        .create(Self.action(1, status: .triage, parent: .area(Self.areaID(1)))),
+        targetStatus: .unknown) == nil)
+    // A parented non-Triage action is well-formed.
+    #expect(
+      MutationValidation.reject(
+        .create(Self.action(2, status: .toDo, parent: .project(Self.projectID(1)))),
+        targetStatus: .unknown) == nil)
+    // A parentless non-Triage action is rejected — including the terminal
+    // categories, which are still "non-Triage" and so still require a parent.
+    #expect(
+      MutationValidation.reject(
+        .create(Self.action(3, status: .toDo, parent: nil)), targetStatus: .unknown)
+        == .missingParent)
+    #expect(
+      MutationValidation.reject(
+        .create(Self.action(4, status: .done, parent: nil)), targetStatus: .unknown)
+        == .missingParent)
+  }
+
+  @Test("A set-fields batch is judged on its resulting status/parent, not field-by-field")
+  func containmentOnSetFields() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      containmentOnSetFieldsBody()
+    }
+  }
+
+  private func containmentOnSetFieldsBody() {
+    let triageOrphan = ActionContainment(status: .triage, parent: nil)
+    let parentedToDo = ActionContainment(status: .toDo, parent: .area(Self.areaID(1)))
+
+    // (b) Moving a parentless Triage action to To Do without a parent is refused.
+    #expect(
+      MutationValidation.reject(
+        .setActionFields(Self.actionID(1), [.status(.toDo)]), targetStatus: .live,
+        currentAction: triageOrphan) == .missingParent)
+
+    // The same move carrying a parent in the *same batch* is accepted — the rule
+    // evaluates the post-application state, not each field alone.
+    #expect(
+      MutationValidation.reject(
+        .setActionFields(Self.actionID(1), [.status(.toDo), .parent(.project(Self.projectID(1)))]),
+        targetStatus: .live, currentAction: triageOrphan) == nil)
+
+    // (a) Clearing the parent of a live non-Triage action is refused.
+    #expect(
+      MutationValidation.reject(
+        .setActionFields(Self.actionID(1), [.parent(nil)]), targetStatus: .live,
+        currentAction: parentedToDo) == .missingParent)
+
+    // Clearing the parent while *also* returning to Triage in the same batch is
+    // fine — Triage may be parentless.
+    #expect(
+      MutationValidation.reject(
+        .setActionFields(Self.actionID(1), [.status(.triage), .parent(nil)]), targetStatus: .live,
+        currentAction: parentedToDo) == nil)
+
+    // A write that touches neither status nor parent leaves the invariant intact.
+    #expect(
+      MutationValidation.reject(
+        .setActionFields(Self.actionID(1), [.title("renamed")]), targetStatus: .live,
+        currentAction: parentedToDo) == nil)
+  }
+
+  @Test("Containment does not constrain projects, areas, or deletes")
+  func containmentIgnoresNonActions() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      containmentIgnoresNonActionsBody()
+    }
+  }
+
+  private func containmentIgnoresNonActionsBody() {
+    // Projects and areas may sit at the top level (nil parent is legal).
+    #expect(
+      MutationValidation.reject(
+        .create(Self.project(1, title: "P", createdAt: Self.t0)), targetStatus: .unknown) == nil)
+    #expect(
+      MutationValidation.reject(
+        .create(Self.area(1, title: "A", createdAt: Self.t0)), targetStatus: .unknown) == nil)
+    // Deleting a parentless non-Triage action is a tombstone, not a containment
+    // change — it is accepted.
+    #expect(MutationValidation.reject(.deleteAction(Self.actionID(1)), targetStatus: .live) == nil)
+  }
 }

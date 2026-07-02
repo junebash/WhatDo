@@ -94,6 +94,44 @@ import Testing
       ])
   }
 
+  // MARK: Containment (§8.1/§8.4, JB-276)
+
+  @Test("enqueue refuses a parentless non-Triage create and applies nothing")
+  func enqueueRejectsOrphanCreate() async throws {
+    let orphan = Action(title: "Floating", status: .toDo)
+    #expect(throws: DatabaseClientError.rejected(.missingParent)) {
+      try databaseClient.enqueue(.create(orphan))
+    }
+
+    // Neither the materialized table nor the outbox was touched.
+    let materialized = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(materialized.isEmpty)
+    #expect(try databaseClient.pendingMutations().isEmpty)
+  }
+
+  @Test("enqueue refuses promoting a parentless Triage action out of Triage")
+  func enqueueRejectsOrphanPromotion() async throws {
+    // A bare capture (Triage, parentless) is accepted.
+    let action = Action(title: "Captured")
+    try databaseClient.enqueue(.create(action))
+
+    // Moving it to To Do without also giving it a parent breaks containment.
+    #expect(throws: DatabaseClientError.rejected(.missingParent)) {
+      try databaseClient.enqueue(.setActionFields(action.id, [.status(.toDo)]))
+    }
+    // The optimistic To Do write was refused; the action stays as captured.
+    let materialized = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(materialized.map(\.action) == [action])
+    #expect(try databaseClient.pendingMutations().count == 1)
+
+    // The same promotion carrying a parent is accepted.
+    try databaseClient.enqueue(
+      .setActionFields(action.id, [.status(.toDo), .parent(.area(ID<Area>(rawValue: UUID())))]))
+    let promoted = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(promoted.first?.status == .toDo)
+    #expect(try databaseClient.pendingMutations().count == 2)
+  }
+
   // MARK: Project materialization
 
   @Test("The UI can observe projects reactively") func observesProjectsReactively() async throws {

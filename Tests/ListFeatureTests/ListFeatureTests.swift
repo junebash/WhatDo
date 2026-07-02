@@ -131,14 +131,21 @@ struct ListFeatureTests {
   @Test("completing an action drops it out of the engage list") func completeRemovesFromList()
     async throws
   {
+    @Dependency(\.databaseClient) var databaseClient
+
+    // Completing moves the action to Done, a non-Triage category that §8.4
+    // requires to have a parent; a bare capture lands in Triage (parentless), so
+    // seed a parented, actionable action to legally exercise completion.
+    let action = Action(
+      title: "Ephemeral", status: .toDo, parent: .area(ID<Area>(rawValue: UUID())))
+    try databaseClient.enqueue(.create(action))
+
     let model = ListModel()
-    model.newActionTitle = "Ephemeral"
-    model.addAction()
     try await model.load()
     #expect(model.engageActions.count == 1)
 
-    let action = try #require(model.engageActions.first)
-    model.complete(action)
+    let listed = try #require(model.engageActions.first)
+    model.complete(listed)
     try await model.load()
 
     #expect(model.engageActions.isEmpty)

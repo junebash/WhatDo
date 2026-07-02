@@ -118,12 +118,21 @@ import URLRouting
 
   @Test("every SyncRejectionReason case round-trips") func rejectionReasonRoundTrip() throws {
     let reasons: [SyncRejectionReason] = [
-      .cycle, .tombstonedReference, .unknownEntity, .malformedOperation, .other("boom"),
+      .cycle, .tombstonedReference, .unknownEntity, .malformedOperation, .missingParent,
+      .other("boom"),
     ]
     for reason in reasons {
       let data = try JSONEncoder.whatDo.encode(reason)
       let decoded = try JSONDecoder.whatDo.decode(SyncRejectionReason.self, from: data)
       #expect(decoded == reason)
     }
+  }
+
+  @Test("MutationRejectionReason lifts onto the wire reason it maps to")
+  func rejectionReasonBridge() {
+    #expect(SyncRejectionReason(.tombstonedReference) == .tombstonedReference)
+    #expect(SyncRejectionReason(.unknownEntity) == .unknownEntity)
+    #expect(SyncRejectionReason(.malformedOperation) == .malformedOperation)
+    #expect(SyncRejectionReason(.missingParent) == .missingParent)
   }
 }

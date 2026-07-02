@@ -83,6 +83,17 @@ extension DatabaseClient {
     enqueue: { mutation in
       @Dependency(\.defaultDatabase) var database
       try database.write { db in
+        // Enforce the §8.1/§8.4 containment invariant at the optimistic write,
+        // the identical rule the server applies at reconcile (JB-276), so an
+        // illegal parentless non-Triage action is refused up front rather than
+        // applied locally only to be rolled back after a server reject.
+        // Existence/tombstone checks stay the server's authoritative call — the
+        // client tolerates writes to not-yet-synced entities.
+        if let reason = MutationValidation.containmentReason(
+          mutation, currentAction: try currentActionContainment(mutation, in: db))
+        {
+          throw DatabaseClientError.rejected(reason)
+        }
         try materialize(mutation, into: db)
         try OutboxRecord.upsert { OutboxRecord(mutation) }.execute(db)
       }
@@ -134,6 +145,48 @@ extension DatabaseClient {
       @Dependency(\.defaultDatabase) var database
       try database.write { db in try writeCursor(cursor, into: db) }
     })
+}
+
+// MARK: - Validation
+
+extension DatabaseClient {
+  /// The containment-relevant snapshot of the live action `mutation` targets, so
+  /// the optimistic-write path can run ``SharedMutations/MutationValidation``'s
+  /// containment rule against the resulting state (JB-276). `nil` for a
+  /// non-action target or an action not currently live in the local projection.
+  static func currentActionContainment(_ mutation: Mutation, in db: Database) throws
+    -> ActionContainment?
+  {
+    guard mutation.entityKind == .action,
+      let record = try ActionRecord.where({ $0.id.eq(mutation.entityID) }).where({ !$0.tombstoned })
+        .fetchOne(db)
+    else { return nil }
+    return ActionContainment(status: record.status, parent: record.parent)
+  }
+}
+
+/// A local write the client refused before it touched the materialized tables or
+/// the outbox.
+///
+/// Today this is only the §8.1/§8.4 containment invariant (JB-276): the client
+/// applies the identical containment rule the server does, so an illegal write
+/// fails fast at the optimistic write instead of being applied and then rolled
+/// back after a server reject. It is a `LocalizedError` so the list UI can show
+/// the reason directly.
+public enum DatabaseClientError: Error, Equatable, Sendable {
+  /// The mutation failed ``SharedMutations/MutationValidation`` locally.
+  case rejected(MutationRejectionReason)
+}
+
+extension DatabaseClientError: LocalizedError {
+  public var errorDescription: String? {
+    switch self {
+    case .rejected(.missingParent): return "A non-Triage action must have a parent."
+    case .rejected(.tombstonedReference): return "That item was deleted."
+    case .rejected(.unknownEntity): return "That item does not exist."
+    case .rejected(.malformedOperation): return "That change is not valid for this item."
+    }
+  }
 }
 
 // MARK: - Materialization

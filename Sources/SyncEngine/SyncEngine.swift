@@ -240,6 +240,7 @@ extension SyncRejectionReason {
     case .tombstonedReference: return "references a deleted item"
     case .unknownEntity: return "targets an unknown item"
     case .malformedOperation: return "was not a valid change"
+    case .missingParent: return "needs a parent unless it is in Triage"
     case .other(let detail): return detail
     }
   }

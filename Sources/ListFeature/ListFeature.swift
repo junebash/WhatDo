@@ -110,12 +110,18 @@ import UrgencyEngine
 
   // MARK: Intents
 
-  /// Add the drafted title as a new, actionable action and clear the field.
-  /// Blank / whitespace-only titles are ignored.
+  /// Capture the drafted title as a new action and clear the field. Blank /
+  /// whitespace-only titles are ignored.
+  ///
+  /// Capture lands the action in Triage (PRD §8.4: `Triage` via capture), the
+  /// only category in which an action may be parentless — the MVP capture field
+  /// has no parent picker yet, and the §8.1 containment invariant forbids a
+  /// parentless non-Triage action. Triage items still appear in the engage list
+  /// (only Done/Cancelled drop out), so capture stays immediately visible.
   public func addAction() {
     let title = newActionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !title.isEmpty else { return }
-    write(.create(Action(title: title, status: .toDo)))
+    write(.create(Action(title: title)))
     newActionTitle = ""
   }
 

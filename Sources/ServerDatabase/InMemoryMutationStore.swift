@@ -58,7 +58,10 @@ public actor InMemoryMutationStore: MutationStore {
   /// unknown entity is rejected and never touches `log` or `state`.
   private func orderAndAppend(_ mutation: Mutation) -> AppendOutcome {
     if let existing = log.first(where: { $0.id == mutation.id }) { return .accepted(existing) }
-    if let reason = MutationValidation.reject(mutation, targetStatus: targetStatus(of: mutation)) {
+    if let reason = MutationValidation.reject(
+      mutation, targetStatus: targetStatus(of: mutation),
+      currentAction: currentActionContainment(of: mutation))
+    {
       return .rejected(reason)
     }
     var ordered = mutation
@@ -91,6 +94,18 @@ public actor InMemoryMutationStore: MutationStore {
       if state.tombstonedAreas.contains(id) { return .tombstoned }
       return state.areas[id] != nil ? .live : .unknown
     }
+  }
+
+  /// The containment-relevant snapshot of the live action `mutation` targets, so
+  /// ``SharedMutations/MutationValidation`` can evaluate a `setFields` batch
+  /// against the resulting state (JB-276). `nil` for a non-action target or an
+  /// action not currently live — a `createAction` carries its own snapshot, and
+  /// an unknown/tombstoned target is caught by the existence pass first.
+  private func currentActionContainment(of mutation: Mutation) -> ActionContainment? {
+    guard mutation.entityKind == .action,
+      let action = state.actions[ID<Action>(rawValue: mutation.entityID)]
+    else { return nil }
+    return ActionContainment(status: action.status, parent: action.parent)
   }
 
   public func mutations(since cursor: PullCursor) async throws -> [Mutation] {
