@@ -54,6 +54,17 @@ import UrgencyEngine
 
   @ObservationIgnored @Dependency(\.syncEngine) private var syncEngine
   @ObservationIgnored @Dependency(\.date) private var date
+  @ObservationIgnored @Dependency(\.continuousClock) private var clock
+
+  /// The in-flight debounced auto-sync, if any. Each local write cancels and
+  /// reschedules it, so a burst of rapid edits coalesces into a single sync
+  /// pass rather than one round-trip per keystroke. `internal` (not `private`)
+  /// only so tests can await the scheduled pass deterministically.
+  @ObservationIgnored var pendingAutoSync: Task<Void, Never>?
+
+  /// How long to wait after the last local write before auto-syncing. Long
+  /// enough that rapid edits coalesce, short enough to feel automatic.
+  private static let autoSyncDebounce: Duration = .seconds(2)
 
   public init() {}
 
@@ -114,8 +125,10 @@ import UrgencyEngine
   }
 
   /// Manually drive one ``SyncEngine`` round-trip (push, pull, roll back any
-  /// rejects) and record a short summary. Never throws to the caller.
+  /// rejects) and record a short summary. Never throws to the caller. Also
+  /// cancels any pending debounced auto-sync, since this pass subsumes it.
   public func syncNow() async {
+    pendingAutoSync?.cancel()
     do {
       let outcome = try await syncEngine.sync()
       syncSummary =
@@ -132,9 +145,27 @@ import UrgencyEngine
   }
 
   /// Apply a locally-minted mutation optimistically through the sync engine,
-  /// surfacing (rather than throwing) any failure.
+  /// surfacing (rather than throwing) any failure. On success, (re)arm the
+  /// debounced auto-sync so the change reaches the server without the user
+  /// having to reach for "Sync now".
   private func write(_ mutation: Mutation) {
-    do { try syncEngine.write(mutation) } catch { lastErrorMessage = error.localizedDescription }
+    do {
+      try syncEngine.write(mutation)
+      scheduleAutoSync()
+    } catch { lastErrorMessage = error.localizedDescription }
+  }
+
+  /// Cancel any pending auto-sync and schedule a fresh one one debounce interval
+  /// out. Rapid successive writes each cancel the prior task, so only the last
+  /// one survives to fire — coalescing a burst into a single sync pass.
+  private func scheduleAutoSync() {
+    pendingAutoSync?.cancel()
+    pendingAutoSync = Task { [weak self, clock] in
+      // A newer write cancels this sleep before the interval elapses; a
+      // cancelled sleep throws, so we simply bail without syncing.
+      guard (try? await clock.sleep(for: Self.autoSyncDebounce)) != nil else { return }
+      await self?.syncNow()
+    }
   }
 }
 

@@ -1,9 +1,11 @@
+import Clocks
 import Dependencies
 import DependenciesTestSupport
 import Foundation
 import SharedModels
 import SharedMutations
 import SharedUtilities
+import SyncEngine
 import Testing
 
 @testable import DatabaseClient
@@ -13,8 +15,10 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct ListFeatureTests
-{
+  // A never-advanced clock parks the debounced auto-sync so tests that don't
+  // exercise it aren't disturbed by it (the tests that do install their own).
+  .dependency(\.continuousClock, TestClock()), .dependencies { try $0.bootstrapDatabase() })
+struct ListFeatureTests {
   // MARK: Done-when acceptance
 
   @Test("adding tasks then tuning a coefficient reorders the engage list by urgency")
@@ -48,6 +52,69 @@ import Testing
 
     #expect(model.engageActions.map(\.title) == ["Low priority", "High priority"])
     #expect(model.coefficient(for: .low) == 10)
+  }
+
+  // MARK: Debounced auto-sync
+
+  @Test("a local write eventually triggers an auto-sync once the debounce elapses")
+  func writeTriggersAutoSync() async throws {
+    let clock = TestClock()
+    let syncs = LockIsolated(0)
+    try await withDependencies {
+      $0.continuousClock = clock
+      // Count sync passes without needing a real transport; writes still enqueue.
+      $0.syncEngine.sync = {
+        syncs.withValue { $0 += 1 }
+        return SyncOutcome()
+      }
+    } operation: {
+      let model = ListModel()
+      model.newActionTitle = "Task"
+      model.addAction()
+
+      // The write does not sync immediately — it waits out the debounce.
+      await Task.yield()
+      #expect(syncs.value == 0)
+
+      await clock.advance(by: .seconds(2))
+      await model.pendingAutoSync?.value
+      #expect(syncs.value == 1)
+    }
+  }
+
+  @Test("rapid successive writes coalesce into a single auto-sync") func rapidWritesCoalesce()
+    async throws
+  {
+    let clock = TestClock()
+    let syncs = LockIsolated(0)
+    try await withDependencies {
+      $0.continuousClock = clock
+      $0.syncEngine.sync = {
+        syncs.withValue { $0 += 1 }
+        return SyncOutcome()
+      }
+    } operation: {
+      let model = ListModel()
+
+      model.newActionTitle = "First"
+      model.addAction()
+      await Task.yield()
+      // Partway through the first debounce, a second write reschedules it.
+      await clock.advance(by: .seconds(1))
+      model.newActionTitle = "Second"
+      model.addAction()
+      await Task.yield()
+
+      // One more second: the first write's original deadline passes, but it was
+      // cancelled, so nothing has synced yet.
+      await clock.advance(by: .seconds(1))
+      #expect(syncs.value == 0)
+
+      // A full debounce after the last write, exactly one sync fires.
+      await clock.advance(by: .seconds(1))
+      await model.pendingAutoSync?.value
+      #expect(syncs.value == 1)
+    }
   }
 
   @Test("completing an action drops it out of the engage list") func completeRemovesFromList()

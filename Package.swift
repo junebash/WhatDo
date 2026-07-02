@@ -39,6 +39,7 @@ let package = Package(
     .package(url: "https://github.com/pointfreeco/swift-case-paths", from: "1.1.0"),
     .package(url: "https://github.com/pointfreeco/swift-tagged", from: "0.10.0"),
     .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.14.1"),
+    .package(url: "https://github.com/pointfreeco/swift-clocks", from: "1.0.4"),
     .package(url: "https://github.com/pointfreeco/sqlite-data", from: "1.6.6"),
     .package(url: "https://github.com/hummingbird-project/hummingbird", from: "2.25.0"),
     .package(url: "https://github.com/vapor/postgres-nio", from: "1.33.0"),
@@ -187,9 +188,10 @@ let package = Package(
       name: "ListFeatureTests",
       dependencies: [
         "ListFeature", "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
-        .product(name: "SQLiteData", package: "sqlite-data"),
+        "SyncEngine", .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "Clocks", package: "swift-clocks"),
       ]),
     .testTarget(
       name: "AppFeatureTests",
@@ -197,6 +199,7 @@ let package = Package(
         "AppFeature", "ApiClient", "DatabaseClient", "SharedAPI", "SharedMutations",
         "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "Clocks", package: "swift-clocks"),
       ]),
     .testTarget(
       name: "ServerDatabaseTests",

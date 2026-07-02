@@ -1,4 +1,5 @@
 import ApiClient
+import Clocks
 import DatabaseClient
 import Dependencies
 import DependenciesTestSupport
@@ -17,8 +18,10 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct AppFeatureTests
-{
+  // A never-advanced clock parks the ListModel's debounced auto-sync; these
+  // smoke tests drive sync explicitly via syncOnActivate() instead.
+  .dependency(\.continuousClock, TestClock()), .dependencies { try $0.bootstrapDatabase() })
+struct AppFeatureTests {
   @Test("constructing AppModel composes a working ListModel against the test stack")
   func constructsGraph() async throws {
     try await withDependencies {
