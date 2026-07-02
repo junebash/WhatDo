@@ -228,17 +228,14 @@ private struct ActionRow: View {
   let onSetPriority: (Priority) -> Void
   let onComplete: () -> Void
 
-  @State private var priority: Priority
-
-  init(
-    action: Action, urgency: Double, onSetPriority: @escaping (Priority) -> Void,
-    onComplete: @escaping () -> Void
-  ) {
-    self.action = action
-    self.urgency = urgency
-    self.onSetPriority = onSetPriority
-    self.onComplete = onComplete
-    _priority = State(initialValue: action.priority)
+  // The picker reads straight from `action.priority` and writes through
+  // `onSetPriority` — no local @State mirror. A cached copy would go stale when
+  // the priority changes externally (sync pull, optimistic-write rollback),
+  // leaving the picker showing a value the model no longer holds. Because the
+  // getter tracks the model directly, SwiftUI only writes the binding on an
+  // actual user selection, so `onSetPriority` fires exactly once per pick.
+  private var priority: Binding<Priority> {
+    Binding(get: { action.priority }, set: { onSetPriority($0) })
   }
 
   var body: some View {
@@ -249,11 +246,11 @@ private struct ActionRow: View {
           .foregroundStyle(.secondary)
       }
       Spacer()
-      Picker("Priority", selection: $priority) {
+      Picker("Priority", selection: priority) {
         ForEach(Priority.allCases, id: \.self) { priority in
           Text(priority.rawValue.capitalized).tag(priority)
         }
-      }.labelsHidden().fixedSize().onChange(of: priority) { _, newValue in onSetPriority(newValue) }
+      }.labelsHidden().fixedSize()
       Button(action: onComplete) { Image(systemName: "checkmark.circle") }.buttonStyle(.borderless)
         .help("Complete")
     }
