@@ -82,6 +82,26 @@ public struct Mutation: Codable, Sendable, Equatable, Identifiable {
 }
 
 extension Mutation {
+  /// The human-readable title this mutation sets on its target, when it carries
+  /// one: the snapshot title of a `createAction`, or a `setFields` title write.
+  /// `nil` for ops that don't name a title (a bare `delete`, a non-title field
+  /// write, a coefficient change) — callers fall back to the entity id.
+  ///
+  /// Used to name the affected item in a user-facing rollback message: the
+  /// reject path carries only mutation ids, so the client reads the title back
+  /// off the pushed mutation it must undo.
+  public var targetTitle: String? {
+    switch operation {
+    case .createAction(let action): return action.title
+    case .setFields(let changes):
+      for case .title(let title) in changes { return title }
+      return nil
+    case .delete: return nil
+    }
+  }
+}
+
+extension Mutation {
   /// Mint a create-action mutation. `entityID`/`entityKind` are derived from the
   /// snapshot so the envelope and payload can't disagree.
   public static func create(

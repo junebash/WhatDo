@@ -91,6 +91,7 @@ let package = Package(
       dependencies: [
         "DatabaseClient", "ApiClient", "SharedAPI", "SharedMutations", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Tagged", package: "swift-tagged"),
       ]),
     .target(
       name: "UrgencyEngine",

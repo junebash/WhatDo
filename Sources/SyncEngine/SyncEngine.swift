@@ -25,6 +25,7 @@ import Foundation
 import SharedAPI
 import SharedMutations
 import SharedUtilities
+import Tagged
 
 /// What one ``SyncEngine/sync`` pass did — returned so the caller can surface a
 /// non-blocking summary (PRD §8.10: rejects are never silent, but they also
@@ -40,22 +41,40 @@ public struct SyncOutcome: Sendable, Equatable {
   /// engine rolled their optimistic effect back.
   public var rejections: [RejectedMutation]
 
-  public init(accepted: Int = 0, pulled: Int = 0, rejections: [RejectedMutation] = []) {
+  /// A user-facing label naming each rejected mutation's target, keyed by
+  /// mutation id: the affected action's quoted title, or a short entity-id
+  /// fallback. The reject path (``RejectedMutation``) carries only ids, so the
+  /// engine populates this by reading each rejected mutation back out of the
+  /// pushed batch — letting the message say *which* item rolled back.
+  public var rejectionLabels: [ID<Mutation>: String]
+
+  public init(
+    accepted: Int = 0, pulled: Int = 0, rejections: [RejectedMutation] = [],
+    rejectionLabels: [ID<Mutation>: String] = [:]
+  ) {
     self.accepted = accepted
     self.pulled = pulled
     self.rejections = rejections
+    self.rejectionLabels = rejectionLabels
   }
 
   /// Whether this pass rolled anything back.
   public var didRollBack: Bool { !rejections.isEmpty }
 
   /// A short, user-facing summary of any rejections, or `nil` if the pass was
-  /// clean — the non-blocking message the UI can show.
+  /// clean — the non-blocking message the UI can show. Names the affected item
+  /// (e.g. `"Water the plants" was rolled back: targets an unknown item.`),
+  /// falling back to a generic phrase only when the label can't be resolved.
   public var rejectionMessage: String? {
     guard !rejections.isEmpty else { return nil }
-    let reasons = rejections.map { $0.reason.userDescription }
-    let noun = rejections.count == 1 ? "change was" : "changes were"
-    return "\(rejections.count) \(noun) rolled back: \(reasons.joined(separator: ", "))."
+    func label(_ rejection: RejectedMutation) -> String {
+      rejectionLabels[rejection.id] ?? "A change"
+    }
+    if rejections.count == 1, let only = rejections.first {
+      return "\(label(only)) was rolled back: \(only.reason.userDescription)."
+    }
+    let items = rejections.map { "\(label($0)): \($0.reason.userDescription)" }
+    return "\(rejections.count) changes were rolled back: \(items.joined(separator: "; "))."
   }
 }
 
@@ -100,6 +119,7 @@ extension SyncEngine {
 
       var accepted = 0
       var rejections: [RejectedMutation] = []
+      var rejectionLabels: [ID<Mutation>: String] = [:]
 
       // 1. Push — drain the outbox. On accept, clear it and advance the cursor
       //    past our own just-ordered writes so the pull below doesn't re-fetch
@@ -110,6 +130,13 @@ extension SyncEngine {
         let response = try await apiClient.push(pending)
         accepted = response.accepted.count
         rejections = response.rejected
+        // Name each rejected mutation from the batch we just pushed, so the
+        // rollback message can say which item it undid (the reject only has ids).
+        let pendingByID = Dictionary(
+          pending.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for rejection in rejections {
+          rejectionLabels[rejection.id] = pendingByID[rejection.id].map(rollbackLabel(for:))
+        }
         if !response.accepted.isEmpty { try databaseClient.acknowledge(response.accepted) }
         var cursor = try databaseClient.pullCursor()
         if let pushed = response.cursor.lastSequence, pushed > (cursor.lastSequence ?? .min) {
@@ -129,8 +156,18 @@ extension SyncEngine {
         try await rollBack(rejections, databaseClient: databaseClient, apiClient: apiClient)
       }
 
-      return SyncOutcome(accepted: accepted, pulled: pulled, rejections: rejections)
+      return SyncOutcome(
+        accepted: accepted, pulled: pulled, rejections: rejections, rejectionLabels: rejectionLabels
+      )
     })
+
+  /// A user-facing label naming a rejected mutation's target: the affected
+  /// action's quoted title when the op carries one, else a short prefix of the
+  /// entity id so the message still points at *something* concrete.
+  private static func rollbackLabel(for mutation: Mutation) -> String {
+    if let title = mutation.targetTitle, !title.isEmpty { return "\"\(title)\"" }
+    return "item \(mutation.entityID.uuidString.prefix(8))"
+  }
 
   /// Pull and apply the server-ordered tail after the current cursor until a page
   /// comes back empty (or fails to advance), returning how many mutations were

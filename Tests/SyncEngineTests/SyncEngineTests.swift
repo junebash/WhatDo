@@ -159,7 +159,8 @@ import Testing
           RejectedMutation(id: doomedMutation.id, reason: .tombstonedReference)
         ])
       #expect(outcome.didRollBack)
-      #expect(outcome.rejectionMessage == "1 change was rolled back: references a deleted item.")
+      #expect(
+        outcome.rejectionMessage == "\"Rejected\" was rolled back: references a deleted item.")
     }
 
     // The rejected action is gone; the accepted one survives from authoritative
@@ -188,5 +189,69 @@ import Testing
     #expect(try databaseClient.pendingMutations().map(\.id) == [mutation.id])
     let materialized = try await database.read { try ActionRecord.live.fetchAll($0) }
     #expect(materialized.map(\.action) == [action])
+  }
+}
+
+/// Pure formatting checks for the user-facing rollback message — no database or
+/// network, just ``SyncOutcome`` and the labels the engine attaches.
+@Suite(.dependency(\.uuid, .incrementing)) struct RollbackMessageTests {
+  private func rejection(_ reason: SyncRejectionReason) -> RejectedMutation {
+    RejectedMutation(id: .generate(), reason: reason)
+  }
+
+  @Test("a single rejection names the affected item by its quoted title") func singleNamesTitle() {
+    let rejected = rejection(.unknownEntity)
+    let outcome = SyncOutcome(
+      rejections: [rejected], rejectionLabels: [rejected.id: "\"Water the plants\""])
+
+    #expect(
+      outcome.rejectionMessage == "\"Water the plants\" was rolled back: targets an unknown item.")
+  }
+
+  @Test("a rejection with no resolvable label falls back to a generic phrase")
+  func fallsBackWhenUnlabeled() {
+    let rejected = rejection(.unknownEntity)
+    let outcome = SyncOutcome(rejections: [rejected])
+
+    #expect(outcome.rejectionMessage == "A change was rolled back: targets an unknown item.")
+  }
+
+  @Test("multiple rejections are listed with a count, each named with its reason")
+  func multipleAreListed() {
+    let first = rejection(.unknownEntity)
+    let second = rejection(.cycle)
+    let outcome = SyncOutcome(
+      rejections: [first, second],
+      rejectionLabels: [first.id: "\"Water the plants\"", second.id: "item 12345678"])
+
+    #expect(
+      outcome.rejectionMessage
+        == "2 changes were rolled back: \"Water the plants\": targets an unknown item; "
+        + "item 12345678: would create a cycle.")
+  }
+
+  @Test("a clean pass has no rollback message") func cleanPassIsSilent() {
+    #expect(SyncOutcome(accepted: 3, pulled: 2).rejectionMessage == nil)
+  }
+}
+
+/// ``Mutation/targetTitle`` picks the title the engine uses to label a rollback.
+@Suite(
+  .dependency(\.uuid, .incrementing),
+  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))))
+struct MutationTargetTitleTests {
+  @Test("a create carries its snapshot title") func createTitle() {
+    #expect(Mutation.create(Action(title: "Water the plants")).targetTitle == "Water the plants")
+  }
+
+  @Test("a title field write carries the new title") func setFieldsTitle() {
+    let action = Action(title: "old")
+    #expect(Mutation.setActionFields(action.id, [.title("Renamed")]).targetTitle == "Renamed")
+  }
+
+  @Test("a non-title op has no title, so the engine falls back to the entity id") func noTitle() {
+    let action = Action(title: "x")
+    #expect(Mutation.deleteAction(action.id).targetTitle == nil)
+    #expect(Mutation.setActionFields(action.id, [.priority(.high)]).targetTitle == nil)
   }
 }
