@@ -99,4 +99,88 @@ import Testing
 
     #expect(decoded == priority)
   }
+
+  @Test("Project init applies domain defaults") func projectDefaults() {
+    let project = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      Project(title: "Renovate kitchen", createdAt: Self.fixedDate)
+    }
+
+    #expect(project.title == "Renovate kitchen")
+    #expect(project.status == .onHold)
+    #expect(project.parent == nil)
+    #expect(project.dueDate == nil)
+    #expect(project.deferDate == nil)
+    #expect(project.plannedDate == nil)
+    #expect(project.createdAt == Self.fixedDate)
+  }
+
+  @Test("Project id defaults to a generated, injectable UUID") func projectGeneratedID() {
+    let project = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      Project(title: "Deterministic", createdAt: Self.fixedDate)
+    }
+
+    #expect(project.id.rawValue == UUID(uuidString: "00000000-0000-0000-0000-000000000000"))
+  }
+
+  @Test("Minimal Project round-trips through the shared JSON coders") func projectRoundTripMinimal()
+    throws
+  {
+    let project = Project(
+      id: ID(rawValue: UUID(uuidString: "66666666-6666-6666-6666-666666666666") ?? UUID()),
+      title: "Someday/maybe", createdAt: Self.fixedDate)
+
+    let data = try JSONEncoder.whatDo.encode(project)
+    let decoded = try JSONDecoder.whatDo.decode(Project.self, from: data)
+
+    #expect(decoded == project)
+  }
+
+  @Test("Fully-populated Project round-trips through the shared JSON coders")
+  func projectRoundTripFull() throws {
+    let project = Project(
+      id: ID(rawValue: UUID(uuidString: "77777777-7777-7777-7777-777777777777") ?? UUID()),
+      title: "Ship the expansion", status: .active,
+      parent: .area(
+        ID(rawValue: UUID(uuidString: "88888888-8888-8888-8888-888888888888") ?? UUID())),
+      dueDate: Self.fixedDate.addingTimeInterval(86_400),
+      deferDate: Self.fixedDate.addingTimeInterval(-86_400), plannedDate: Self.fixedDate,
+      createdAt: Self.fixedDate)
+
+    let data = try JSONEncoder.whatDo.encode(project)
+    let decoded = try JSONDecoder.whatDo.decode(Project.self, from: data)
+
+    #expect(decoded == project)
+  }
+
+  @Test("Sub-project parent round-trips and stays distinct from an area parent")
+  func projectRoundTripProjectParent() throws {
+    let project = Project(
+      id: ID(rawValue: UUID(uuidString: "99999999-9999-9999-9999-999999999999") ?? UUID()),
+      title: "Nested under a project",
+      parent: .project(
+        ID(rawValue: UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA") ?? UUID())),
+      createdAt: Self.fixedDate)
+
+    let data = try JSONEncoder.whatDo.encode(project)
+    let decoded = try JSONDecoder.whatDo.decode(Project.self, from: data)
+
+    #expect(decoded == project)
+    #expect(decoded.parent != nil)
+  }
+
+  @Test(
+    "Every ProjectStatusCategory round-trips through JSON",
+    arguments: ProjectStatusCategory.allCases) func projectStatusRoundTrip(
+      _ category: ProjectStatusCategory
+    ) throws
+  {
+    let data = try JSONEncoder.whatDo.encode(category)
+    let decoded = try JSONDecoder.whatDo.decode(ProjectStatusCategory.self, from: data)
+
+    #expect(decoded == category)
+  }
 }
