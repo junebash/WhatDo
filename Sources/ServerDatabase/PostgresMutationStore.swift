@@ -136,6 +136,42 @@ public struct PostgresMutationStore: MutationStore {
     return nil
   }
 
+  /// A prefetched snapshot of every live project's and area's current parent,
+  /// so ``SharedMutations/MutationValidation/cycleReason(_:containerParent:)``
+  /// can walk the containment chain as an in-memory dictionary lookup rather
+  /// than issuing one query per ancestor (JB-277). A node absent from the map
+  /// is top-level (or not live), which ends the walk exactly like a genuine
+  /// top-level container.
+  ///
+  /// Skipped entirely for a mutation that cannot write a container's parent
+  /// field (every action write, a coefficient write, a delete) — those two
+  /// queries would otherwise run on every single push.
+  private static func containerParentMap(
+    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+  ) async throws -> [ContainerNode: ContainerNode] {
+    guard mutation.entityKind == .project || mutation.entityKind == .area else { return [:] }
+
+    var map: [ContainerNode: ContainerNode] = [:]
+
+    let projectRows = try await connection.query(
+      "SELECT id, parent::text FROM projects WHERE tombstoned = false", logger: logger)
+    for try await row in projectRows {
+      let (id, parent) = try row.decode((UUID, String?).self)
+      if let parent = try decodeProjectParent(parent) {
+        map[.project(ID(rawValue: id))] = ContainerNode(parent)
+      }
+    }
+
+    let areaRows = try await connection.query(
+      "SELECT id, parent::text FROM areas WHERE tombstoned = false", logger: logger)
+    for try await row in areaRows {
+      let (id, parent) = try row.decode((UUID, String?).self)
+      if let parent = try decodeAreaParent(parent) { map[.area(ID(rawValue: id))] = .area(parent) }
+    }
+
+    return map
+  }
+
   /// Insert one log row (letting BIGSERIAL assign the total-order sequence) and
   /// fold it into the materialized state — or reject it (JB-260) without
   /// touching either.
@@ -161,8 +197,11 @@ public struct PostgresMutationStore: MutationStore {
     let status = try await targetStatus(for: mutation, on: connection, logger: logger)
     let containment = try await currentActionContainment(
       for: mutation, on: connection, logger: logger)
+    let containerParents = try await containerParentMap(
+      for: mutation, on: connection, logger: logger)
     if let reason = MutationValidation.reject(
-      mutation, targetStatus: status, currentAction: containment)
+      mutation, targetStatus: status, currentAction: containment,
+      containerParent: { containerParents[$0] })
     {
       return .rejected(RejectedAppend(id: mutation.id, reason: reason))
     }

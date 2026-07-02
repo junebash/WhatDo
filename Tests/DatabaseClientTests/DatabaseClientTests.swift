@@ -132,6 +132,52 @@ import Testing
     #expect(try databaseClient.pendingMutations().count == 2)
   }
 
+  // MARK: Containment cycles (§8.1/§8.10, JB-277)
+
+  @Test("enqueue refuses a project set as its own parent") func enqueueRejectsSelfParent()
+    async throws
+  {
+    let project = Project(title: "Loopy")
+    try databaseClient.enqueue(.create(project))
+
+    #expect(throws: DatabaseClientError.rejected(.cycle)) {
+      try databaseClient.enqueue(
+        .setProjectFields(project.id, [.projectParent(.project(project.id))]))
+    }
+    // The optimistic self-parent write was refused; the project stays
+    // top-level.
+    let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(materialized.first?.parent == nil)
+    #expect(try databaseClient.pendingMutations().count == 1)
+  }
+
+  @Test("enqueue refuses a deep reparent that would close a containment loop")
+  func enqueueRejectsDeepCycle() async throws {
+    // A -> B -> C: B's parent is A, C's parent is B.
+    let projectA = Project(title: "A")
+    let projectB = Project(title: "B", parent: .project(projectA.id))
+    let projectC = Project(title: "C", parent: .project(projectB.id))
+    try databaseClient.enqueue(.create(projectA))
+    try databaseClient.enqueue(.create(projectB))
+    try databaseClient.enqueue(.create(projectC))
+
+    // Reparenting A under C would close the loop A -> B -> C -> A.
+    #expect(throws: DatabaseClientError.rejected(.cycle)) {
+      try databaseClient.enqueue(
+        .setProjectFields(projectA.id, [.projectParent(.project(projectC.id))]))
+    }
+    let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(materialized.first { $0.id == projectA.id.rawValue }?.parent == nil)
+
+    // A legal reparent elsewhere in the same graph — moving A under an
+    // unrelated, freshly-created area — is accepted.
+    let area = Area(title: "Somewhere else")
+    try databaseClient.enqueue(.create(area))
+    try databaseClient.enqueue(.setProjectFields(projectA.id, [.projectParent(.area(area.id))]))
+    let reparented = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(reparented.first { $0.id == projectA.id.rawValue }?.parent == .area(area.id))
+  }
+
   // MARK: Project materialization
 
   @Test("The UI can observe projects reactively") func observesProjectsReactively() async throws {

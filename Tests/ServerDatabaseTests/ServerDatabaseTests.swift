@@ -247,6 +247,70 @@ import Testing
     }
   }
 
+  /// JB-277: the containment-cycle check must run against the *materialized*
+  /// projection at each mutation's own turn in the batch, not the state either
+  /// device saw when it queued its write. Two reparents that are each
+  /// individually fine (both target parentless, top-level projects) close a
+  /// loop once the first is folded into `state` ahead of the second — the
+  /// concurrent-reconcile case a purely-local check could never catch.
+  @Test(
+    "appendBatch rejects a reparent that only becomes a cycle once an earlier batch entry lands"
+  )
+  func appendBatchRejectsConcurrentCycle() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let projectA = Self.project(title: "A")
+      let projectB = Self.project(title: "B")
+      _ = try await store.append(.create(projectA, id: Self.mutationID(1)))
+      _ = try await store.append(.create(projectB, id: Self.mutationID(2)))
+
+      // Reparenting B under A is fine on its own (A is top-level). Reparenting
+      // A under B is *also* fine on its own (B was top-level when queued) —
+      // but applied right after the first, together they close the loop
+      // A -> B -> A.
+      let reparentBUnderA = Mutation.setProjectFields(
+        projectB.id, [.projectParent(.project(projectA.id))], id: Self.mutationID(3))
+      let reparentAUnderB = Mutation.setProjectFields(
+        projectA.id, [.projectParent(.project(projectB.id))], id: Self.mutationID(4))
+
+      let result = try await store.appendBatch([reparentBUnderA, reparentAUnderB])
+      #expect(result.accepted.map(\.id) == [reparentBUnderA.id])
+      #expect(result.rejected == [RejectedAppend(id: reparentAUnderB.id, reason: .cycle)])
+
+      // The rejected reparent never touched the projection: A is still
+      // top-level, and B's successful reparent under A stands.
+      #expect(try await store.materializedProject(id: projectA.id)?.parent == nil)
+      #expect(try await store.materializedProject(id: projectB.id)?.parent == .project(projectA.id))
+    }
+  }
+
+  /// The single-`append` analogue of ``appendBatchRejectsConcurrentCycle()``:
+  /// once a first reparent has actually been ordered and materialized, a
+  /// second, independently-pushed mutation that would close a loop against
+  /// that new state is rejected the same way `append` rejects any other
+  /// containment violation.
+  @Test("append rejects a reparent that would create a cycle against already-materialized state")
+  func appendRejectsCycleAgainstMaterializedState() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let area1 = Self.area(title: "Ar1")
+      let area2 = Self.area(title: "Ar2")
+      _ = try await store.append(.create(area1, id: Self.mutationID(1)))
+      _ = try await store.append(.create(area2, id: Self.mutationID(2)))
+      _ = try await store.append(
+        .setAreaFields(area2.id, [.areaParent(area1.id)], id: Self.mutationID(3)))
+
+      // area1 is now area2's parent; parenting area1 under area2 would close
+      // the loop.
+      let reparent = Mutation.setAreaFields(
+        area1.id, [.areaParent(area2.id)], id: Self.mutationID(4))
+      await #expect(throws: MutationStoreError.rejected(.cycle)) {
+        try await store.append(reparent)
+      }
+      #expect(try await store.materializedArea(id: area1.id)?.parent == nil)
+    }
+  }
+
   @Test("appendBatch orders a whole batch and dedupes ids within it")
   func appendBatchOrdersAndDedupes() async throws {
     try await Self.withFrozenClock {

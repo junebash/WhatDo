@@ -60,7 +60,8 @@ public actor InMemoryMutationStore: MutationStore {
     if let existing = log.first(where: { $0.id == mutation.id }) { return .accepted(existing) }
     if let reason = MutationValidation.reject(
       mutation, targetStatus: targetStatus(of: mutation),
-      currentAction: currentActionContainment(of: mutation))
+      currentAction: currentActionContainment(of: mutation),
+      containerParent: { Self.containerParent(of: $0, in: state) })
     {
       return .rejected(reason)
     }
@@ -106,6 +107,20 @@ public actor InMemoryMutationStore: MutationStore {
       let action = state.actions[ID<Action>(rawValue: mutation.entityID)]
     else { return nil }
     return ActionContainment(status: action.status, parent: action.parent)
+  }
+
+  /// The current parent of a container node, per `state` — the lookup
+  /// ``SharedMutations/MutationValidation/cycleReason(_:containerParent:)``
+  /// walks to detect a proposed reparent that would close a loop (JB-277).
+  /// `nil` for a top-level (or not-yet-materialized) node, which ends the walk
+  /// exactly as a genuine top-level container does.
+  private static func containerParent(of node: ContainerNode, in state: WorldState)
+    -> ContainerNode?
+  {
+    switch node {
+    case .project(let id): return state.projects[id]?.parent.map(ContainerNode.init)
+    case .area(let id): return state.areas[id]?.parent.map(ContainerNode.area)
+    }
   }
 
   public func mutations(since cursor: PullCursor) async throws -> [Mutation] {

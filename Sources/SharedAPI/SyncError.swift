@@ -53,6 +53,7 @@ extension SyncRejectionReason {
     case .unknownEntity: self = .unknownEntity
     case .malformedOperation: self = .malformedOperation
     case .missingParent: self = .missingParent
+    case .cycle: self = .cycle
     }
   }
 }

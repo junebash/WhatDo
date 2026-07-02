@@ -1,5 +1,7 @@
 import Foundation
 import SharedModels
+import SharedUtilities
+import Tagged
 
 /// The materialized status of the entity a ``Mutation`` targets, as far as
 /// ``MutationValidation`` cares.
@@ -52,10 +54,7 @@ public struct ActionContainment: Sendable, Equatable {
 ///
 /// This is JB-260's minimal reject path (PRD §8.10): a locally-valid mutation
 /// can still be globally invalid once the server checks it against the
-/// materialized world. Containment/`blocks` cycle detection (the PRD's
-/// `.cycle` reason) is a documented stub for this slice — the slice has no
-/// containment graph yet, so there is nothing to cycle-check — and is left for
-/// a follow-up once projects/areas exist.
+/// materialized world.
 public enum MutationRejectionReason: Sendable, Equatable, Hashable {
   /// The mutation targets an entity the server has already tombstoned.
   case tombstonedReference
@@ -75,6 +74,36 @@ public enum MutationRejectionReason: Sendable, Equatable, Hashable {
   /// against the *post-application* state, so a batch that leaves (or moves to)
   /// any of Backlog/To Do/Done/Cancelled without a parent is refused.
   case missingParent
+
+  /// Applying the mutation would make its target its own ancestor in the
+  /// containment graph (PRD §8.1/§8.10, JB-277) — e.g. a project reparented
+  /// under one of its own sub-projects, or an area nested under one of its own
+  /// descendant areas. See ``MutationValidation/cycleReason(_:containerParent:)``.
+  case cycle
+}
+
+/// One node in the containment graph a project's or an area's `parent` field
+/// can point at (PRD §8.1).
+///
+/// Only projects and areas can be a *parent* — an ``SharedModels/Action`` is
+/// always a leaf, so it can never be another entity's ancestor and can never
+/// participate in a containment cycle. That is why the cycle walk in
+/// ``MutationValidation/cycleReason(_:containerParent:)`` only ever needs to
+/// represent these two kinds, unlike ``ActionParent``/``ProjectParent`` (which
+/// also admit an action or a project as the *child* side of an edge).
+public enum ContainerNode: Sendable, Equatable, Hashable {
+  case project(ID<Project>)
+  case area(ID<Area>)
+}
+
+extension ContainerNode {
+  /// Narrow a ``ProjectParent`` (project-or-area) into the node it names.
+  public init(_ parent: ProjectParent) {
+    switch parent {
+    case .project(let id): self = .project(id)
+    case .area(let id): self = .area(id)
+    }
+  }
 }
 
 /// Pure validation the server runs on a mutation **before** ordering it into
@@ -89,9 +118,10 @@ public enum MutationValidation {
   /// `nil` if `mutation` may be applied given `targetStatus` (and, for an
   /// action, `currentAction`); otherwise the reason it must be rejected.
   ///
-  /// Runs three passes, cheapest and most fundamental first: the op must be
-  /// well-formed for its kind, the target must exist and not be tombstoned, and
-  /// finally the write must not break the §8.1/§8.4 containment invariant. Every
+  /// Runs four passes, cheapest and most fundamental first: the op must be
+  /// well-formed for its kind, the target must exist and not be tombstoned, the
+  /// write must not break the §8.1/§8.4 containment invariant, and finally it
+  /// must not close a §8.1/§8.10 containment cycle (JB-277). Every
   /// ``MutationStore`` (and the reference materializer) calls this one function,
   /// so no two folds can disagree about what a valid mutation is.
   ///
@@ -99,12 +129,23 @@ public enum MutationValidation {
   /// containment pass can evaluate a `setFields` batch against the resulting
   /// state (see ``containmentReason(_:currentAction:)``); it is unused for every
   /// other kind and may be omitted.
+  ///
+  /// `containerParent` is the caller's materialized "what does this project or
+  /// area currently point at" lookup, used only by the final cycle pass (see
+  /// ``cycleReason(_:containerParent:)``); it defaults to "nothing has a
+  /// parent", under which only the trivial self-parent cycle is ever caught, so
+  /// a caller that hasn't threaded a real containment map through still gets a
+  /// correct (if incomplete) answer rather than a compile error.
   public static func reject(
-    _ mutation: Mutation, targetStatus: EntityStatus, currentAction: ActionContainment? = nil
+    _ mutation: Mutation, targetStatus: EntityStatus, currentAction: ActionContainment? = nil,
+    containerParent: (ContainerNode) -> ContainerNode? = { _ in nil }
   ) -> MutationRejectionReason? {
     if let malformed = malformedOperationReason(mutation) { return malformed }
     if let existence = existenceReason(mutation, targetStatus: targetStatus) { return existence }
-    return containmentReason(mutation, currentAction: currentAction)
+    if let containment = containmentReason(mutation, currentAction: currentAction) {
+      return containment
+    }
+    return cycleReason(mutation, containerParent: containerParent)
   }
 
   /// The lifecycle (existence/tombstone) verdict, independent of containment: a
@@ -193,6 +234,99 @@ public enum MutationValidation {
 
     if resultingStatus != .triage, resultingParent == nil { return .missingParent }
     return nil
+  }
+
+  /// The containment-cycle verdict (PRD §8.1/§8.10, JB-277): `nil` unless
+  /// `mutation` would make its own target an ancestor of itself in the
+  /// project/area containment graph, in which case ``MutationRejectionReason/cycle``.
+  ///
+  /// Only a `createProject`/`createArea`, or a `setFields` that writes
+  /// ``FieldChange/projectParent(_:)``/``FieldChange/areaParent(_:)``, can
+  /// introduce a parent edge between containers — see ``containerEdit(_:)``.
+  /// Every other mutation (including every action write: actions are leaves
+  /// and can never be a parent, so an action's own `parent` field can never
+  /// create a cycle *among containers*) is `nil` here without consulting
+  /// `containerParent` at all.
+  ///
+  /// `containerParent` is the caller's materialized "what is this node's
+  /// current parent" lookup (an in-memory dictionary read, a SQLite row fetch,
+  /// or a prefetched Postgres map — see the call sites in
+  /// `InMemoryMutationStore`/`PostgresMutationStore`/`DatabaseClient`), so the
+  /// identical walk below runs unchanged against whatever a store already has
+  /// materialized. This is the same rule the optimistic client write and the
+  /// server reconcile both call (PRD §8.10): a mutation that is locally
+  /// cycle-free can still close a loop once checked against a materialized
+  /// state that has since moved (the concurrent-reconcile case).
+  ///
+  /// The walk starts at the *proposed* parent (not the target itself, so a
+  /// mutation that only ever touches a leaf field never allocates a `seen`
+  /// set) and climbs one ancestor at a time. Finding the target again means
+  /// this mutation would close a loop — including the trivial case where the
+  /// proposed parent *is* the target (self-parent, caught on the first
+  /// iteration with no lookup at all). A `seen` set — not a fixed depth limit
+  /// — bounds the walk: revisiting a node that isn't the target means the
+  /// *stored* graph already contains a cycle this mutation didn't create (a
+  /// state that should never arise, since this same rule guards every write
+  /// that could have produced it), and the walk stops rather than loop
+  /// forever, reporting no cycle since this mutation isn't the cause.
+  public static func cycleReason(
+    _ mutation: Mutation, containerParent: (ContainerNode) -> ContainerNode?
+  ) -> MutationRejectionReason? {
+    guard let edit = containerEdit(mutation) else { return nil }
+
+    var seen: Set<ContainerNode> = []
+    var current = edit.proposedParent
+    while let node = current {
+      if node == edit.target { return .cycle }
+      guard seen.insert(node).inserted else { return nil }
+      current = containerParent(node)
+    }
+    return nil
+  }
+
+  /// The containment edge `mutation` proposes, if any: the container it
+  /// targets and the container it would be parented under. `nil` when the
+  /// mutation cannot write a container's parent field at all — every action
+  /// mutation, a `delete`, a coefficient write, or a `setFields` batch that
+  /// never touches `projectParent`/`areaParent`.
+  private static func containerEdit(_ mutation: Mutation)
+    -> (target: ContainerNode, proposedParent: ContainerNode?)?
+  {
+    switch mutation.operation {
+    case .createProject(let project):
+      guard mutation.entityKind == .project else { return nil }
+      return (.project(ID(rawValue: mutation.entityID)), project.parent.map(ContainerNode.init))
+
+    case .createArea(let area):
+      guard mutation.entityKind == .area else { return nil }
+      return (.area(ID(rawValue: mutation.entityID)), area.parent.map(ContainerNode.area))
+
+    case .setFields(let changes):
+      switch mutation.entityKind {
+      case .project:
+        for change in changes {
+          guard case .projectParent(let value) = change else { continue }
+          return (.project(ID(rawValue: mutation.entityID)), value.map(ContainerNode.init))
+        }
+        return nil
+
+      case .area:
+        for change in changes {
+          guard case .areaParent(let value) = change else { continue }
+          return (.area(ID(rawValue: mutation.entityID)), value.map(ContainerNode.area))
+        }
+        return nil
+
+      case .action, .coefficientConfig:
+        // Actions are leaves (an action's `parent` field can never create a
+        // cycle among containers) and the coefficient config has no
+        // containment at all.
+        return nil
+      }
+
+    case .createAction, .delete:
+      return nil
+    }
   }
 
   private static func malformedOperationReason(_ mutation: Mutation) -> MutationRejectionReason? {

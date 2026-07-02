@@ -695,4 +695,133 @@ import Testing
     // change — it is accepted.
     #expect(MutationValidation.reject(.deleteAction(Self.actionID(1)), targetStatus: .live) == nil)
   }
+
+  // MARK: Containment cycle detection (§8.1/§8.10, JB-277)
+
+  @Test("A project or area set as its own parent is rejected as a self-parent cycle")
+  func selfParentIsCycle() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      selfParentIsCycleBody()
+    }
+  }
+
+  private func selfParentIsCycleBody() {
+    #expect(
+      MutationValidation.reject(
+        .setProjectFields(Self.projectID(1), [.projectParent(.project(Self.projectID(1)))]),
+        targetStatus: .live) == .cycle)
+    #expect(
+      MutationValidation.reject(
+        .setAreaFields(Self.areaID(1), [.areaParent(Self.areaID(1))]), targetStatus: .live)
+        == .cycle)
+    // Even with no chain to walk (the default "nothing has a parent" lookup),
+    // the trivial self-parent case is still caught — it needs no lookup at all.
+    #expect(
+      MutationValidation.cycleReason(
+        .setProjectFields(Self.projectID(2), [.projectParent(.project(Self.projectID(2)))]),
+        containerParent: { _ in nil }) == .cycle)
+  }
+
+  @Test("A deep containment chain rejects a reparent that would close the loop")
+  func deepChainIsCycle() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      deepChainIsCycleBody()
+    }
+  }
+
+  private func deepChainIsCycleBody() {
+    // A's parent is B, B's parent is C — i.e. the chain A -> B -> C, all
+    // projects, per a materialized lookup the pure walk is handed.
+    let projectA = Self.projectID(1)
+    let projectB = Self.projectID(2)
+    let projectC = Self.projectID(3)
+    let parents: [ContainerNode: ContainerNode] = [
+      .project(projectA): .project(projectB),
+      .project(projectB): .project(projectC),
+    ]
+
+    // Reparenting C under A would close the loop A -> B -> C -> A.
+    #expect(
+      MutationValidation.reject(
+        .setProjectFields(projectC, [.projectParent(.project(projectA))]), targetStatus: .live,
+        containerParent: { parents[$0] }) == .cycle)
+
+    // Reparenting C under B (its own current grandparent, skipping a level) is
+    // likewise a cycle: B -> C -> B.
+    #expect(
+      MutationValidation.reject(
+        .setProjectFields(projectC, [.projectParent(.project(projectB))]), targetStatus: .live,
+        containerParent: { parents[$0] }) == .cycle)
+  }
+
+  @Test(
+    "A mixed project/area chain is walked correctly, and an unrelated reparent onto it is accepted"
+  )
+  func mixedChainLegalReparentIsAccepted() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      mixedChainLegalReparentIsAcceptedBody()
+    }
+  }
+
+  private func mixedChainLegalReparentIsAcceptedBody() {
+    // A project chains into an area, which chains into a further area — a
+    // "mixed" chain the walk must cross kinds to follow: project P1's parent
+    // is area Ar1, and Ar1's parent is area Ar2.
+    let p1 = Self.projectID(1)
+    let ar1 = Self.areaID(1)
+    let ar2 = Self.areaID(2)
+    let parents: [ContainerNode: ContainerNode] = [
+      .project(p1): .area(ar1), .area(ar1): .area(ar2),
+    ]
+
+    // An unrelated project reparented onto the tail of that chain is not its
+    // own ancestor — the walk must terminate at nil (ar2 is top-level) without
+    // ever mistaking crossing from project into area territory for a cycle.
+    let unrelated = Self.projectID(2)
+    #expect(
+      MutationValidation.reject(
+        .setProjectFields(unrelated, [.projectParent(.area(ar2))]), targetStatus: .live,
+        containerParent: { parents[$0] }) == nil)
+
+    // Re-parenting P1 itself further under Ar2 (skipping past Ar1) is likewise
+    // legal — P1 is not its own ancestor either.
+    #expect(
+      MutationValidation.reject(
+        .setProjectFields(p1, [.projectParent(.area(ar2))]), targetStatus: .live,
+        containerParent: { parents[$0] }) == nil)
+  }
+
+  @Test("A corrupt stored cycle the mutation didn't create doesn't hang the walk")
+  func alreadyCorruptStoredCycleTerminates() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      alreadyCorruptStoredCycleTerminatesBody()
+    }
+  }
+
+  private func alreadyCorruptStoredCycleTerminatesBody() {
+    // A pathological stored state where X and Y already point at each other
+    // (should never happen, but the walk must still terminate rather than loop
+    // forever) — an unrelated mutation walking through it must not hang, and
+    // must not be blamed for a cycle it didn't create.
+    let x = Self.areaID(8)
+    let y = Self.areaID(9)
+    let parents: [ContainerNode: ContainerNode] = [.area(x): .area(y), .area(y): .area(x)]
+
+    #expect(
+      MutationValidation.reject(
+        .setAreaFields(Self.areaID(1), [.areaParent(x)]), targetStatus: .live,
+        containerParent: { parents[$0] }) == nil)
+  }
 }

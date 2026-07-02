@@ -83,17 +83,33 @@ extension DatabaseClient {
     enqueue: { mutation in
       @Dependency(\.defaultDatabase) var database
       try database.write { db in
-        // Enforce the §8.1/§8.4 containment invariant at the optimistic write,
-        // the identical rule the server applies at reconcile (JB-276), so an
-        // illegal parentless non-Triage action is refused up front rather than
-        // applied locally only to be rolled back after a server reject.
-        // Existence/tombstone checks stay the server's authoritative call — the
-        // client tolerates writes to not-yet-synced entities.
+        // Enforce the §8.1/§8.4 containment invariant and the §8.1/§8.10 cycle
+        // invariant at the optimistic write — the identical rules the server
+        // applies at reconcile (JB-276, JB-277) — so an illegal write is
+        // refused up front rather than applied locally only to be rolled back
+        // after a server reject. Existence/tombstone checks stay the server's
+        // authoritative call — the client tolerates writes to not-yet-synced
+        // entities.
         if let reason = MutationValidation.containmentReason(
           mutation, currentAction: try currentActionContainment(mutation, in: db))
         {
           throw DatabaseClientError.rejected(reason)
         }
+        // `cycleReason`'s lookup closure can't itself throw, but the SQLite
+        // read underneath it can — stash the first read failure and surface it
+        // after the (synchronous, pure) walk finishes rather than silently
+        // treating a lookup failure as "top-level".
+        var containerLookupError: (any Error)?
+        let cycle = MutationValidation.cycleReason(mutation) { node in
+          do {
+            return try containerParent(of: node, in: db)
+          } catch {
+            containerLookupError = error
+            return nil
+          }
+        }
+        if let containerLookupError { throw containerLookupError }
+        if let cycle { throw DatabaseClientError.rejected(cycle) }
         try materialize(mutation, into: db)
         try OutboxRecord.upsert { OutboxRecord(mutation) }.execute(db)
       }
@@ -163,6 +179,30 @@ extension DatabaseClient {
     else { return nil }
     return ActionContainment(status: record.status, parent: record.parent)
   }
+
+  /// The current parent of a container node, per the materialized
+  /// `ProjectRecord`/`AreaRecord` tables — the lookup
+  /// ``SharedMutations/MutationValidation/cycleReason(_:containerParent:)``
+  /// walks to detect a proposed reparent that would close a loop (JB-277).
+  /// `nil` for a top-level or not-yet-materialized (or tombstoned) node, which
+  /// ends the walk exactly like a genuine top-level container.
+  static func containerParent(of node: ContainerNode, in db: Database) throws -> ContainerNode? {
+    switch node {
+    case .project(let id):
+      guard
+        let record = try ProjectRecord.where({ $0.id.eq(id.rawValue) }).where({ !$0.tombstoned })
+          .fetchOne(db)
+      else { return nil }
+      return record.parent.map(ContainerNode.init)
+
+    case .area(let id):
+      guard
+        let record = try AreaRecord.where({ $0.id.eq(id.rawValue) }).where({ !$0.tombstoned })
+          .fetchOne(db)
+      else { return nil }
+      return record.parent.map { .area(ID(rawValue: $0)) }
+    }
+  }
 }
 
 /// A local write the client refused before it touched the materialized tables or
@@ -185,6 +225,7 @@ extension DatabaseClientError: LocalizedError {
     case .rejected(.tombstonedReference): return "That item was deleted."
     case .rejected(.unknownEntity): return "That item does not exist."
     case .rejected(.malformedOperation): return "That change is not valid for this item."
+    case .rejected(.cycle): return "That change would create a cycle."
     }
   }
 }
