@@ -380,8 +380,10 @@ public enum MutationValidation {
 extension FieldChange {
   /// The one ``EntityKind`` this field write is meaningful against. Each case
   /// belongs to exactly one kind, which is what lets ``MutationValidation``
-  /// reject a `setFields` that mixes a field into the wrong entity.
-  fileprivate var owningKind: EntityKind {
+  /// reject a `setFields` that mixes a field into the wrong entity — and what
+  /// lets ``WorldState/apply(_:)`` drop the same mispaired write so the
+  /// reference fold agrees with the SQL folds' `guard kind == …`.
+  var owningKind: EntityKind {
     switch self {
     case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate: return .action
     case .coefficient: return .coefficientConfig

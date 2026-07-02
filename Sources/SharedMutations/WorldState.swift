@@ -156,7 +156,15 @@ extension WorldState {
       applyCreate(area, entityID: mutation.entityID)
 
     case .setFields(let changes):
-      for change in changes { apply(change, entityID: mutation.entityID) }
+      // Drop any field whose owning kind disagrees with the envelope's
+      // ``EntityKind``. The client and server SQL folds each guard the same way
+      // (`guard kind == .project` … before touching a projection), and the
+      // malformed pass rejects such a mispaired write upstream — so the
+      // reference materializer must drop it too, or a hand-built mutation whose
+      // kind and field disagree would leave WorldState diverged from both folds.
+      for change in changes where change.owningKind == mutation.entityKind {
+        apply(change, entityID: mutation.entityID)
+      }
 
     case .delete: applyDelete(entityID: mutation.entityID, kind: mutation.entityKind)
 
