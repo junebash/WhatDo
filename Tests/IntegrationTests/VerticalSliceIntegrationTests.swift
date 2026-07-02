@@ -52,6 +52,10 @@ import Testing
     try await withDependencies {
       $0.uuid = UUIDGenerator { UUID() }
       $0.date = DateGenerator { Date() }
+      // ListModel schedules debounced auto-syncs and banner dismissals on the
+      // continuous clock; use the real one here (the debounce interval far
+      // exceeds the test's runtime, so explicit `sync()` calls stay in charge).
+      $0.continuousClock = ContinuousClock()
       let database = try DatabasePool(path: databasePath)
       try WhatDoDatabase.migrator().migrate(database)
       $0.defaultDatabase = database
