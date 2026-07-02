@@ -151,6 +151,12 @@ extension DatabaseClient {
       guard mutation.entityKind == .action else { return }
       try createAction(action, into: db)
 
+    case .createProject, .createArea:
+      // Project/area client tables land in a later P5 issue; until then their
+      // create ops are ignored on the client. The mutation still lives in the
+      // log and replays once the schema exists.
+      return
+
     case .setFields(let changes):
       for change in changes {
         try apply(change, entityID: mutation.entityID, kind: mutation.entityKind, into: db)
@@ -167,6 +173,11 @@ extension DatabaseClient {
     switch kind {
     case .action:
       try ActionRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
+
+    case .project, .area:
+      // Project/area client tables land in a later P5 issue; nothing to
+      // tombstone yet.
+      break
 
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
@@ -189,6 +200,12 @@ extension DatabaseClient {
     case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate:
       guard kind == .action else { return }
       try applyActionField(change, actionID: entityID, into: db)
+
+    case .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
+      .projectPlannedDate, .areaTitle, .areaStatus, .areaParent:
+      // Project/area client projections land in a later P5 issue; the write
+      // stays in the log and replays once those tables exist.
+      return
     }
   }
 
@@ -216,7 +233,11 @@ extension DatabaseClient {
     case .dueDate(let value): try live.update { $0.dueDate = value }.execute(db)
     case .deferDate(let value): try live.update { $0.deferDate = value }.execute(db)
     case .plannedDate(let value): try live.update { $0.plannedDate = value }.execute(db)
-    case .coefficient: return
+    case .coefficient, .projectTitle, .projectStatus, .projectParent, .projectDueDate,
+      .projectDeferDate, .projectPlannedDate, .areaTitle, .areaStatus, .areaParent:
+      // Not an action field; the router only reaches here for action fields, so
+      // these are unreachable and present for exhaustiveness only.
+      return
     }
   }
 

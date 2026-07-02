@@ -23,6 +23,22 @@ import Testing
     Action(id: actionID(n), title: title, createdAt: createdAt)
   }
 
+  private static func projectID(_ n: Int) -> ID<Project> {
+    ID(rawValue: UUID(uuid: (0xBB, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  }
+
+  private static func areaID(_ n: Int) -> ID<Area> {
+    ID(rawValue: UUID(uuid: (0xCC, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  }
+
+  private static func project(_ n: Int, title: String, createdAt: Date) -> Project {
+    Project(id: projectID(n), title: title, createdAt: createdAt)
+  }
+
+  private static func area(_ n: Int, title: String, createdAt: Date) -> Area {
+    Area(id: areaID(n), title: title, createdAt: createdAt)
+  }
+
   // MARK: Offline creation
 
   @Test("A mutation is minted offline: no sequence, local author, injected id/clock")
@@ -312,5 +328,258 @@ import Testing
     #expect(state.actions[Self.actionID(1)]?.status == .done)
     #expect(state.actions[Self.actionID(2)]?.priority == .high)
     #expect(state.coefficients[.high] == 2.0)
+  }
+
+  // MARK: Projects (JB-273)
+
+  @Test("Project create + set-fields + delete round-trip through materialize")
+  func projectRoundTrip() {
+    let areaParent = Self.areaID(1)
+    let log: [Mutation] = [
+      .create(
+        Self.area(1, title: "Health", createdAt: Self.t0), id: Self.mutationID(1),
+        timestamp: Self.t0, sequence: 1),
+      .create(
+        Self.project(1, title: "Draft plan", createdAt: Self.t0), id: Self.mutationID(2),
+        timestamp: Self.t0, sequence: 2),
+      .setProjectFields(
+        Self.projectID(1),
+        [
+          .projectTitle("Final plan"), .projectStatus(.active), .projectParent(.area(areaParent)),
+          .projectDueDate(Self.t0), .projectDeferDate(nil), .projectPlannedDate(Self.t0),
+        ], id: Self.mutationID(3), timestamp: Self.t0, sequence: 3),
+      // A second, doomed project to prove delete removes exactly one.
+      .create(
+        Self.project(2, title: "Doomed", createdAt: Self.t0.addingTimeInterval(1)),
+        id: Self.mutationID(4), timestamp: Self.t0.addingTimeInterval(1), sequence: 4),
+      .deleteProject(Self.projectID(2), id: Self.mutationID(5), timestamp: Self.t0, sequence: 5),
+    ]
+
+    let state = WorldState.materialize(log)
+
+    let project = state.projects[Self.projectID(1)]
+    #expect(project?.title == "Final plan")
+    #expect(project?.status == .active)
+    #expect(project?.parent == .area(areaParent))
+    #expect(project?.dueDate == Self.t0)
+    #expect(project?.plannedDate == Self.t0)
+    #expect(state.projects[Self.projectID(2)] == nil)
+    #expect(state.tombstonedProjects.contains(Self.projectID(2)))
+    #expect(state.liveProjects.map(\.title) == ["Final plan"])
+  }
+
+  @Test("Project fields resolve independently under per-field LWW") func projectFieldLWW() {
+    let log: [Mutation] = [
+      .create(
+        Self.project(1, title: "v0", createdAt: Self.t0), id: Self.mutationID(1),
+        timestamp: Self.t0, sequence: 1),
+      // A lower sequence loses the title; a distinct field (status) commutes.
+      .setProjectFields(
+        Self.projectID(1), [.projectTitle("winner")], id: Self.mutationID(3), timestamp: Self.t0,
+        sequence: 10),
+      .setProjectFields(
+        Self.projectID(1), [.projectTitle("loser"), .projectStatus(.done)], id: Self.mutationID(2),
+        timestamp: Self.t0, sequence: 5),
+    ]
+
+    let project = WorldState.materialize(log).projects[Self.projectID(1)]
+    #expect(project?.title == "winner")
+    #expect(project?.status == .done)
+  }
+
+  @Test("A project tombstone is terminal: later writes and re-creation are dropped")
+  func projectTombstoneIsTerminal() {
+    let log: [Mutation] = [
+      .create(
+        Self.project(1, title: "doomed", createdAt: Self.t0), id: Self.mutationID(1),
+        timestamp: Self.t0, sequence: 1),
+      .deleteProject(Self.projectID(1), id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .setProjectFields(
+        Self.projectID(1), [.projectTitle("zombie")], id: Self.mutationID(3), timestamp: Self.t0,
+        sequence: 3),
+      .create(
+        Self.project(1, title: "reborn", createdAt: Self.t0), id: Self.mutationID(4),
+        timestamp: Self.t0, sequence: 4),
+    ]
+
+    let state = WorldState.materialize(log)
+    #expect(state.projects[Self.projectID(1)] == nil)
+    #expect(state.tombstonedProjects.contains(Self.projectID(1)))
+    #expect(state.liveProjects.isEmpty)
+  }
+
+  // MARK: Areas (JB-273)
+
+  @Test("Area create + set-fields + delete round-trip through materialize") func areaRoundTrip() {
+    let parent = Self.areaID(9)
+    let log: [Mutation] = [
+      .create(
+        Self.area(1, title: "Work", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0,
+        sequence: 1),
+      .setAreaFields(
+        Self.areaID(1), [.areaTitle("Career"), .areaStatus(.onHold), .areaParent(parent)],
+        id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .create(
+        Self.area(2, title: "Doomed", createdAt: Self.t0.addingTimeInterval(1)),
+        id: Self.mutationID(3), timestamp: Self.t0.addingTimeInterval(1), sequence: 3),
+      .deleteArea(Self.areaID(2), id: Self.mutationID(4), timestamp: Self.t0, sequence: 4),
+    ]
+
+    let state = WorldState.materialize(log)
+
+    let area = state.areas[Self.areaID(1)]
+    #expect(area?.title == "Career")
+    #expect(area?.status == .onHold)
+    #expect(area?.parent == parent)
+    #expect(state.areas[Self.areaID(2)] == nil)
+    #expect(state.tombstonedAreas.contains(Self.areaID(2)))
+    #expect(state.liveAreas.map(\.title) == ["Career"])
+  }
+
+  @Test("Area fields resolve independently under per-field LWW") func areaFieldLWW() {
+    let log: [Mutation] = [
+      .create(
+        Self.area(1, title: "v0", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0,
+        sequence: 1),
+      .setAreaFields(
+        Self.areaID(1), [.areaTitle("winner")], id: Self.mutationID(3), timestamp: Self.t0,
+        sequence: 10),
+      .setAreaFields(
+        Self.areaID(1), [.areaTitle("loser"), .areaStatus(.retired)], id: Self.mutationID(2),
+        timestamp: Self.t0, sequence: 5),
+    ]
+
+    let area = WorldState.materialize(log).areas[Self.areaID(1)]
+    #expect(area?.title == "winner")
+    #expect(area?.status == .retired)
+  }
+
+  @Test("An area tombstone is terminal: later writes and re-creation are dropped")
+  func areaTombstoneIsTerminal() {
+    let log: [Mutation] = [
+      .create(
+        Self.area(1, title: "doomed", createdAt: Self.t0), id: Self.mutationID(1),
+        timestamp: Self.t0, sequence: 1),
+      .deleteArea(Self.areaID(1), id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .setAreaFields(
+        Self.areaID(1), [.areaTitle("zombie")], id: Self.mutationID(3), timestamp: Self.t0,
+        sequence: 3),
+      .create(
+        Self.area(1, title: "reborn", createdAt: Self.t0), id: Self.mutationID(4),
+        timestamp: Self.t0, sequence: 4),
+    ]
+
+    let state = WorldState.materialize(log)
+    #expect(state.areas[Self.areaID(1)] == nil)
+    #expect(state.tombstonedAreas.contains(Self.areaID(1)))
+    #expect(state.liveAreas.isEmpty)
+  }
+
+  // MARK: Project/Area wire round-trip & field keys (JB-273)
+
+  @Test("Project and area ops round-trip through the shared JSON coders")
+  func projectAreaEncodingRoundTrip() throws {
+    let mutations: [Mutation] = [
+      .create(
+        Self.project(1, title: "Ship", createdAt: Self.t0), id: Self.mutationID(1),
+        timestamp: Self.t0),
+      .setProjectFields(
+        Self.projectID(1),
+        [
+          .projectTitle("Ship it"), .projectStatus(.active),
+          .projectParent(.project(Self.projectID(2))), .projectDueDate(Self.t0),
+          .projectDeferDate(nil), .projectPlannedDate(Self.t0),
+        ], id: Self.mutationID(2), timestamp: Self.t0, sequence: 7),
+      .deleteProject(Self.projectID(1), id: Self.mutationID(3), timestamp: Self.t0, sequence: 8),
+      .create(
+        Self.area(1, title: "Life", createdAt: Self.t0), id: Self.mutationID(4), timestamp: Self.t0),
+      .setAreaFields(
+        Self.areaID(1), [.areaTitle("Life & work"), .areaStatus(.active), .areaParent(nil)],
+        id: Self.mutationID(5), timestamp: Self.t0),
+      .deleteArea(Self.areaID(1), id: Self.mutationID(6), timestamp: Self.t0, sequence: 9),
+    ]
+
+    for mutation in mutations {
+      let data = try JSONEncoder.whatDo.encode(mutation)
+      let decoded = try JSONDecoder.whatDo.decode(Mutation.self, from: data)
+      #expect(decoded == mutation)
+    }
+  }
+
+  @Test("Shared field names reuse stable keys across kinds; LWW stays per-entity-id")
+  func crossKindFieldKeys() {
+    // Reusing "title"/"status"/"parent" across kinds is safe because LWW is
+    // scoped per entity id and kinds have disjoint ids.
+    #expect(FieldChange.projectTitle("x").fieldKey == "title")
+    #expect(FieldChange.areaTitle("x").fieldKey == "title")
+    #expect(FieldChange.projectStatus(.active).fieldKey == "status")
+    #expect(FieldChange.areaStatus(.active).fieldKey == "status")
+    #expect(FieldChange.projectParent(nil).fieldKey == "parent")
+    #expect(FieldChange.areaParent(nil).fieldKey == "parent")
+    #expect(FieldChange.projectDueDate(nil).fieldKey == "dueDate")
+  }
+
+  @Test("Create factories derive entity id and kind from the payload")
+  func createFactoriesDeriveEnvelope() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      let projectCreate = Mutation.create(Self.project(1, title: "P", createdAt: Self.t0))
+      #expect(projectCreate.entityKind == .project)
+      #expect(projectCreate.entityID == Self.projectID(1).rawValue)
+
+      let areaCreate = Mutation.create(Self.area(1, title: "A", createdAt: Self.t0))
+      #expect(areaCreate.entityKind == .area)
+      #expect(areaCreate.entityID == Self.areaID(1).rawValue)
+    }
+  }
+
+  // MARK: Validation of the new (kind, operation) pairs (JB-273)
+
+  @Test("Well-formed project/area ops pass validation; mismatched pairs are malformed")
+  func validationOfNewKinds() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      validationOfNewKindsBody()
+    }
+  }
+
+  private func validationOfNewKindsBody() {
+    // Well-formed against a live target.
+    #expect(
+      MutationValidation.reject(
+        .create(Self.project(1, title: "P", createdAt: Self.t0)), targetStatus: .unknown) == nil)
+    #expect(
+      MutationValidation.reject(
+        .setProjectFields(Self.projectID(1), [.projectTitle("x")]), targetStatus: .live) == nil)
+    #expect(
+      MutationValidation.reject(
+        .create(Self.area(1, title: "A", createdAt: Self.t0)), targetStatus: .unknown) == nil)
+
+    // createProject against an .area envelope is malformed.
+    let mismatchedCreate = Mutation(
+      id: Self.mutationID(1), entityID: Self.areaID(1).rawValue, entityKind: .area,
+      timestamp: Self.t0, operation: .createProject(Self.project(1, title: "P", createdAt: Self.t0))
+    )
+    #expect(
+      MutationValidation.reject(mismatchedCreate, targetStatus: .unknown) == .malformedOperation)
+
+    // A project field written against an .area envelope is malformed.
+    let mismatchedFields = Mutation(
+      id: Self.mutationID(2), entityID: Self.areaID(1).rawValue, entityKind: .area,
+      timestamp: Self.t0, operation: .setFields([.projectTitle("x")]))
+    #expect(MutationValidation.reject(mismatchedFields, targetStatus: .live) == .malformedOperation)
+
+    // A set-fields/delete against an unknown/tombstoned project is rejected.
+    #expect(
+      MutationValidation.reject(
+        .setProjectFields(Self.projectID(1), [.projectTitle("x")]), targetStatus: .unknown)
+        == .unknownEntity)
+    #expect(
+      MutationValidation.reject(.deleteArea(Self.areaID(1)), targetStatus: .tombstoned)
+        == .tombstonedReference)
   }
 }

@@ -1,5 +1,7 @@
 import Foundation
 import SharedModels
+import SharedUtilities
+import Tagged
 
 /// A single per-field write: one field key set to one new value.
 ///
@@ -10,11 +12,29 @@ import SharedModels
 /// value into `Any`, and the client can apply a change to a materialized value
 /// with no casting.
 ///
-/// The cases span the two entity kinds the slice touches
-/// (PRD §8.11): the ``SharedModels/Action`` fields, plus the per-priority
-/// coefficient that lives on the ``EntityKind/coefficientConfig`` entity. A
-/// change is only meaningful against the matching ``EntityKind``; the
-/// ``Mutation`` factory methods pair them correctly.
+/// The cases span every entity kind the log touches (PRD §8.11): the
+/// ``SharedModels/Action`` fields, the per-priority coefficient that lives on
+/// the ``EntityKind/coefficientConfig`` entity, and the
+/// ``SharedModels/Project``/``SharedModels/Area`` fields. A change is only
+/// meaningful against the matching ``EntityKind``; the ``Mutation`` factory
+/// methods pair them correctly.
+///
+/// ## One typed case per (kind, field), not one shared case per field
+///
+/// Fields that different kinds happen to share a name for — `title`, `status`,
+/// `parent`, the dates — get a **distinct, kind-prefixed case** each
+/// (`projectStatus`, `areaStatus`, …) rather than one reused case. Two reasons:
+/// the payload types genuinely differ (an action's ``ActionStatusCategory`` is
+/// not a project's ``ProjectStatusCategory``; a project's ``ProjectParent`` is
+/// not an area's ``SharedModels/Area/parent`` `ID<Area>?`), so a single case
+/// couldn't stay fully typed; and a distinct case lets each fold's `switch`
+/// route a write to the one projection that owns it with no ambiguity.
+///
+/// Note this is orthogonal to ``fieldKey``: the *keys* can safely collide
+/// across kinds (both `.title` and `.projectTitle` key `"title"`) because
+/// last-writer-wins is scoped per entity id, and different kinds have disjoint
+/// ids — a `"title"` write only ever resolves against writes to the *same*
+/// entity, which is necessarily the same kind.
 public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set an action's title.
   case title(String)
@@ -42,6 +62,34 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// independently last-written field.
   case coefficient(Priority, Double)
 
+  /// Set a project's title.
+  case projectTitle(String)
+
+  /// Set a project's lifecycle category.
+  case projectStatus(ProjectStatusCategory)
+
+  /// Set (or clear) a project's parent container (a project or an area).
+  case projectParent(ProjectParent?)
+
+  /// Set (or clear) a project's hard deadline.
+  case projectDueDate(Date?)
+
+  /// Set (or clear) a project's available/defer date.
+  case projectDeferDate(Date?)
+
+  /// Set (or clear) a project's soft "do this when" date.
+  case projectPlannedDate(Date?)
+
+  /// Set an area's title.
+  case areaTitle(String)
+
+  /// Set an area's lifecycle category.
+  case areaStatus(AreaStatusCategory)
+
+  /// Set (or clear) an area's parent area. Areas nest only under other areas
+  /// (PRD §8.1), so the payload is a plain `ID<Area>?` rather than a parent enum.
+  case areaParent(ID<Area>?)
+
   /// A stable string key naming the field this change writes.
   ///
   /// This is the granularity at which last-writer-wins resolves: two mutations
@@ -58,6 +106,15 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     case .deferDate: return "deferDate"
     case .plannedDate: return "plannedDate"
     case .coefficient(let priority, _): return "coefficient.\(priority.rawValue)"
+    case .projectTitle: return "title"
+    case .projectStatus: return "status"
+    case .projectParent: return "parent"
+    case .projectDueDate: return "dueDate"
+    case .projectDeferDate: return "deferDate"
+    case .projectPlannedDate: return "plannedDate"
+    case .areaTitle: return "title"
+    case .areaStatus: return "status"
+    case .areaParent: return "parent"
     }
   }
 }

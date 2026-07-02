@@ -42,6 +42,14 @@ public enum Operation: Codable, Sendable, Equatable {
   /// ``EntityKind/action``.
   case createAction(Action)
 
+  /// Create a project with its initial snapshot. Only valid for
+  /// ``EntityKind/project``.
+  case createProject(Project)
+
+  /// Create an area with its initial snapshot. Only valid for
+  /// ``EntityKind/area``.
+  case createArea(Area)
+
   /// Write one or more fields (per-field LWW). The entity is created implicitly
   /// on first write for kinds without a `create` op (e.g. the coefficient
   /// config).
@@ -121,8 +129,15 @@ extension Mutation {
   public var targetTitle: String? {
     switch operation {
     case .createAction(let action): return action.title
+    case .createProject(let project): return project.title
+    case .createArea(let area): return area.title
     case .setFields(let changes):
-      for case .title(let title) in changes { return title }
+      for change in changes {
+        switch change {
+        case .title(let title), .projectTitle(let title), .areaTitle(let title): return title
+        default: continue
+        }
+      }
       return nil
     case .delete: return nil
     }
@@ -160,6 +175,70 @@ extension Mutation {
     Mutation(
       id: id, entityID: actionID.rawValue, entityKind: .action, author: author,
       timestamp: timestamp, operation: .delete, sequence: sequence)
+  }
+
+  /// Mint a create-project mutation. `entityID`/`entityKind` are derived from
+  /// the snapshot so the envelope and payload can't disagree.
+  public static func create(
+    _ project: Project, id: SharedUtilities.ID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: project.id.rawValue, entityKind: .project, author: author,
+      timestamp: timestamp, operation: .createProject(project), sequence: sequence)
+  }
+
+  /// Mint a set-fields mutation targeting a project.
+  public static func setProjectFields(
+    _ projectID: SharedUtilities.ID<Project>, _ changes: [FieldChange],
+    id: SharedUtilities.ID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: projectID.rawValue, entityKind: .project, author: author,
+      timestamp: timestamp, operation: .setFields(changes), sequence: sequence)
+  }
+
+  /// Mint a delete (tombstone) mutation targeting a project.
+  public static func deleteProject(
+    _ projectID: SharedUtilities.ID<Project>, id: SharedUtilities.ID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: projectID.rawValue, entityKind: .project, author: author,
+      timestamp: timestamp, operation: .delete, sequence: sequence)
+  }
+
+  /// Mint a create-area mutation. `entityID`/`entityKind` are derived from the
+  /// snapshot so the envelope and payload can't disagree.
+  public static func create(
+    _ area: Area, id: SharedUtilities.ID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: area.id.rawValue, entityKind: .area, author: author, timestamp: timestamp,
+      operation: .createArea(area), sequence: sequence)
+  }
+
+  /// Mint a set-fields mutation targeting an area.
+  public static func setAreaFields(
+    _ areaID: SharedUtilities.ID<Area>, _ changes: [FieldChange],
+    id: SharedUtilities.ID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: areaID.rawValue, entityKind: .area, author: author, timestamp: timestamp,
+      operation: .setFields(changes), sequence: sequence)
+  }
+
+  /// Mint a delete (tombstone) mutation targeting an area.
+  public static func deleteArea(
+    _ areaID: SharedUtilities.ID<Area>, id: SharedUtilities.ID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: areaID.rawValue, entityKind: .area, author: author, timestamp: timestamp,
+      operation: .delete, sequence: sequence)
   }
 
   /// Mint a set-coefficient mutation targeting the single coefficient-config

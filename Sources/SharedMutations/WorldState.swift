@@ -33,13 +33,33 @@ public struct WorldState: Sendable, Equatable {
   /// The user's per-priority urgency multipliers, as last written.
   public var coefficients: [Priority: Double]
 
+  /// Live (non-tombstoned) projects, keyed by id.
+  public var projects: [ID<Project>: Project]
+
+  /// Ids of projects that have been tombstoned. Terminal: a tombstoned id never
+  /// reappears in ``projects`` no matter what later writes arrive.
+  public var tombstonedProjects: Set<ID<Project>>
+
+  /// Live (non-tombstoned) areas, keyed by id.
+  public var areas: [ID<Area>: Area]
+
+  /// Ids of areas that have been tombstoned. Terminal: a tombstoned id never
+  /// reappears in ``areas`` no matter what later writes arrive.
+  public var tombstonedAreas: Set<ID<Area>>
+
   public init(
     actions: [ID<Action>: Action] = [:], tombstonedActions: Set<ID<Action>> = [],
-    coefficients: [Priority: Double] = [:]
+    coefficients: [Priority: Double] = [:], projects: [ID<Project>: Project] = [:],
+    tombstonedProjects: Set<ID<Project>> = [], areas: [ID<Area>: Area] = [:],
+    tombstonedAreas: Set<ID<Area>> = []
   ) {
     self.actions = actions
     self.tombstonedActions = tombstonedActions
     self.coefficients = coefficients
+    self.projects = projects
+    self.tombstonedProjects = tombstonedProjects
+    self.areas = areas
+    self.tombstonedAreas = tombstonedAreas
   }
 
   /// Live actions as an array, ordered by creation time (then id) for a stable,
@@ -47,6 +67,24 @@ public struct WorldState: Sendable, Equatable {
   /// UrgencyEngine's responsibility.
   public var liveActions: [Action] {
     actions.values.sorted { lhs, rhs in
+      if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
+      return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
+    }
+  }
+
+  /// Live projects as an array, ordered by creation time (then id) for a stable,
+  /// deterministic sequence — mirroring ``liveActions``.
+  public var liveProjects: [Project] {
+    projects.values.sorted { lhs, rhs in
+      if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
+      return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
+    }
+  }
+
+  /// Live areas as an array, ordered by creation time (then id) for a stable,
+  /// deterministic sequence — mirroring ``liveActions``.
+  public var liveAreas: [Area] {
+    areas.values.sorted { lhs, rhs in
       if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
       return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
     }
@@ -109,6 +147,14 @@ extension WorldState {
       guard mutation.entityKind == .action else { return }
       applyCreate(action, entityID: mutation.entityID)
 
+    case .createProject(let project):
+      guard mutation.entityKind == .project else { return }
+      applyCreate(project, entityID: mutation.entityID)
+
+    case .createArea(let area):
+      guard mutation.entityKind == .area else { return }
+      applyCreate(area, entityID: mutation.entityID)
+
     case .setFields(let changes):
       for change in changes { apply(change, entityID: mutation.entityID) }
 
@@ -125,6 +171,16 @@ extension WorldState {
       let id = ID<Action>(rawValue: entityID)
       actions[id] = nil
       tombstonedActions.insert(id)
+
+    case .project:
+      let id = ID<Project>(rawValue: entityID)
+      projects[id] = nil
+      tombstonedProjects.insert(id)
+
+    case .area:
+      let id = ID<Area>(rawValue: entityID)
+      areas[id] = nil
+      tombstonedAreas.insert(id)
 
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
@@ -143,6 +199,13 @@ extension WorldState {
 
     case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate:
       applyActionField(change, id: ID<Action>(rawValue: entityID))
+
+    case .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
+      .projectPlannedDate:
+      applyProjectField(change, id: ID<Project>(rawValue: entityID))
+
+    case .areaTitle, .areaStatus, .areaParent:
+      applyAreaField(change, id: ID<Area>(rawValue: entityID))
     }
   }
 
@@ -169,8 +232,70 @@ extension WorldState {
     case .dueDate(let value): action.dueDate = value
     case .deferDate(let value): action.deferDate = value
     case .plannedDate(let value): action.plannedDate = value
-    case .coefficient: return
+    case .coefficient, .projectTitle, .projectStatus, .projectParent, .projectDueDate,
+      .projectDeferDate, .projectPlannedDate, .areaTitle, .areaStatus, .areaParent:
+      // Not an action field; routed here only if a caller mispairs kind and
+      // change. Ignore rather than corrupt the action.
+      return
     }
     actions[id] = action
+  }
+
+  // MARK: - Project projection
+
+  /// Insert a freshly-created project. A tombstone is terminal, so a re-create
+  /// of an already-deleted project is ignored.
+  private mutating func applyCreate(_ project: Project, entityID: UUID) {
+    let id = ID<Project>(rawValue: entityID)
+    guard !tombstonedProjects.contains(id) else { return }
+    projects[id] = project
+  }
+
+  /// Apply one project-field write. Dropped if the project is tombstoned or has
+  /// not been created yet — mirroring ``applyActionField(_:id:)``.
+  private mutating func applyProjectField(_ change: FieldChange, id: ID<Project>) {
+    guard !tombstonedProjects.contains(id), var project = projects[id] else { return }
+    switch change {
+    case .projectTitle(let value): project.title = value
+    case .projectStatus(let value): project.status = value
+    case .projectParent(let value): project.parent = value
+    case .projectDueDate(let value): project.dueDate = value
+    case .projectDeferDate(let value): project.deferDate = value
+    case .projectPlannedDate(let value): project.plannedDate = value
+    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
+      .areaTitle, .areaStatus, .areaParent:
+      // Not a project field; routed here only if a caller mispairs kind and
+      // change. Ignore rather than corrupt the project.
+      return
+    }
+    projects[id] = project
+  }
+
+  // MARK: - Area projection
+
+  /// Insert a freshly-created area. A tombstone is terminal, so a re-create of
+  /// an already-deleted area is ignored.
+  private mutating func applyCreate(_ area: Area, entityID: UUID) {
+    let id = ID<Area>(rawValue: entityID)
+    guard !tombstonedAreas.contains(id) else { return }
+    areas[id] = area
+  }
+
+  /// Apply one area-field write. Dropped if the area is tombstoned or has not
+  /// been created yet — mirroring ``applyActionField(_:id:)``.
+  private mutating func applyAreaField(_ change: FieldChange, id: ID<Area>) {
+    guard !tombstonedAreas.contains(id), var area = areas[id] else { return }
+    switch change {
+    case .areaTitle(let value): area.title = value
+    case .areaStatus(let value): area.status = value
+    case .areaParent(let value): area.parent = value
+    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
+      .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
+      .projectPlannedDate:
+      // Not an area field; routed here only if a caller mispairs kind and
+      // change. Ignore rather than corrupt the area.
+      return
+    }
+    areas[id] = area
   }
 }

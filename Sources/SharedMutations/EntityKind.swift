@@ -18,4 +18,12 @@ public enum EntityKind: String, Codable, Sendable, Equatable, Hashable, CaseIter
   /// to the urgency multiplier the user set (PRD §8.2). One logical row in the
   /// single-user v0.5 world, addressed by ``CoefficientConfig/entityID``.
   case coefficientConfig
+
+  /// A ``SharedModels/Project`` — a multi-step outcome that groups actions
+  /// toward a goal (PRD §8.1).
+  case project
+
+  /// An ``SharedModels/Area`` — an ongoing sphere of responsibility that
+  /// projects and actions are filed under (PRD §8.1).
+  case area
 }

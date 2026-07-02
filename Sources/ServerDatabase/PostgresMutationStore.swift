@@ -216,6 +216,12 @@ extension PostgresMutationStore {
       guard mutation.entityKind == .action else { return }
       try await upsertAction(action, on: connection, logger: logger)
 
+    case .createProject, .createArea:
+      // Project/area server tables land in a later P5 issue; until then their
+      // create ops are not materialized. The mutation still lives in the log and
+      // replays once the schema exists.
+      return
+
     case .setFields(let changes):
       for change in changes {
         try await apply(
@@ -240,6 +246,11 @@ extension PostgresMutationStore {
       try await connection.query(
         "UPDATE actions SET tombstoned = true WHERE id = \(entityID)", logger: logger)
 
+    case .project, .area:
+      // Project/area server tables land in a later P5 issue; nothing to
+      // tombstone yet.
+      break
+
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
       // tombstone. (Validation rejects such a delete as malformed upstream.)
@@ -263,6 +274,12 @@ extension PostgresMutationStore {
     case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate:
       guard kind == .action else { return }
       try await applyActionField(change, actionID: entityID, on: connection, logger: logger)
+
+    case .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
+      .projectPlannedDate, .areaTitle, .areaStatus, .areaParent:
+      // Project/area server projections land in a later P5 issue; the write
+      // stays in the log and replays once those tables exist.
+      return
     }
   }
 
@@ -326,9 +343,10 @@ extension PostgresMutationStore {
       try await connection.query(
         "UPDATE actions SET planned_date = \(value) WHERE id = \(actionID) AND tombstoned = false",
         logger: logger)
-    case .coefficient:
-      // Unreachable: the router (`apply(_:entityID:kind:…)`) intercepts
-      // coefficient writes before they reach the action projection. Present for
+    case .coefficient, .projectTitle, .projectStatus, .projectParent, .projectDueDate,
+      .projectDeferDate, .projectPlannedDate, .areaTitle, .areaStatus, .areaParent:
+      // Unreachable: the router (`apply(_:entityID:kind:…)`) intercepts these
+      // non-action writes before they reach the action projection. Present for
       // exhaustiveness only.
       return
     }

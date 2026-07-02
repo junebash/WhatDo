@@ -57,36 +57,63 @@ public enum MutationValidation {
   {
     if let malformed = malformedOperationReason(mutation) { return malformed }
 
-    // The coefficient config is a single, implicit, always-live entity — it
-    // has no create/delete lifecycle, so existence checks only apply to
-    // actions.
-    guard mutation.entityKind == .action else { return nil }
+    switch mutation.entityKind {
+    case .coefficientConfig:
+      // The coefficient config is a single, implicit, always-live entity — it
+      // has no create/delete lifecycle, so existence checks don't apply.
+      return nil
 
-    switch targetStatus {
-    case .tombstoned: return .tombstonedReference
-    case .unknown:
-      if case .createAction = mutation.operation { return nil }
-      return .unknownEntity
-    case .live: return nil
+    case .action, .project, .area:
+      // Actions, projects, and areas share the same create/delete lifecycle:
+      // a write to a tombstoned entity is terminal, and a non-create write to
+      // an entity the server has never seen is orphaned.
+      switch targetStatus {
+      case .tombstoned: return .tombstonedReference
+      case .unknown:
+        switch mutation.operation {
+        case .createAction, .createProject, .createArea: return nil
+        case .setFields, .delete: return .unknownEntity
+        }
+      case .live: return nil
+      }
     }
   }
 
   private static func malformedOperationReason(_ mutation: Mutation) -> MutationRejectionReason? {
-    switch (mutation.entityKind, mutation.operation) {
-    case (.action, .createAction), (.action, .delete): return nil
-    case (.action, .setFields(let changes)):
-      return changes.contains(where: \.isCoefficientField) ? .malformedOperation : nil
-    case (.coefficientConfig, .setFields(let changes)):
-      return changes.contains(where: { !$0.isCoefficientField }) ? .malformedOperation : nil
-    case (.coefficientConfig, .createAction), (.coefficientConfig, .delete):
-      return .malformedOperation
+    switch mutation.operation {
+    case .createAction: return mutation.entityKind == .action ? nil : .malformedOperation
+    case .createProject: return mutation.entityKind == .project ? nil : .malformedOperation
+    case .createArea: return mutation.entityKind == .area ? nil : .malformedOperation
+
+    case .delete:
+      // Every kind with a create lifecycle can be tombstoned; the singleton
+      // coefficient config cannot.
+      switch mutation.entityKind {
+      case .action, .project, .area: return nil
+      case .coefficientConfig: return .malformedOperation
+      }
+
+    case .setFields(let changes):
+      // A set-fields op is well-formed only when every field it writes belongs
+      // to the entity kind the envelope targets. A coefficient write against an
+      // action, or a project field against an area, is malformed.
+      return changes.allSatisfy { $0.owningKind == mutation.entityKind } ? nil : .malformedOperation
     }
   }
 }
 
 extension FieldChange {
-  fileprivate var isCoefficientField: Bool {
-    if case .coefficient = self { return true }
-    return false
+  /// The one ``EntityKind`` this field write is meaningful against. Each case
+  /// belongs to exactly one kind, which is what lets ``MutationValidation``
+  /// reject a `setFields` that mixes a field into the wrong entity.
+  fileprivate var owningKind: EntityKind {
+    switch self {
+    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate: return .action
+    case .coefficient: return .coefficientConfig
+    case .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
+      .projectPlannedDate:
+      return .project
+    case .areaTitle, .areaStatus, .areaParent: return .area
+    }
   }
 }
