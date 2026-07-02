@@ -183,4 +183,64 @@ import Testing
 
     #expect(decoded == category)
   }
+
+  @Test("Area init applies domain defaults") func areaDefaults() {
+    let area = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      Area(title: "Health", createdAt: Self.fixedDate)
+    }
+
+    #expect(area.title == "Health")
+    #expect(area.status == .active)
+    #expect(area.parent == nil)
+    #expect(area.createdAt == Self.fixedDate)
+  }
+
+  @Test("Area id defaults to a generated, injectable UUID") func areaGeneratedID() {
+    let area = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      Area(title: "Deterministic", createdAt: Self.fixedDate)
+    }
+
+    #expect(area.id.rawValue == UUID(uuidString: "00000000-0000-0000-0000-000000000000"))
+  }
+
+  @Test("Minimal Area round-trips through the shared JSON coders") func areaRoundTripMinimal()
+    throws
+  {
+    let area = Area(
+      id: ID(rawValue: UUID(uuidString: "BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB") ?? UUID()),
+      title: "Someday/maybe", createdAt: Self.fixedDate)
+
+    let data = try JSONEncoder.whatDo.encode(area)
+    let decoded = try JSONDecoder.whatDo.decode(Area.self, from: data)
+
+    #expect(decoded == area)
+  }
+
+  @Test("Fully-populated Area round-trips through the shared JSON coders") func areaRoundTripFull()
+    throws
+  {
+    let area = Area(
+      id: ID(rawValue: UUID(uuidString: "CCCCCCCC-CCCC-CCCC-CCCC-CCCCCCCCCCCC") ?? UUID()),
+      title: "Sub-area", status: .onHold,
+      parent: ID(rawValue: UUID(uuidString: "DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD") ?? UUID()),
+      createdAt: Self.fixedDate)
+
+    let data = try JSONEncoder.whatDo.encode(area)
+    let decoded = try JSONDecoder.whatDo.decode(Area.self, from: data)
+
+    #expect(decoded == area)
+    #expect(decoded.parent != nil)
+  }
+
+  @Test("Every AreaStatusCategory round-trips through JSON", arguments: AreaStatusCategory.allCases)
+  func areaStatusRoundTrip(_ category: AreaStatusCategory) throws {
+    let data = try JSONEncoder.whatDo.encode(category)
+    let decoded = try JSONDecoder.whatDo.decode(AreaStatusCategory.self, from: data)
+
+    #expect(decoded == category)
+  }
 }
