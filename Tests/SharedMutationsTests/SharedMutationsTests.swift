@@ -250,6 +250,32 @@ import Testing
     #expect(state.actions.isEmpty)
   }
 
+  @Test("A setFields drops changes whose owning kind disagrees with the envelope")
+  func setFieldsKindMismatch() {
+    // Regression for the reference/SQL-fold agreement fix: WorldState routes a
+    // field write only when its owning kind matches the envelope, exactly as the
+    // client and server folds guard. A mislabeled envelope's foreign-kind changes
+    // (a project field and a coefficient carried under an `.action` envelope) are
+    // dropped, while a correctly-owned change in the same batch still applies.
+    let create = Mutation(
+      id: Self.mutationID(1), entityID: Self.actionID(1).rawValue, entityKind: .action,
+      timestamp: Self.t0,
+      operation: .createAction(Self.action(1, title: "original", createdAt: Self.t0)), sequence: 1)
+    let mixed = Mutation(
+      id: Self.mutationID(2), entityID: Self.actionID(1).rawValue, entityKind: .action,
+      timestamp: Self.t0,
+      operation: .setFields([.projectTitle("foreign"), .coefficient(.high, 99), .title("renamed")]),
+      sequence: 2)
+
+    let state = WorldState.materialize([create, mixed])
+
+    // The action-owned change landed; the foreign project field and coefficient
+    // were dropped rather than written to the wrong projection.
+    #expect(state.actions[Self.actionID(1)]?.title == "renamed")
+    #expect(state.projects.isEmpty)
+    #expect(state.coefficients.isEmpty)
+  }
+
   // MARK: Coefficients
 
   @Test("Per-priority coefficients are independent fields under LWW")

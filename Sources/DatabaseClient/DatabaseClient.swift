@@ -333,6 +333,12 @@ extension DatabaseClient {
   ) throws {
     switch change {
     case .coefficient(let priority, let value):
+      // Guard by kind like every other field arm: a `.coefficient` write belongs
+      // to the coefficient config, so a mutation whose envelope names a different
+      // kind is a mispaired write the malformed pass rejects — dropped here to
+      // stay in step with `WorldState.apply` (which drops any change whose
+      // owning kind disagrees with the envelope) and the server folds.
+      guard kind == .coefficientConfig else { return }
       try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }.execute(
         db)
 
