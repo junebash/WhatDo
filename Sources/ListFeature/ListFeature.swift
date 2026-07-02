@@ -190,6 +190,10 @@ import UrgencyEngine
       // A newer write cancels this sleep before the interval elapses; a
       // cancelled sleep throws, so we simply bail without syncing.
       guard (try? await clock.sleep(for: Self.autoSyncDebounce)) != nil else { return }
+      // Hand off before syncing: `syncNow` cancels `pendingAutoSync`, and at
+      // this point that is *this* task — cancelling it here would poison the
+      // in-flight network request with cooperative cancellation.
+      self?.pendingAutoSync = nil
       await self?.syncNow()
     }
   }

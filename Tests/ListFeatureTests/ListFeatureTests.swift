@@ -64,7 +64,11 @@ struct ListFeatureTests {
     try await withDependencies {
       $0.continuousClock = clock
       // Count sync passes without needing a real transport; writes still enqueue.
+      // Cancellation check: the debounce task must hand off before `syncNow`
+      // cancels `pendingAutoSync`, or the sync itself runs cancelled and any
+      // real network request inside it would fail immediately.
       $0.syncEngine.sync = {
+        try Task.checkCancellation()
         syncs.withValue { $0 += 1 }
         return SyncOutcome()
       }
@@ -77,8 +81,11 @@ struct ListFeatureTests {
       await Task.yield()
       #expect(syncs.value == 0)
 
+      // Capture the task before advancing: it clears `pendingAutoSync` as it
+      // hands off to `syncNow`, so the property may be nil by the time it runs.
+      let autoSync = model.pendingAutoSync
       await clock.advance(by: .seconds(2))
-      await model.pendingAutoSync?.value
+      await autoSync?.value
       #expect(syncs.value == 1)
     }
   }
@@ -91,6 +98,7 @@ struct ListFeatureTests {
     try await withDependencies {
       $0.continuousClock = clock
       $0.syncEngine.sync = {
+        try Task.checkCancellation()
         syncs.withValue { $0 += 1 }
         return SyncOutcome()
       }
@@ -111,9 +119,11 @@ struct ListFeatureTests {
       await clock.advance(by: .seconds(1))
       #expect(syncs.value == 0)
 
-      // A full debounce after the last write, exactly one sync fires.
+      // A full debounce after the last write, exactly one sync fires. Capture
+      // the task first — it clears `pendingAutoSync` as it hands off.
+      let autoSync = model.pendingAutoSync
       await clock.advance(by: .seconds(1))
-      await model.pendingAutoSync?.value
+      await autoSync?.value
       #expect(syncs.value == 1)
     }
   }
