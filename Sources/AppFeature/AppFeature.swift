@@ -74,7 +74,10 @@ public struct AppView: View {
       Task { await model.syncOnActivate() }
     }.overlay(alignment: .bottom) {
       if let message = model.bannerMessage {
-        SyncBanner(message: message) { model.list.lastErrorMessage = nil }
+        SyncBanner(message: message) {
+          model.list.lastErrorMessage = nil
+          model.list.dismissSyncSummary()
+        }
       }
     }
   }

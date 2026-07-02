@@ -66,6 +66,16 @@ import UrgencyEngine
   /// enough that rapid edits coalesce, short enough to feel automatic.
   private static let autoSyncDebounce: Duration = .seconds(2)
 
+  /// The in-flight success-banner auto-dismiss, if any. A *success* summary
+  /// fades on its own after ``successBannerDuration``; error / rollback
+  /// summaries have no such task and linger until the user dismisses them
+  /// (PRD §8.10: a reject is surfaced, never silently dropped).
+  @ObservationIgnored var pendingSummaryDismiss: Task<Void, Never>?
+
+  /// How long a success summary stays up before fading on its own — long
+  /// enough to read, short enough not to nag.
+  private static let successBannerDuration: Duration = .seconds(4)
+
   public init() {}
 
   // MARK: Derived state
@@ -118,6 +128,11 @@ import UrgencyEngine
   /// Mark an action done so it drops out of the engage list.
   public func complete(_ action: Action) { write(.setActionFields(action.id, [.status(.done)])) }
 
+  /// Tombstone an action so it drops out of the engage list for good. Routed
+  /// through the same optimistic-write path as every other change, so the
+  /// delete syncs (and rolls back on a server reject) like any mutation.
+  public func delete(_ action: Action) { write(.deleteAction(action.id)) }
+
   /// Set the urgency multiplier the user assigns to a priority level — the knob
   /// that makes reordering visible.
   public func setCoefficient(_ priority: Priority, to value: Double) {
@@ -131,9 +146,20 @@ import UrgencyEngine
     pendingAutoSync?.cancel()
     do {
       let outcome = try await syncEngine.sync()
-      syncSummary =
-        outcome.rejectionMessage ?? "Synced — \(outcome.accepted) pushed, \(outcome.pulled) pulled."
-    } catch { syncSummary = "Sync failed: \(error.localizedDescription)" }
+      if let rejection = outcome.rejectionMessage {
+        setSyncSummary(rejection, autoDismiss: false)
+      } else {
+        setSyncSummary(
+          "Synced — \(outcome.accepted) pushed, \(outcome.pulled) pulled.", autoDismiss: true)
+      }
+    } catch { setSyncSummary("Sync failed: \(error.localizedDescription)", autoDismiss: false) }
+  }
+
+  /// Clear any surfaced sync summary and cancel a pending auto-dismiss — the
+  /// user tapping "Dismiss" on the banner.
+  public func dismissSyncSummary() {
+    pendingSummaryDismiss?.cancel()
+    syncSummary = nil
   }
 
   /// Force the reactive queries to reload synchronously — for tests and
@@ -167,6 +193,23 @@ import UrgencyEngine
       await self?.syncNow()
     }
   }
+
+  /// Surface `message` as the sync summary, replacing any prior one. A success
+  /// summary (`autoDismiss`) schedules its own fade one ``successBannerDuration``
+  /// out; an error / rollback summary does not, so it lingers until dismissed.
+  /// Either way we first cancel any prior fade so a fresh error can't be wiped
+  /// by the previous success's timer.
+  private func setSyncSummary(_ message: String, autoDismiss: Bool) {
+    pendingSummaryDismiss?.cancel()
+    syncSummary = message
+    guard autoDismiss else { return }
+    pendingSummaryDismiss = Task { [weak self, clock] in
+      // A newer summary cancels this sleep; a cancelled sleep throws, so we
+      // bail without clearing what replaced us.
+      guard (try? await clock.sleep(for: Self.successBannerDuration)) != nil else { return }
+      self?.syncSummary = nil
+    }
+  }
 }
 
 // MARK: - View
@@ -190,12 +233,17 @@ public struct ListView: View {
       }
 
       Section("Engage — urgency sorted") {
-        if model.engageActions.isEmpty { Text("No actions yet.").foregroundStyle(.secondary) }
+        if model.engageActions.isEmpty {
+          ContentUnavailableView(
+            "Nothing to engage", systemImage: "checkmark.circle",
+            description: Text("Add a task above and it shows up here, urgency-sorted."))
+        }
         ForEach(model.engageActions) { action in
           ActionRow(
             action: action, urgency: model.urgency(for: action),
             onSetPriority: { model.setPriority($0, for: action) },
-            onComplete: { model.complete(action) })
+            onComplete: { model.complete(action) }, onDelete: { model.delete(action) })
+        }.onDelete { indexSet in for index in indexSet { model.delete(model.engageActions[index]) }
         }
       }
 
@@ -208,13 +256,19 @@ public struct ListView: View {
           ) {
             LabeledContent(
               priority.rawValue.capitalized, value: model.coefficient(for: priority),
-              format: .number.precision(.fractionLength(1)))
+              format: urgencyFormat)
           }
         }
       }
 
       if let summary = model.syncSummary {
-        Section { Text(summary).font(.callout).foregroundStyle(.secondary) }
+        Section {
+          HStack {
+            Text(summary).font(.callout).foregroundStyle(.secondary)
+            Spacer()
+            Button("Dismiss") { model.dismissSyncSummary() }.buttonStyle(.borderless)
+          }
+        }
       }
     }.toolbar { Button("Sync now") { Task { await model.syncNow() } } }
   }
@@ -227,6 +281,7 @@ private struct ActionRow: View {
   let urgency: Double
   let onSetPriority: (Priority) -> Void
   let onComplete: () -> Void
+  let onDelete: () -> Void
 
   // The picker reads straight from `action.priority` and writes through
   // `onSetPriority` — no local @State mirror. A cached copy would go stale when
@@ -242,8 +297,7 @@ private struct ActionRow: View {
     HStack {
       VStack(alignment: .leading) {
         Text(action.title)
-        Text("urgency \(urgency, format: .number.precision(.fractionLength(1)))").font(.caption)
-          .foregroundStyle(.secondary)
+        Text("urgency \(urgency, format: urgencyFormat)").font(.caption).foregroundStyle(.secondary)
       }
       Spacer()
       Picker("Priority", selection: priority) {
@@ -253,9 +307,19 @@ private struct ActionRow: View {
       }.labelsHidden().fixedSize()
       Button(action: onComplete) { Image(systemName: "checkmark.circle") }.buttonStyle(.borderless)
         .help("Complete")
+    }.contextMenu {
+      Button("Complete", systemImage: "checkmark.circle", action: onComplete)
+      Button("Delete", systemImage: "trash", role: .destructive, action: onDelete)
     }
   }
 }
+
+/// The consistent way to show an urgency / coefficient number: one decimal place
+/// and no grouping separators, so a big value reads "urgency 1234.5", never
+/// "1,234.5" (PRD §8.11 shows a plain, compact number). A concrete (not generic)
+/// value so it drops straight into a string interpolation's `format:` slot.
+private let urgencyFormat = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
+  .grouping(.never)
 
 // MARK: - Previews
 

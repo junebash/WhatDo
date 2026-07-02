@@ -2,6 +2,7 @@ import Clocks
 import Dependencies
 import DependenciesTestSupport
 import Foundation
+import SharedAPI
 import SharedModels
 import SharedMutations
 import SharedUtilities
@@ -131,5 +132,66 @@ struct ListFeatureTests {
     try await model.load()
 
     #expect(model.engageActions.isEmpty)
+  }
+
+  @Test("deleting an action drops it out of the engage list") func deleteRemovesFromList()
+    async throws
+  {
+    let model = ListModel()
+    model.newActionTitle = "Doomed"
+    model.addAction()
+    try await model.load()
+    #expect(model.engageActions.count == 1)
+
+    let action = try #require(model.engageActions.first)
+    model.delete(action)
+    try await model.load()
+
+    #expect(model.engageActions.isEmpty)
+  }
+
+  // MARK: Sync-summary banner
+
+  @Test("a successful sync summary auto-dismisses after the banner interval")
+  func successSummaryAutoDismisses() async throws {
+    let clock = TestClock()
+    try await withDependencies {
+      $0.continuousClock = clock
+      $0.syncEngine.sync = { SyncOutcome(accepted: 1, pulled: 0) }
+    } operation: {
+      let model = ListModel()
+      await model.syncNow()
+
+      // The success summary shows immediately, then fades once the interval
+      // elapses; the auto-dismiss rides the same injected clock.
+      #expect(model.syncSummary == "Synced — 1 pushed, 0 pulled.")
+      await clock.advance(by: .seconds(4))
+      await model.pendingSummaryDismiss?.value
+      #expect(model.syncSummary == nil)
+    }
+  }
+
+  @Test("a rejection summary stays up until dismissed") func rejectionSummaryLingers() async throws
+  {
+    let clock = TestClock()
+    try await withDependencies {
+      $0.continuousClock = clock
+      $0.syncEngine.sync = {
+        SyncOutcome(rejections: [RejectedMutation(id: .generate(), reason: .unknownEntity)])
+      }
+    } operation: {
+      let model = ListModel()
+      await model.syncNow()
+
+      #expect(model.syncSummary != nil)
+      // No auto-dismiss task is armed for a rejection, so time passing leaves
+      // the message in place; only an explicit dismiss clears it.
+      #expect(model.pendingSummaryDismiss == nil)
+      await clock.advance(by: .seconds(10))
+      #expect(model.syncSummary != nil)
+
+      model.dismissSyncSummary()
+      #expect(model.syncSummary == nil)
+    }
   }
 }
