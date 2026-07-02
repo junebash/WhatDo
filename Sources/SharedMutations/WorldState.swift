@@ -92,45 +92,85 @@ extension WorldState {
   /// Public so a ``MutationStore`` can maintain a running projection
   /// incrementally (one fold per accepted append) instead of replaying the
   /// whole log on every write — see ``ServerDatabase/InMemoryMutationStore``.
+  ///
+  /// The three op kinds route by the dimension that identifies the target
+  /// entity, so a new ``EntityKind`` is a localized addition rather than a
+  /// structural rewrite (see the extension recipe on ``Operation``):
+  /// - **create** is per-kind at the `Operation` level (`createAction` today),
+  ///   so a new create op is a new arm here that the compiler demands.
+  /// - **delete** carries no payload, so it routes on ``Mutation/entityKind``
+  ///   via ``applyDelete(entityID:kind:)`` — the one place a fold learns a new
+  ///   kind can be tombstoned.
+  /// - **setFields** routes on each ``FieldChange`` case, which already names a
+  ///   single entity kind, delegating to that kind's per-field applier.
   public mutating func apply(_ mutation: Mutation) {
     switch mutation.operation {
     case .createAction(let action):
-      let id = ID<Action>(rawValue: mutation.entityID)
-      guard mutation.entityKind == .action, !tombstonedActions.contains(id) else { return }
-      actions[id] = action
+      guard mutation.entityKind == .action else { return }
+      applyCreate(action, entityID: mutation.entityID)
 
     case .setFields(let changes):
       for change in changes { apply(change, entityID: mutation.entityID) }
 
-    case .delete:
-      let id = ID<Action>(rawValue: mutation.entityID)
-      guard mutation.entityKind == .action else { return }
-      actions[id] = nil
-      tombstonedActions.insert(id)
+    case .delete: applyDelete(entityID: mutation.entityID, kind: mutation.entityKind)
     }
   }
 
-  /// Apply one field write. Action-field writes are dropped if the action is
-  /// tombstoned or has not been created yet (a write can only lose to a
-  /// tombstone or arrive before its create under a broken log).
+  /// Route a tombstone to the projection for its ``EntityKind``. Switching
+  /// exhaustively means adding a kind adds one arm here (the compiler flags the
+  /// gap); existing kinds' logic is untouched.
+  private mutating func applyDelete(entityID: UUID, kind: EntityKind) {
+    switch kind {
+    case .action:
+      let id = ID<Action>(rawValue: entityID)
+      actions[id] = nil
+      tombstonedActions.insert(id)
+
+    case .coefficientConfig:
+      // The coefficient config has no create/delete lifecycle; nothing to
+      // tombstone. (Validation rejects such a delete as malformed upstream.)
+      break
+    }
+  }
+
+  /// Route one field write to the projection that owns its field. Each
+  /// ``FieldChange`` case belongs to exactly one entity kind, so the field case
+  /// *is* the routing key: a new kind's fields add arms here that delegate to
+  /// that kind's applier, leaving every existing kind untouched.
   private mutating func apply(_ change: FieldChange, entityID: UUID) {
     switch change {
     case .coefficient(let priority, let value): coefficients[priority] = value
 
     case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate:
-      let id = ID<Action>(rawValue: entityID)
-      guard !tombstonedActions.contains(id), var action = actions[id] else { return }
-      switch change {
-      case .title(let value): action.title = value
-      case .status(let value): action.status = value
-      case .priority(let value): action.priority = value
-      case .parent(let value): action.parent = value
-      case .dueDate(let value): action.dueDate = value
-      case .deferDate(let value): action.deferDate = value
-      case .plannedDate(let value): action.plannedDate = value
-      case .coefficient: return
-      }
-      actions[id] = action
+      applyActionField(change, id: ID<Action>(rawValue: entityID))
     }
+  }
+
+  // MARK: - Action projection
+
+  /// Insert a freshly-created action. A tombstone is terminal, so a re-create of
+  /// an already-deleted action is ignored.
+  private mutating func applyCreate(_ action: Action, entityID: UUID) {
+    let id = ID<Action>(rawValue: entityID)
+    guard !tombstonedActions.contains(id) else { return }
+    actions[id] = action
+  }
+
+  /// Apply one action-field write. Dropped if the action is tombstoned or has
+  /// not been created yet (a write can only lose to a tombstone or arrive before
+  /// its create under a broken log).
+  private mutating func applyActionField(_ change: FieldChange, id: ID<Action>) {
+    guard !tombstonedActions.contains(id), var action = actions[id] else { return }
+    switch change {
+    case .title(let value): action.title = value
+    case .status(let value): action.status = value
+    case .priority(let value): action.priority = value
+    case .parent(let value): action.parent = value
+    case .dueDate(let value): action.dueDate = value
+    case .deferDate(let value): action.deferDate = value
+    case .plannedDate(let value): action.plannedDate = value
+    case .coefficient: return
+    }
+    actions[id] = action
   }
 }

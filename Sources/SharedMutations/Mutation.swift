@@ -5,10 +5,38 @@ import Tagged
 
 /// The kind of change a ``Mutation`` carries — an append-only, replayable op.
 ///
-/// The slice's three op kinds (PRD §8.11): create an action, set one or more
-/// fields, or delete (tombstone). `create` carries the full initial
-/// ``SharedModels/Action`` snapshot so replay can insert it in one step; later
-/// `setFields` writes override individual fields by last-writer-wins.
+/// The slice's three op kinds (PRD §8.11): create an entity, set one or more
+/// fields, or delete (tombstone). A `create*` op carries the full initial
+/// entity snapshot so replay can insert it in one step; later `setFields`
+/// writes override individual fields by last-writer-wins.
+///
+/// ## Create-op shape: one typed case per entity kind
+///
+/// Create is modeled as a **per-entity case** (`createAction(Action)`, and
+/// later `createProject`/`createArea`) rather than a single generic
+/// `create(EntityKind, someUntypedPayload)`. The snapshot then stays fully
+/// typed end-to-end — a `createAction` can only carry an ``SharedModels/Action``
+/// — so no fold ever decodes a payload into `Any` or force-casts, matching the
+/// PointFree house style used across the domain layer. `setFields` and `delete`
+/// are already entity-agnostic (they route on ``FieldChange`` case and
+/// ``Mutation/entityKind`` respectively), so only create needs a per-kind arm.
+///
+/// ## Adding a new entity kind (the mechanical recipe)
+///
+/// Threading a second concrete entity (e.g. `Project`) through
+/// create → mutate → materialize touches only these localized spots, and the
+/// compiler flags every one that a new case makes non-exhaustive — none of the
+/// existing `Action` logic is rewritten:
+/// 1. Add the entity value type in `SharedModels` and its ``EntityKind`` case.
+/// 2. Add a `createProject(Project)` case here, plus its ``FieldChange`` cases.
+/// 3. Add `Mutation` factory methods (`create`, `set…Fields`, `delete…`).
+/// 4. In each of the three folds — ``WorldState/apply(_:)``, the client's
+///    `DatabaseClient.materialize`, and the server's
+///    `PostgresMutationStore.materialize` — add: the `create` arm, a `delete`
+///    arm in the per-kind `applyDelete`, and a per-field arm that delegates to a
+///    new `apply…Field` sibling. Each fold already isolates its per-entity work
+///    behind these seams, so this is copy-and-adapt, not a structural change.
+/// 5. Extend ``MutationValidation`` and `Mutation.targetTitle`.
 public enum Operation: Codable, Sendable, Equatable {
   /// Create an action with its initial snapshot. Only valid for
   /// ``EntityKind/action``.

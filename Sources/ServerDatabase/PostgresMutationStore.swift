@@ -202,6 +202,12 @@ extension PostgresMutationStore {
   /// Fold one mutation into the materialized `actions` table. Applied in the same
   /// transaction as the log insert, in server-sequence order, so a straight
   /// column write is correct per-field last-writer-wins.
+  ///
+  /// Routes exactly as the reference fold does (see the extension recipe on
+  /// ``SharedMutations/Operation``): create is per-kind at the op level, delete
+  /// routes on ``SharedMutations/Mutation/entityKind``, and each field routes on
+  /// its ``SharedMutations/FieldChange`` case — so a new entity kind is a
+  /// copy-and-adapt of the `Action` seams below, not a rewrite.
   static func materialize(_ mutation: Mutation, on connection: PostgresConnection, logger: Logger)
     async throws
   {
@@ -211,16 +217,52 @@ extension PostgresMutationStore {
       try await upsertAction(action, on: connection, logger: logger)
 
     case .setFields(let changes):
-      guard mutation.entityKind == .action else { return }
-      let actionID = mutation.entityID
       for change in changes {
-        try await apply(change, actionID: actionID, on: connection, logger: logger)
+        try await apply(
+          change, entityID: mutation.entityID, kind: mutation.entityKind, on: connection,
+          logger: logger)
       }
 
     case .delete:
-      guard mutation.entityKind == .action else { return }
+      try await applyDelete(
+        entityID: mutation.entityID, kind: mutation.entityKind, on: connection, logger: logger)
+    }
+  }
+
+  /// Route a tombstone to the projection for its ``EntityKind``. One arm per
+  /// kind: a new kind adds a case here (the compiler flags the gap), leaving
+  /// `action` untouched.
+  private static func applyDelete(
+    entityID: UUID, kind: EntityKind, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    switch kind {
+    case .action:
       try await connection.query(
-        "UPDATE actions SET tombstoned = true WHERE id = \(mutation.entityID)", logger: logger)
+        "UPDATE actions SET tombstoned = true WHERE id = \(entityID)", logger: logger)
+
+    case .coefficientConfig:
+      // The coefficient config has no create/delete lifecycle; nothing to
+      // tombstone. (Validation rejects such a delete as malformed upstream.)
+      break
+    }
+  }
+
+  /// Route one field write to the projection that owns its field. Each
+  /// ``SharedMutations/FieldChange`` case names a single entity kind, so a new
+  /// kind's fields add arms here that delegate to a new `apply…Field` sibling.
+  private static func apply(
+    _ change: FieldChange, entityID: UUID, kind: EntityKind, on connection: PostgresConnection,
+    logger: Logger
+  ) async throws {
+    switch change {
+    case .coefficient:
+      // The coefficient config is not materialized into `actions`; it stays in
+      // the log and is replayed by readers that need it (out of JB-256 scope).
+      return
+
+    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate:
+      guard kind == .action else { return }
+      try await applyActionField(change, actionID: entityID, on: connection, logger: logger)
     }
   }
 
@@ -246,10 +288,10 @@ extension PostgresMutationStore {
       """, logger: logger)
   }
 
-  /// Apply one field write to the materialized row. Writes never touch a
+  /// Apply one action-field write to the materialized row. Writes never touch a
   /// tombstoned row, and a write to an action that has not been created yet is a
   /// no-op (the `WHERE id` matches nothing) — mirroring ``SharedMutations/WorldState``.
-  private static func apply(
+  private static func applyActionField(
     _ change: FieldChange, actionID: UUID, on connection: PostgresConnection, logger: Logger
   ) async throws {
     switch change {
@@ -285,8 +327,9 @@ extension PostgresMutationStore {
         "UPDATE actions SET planned_date = \(value) WHERE id = \(actionID) AND tombstoned = false",
         logger: logger)
     case .coefficient:
-      // The coefficient config is not materialized into `actions`; it stays in
-      // the log and is replayed by readers that need it (out of JB-256 scope).
+      // Unreachable: the router (`apply(_:entityID:kind:…)`) intercepts
+      // coefficient writes before they reach the action projection. Present for
+      // exhaustiveness only.
       return
     }
   }

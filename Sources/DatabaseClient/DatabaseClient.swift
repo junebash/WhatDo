@@ -139,41 +139,75 @@ extension DatabaseClient {
   /// Fold one mutation into the materialized tables, mirroring
   /// ``SharedMutations/WorldState/apply(_:)`` and the server's Postgres
   /// materializer. Applied inside the caller's write transaction.
+  ///
+  /// Routes exactly as the reference fold does (see the extension recipe on
+  /// ``SharedMutations/Operation``): create is per-kind at the op level, delete
+  /// routes on ``SharedMutations/Mutation/entityKind``, and each field routes on
+  /// its ``SharedMutations/FieldChange`` case — so a new entity kind is a
+  /// copy-and-adapt of the `Action` seams below, not a rewrite.
   static func materialize(_ mutation: Mutation, into db: Database) throws {
     switch mutation.operation {
     case .createAction(let action):
       guard mutation.entityKind == .action else { return }
-      // A tombstone is terminal: a re-create of an already-deleted action is
-      // ignored, matching `WorldState`.
-      let existing = try ActionRecord.find(action.id.rawValue).fetchOne(db)
-      if existing?.tombstoned == true { return }
-      try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+      try createAction(action, into: db)
 
     case .setFields(let changes):
       for change in changes {
         try apply(change, entityID: mutation.entityID, kind: mutation.entityKind, into: db)
       }
 
-    case .delete:
-      guard mutation.entityKind == .action else { return }
-      try ActionRecord.where { $0.id.eq(mutation.entityID) }.update { $0.tombstoned = true }
-        .execute(db)
+    case .delete: try applyDelete(entityID: mutation.entityID, kind: mutation.entityKind, into: db)
     }
   }
 
-  /// Apply one field write. Action-field writes never touch a tombstoned row, and
-  /// a write to an action not yet created is a no-op (the `WHERE` matches nothing).
+  /// Route a tombstone to the table for its ``EntityKind``. One arm per kind: a
+  /// new kind adds a case here (the compiler flags the gap), leaving `action`
+  /// untouched.
+  private static func applyDelete(entityID: UUID, kind: EntityKind, into db: Database) throws {
+    switch kind {
+    case .action:
+      try ActionRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
+
+    case .coefficientConfig:
+      // The coefficient config has no create/delete lifecycle; nothing to
+      // tombstone. (Validation rejects such a delete as malformed upstream.)
+      break
+    }
+  }
+
+  /// Route one field write to the table that owns its field. Each
+  /// ``SharedMutations/FieldChange`` case names a single entity kind, so a new
+  /// kind's fields add arms here that delegate to a new `apply…Field` sibling.
   private static func apply(
     _ change: FieldChange, entityID: UUID, kind: EntityKind, into db: Database
   ) throws {
-    if case .coefficient(let priority, let value) = change {
+    switch change {
+    case .coefficient(let priority, let value):
       try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }.execute(
         db)
-      return
-    }
 
-    guard kind == .action else { return }
-    let live = ActionRecord.where { $0.id.eq(entityID) }.where { !$0.tombstoned }
+    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate:
+      guard kind == .action else { return }
+      try applyActionField(change, actionID: entityID, into: db)
+    }
+  }
+
+  // MARK: - Action projection
+
+  /// Insert a freshly-created action. A tombstone is terminal: a re-create of an
+  /// already-deleted action is ignored, matching `WorldState`.
+  private static func createAction(_ action: Action, into db: Database) throws {
+    let existing = try ActionRecord.find(action.id.rawValue).fetchOne(db)
+    if existing?.tombstoned == true { return }
+    try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+  }
+
+  /// Apply one action-field write. Never touches a tombstoned row, and a write to
+  /// an action not yet created is a no-op (the `WHERE` matches nothing).
+  private static func applyActionField(_ change: FieldChange, actionID: UUID, into db: Database)
+    throws
+  {
+    let live = ActionRecord.where { $0.id.eq(actionID) }.where { !$0.tombstoned }
     switch change {
     case .title(let value): try live.update { $0.title = value }.execute(db)
     case .status(let value): try live.update { $0.status = value }.execute(db)

@@ -197,6 +197,43 @@ import Testing
     #expect(state.liveActions.isEmpty)
   }
 
+  // MARK: Entity-kind routing (JB-270)
+
+  // These pin the routing seams the multi-entity refactor introduced, so a later
+  // kind (Project/Area) can be threaded through create → mutate → materialize by
+  // adding arms, not rewriting Action logic.
+
+  @Test("Delete routes on entity kind: a coefficient-config delete is a no-op")
+  func deleteRoutesOnEntityKind() {
+    // A (malformed) delete against the coefficient config must not touch the
+    // action projection — the delete path routes on `entityKind`, so a kind
+    // with no delete lifecycle simply falls through.
+    let bogusDelete = Mutation(
+      id: Self.mutationID(9), entityID: CoefficientConfig.entityID, entityKind: .coefficientConfig,
+      timestamp: Self.t0, operation: .delete, sequence: 1)
+    let create = Mutation.create(
+      Self.action(1, title: "alive", createdAt: Self.t0), id: Self.mutationID(1),
+      timestamp: Self.t0, sequence: 2)
+
+    let state = WorldState.materialize([bogusDelete, create])
+
+    #expect(state.actions[Self.actionID(1)]?.title == "alive")
+    #expect(state.tombstonedActions.isEmpty)
+  }
+
+  @Test("A createAction whose envelope kind disagrees is ignored") func createKindMismatch() {
+    // The create arm guards on `entityKind == .action`, so a mislabeled envelope
+    // never inserts into the action projection.
+    let mismatched = Mutation(
+      id: Self.mutationID(9), entityID: Self.actionID(1).rawValue, entityKind: .coefficientConfig,
+      timestamp: Self.t0,
+      operation: .createAction(Self.action(1, title: "nope", createdAt: Self.t0)), sequence: 1)
+
+    let state = WorldState.materialize([mismatched])
+
+    #expect(state.actions.isEmpty)
+  }
+
   // MARK: Coefficients
 
   @Test("Per-priority coefficients are independent fields under LWW")
