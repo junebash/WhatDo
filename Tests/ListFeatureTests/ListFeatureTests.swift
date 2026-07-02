@@ -151,6 +151,28 @@ struct ListFeatureTests {
     #expect(model.engageActions.isEmpty)
   }
 
+  @Test("completing a parentless Triage capture surfaces a non-blocking error, never silently")
+  func completeTriageSurfacesError() async throws {
+    let model = ListModel()
+    model.newActionTitle = "Buy milk"
+    model.addAction()
+    try await model.load()
+
+    // A bare capture lands in Triage, parentless (§8.4). The engage list shows
+    // a Complete button on it, but §8.1 forbids a parentless non-Triage action,
+    // so the store refuses the transition to Done.
+    let captured = try #require(model.engageActions.first)
+    #expect(captured.status == .triage)
+
+    model.complete(captured)
+    try await model.load()
+
+    // The action stays put, and the reject is surfaced (PRD §8.10: never
+    // silent) rather than the tap appearing to do nothing.
+    #expect(model.engageActions.count == 1)
+    #expect(model.lastErrorMessage != nil)
+  }
+
   @Test("deleting an action drops it out of the engage list") func deleteRemovesFromList()
     async throws
   {

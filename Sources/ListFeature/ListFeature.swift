@@ -183,6 +183,7 @@ import UrgencyEngine
   private func write(_ mutation: Mutation) {
     do {
       try syncEngine.write(mutation)
+      lastErrorMessage = nil
       scheduleAutoSync()
     } catch { lastErrorMessage = error.localizedDescription }
   }
@@ -277,6 +278,20 @@ public struct ListView: View {
             Text(summary).font(.callout).foregroundStyle(.secondary)
             Spacer()
             Button("Dismiss") { model.dismissSyncSummary() }.buttonStyle(.borderless)
+          }
+        }
+      }
+
+      // A local write that the store refuses (e.g. completing a parentless
+      // Triage action, §8.1) is surfaced here, never silently dropped
+      // (PRD §8.10). Rendered distinctly from the sync summary and lingering
+      // until dismissed, since a reject is not self-correcting.
+      if let error = model.lastErrorMessage {
+        Section {
+          HStack {
+            Text(error).font(.callout).foregroundStyle(.red)
+            Spacer()
+            Button("Dismiss") { model.lastErrorMessage = nil }.buttonStyle(.borderless)
           }
         }
       }
