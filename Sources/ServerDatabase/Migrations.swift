@@ -60,7 +60,34 @@ public enum Migrations {
           tombstoned   BOOLEAN NOT NULL DEFAULT false
         )
         """,
-      ])
+      ]),
+    Migration(
+      version: 2, name: "create_projects_and_areas",
+      statements: [
+        """
+        CREATE TABLE IF NOT EXISTS projects (
+          id           UUID PRIMARY KEY,
+          title        TEXT NOT NULL,
+          status       TEXT NOT NULL,
+          parent       JSONB,
+          due_date     TIMESTAMPTZ,
+          defer_date   TIMESTAMPTZ,
+          planned_date TIMESTAMPTZ,
+          created_at   TIMESTAMPTZ NOT NULL,
+          tombstoned   BOOLEAN NOT NULL DEFAULT false
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS areas (
+          id         UUID PRIMARY KEY,
+          title      TEXT NOT NULL,
+          status     TEXT NOT NULL,
+          parent     JSONB,
+          created_at TIMESTAMPTZ NOT NULL,
+          tombstoned BOOLEAN NOT NULL DEFAULT false
+        )
+        """,
+      ]),
   ]
 }
 

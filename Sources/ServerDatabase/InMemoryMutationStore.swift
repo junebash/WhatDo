@@ -73,10 +73,24 @@ public actor InMemoryMutationStore: MutationStore {
   /// `state`. The coefficient config has no create/delete lifecycle, so it is
   /// always considered `.live`.
   private func targetStatus(of mutation: Mutation) -> EntityStatus {
-    guard mutation.entityKind == .action else { return .live }
-    let id = ID<Action>(rawValue: mutation.entityID)
-    if state.tombstonedActions.contains(id) { return .tombstoned }
-    return state.actions[id] != nil ? .live : .unknown
+    switch mutation.entityKind {
+    case .coefficientConfig: return .live
+
+    case .action:
+      let id = ID<Action>(rawValue: mutation.entityID)
+      if state.tombstonedActions.contains(id) { return .tombstoned }
+      return state.actions[id] != nil ? .live : .unknown
+
+    case .project:
+      let id = ID<Project>(rawValue: mutation.entityID)
+      if state.tombstonedProjects.contains(id) { return .tombstoned }
+      return state.projects[id] != nil ? .live : .unknown
+
+    case .area:
+      let id = ID<Area>(rawValue: mutation.entityID)
+      if state.tombstonedAreas.contains(id) { return .tombstoned }
+      return state.areas[id] != nil ? .live : .unknown
+    }
   }
 
   public func mutations(since cursor: PullCursor) async throws -> [Mutation] {
@@ -89,4 +103,12 @@ public actor InMemoryMutationStore: MutationStore {
   public func materializedActions() async throws -> [Action] { state.liveActions }
 
   public func materializedAction(id: ID<Action>) async throws -> Action? { state.actions[id] }
+
+  public func materializedProjects() async throws -> [Project] { state.liveProjects }
+
+  public func materializedProject(id: ID<Project>) async throws -> Project? { state.projects[id] }
+
+  public func materializedAreas() async throws -> [Area] { state.liveAreas }
+
+  public func materializedArea(id: ID<Area>) async throws -> Area? { state.areas[id] }
 }

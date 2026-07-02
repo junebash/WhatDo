@@ -100,6 +100,22 @@ public protocol MutationStore: Sendable {
   /// The current materialized state of one action, or `nil` if it is unknown or
   /// tombstoned.
   func materializedAction(id: ID<Action>) async throws -> Action?
+
+  /// The current materialized state of every live (non-tombstoned) project, in a
+  /// stable order (creation time, then id) — mirroring ``materializedActions()``.
+  func materializedProjects() async throws -> [Project]
+
+  /// The current materialized state of one project, or `nil` if it is unknown or
+  /// tombstoned.
+  func materializedProject(id: ID<Project>) async throws -> Project?
+
+  /// The current materialized state of every live (non-tombstoned) area, in a
+  /// stable order (creation time, then id) — mirroring ``materializedActions()``.
+  func materializedAreas() async throws -> [Area]
+
+  /// The current materialized state of one area, or `nil` if it is unknown or
+  /// tombstoned.
+  func materializedArea(id: ID<Area>) async throws -> Area?
 }
 
 /// Failures the ``MutationStore`` can surface that are not raw driver errors.

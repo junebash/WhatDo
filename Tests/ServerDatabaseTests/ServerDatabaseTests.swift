@@ -88,6 +88,129 @@ import Testing
     }
   }
 
+  // MARK: In-memory store — project/area push → order → materialize → pull (JB-274)
+
+  /// The project analogue of ``materializes()``: push a create, a field write,
+  /// and a tombstone through the ordered log, then confirm the materialized
+  /// projection and a pull of the tail agree.
+  @Test("project mutations push, order, materialize, and pull round-trip")
+  func materializesProjects() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let live = Self.project(title: "keep")
+      let doomed = Self.project(title: "kill")
+
+      let created = try await store.append(.create(live))
+      _ = try await store.append(.create(doomed))
+      _ = try await store.append(
+        .setProjectFields(live.id, [.projectTitle("kept"), .projectStatus(.active)]))
+      _ = try await store.append(.deleteProject(doomed.id))
+
+      let projects = try await store.materializedProjects()
+      #expect(projects.count == 1)
+      #expect(projects.first?.title == "kept")
+      #expect(projects.first?.status == .active)
+
+      let fetched = try await store.materializedProject(id: live.id)
+      #expect(fetched?.title == "kept")
+      #expect(try await store.materializedProject(id: doomed.id) == nil)
+
+      // Pull: the ordered tail replays into the same projection the running
+      // fold already produced.
+      let tail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      #expect(try await store.materializedProjects() == WorldState.materialize(tail).liveProjects)
+    }
+  }
+
+  /// The area analogue of ``materializes()``, mirroring
+  /// ``materializesProjects()``.
+  @Test("area mutations push, order, materialize, and pull round-trip") func materializesAreas()
+    async throws
+  {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let live = Self.area(title: "keep")
+      let doomed = Self.area(title: "kill")
+
+      let created = try await store.append(.create(live))
+      _ = try await store.append(.create(doomed))
+      _ = try await store.append(
+        .setAreaFields(live.id, [.areaTitle("kept"), .areaStatus(.onHold)]))
+      _ = try await store.append(.deleteArea(doomed.id))
+
+      let areas = try await store.materializedAreas()
+      #expect(areas.count == 1)
+      #expect(areas.first?.title == "kept")
+      #expect(areas.first?.status == .onHold)
+
+      let fetched = try await store.materializedArea(id: live.id)
+      #expect(fetched?.title == "kept")
+      #expect(try await store.materializedArea(id: doomed.id) == nil)
+
+      let tail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      #expect(try await store.materializedAreas() == WorldState.materialize(tail).liveAreas)
+    }
+  }
+
+  /// JB-260's reject path extended to the new kinds: a write against a
+  /// tombstoned project (or area) is refused rather than silently applied —
+  /// ``InMemoryMutationStore``'s `targetStatus(of:)` must consult the
+  /// project/area tombstone sets, not just the action ones.
+  @Test("appendBatch rejects a write against a tombstoned project or area")
+  func appendBatchRejectsTombstonedProjectAndArea() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let project = Self.project(title: "doomed project")
+      let area = Self.area(title: "doomed area")
+
+      _ = try await store.append(.create(project, id: Self.mutationID(1)))
+      _ = try await store.append(.create(area, id: Self.mutationID(2)))
+      _ = try await store.append(.deleteProject(project.id, id: Self.mutationID(3)))
+      _ = try await store.append(.deleteArea(area.id, id: Self.mutationID(4)))
+
+      let staleProjectRename = Mutation.setProjectFields(
+        project.id, [.projectTitle("too late")], id: Self.mutationID(5))
+      let staleAreaRename = Mutation.setAreaFields(
+        area.id, [.areaTitle("too late")], id: Self.mutationID(6))
+
+      let result = try await store.appendBatch([staleProjectRename, staleAreaRename])
+      #expect(
+        result.rejected == [
+          RejectedAppend(id: staleProjectRename.id, reason: .tombstonedReference),
+          RejectedAppend(id: staleAreaRename.id, reason: .tombstonedReference),
+        ])
+      #expect(try await store.materializedProject(id: project.id) == nil)
+      #expect(try await store.materializedArea(id: area.id) == nil)
+    }
+  }
+
+  /// A `setFields`/`delete` against a project or area the server never saw a
+  /// `create` for is rejected — the create/delete-lifecycle analogue of
+  /// ``appendBatchRejectsUnknownEntity()`` for the new kinds.
+  @Test("appendBatch rejects a write against an unknown project or area")
+  func appendBatchRejectsUnknownProjectAndArea() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let unknownProjectID = ID<Project>(rawValue: UUID())
+      let unknownAreaID = ID<Area>(rawValue: UUID())
+
+      let badProjectRename = Mutation.setProjectFields(
+        unknownProjectID, [.projectTitle("ghost")], id: Self.mutationID(1))
+      let badAreaRename = Mutation.setAreaFields(
+        unknownAreaID, [.areaTitle("ghost")], id: Self.mutationID(2))
+
+      let result = try await store.appendBatch([badProjectRename, badAreaRename])
+      #expect(
+        result.rejected == [
+          RejectedAppend(id: badProjectRename.id, reason: .unknownEntity),
+          RejectedAppend(id: badAreaRename.id, reason: .unknownEntity),
+        ])
+      #expect(result.accepted.isEmpty)
+    }
+  }
+
   @Test("appendBatch orders a whole batch and dedupes ids within it")
   func appendBatchOrdersAndDedupes() async throws {
     try await Self.withFrozenClock {
@@ -302,6 +425,10 @@ import Testing
   static func action(title: String, priority: Priority = .none) -> Action {
     Action(id: .generate(), title: title, priority: priority)
   }
+
+  static func project(title: String) -> Project { Project(id: .generate(), title: title) }
+
+  static func area(title: String) -> Area { Area(id: .generate(), title: title) }
 
   /// A stable, explicit mutation id so concurrent tests don't depend on the order
   /// racing tasks mint ids in.

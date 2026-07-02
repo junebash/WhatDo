@@ -10,9 +10,9 @@ import Tagged
 ///
 /// Wraps a running `PostgresClient` (see ``PostgresDatabase/withClient(configuration:logger:_:)``).
 /// The append-only log lives in `mutation_log`; the current per-field state of
-/// every action is folded into the materialized `actions` table. Each
-/// ``append(_:)`` writes the log row and updates the projection inside one
-/// transaction, so the two never drift.
+/// every action, project, and area is folded into its own materialized table
+/// (`actions`, `projects`, `areas`). Each ``append(_:)`` writes the log row and
+/// updates the projection inside one transaction, so the two never drift.
 ///
 /// Payloads round-trip through ``JSONEncoder/whatDo``/``JSONDecoder/whatDo`` so a
 /// stored mutation decodes back byte-for-byte (dates included) regardless of how
@@ -89,15 +89,27 @@ public struct PostgresMutationStore: MutationStore {
     return nil
   }
 
-  /// The materialized status of the entity `mutation` targets, per the
-  /// `actions` projection (JB-260). The coefficient config has no create/delete
-  /// lifecycle, so it is always `.live`.
+  /// The materialized status of the entity `mutation` targets, per its
+  /// projection table (JB-260). The coefficient config has no create/delete
+  /// lifecycle, so it is always `.live`. One arm per kind with a table to check
+  /// — a new create/delete-lifecycle kind adds an arm here (the compiler flags
+  /// the gap).
   private static func targetStatus(
     for mutation: Mutation, on connection: PostgresConnection, logger: Logger
   ) async throws -> EntityStatus {
-    guard mutation.entityKind == .action else { return .live }
-    let rows = try await connection.query(
-      "SELECT tombstoned FROM actions WHERE id = \(mutation.entityID)", logger: logger)
+    let rows: PostgresRowSequence
+    switch mutation.entityKind {
+    case .coefficientConfig: return .live
+    case .action:
+      rows = try await connection.query(
+        "SELECT tombstoned FROM actions WHERE id = \(mutation.entityID)", logger: logger)
+    case .project:
+      rows = try await connection.query(
+        "SELECT tombstoned FROM projects WHERE id = \(mutation.entityID)", logger: logger)
+    case .area:
+      rows = try await connection.query(
+        "SELECT tombstoned FROM areas WHERE id = \(mutation.entityID)", logger: logger)
+    }
     for try await row in rows { return try row.decode(Bool.self) ? .tombstoned : .live }
     return .unknown
   }
@@ -194,6 +206,58 @@ public struct PostgresMutationStore: MutationStore {
     for try await row in rows { return try Self.decodeAction(row) }
     return nil
   }
+
+  public func materializedProjects() async throws -> [Project] {
+    let rows = try await client.query(
+      """
+      SELECT id, title, status, parent::text, due_date, defer_date, planned_date, created_at
+      FROM projects
+      WHERE tombstoned = false
+      ORDER BY created_at ASC, id ASC
+      """, logger: logger)
+
+    var result: [Project] = []
+    for try await row in rows { result.append(try Self.decodeProject(row)) }
+    return result
+  }
+
+  public func materializedProject(id: ID<Project>) async throws -> Project? {
+    let rows = try await client.query(
+      """
+      SELECT id, title, status, parent::text, due_date, defer_date, planned_date, created_at
+      FROM projects
+      WHERE id = \(id.rawValue) AND tombstoned = false
+      """, logger: logger)
+
+    for try await row in rows { return try Self.decodeProject(row) }
+    return nil
+  }
+
+  public func materializedAreas() async throws -> [Area] {
+    let rows = try await client.query(
+      """
+      SELECT id, title, status, parent::text, created_at
+      FROM areas
+      WHERE tombstoned = false
+      ORDER BY created_at ASC, id ASC
+      """, logger: logger)
+
+    var result: [Area] = []
+    for try await row in rows { result.append(try Self.decodeArea(row)) }
+    return result
+  }
+
+  public func materializedArea(id: ID<Area>) async throws -> Area? {
+    let rows = try await client.query(
+      """
+      SELECT id, title, status, parent::text, created_at
+      FROM areas
+      WHERE id = \(id.rawValue) AND tombstoned = false
+      """, logger: logger)
+
+    for try await row in rows { return try Self.decodeArea(row) }
+    return nil
+  }
 }
 
 // MARK: - Materialization
@@ -216,11 +280,13 @@ extension PostgresMutationStore {
       guard mutation.entityKind == .action else { return }
       try await upsertAction(action, on: connection, logger: logger)
 
-    case .createProject, .createArea:
-      // Project/area server tables land in a later P5 issue; until then their
-      // create ops are not materialized. The mutation still lives in the log and
-      // replays once the schema exists.
-      return
+    case .createProject(let project):
+      guard mutation.entityKind == .project else { return }
+      try await upsertProject(project, on: connection, logger: logger)
+
+    case .createArea(let area):
+      guard mutation.entityKind == .area else { return }
+      try await upsertArea(area, on: connection, logger: logger)
 
     case .setFields(let changes):
       for change in changes {
@@ -246,10 +312,13 @@ extension PostgresMutationStore {
       try await connection.query(
         "UPDATE actions SET tombstoned = true WHERE id = \(entityID)", logger: logger)
 
-    case .project, .area:
-      // Project/area server tables land in a later P5 issue; nothing to
-      // tombstone yet.
-      break
+    case .project:
+      try await connection.query(
+        "UPDATE projects SET tombstoned = true WHERE id = \(entityID)", logger: logger)
+
+    case .area:
+      try await connection.query(
+        "UPDATE areas SET tombstoned = true WHERE id = \(entityID)", logger: logger)
 
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
@@ -276,10 +345,13 @@ extension PostgresMutationStore {
       try await applyActionField(change, actionID: entityID, on: connection, logger: logger)
 
     case .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
-      .projectPlannedDate, .areaTitle, .areaStatus, .areaParent:
-      // Project/area server projections land in a later P5 issue; the write
-      // stays in the log and replays once those tables exist.
-      return
+      .projectPlannedDate:
+      guard kind == .project else { return }
+      try await applyProjectField(change, projectID: entityID, on: connection, logger: logger)
+
+    case .areaTitle, .areaStatus, .areaParent:
+      guard kind == .area else { return }
+      try await applyAreaField(change, areaID: entityID, on: connection, logger: logger)
     }
   }
 
@@ -351,6 +423,125 @@ extension PostgresMutationStore {
       return
     }
   }
+
+  private static func upsertProject(
+    _ project: Project, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    let parent = try encodeProjectParent(project.parent)
+    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    try await connection.query(
+      """
+      INSERT INTO projects
+        (id, title, status, parent, due_date, defer_date, planned_date, created_at, tombstoned)
+      VALUES
+        (\(project.id.rawValue), \(project.title), \(project.status.rawValue), \(parent)::jsonb,
+         \(project.dueDate), \(project.deferDate), \(project.plannedDate), \(project.createdAt),
+         false)
+      ON CONFLICT (id) DO UPDATE SET
+        title = EXCLUDED.title, status = EXCLUDED.status, parent = EXCLUDED.parent,
+        due_date = EXCLUDED.due_date, defer_date = EXCLUDED.defer_date,
+        planned_date = EXCLUDED.planned_date, created_at = EXCLUDED.created_at
+      WHERE projects.tombstoned = false
+      """, logger: logger)
+  }
+
+  /// Apply one project-field write to the materialized row. Writes never touch
+  /// a tombstoned row, and a write to a project that has not been created yet
+  /// is a no-op (the `WHERE id` matches nothing) — mirroring
+  /// ``applyActionField(_:actionID:on:logger:)``.
+  private static func applyProjectField(
+    _ change: FieldChange, projectID: UUID, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    switch change {
+    case .projectTitle(let value):
+      try await connection.query(
+        "UPDATE projects SET title = \(value) WHERE id = \(projectID) AND tombstoned = false",
+        logger: logger)
+    case .projectStatus(let value):
+      try await connection.query(
+        """
+        UPDATE projects SET status = \(value.rawValue)
+        WHERE id = \(projectID) AND tombstoned = false
+        """, logger: logger)
+    case .projectParent(let value):
+      let parent = try encodeProjectParent(value)
+      try await connection.query(
+        """
+        UPDATE projects SET parent = \(parent)::jsonb
+        WHERE id = \(projectID) AND tombstoned = false
+        """, logger: logger)
+    case .projectDueDate(let value):
+      try await connection.query(
+        "UPDATE projects SET due_date = \(value) WHERE id = \(projectID) AND tombstoned = false",
+        logger: logger)
+    case .projectDeferDate(let value):
+      try await connection.query(
+        "UPDATE projects SET defer_date = \(value) WHERE id = \(projectID) AND tombstoned = false",
+        logger: logger)
+    case .projectPlannedDate(let value):
+      try await connection.query(
+        """
+        UPDATE projects SET planned_date = \(value)
+        WHERE id = \(projectID) AND tombstoned = false
+        """, logger: logger)
+    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
+      .areaTitle, .areaStatus, .areaParent:
+      // Unreachable: the router (`apply(_:entityID:kind:…)`) intercepts these
+      // non-project writes before they reach the project projection. Present
+      // for exhaustiveness only.
+      return
+    }
+  }
+
+  private static func upsertArea(_ area: Area, on connection: PostgresConnection, logger: Logger)
+    async throws
+  {
+    let parent = try encodeAreaParent(area.parent)
+    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    try await connection.query(
+      """
+      INSERT INTO areas (id, title, status, parent, created_at, tombstoned)
+      VALUES (\(area.id.rawValue), \(area.title), \(area.status.rawValue), \(parent)::jsonb,
+        \(area.createdAt), false)
+      ON CONFLICT (id) DO UPDATE SET
+        title = EXCLUDED.title, status = EXCLUDED.status, parent = EXCLUDED.parent,
+        created_at = EXCLUDED.created_at
+      WHERE areas.tombstoned = false
+      """, logger: logger)
+  }
+
+  /// Apply one area-field write to the materialized row. Writes never touch a
+  /// tombstoned row, and a write to an area that has not been created yet is a
+  /// no-op (the `WHERE id` matches nothing) — mirroring
+  /// ``applyActionField(_:actionID:on:logger:)``.
+  private static func applyAreaField(
+    _ change: FieldChange, areaID: UUID, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    switch change {
+    case .areaTitle(let value):
+      try await connection.query(
+        "UPDATE areas SET title = \(value) WHERE id = \(areaID) AND tombstoned = false",
+        logger: logger)
+    case .areaStatus(let value):
+      try await connection.query(
+        """
+        UPDATE areas SET status = \(value.rawValue)
+        WHERE id = \(areaID) AND tombstoned = false
+        """, logger: logger)
+    case .areaParent(let value):
+      let parent = try encodeAreaParent(value)
+      try await connection.query(
+        "UPDATE areas SET parent = \(parent)::jsonb WHERE id = \(areaID) AND tombstoned = false",
+        logger: logger)
+    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
+      .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
+      .projectPlannedDate:
+      // Unreachable: the router (`apply(_:entityID:kind:…)`) intercepts these
+      // non-area writes before they reach the area projection. Present for
+      // exhaustiveness only.
+      return
+    }
+  }
 }
 
 // MARK: - Encoding
@@ -402,5 +593,62 @@ extension PostgresMutationStore {
       id: ID<Action>(rawValue: id), title: title, status: statusCategory, priority: priorityLevel,
       parent: try decodeParent(parent), dueDate: dueDate, deferDate: deferDate,
       plannedDate: plannedDate, createdAt: createdAt)
+  }
+
+  static func encodeProjectParent(_ parent: ProjectParent?) throws -> String? {
+    guard let parent else { return nil }
+    let data = try JSONEncoder.whatDo.encode(parent)
+    return String(decoding: data, as: UTF8.self)
+  }
+
+  static func decodeProjectParent(_ json: String?) throws -> ProjectParent? {
+    guard let json, !json.isEmpty else { return nil }
+    do { return try JSONDecoder.whatDo.decode(ProjectParent.self, from: Data(json.utf8)) } catch {
+      throw MutationStoreError.corruptRow("project parent: \(error)")
+    }
+  }
+
+  static func decodeProject(_ row: PostgresRow) throws -> Project {
+    let (id, title, status, parent, dueDate, deferDate, plannedDate, createdAt) = try row.decode(
+      (UUID, String, String, String?, Date?, Date?, Date?, Date).self)
+
+    guard let statusCategory = ProjectStatusCategory(rawValue: status) else {
+      throw MutationStoreError.corruptRow("unknown project status '\(status)'")
+    }
+
+    return Project(
+      id: ID<Project>(rawValue: id), title: title, status: statusCategory,
+      parent: try decodeProjectParent(parent), dueDate: dueDate, deferDate: deferDate,
+      plannedDate: plannedDate, createdAt: createdAt)
+  }
+
+  /// An area's parent is a plain `ID<Area>?` (areas nest only under areas), but
+  /// still stored as `JSONB` — mirroring ``encodeParent(_:)``/``encodeProjectParent(_:)``
+  /// so the three parent columns share one shape even though only two of them
+  /// are payload-carrying enums.
+  static func encodeAreaParent(_ parent: ID<Area>?) throws -> String? {
+    guard let parent else { return nil }
+    let data = try JSONEncoder.whatDo.encode(parent)
+    return String(decoding: data, as: UTF8.self)
+  }
+
+  static func decodeAreaParent(_ json: String?) throws -> ID<Area>? {
+    guard let json, !json.isEmpty else { return nil }
+    do { return try JSONDecoder.whatDo.decode(ID<Area>.self, from: Data(json.utf8)) } catch {
+      throw MutationStoreError.corruptRow("area parent: \(error)")
+    }
+  }
+
+  static func decodeArea(_ row: PostgresRow) throws -> Area {
+    let (id, title, status, parent, createdAt) = try row.decode(
+      (UUID, String, String, String?, Date).self)
+
+    guard let statusCategory = AreaStatusCategory(rawValue: status) else {
+      throw MutationStoreError.corruptRow("unknown area status '\(status)'")
+    }
+
+    return Area(
+      id: ID<Area>(rawValue: id), title: title, status: statusCategory,
+      parent: try decodeAreaParent(parent), createdAt: createdAt)
   }
 }
