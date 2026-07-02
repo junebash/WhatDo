@@ -298,9 +298,9 @@ public enum MutationValidation {
   /// mutation cannot write a container's parent field at all — every action
   /// mutation, a `delete`, a coefficient write, or a `setFields` batch that
   /// never touches `projectParent`/`areaParent`.
-  private static func containerEdit(_ mutation: Mutation)
-    -> (target: ContainerNode, proposedParent: ContainerNode?)?
-  {
+  private static func containerEdit(_ mutation: Mutation) -> (
+    target: ContainerNode, proposedParent: ContainerNode?
+  )? {
     switch mutation.operation {
     case .createProject(let project):
       guard mutation.entityKind == .project else { return nil }
@@ -333,8 +333,7 @@ public enum MutationValidation {
         return nil
       }
 
-    case .createAction, .delete:
-      return nil
+    case .createAction, .delete: return nil
 
     case .convertToProject, .convertToAction:
       // A convert carries no payload, so it proposes no *new* parent edge the

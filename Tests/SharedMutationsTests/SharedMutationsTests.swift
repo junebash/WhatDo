@@ -742,8 +742,7 @@ import Testing
     let projectB = Self.projectID(2)
     let projectC = Self.projectID(3)
     let parents: [ContainerNode: ContainerNode] = [
-      .project(projectA): .project(projectB),
-      .project(projectB): .project(projectC),
+      .project(projectA): .project(projectB), .project(projectB): .project(projectC),
     ]
 
     // Reparenting C under A would close the loop A -> B -> C -> A.
@@ -761,8 +760,7 @@ import Testing
   }
 
   @Test(
-    "A mixed project/area chain is walked correctly, and an unrelated reparent onto it is accepted"
-  )
+    "A mixed project/area chain is walked correctly, and an unrelated reparent onto it is accepted")
   func mixedChainLegalReparentIsAccepted() {
     withDependencies {
       $0.uuid = .incrementing

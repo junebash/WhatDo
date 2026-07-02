@@ -48,9 +48,10 @@ public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
   public var createdAt: Date
 
   public init(
-    id: ID<Action> = .generate(), title: String, status: ActionStatusCategory = .triage,
-    priority: Priority = .none, parent: ActionParent? = nil, dueDate: Date? = nil,
-    deferDate: Date? = nil, plannedDate: Date? = nil, createdAt: Date = currentDate()
+    id: SharedUtilities.ID<Action> = .generate(), title: String,
+    status: ActionStatusCategory = .triage, priority: Priority = .none, parent: ActionParent? = nil,
+    dueDate: Date? = nil, deferDate: Date? = nil, plannedDate: Date? = nil,
+    createdAt: Date = currentDate()
   ) {
     self.id = id
     self.title = title

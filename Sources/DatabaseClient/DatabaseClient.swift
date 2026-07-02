@@ -101,9 +101,7 @@ extension DatabaseClient {
         // treating a lookup failure as "top-level".
         var containerLookupError: (any Error)?
         let cycle = MutationValidation.cycleReason(mutation) { node in
-          do {
-            return try containerParent(of: node, in: db)
-          } catch {
+          do { return try containerParent(of: node, in: db) } catch {
             containerLookupError = error
             return nil
           }

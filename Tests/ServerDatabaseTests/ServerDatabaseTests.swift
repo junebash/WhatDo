@@ -254,8 +254,7 @@ import Testing
   /// loop once the first is folded into `state` ahead of the second — the
   /// concurrent-reconcile case a purely-local check could never catch.
   @Test(
-    "appendBatch rejects a reparent that only becomes a cycle once an earlier batch entry lands"
-  )
+    "appendBatch rejects a reparent that only becomes a cycle once an earlier batch entry lands")
   func appendBatchRejectsConcurrentCycle() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()

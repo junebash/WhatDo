@@ -47,9 +47,9 @@ public struct Project: Codable, Sendable, Equatable, Hashable, Identifiable {
   public var createdAt: Date
 
   public init(
-    id: ID<Project> = .generate(), title: String, status: ProjectStatusCategory = .onHold,
-    parent: ProjectParent? = nil, dueDate: Date? = nil, deferDate: Date? = nil,
-    plannedDate: Date? = nil, createdAt: Date = currentDate()
+    id: SharedUtilities.ID<Project> = .generate(), title: String,
+    status: ProjectStatusCategory = .onHold, parent: ProjectParent? = nil, dueDate: Date? = nil,
+    deferDate: Date? = nil, plannedDate: Date? = nil, createdAt: Date = currentDate()
   ) {
     self.id = id
     self.title = title
