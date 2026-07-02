@@ -10,8 +10,9 @@ import SharedUtilities
 /// ``DatabaseClient`` is the write side of the local-first store: it folds
 /// mutations into the materialized tables and maintains the outbox and pull
 /// cursor. The read side is the SQLite database itself — the list UI observes
-/// ``ActionRecord``/``CoefficientRecord`` reactively with `@FetchAll`/`@FetchOne`
-/// against ``Dependencies/DependencyValues/defaultDatabase``, so reads need no
+/// ``ActionRecord``/``ProjectRecord``/``AreaRecord``/``CoefficientRecord``
+/// reactively with `@FetchAll`/`@FetchOne` against
+/// ``Dependencies/DependencyValues/defaultDatabase``, so reads need no
 /// indirection through this type.
 ///
 /// Every operation resolves the database from `defaultDatabase` at call time, so
@@ -109,6 +110,8 @@ extension DatabaseClient {
         // Drop the whole materialized projection so no optimistic effect the
         // server rejected can survive as a stale row.
         try ActionRecord.delete().execute(db)
+        try ProjectRecord.delete().execute(db)
+        try AreaRecord.delete().execute(db)
         try CoefficientRecord.delete().execute(db)
         // Fold the authoritative log, then re-fold the still-pending outbox on
         // top so un-acknowledged optimistic writes are preserved.
@@ -151,11 +154,13 @@ extension DatabaseClient {
       guard mutation.entityKind == .action else { return }
       try createAction(action, into: db)
 
-    case .createProject, .createArea:
-      // Project/area client tables land in a later P5 issue; until then their
-      // create ops are ignored on the client. The mutation still lives in the
-      // log and replays once the schema exists.
-      return
+    case .createProject(let project):
+      guard mutation.entityKind == .project else { return }
+      try createProject(project, into: db)
+
+    case .createArea(let area):
+      guard mutation.entityKind == .area else { return }
+      try createArea(area, into: db)
 
     case .setFields(let changes):
       for change in changes {
@@ -174,10 +179,11 @@ extension DatabaseClient {
     case .action:
       try ActionRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
 
-    case .project, .area:
-      // Project/area client tables land in a later P5 issue; nothing to
-      // tombstone yet.
-      break
+    case .project:
+      try ProjectRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
+
+    case .area:
+      try AreaRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
 
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
@@ -202,10 +208,13 @@ extension DatabaseClient {
       try applyActionField(change, actionID: entityID, into: db)
 
     case .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
-      .projectPlannedDate, .areaTitle, .areaStatus, .areaParent:
-      // Project/area client projections land in a later P5 issue; the write
-      // stays in the log and replays once those tables exist.
-      return
+      .projectPlannedDate:
+      guard kind == .project else { return }
+      try applyProjectField(change, projectID: entityID, into: db)
+
+    case .areaTitle, .areaStatus, .areaParent:
+      guard kind == .area else { return }
+      try applyAreaField(change, areaID: entityID, into: db)
     }
   }
 
@@ -236,6 +245,67 @@ extension DatabaseClient {
     case .coefficient, .projectTitle, .projectStatus, .projectParent, .projectDueDate,
       .projectDeferDate, .projectPlannedDate, .areaTitle, .areaStatus, .areaParent:
       // Not an action field; the router only reaches here for action fields, so
+      // these are unreachable and present for exhaustiveness only.
+      return
+    }
+  }
+
+  // MARK: - Project projection
+
+  /// Insert a freshly-created project. A tombstone is terminal: a re-create of
+  /// an already-deleted project is ignored, matching `WorldState`.
+  private static func createProject(_ project: Project, into db: Database) throws {
+    let existing = try ProjectRecord.find(project.id.rawValue).fetchOne(db)
+    if existing?.tombstoned == true { return }
+    try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
+  }
+
+  /// Apply one project-field write. Never touches a tombstoned row, and a write
+  /// to a project not yet created is a no-op (the `WHERE` matches nothing) —
+  /// mirroring ``applyActionField(_:actionID:into:)``.
+  private static func applyProjectField(_ change: FieldChange, projectID: UUID, into db: Database)
+    throws
+  {
+    let live = ProjectRecord.where { $0.id.eq(projectID) }.where { !$0.tombstoned }
+    switch change {
+    case .projectTitle(let value): try live.update { $0.title = value }.execute(db)
+    case .projectStatus(let value): try live.update { $0.status = value }.execute(db)
+    case .projectParent(let value): try live.update { $0.parent = #bind(value) }.execute(db)
+    case .projectDueDate(let value): try live.update { $0.dueDate = value }.execute(db)
+    case .projectDeferDate(let value): try live.update { $0.deferDate = value }.execute(db)
+    case .projectPlannedDate(let value): try live.update { $0.plannedDate = value }.execute(db)
+    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
+      .areaTitle, .areaStatus, .areaParent:
+      // Not a project field; the router only reaches here for project fields,
+      // so these are unreachable and present for exhaustiveness only.
+      return
+    }
+  }
+
+  // MARK: - Area projection
+
+  /// Insert a freshly-created area. A tombstone is terminal: a re-create of an
+  /// already-deleted area is ignored, matching `WorldState`.
+  private static func createArea(_ area: Area, into db: Database) throws {
+    let existing = try AreaRecord.find(area.id.rawValue).fetchOne(db)
+    if existing?.tombstoned == true { return }
+    try AreaRecord.upsert { AreaRecord(area) }.execute(db)
+  }
+
+  /// Apply one area-field write. Never touches a tombstoned row, and a write to
+  /// an area not yet created is a no-op (the `WHERE` matches nothing) —
+  /// mirroring ``applyActionField(_:actionID:into:)``.
+  private static func applyAreaField(_ change: FieldChange, areaID: UUID, into db: Database) throws
+  {
+    let live = AreaRecord.where { $0.id.eq(areaID) }.where { !$0.tombstoned }
+    switch change {
+    case .areaTitle(let value): try live.update { $0.title = value }.execute(db)
+    case .areaStatus(let value): try live.update { $0.status = value }.execute(db)
+    case .areaParent(let value): try live.update { $0.parent = value?.rawValue }.execute(db)
+    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
+      .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
+      .projectPlannedDate:
+      // Not an area field; the router only reaches here for area fields, so
       // these are unreachable and present for exhaustiveness only.
       return
     }

@@ -8,7 +8,8 @@ import Tagged
 
 // The client's local-first store (PRD §8.10). It is a persistent projection of
 // the same append-only mutation log the server folds into Postgres: a
-// materialized view of live entity state (``ActionRecord`` + ``CoefficientRecord``),
+// materialized view of live entity state (``ActionRecord`` + ``ProjectRecord``
+// + ``AreaRecord`` + ``CoefficientRecord``),
 // plus a local ``OutboxRecord`` of not-yet-acknowledged mutations and a single
 // ``PullCursorRecord`` bookmarking how far through the server-ordered log this
 // client has read. The list UI observes the materialized tables reactively with
@@ -21,12 +22,16 @@ import Tagged
 
 // MARK: - Query representations
 
-// The two `String`-raw domain enums gain a SQLite column representation here, on
+// The `String`-raw domain enums gain a SQLite column representation here, on
 // the client side only, so ``SharedModels`` stays free of any persistence
 // dependency. `QueryBindable` is satisfied for free via their `RawValue: String`.
 extension Priority: QueryBindable {}
 
 extension ActionStatusCategory: QueryBindable {}
+
+extension ProjectStatusCategory: QueryBindable {}
+
+extension AreaStatusCategory: QueryBindable {}
 
 // MARK: - ActionRecord
 
@@ -83,6 +88,111 @@ extension ActionRecord {
       id: SharedUtilities.ID<Action>(rawValue: id), title: title, status: status,
       priority: priority, parent: parent, dueDate: dueDate, deferDate: deferDate,
       plannedDate: plannedDate, createdAt: createdAt)
+  }
+}
+
+// MARK: - ProjectRecord
+
+/// The materialized state of one ``SharedModels/Project`` (plus a `tombstoned`
+/// flag), mirroring the server's `projects` projection. Tombstoned rows are kept
+/// so a soft-delete is terminal — a later write or re-create is ignored — exactly
+/// as ``SharedMutations/WorldState`` models it.
+@Table("projects") public struct ProjectRecord: Identifiable, Equatable, Sendable {
+  public let id: UUID
+  public var title: String
+  public var status: ProjectStatusCategory
+  @Column(as: ProjectParent?.JSONRepresentation.self) public var parent: ProjectParent?
+  public var dueDate: Date?
+  public var deferDate: Date?
+  public var plannedDate: Date?
+  public var createdAt: Date
+  public var tombstoned: Bool
+
+  public init(
+    id: UUID, title: String, status: ProjectStatusCategory, parent: ProjectParent?, dueDate: Date?,
+    deferDate: Date?, plannedDate: Date?, createdAt: Date, tombstoned: Bool
+  ) {
+    self.id = id
+    self.title = title
+    self.status = status
+    self.parent = parent
+    self.dueDate = dueDate
+    self.deferDate = deferDate
+    self.plannedDate = plannedDate
+    self.createdAt = createdAt
+    self.tombstoned = tombstoned
+  }
+}
+
+extension ProjectRecord {
+  /// The set of live (non-tombstoned) projects, in the same stable order the
+  /// server materializer uses (creation time, then id).
+  public static let live = ProjectRecord.where { !$0.tombstoned }.order { ($0.createdAt, $0.id) }
+
+  /// Build a record from a domain ``SharedModels/Project``.
+  public init(_ project: Project, tombstoned: Bool = false) {
+    self.init(
+      id: project.id.rawValue, title: project.title, status: project.status, parent: project.parent,
+      dueDate: project.dueDate, deferDate: project.deferDate, plannedDate: project.plannedDate,
+      createdAt: project.createdAt, tombstoned: tombstoned)
+  }
+
+  /// The domain ``SharedModels/Project`` this row materializes.
+  public var project: Project {
+    Project(
+      id: SharedUtilities.ID<Project>(rawValue: id), title: title, status: status, parent: parent,
+      dueDate: dueDate, deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt)
+  }
+}
+
+// MARK: - AreaRecord
+
+/// The materialized state of one ``SharedModels/Area`` (plus a `tombstoned`
+/// flag), mirroring the server's `areas` projection. Tombstoned rows are kept
+/// so a soft-delete is terminal — a later write or re-create is ignored — exactly
+/// as ``SharedMutations/WorldState`` models it.
+///
+/// An area's parent is a plain `ID<Area>?` (areas nest only under areas, PRD
+/// §8.1), so unlike ``ActionRecord``/``ProjectRecord`` the column is a bare
+/// optional UUID rather than a JSON-encoded parent enum.
+@Table("areas") public struct AreaRecord: Identifiable, Equatable, Sendable {
+  public let id: UUID
+  public var title: String
+  public var status: AreaStatusCategory
+  public var parent: UUID?
+  public var createdAt: Date
+  public var tombstoned: Bool
+
+  public init(
+    id: UUID, title: String, status: AreaStatusCategory, parent: UUID?, createdAt: Date,
+    tombstoned: Bool
+  ) {
+    self.id = id
+    self.title = title
+    self.status = status
+    self.parent = parent
+    self.createdAt = createdAt
+    self.tombstoned = tombstoned
+  }
+}
+
+extension AreaRecord {
+  /// The set of live (non-tombstoned) areas, in the same stable order the
+  /// server materializer uses (creation time, then id).
+  public static let live = AreaRecord.where { !$0.tombstoned }.order { ($0.createdAt, $0.id) }
+
+  /// Build a record from a domain ``SharedModels/Area``.
+  public init(_ area: Area, tombstoned: Bool = false) {
+    self.init(
+      id: area.id.rawValue, title: area.title, status: area.status, parent: area.parent?.rawValue,
+      createdAt: area.createdAt, tombstoned: tombstoned)
+  }
+
+  /// The domain ``SharedModels/Area`` this row materializes.
+  public var area: Area {
+    Area(
+      id: SharedUtilities.ID<Area>(rawValue: id), title: title, status: status,
+      parent: parent.map(SharedUtilities.ID<Area>.init(rawValue:)), createdAt: createdAt)
   }
 }
 
@@ -204,6 +314,39 @@ public enum WhatDoDatabase {
         CREATE TABLE "pullCursor" (
           "id" INTEGER PRIMARY KEY NOT NULL,
           "lastSequence" INTEGER
+        ) STRICT
+        """
+      ).execute(db)
+    }
+    // Appended for the P5 domain expansion (projects & areas as full entities);
+    // migrations are append-only, so the original creation migration above is
+    // never edited.
+    migrator.registerMigration("Create projects, areas") { db in
+      try #sql(
+        """
+        CREATE TABLE "projects" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "title" TEXT NOT NULL,
+          "status" TEXT NOT NULL,
+          "parent" TEXT,
+          "dueDate" TEXT,
+          "deferDate" TEXT,
+          "plannedDate" TEXT,
+          "createdAt" TEXT NOT NULL,
+          "tombstoned" INTEGER NOT NULL DEFAULT 0
+        ) STRICT
+        """
+      ).execute(db)
+
+      try #sql(
+        """
+        CREATE TABLE "areas" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "title" TEXT NOT NULL,
+          "status" TEXT NOT NULL,
+          "parent" TEXT,
+          "createdAt" TEXT NOT NULL,
+          "tombstoned" INTEGER NOT NULL DEFAULT 0
         ) STRICT
         """
       ).execute(db)

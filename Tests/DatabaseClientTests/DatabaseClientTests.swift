@@ -94,6 +94,140 @@ import Testing
       ])
   }
 
+  // MARK: Project materialization
+
+  @Test("The UI can observe projects reactively") func observesProjectsReactively() async throws {
+    @FetchAll(ProjectRecord.live) var records: [ProjectRecord]
+
+    #expect(records.isEmpty)
+
+    let project = Project(title: "Plant a garden")
+    try databaseClient.enqueue(.create(project))
+    try await $records.load()
+
+    #expect(records.map(\.project) == [project])
+  }
+
+  @Test("setFields overwrites a materialized project field and still queues the mutation")
+  func setFieldsUpdatesMaterializedProjectField() async throws {
+    let area = Area(title: "Home")
+    let project = Project(title: "Draft plan")
+    try databaseClient.enqueue(.create(project))
+    try databaseClient.enqueue(
+      .setProjectFields(
+        project.id,
+        [.projectTitle("Final plan"), .projectStatus(.active), .projectParent(.area(area.id))]))
+
+    let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(materialized.count == 1)
+    #expect(materialized.first?.title == "Final plan")
+    #expect(materialized.first?.status == .active)
+    #expect(materialized.first?.parent == .area(area.id))
+    #expect(try databaseClient.pendingMutations().count == 2)
+  }
+
+  @Test("delete tombstones the project so it drops out of the live projection")
+  func deleteTombstonesProject() async throws {
+    let project = Project(title: "Temporary project")
+    try databaseClient.enqueue(.create(project))
+    try databaseClient.enqueue(.deleteProject(project.id))
+
+    let live = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(live.isEmpty)
+
+    // The row is retained (tombstoned) so a re-create is ignored — a tombstone is
+    // terminal, mirroring WorldState.
+    try databaseClient.enqueue(.create(project))
+    let stillGone = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(stillGone.isEmpty)
+  }
+
+  // MARK: Area materialization
+
+  @Test("The UI can observe areas reactively") func observesAreasReactively() async throws {
+    @FetchAll(AreaRecord.live) var records: [AreaRecord]
+
+    #expect(records.isEmpty)
+
+    let area = Area(title: "Health")
+    try databaseClient.enqueue(.create(area))
+    try await $records.load()
+
+    #expect(records.map(\.area) == [area])
+  }
+
+  @Test("setFields overwrites a materialized area field and still queues the mutation")
+  func setFieldsUpdatesMaterializedAreaField() async throws {
+    let parent = Area(title: "Life")
+    let area = Area(title: "Fitness")
+    try databaseClient.enqueue(.create(area))
+    try databaseClient.enqueue(
+      .setAreaFields(
+        area.id, [.areaTitle("Wellness"), .areaStatus(.onHold), .areaParent(parent.id)]))
+
+    let materialized = try await database.read { try AreaRecord.live.fetchAll($0) }
+    #expect(materialized.count == 1)
+    #expect(materialized.first?.title == "Wellness")
+    #expect(materialized.first?.status == .onHold)
+    #expect(materialized.first?.parent == parent.id.rawValue)
+    #expect(try databaseClient.pendingMutations().count == 2)
+  }
+
+  @Test("delete tombstones the area so it drops out of the live projection")
+  func deleteTombstonesArea() async throws {
+    let area = Area(title: "Temporary area")
+    try databaseClient.enqueue(.create(area))
+    try databaseClient.enqueue(.deleteArea(area.id))
+
+    let live = try await database.read { try AreaRecord.live.fetchAll($0) }
+    #expect(live.isEmpty)
+
+    // The row is retained (tombstoned) so a re-create is ignored — a tombstone is
+    // terminal, mirroring WorldState.
+    try databaseClient.enqueue(.create(area))
+    let stillGone = try await database.read { try AreaRecord.live.fetchAll($0) }
+    #expect(stillGone.isEmpty)
+  }
+
+  // MARK: Persistence across re-open
+
+  @Test("local optimistic project & area writes survive a re-open of the on-disk store")
+  func localProjectAndAreaWritesSurviveReopen() async throws {
+    // The suite's bootstrapped database is in-memory, so this test opens its own
+    // on-disk store at an explicit, reopenable path — the same relaunch pattern
+    // the vertical-slice integration test uses.
+    let path = "\(NSTemporaryDirectory())whatdo-dbclient-reopen-\(UUID().uuidString).db"
+    let project = Project(title: "Persisted project")
+    let area = Area(title: "Persisted area")
+
+    try await withDependencies {
+      let database = try DatabasePool(path: path)
+      try WhatDoDatabase.migrator().migrate(database)
+      $0.defaultDatabase = database
+    } operation: {
+      @Dependency(\.databaseClient) var client
+      try client.enqueue(.create(project))
+      try client.enqueue(.create(area))
+    }
+
+    // "Relaunch": reopen the same file with a fresh connection and re-run the
+    // (idempotent) migrator, exactly as the app entry point would.
+    try await withDependencies {
+      let database = try DatabasePool(path: path)
+      try WhatDoDatabase.migrator().migrate(database)
+      $0.defaultDatabase = database
+    } operation: {
+      @Dependency(\.defaultDatabase) var reopened
+      @Dependency(\.databaseClient) var client
+      let projects = try await reopened.read { try ProjectRecord.live.fetchAll($0) }
+      let areas = try await reopened.read { try AreaRecord.live.fetchAll($0) }
+      #expect(projects.map(\.project) == [project])
+      #expect(areas.map(\.area) == [area])
+      // The outbox survives too: the optimistic writes are still queued for push.
+      #expect(try client.pendingMutations().count == 2)
+    }
+  }
+
   // MARK: Cursor & server acknowledgement
 
   @Test("the pull cursor defaults to initial and round-trips") func pullCursorRoundTrips() throws {
