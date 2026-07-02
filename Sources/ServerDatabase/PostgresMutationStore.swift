@@ -363,7 +363,75 @@ extension PostgresMutationStore {
     case .delete:
       try await applyDelete(
         entityID: mutation.entityID, kind: mutation.entityKind, on: connection, logger: logger)
+
+    case .convertToProject:
+      guard mutation.entityKind == .action else { return }
+      try await convertActionToProject(entityID: mutation.entityID, on: connection, logger: logger)
+
+    case .convertToAction:
+      guard mutation.entityKind == .project else { return }
+      try await convertProjectToAction(entityID: mutation.entityID, on: connection, logger: logger)
     }
+  }
+
+  // MARK: - Kind conversion (§8.4, JB-278)
+
+  /// Convert a live action into a project at the same id, mirroring
+  /// ``SharedMutations/WorldState``: the `actions` row is deleted outright —
+  /// not tombstoned, the entity moved kinds rather than dying, so a later
+  /// convert back can re-materialize it — and the mapped project
+  /// (``SharedModels/Project/init(converting:)``) is upserted under the
+  /// identical UUID. A stale action-field `UPDATE` then matches no row and is
+  /// a no-op (and validation rejects such a write as `unknownEntity` before it
+  /// is ever ordered). A tombstone in the destination kind is terminal, so
+  /// converting into it is dropped; a convert of a not-live action is a no-op.
+  private static func convertActionToProject(
+    entityID: UUID, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    let actionRows = try await connection.query(
+      """
+      SELECT id, title, status, priority, parent::text, due_date, defer_date, planned_date, created_at
+      FROM actions
+      WHERE id = \(entityID) AND tombstoned = false
+      """, logger: logger)
+    var action: Action?
+    for try await row in actionRows { action = try decodeAction(row) }
+    guard let action else { return }
+
+    // A tombstone in the destination kind is terminal: the convert is dropped
+    // and the entity stays an action.
+    let tombstoneRows = try await connection.query(
+      "SELECT tombstoned FROM projects WHERE id = \(entityID)", logger: logger)
+    for try await row in tombstoneRows { if try row.decode(Bool.self) { return } }
+
+    try await connection.query("DELETE FROM actions WHERE id = \(entityID)", logger: logger)
+    try await upsertProject(Project(converting: action), on: connection, logger: logger)
+  }
+
+  /// Convert a live project into an action at the same id — the reverse of
+  /// ``convertActionToProject(entityID:on:logger:)``, with the identical
+  /// semantics and the shared mapping on ``SharedModels/Action/init(converting:)``.
+  private static func convertProjectToAction(
+    entityID: UUID, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    let projectRows = try await connection.query(
+      """
+      SELECT id, title, status, parent::text, due_date, defer_date, planned_date, created_at
+      FROM projects
+      WHERE id = \(entityID) AND tombstoned = false
+      """, logger: logger)
+    var project: Project?
+    for try await row in projectRows { project = try decodeProject(row) }
+    guard let project else { return }
+
+    // A tombstone in the destination kind is terminal: the convert is dropped
+    // and the entity stays a project.
+    let tombstoneRows = try await connection.query(
+      "SELECT tombstoned FROM actions WHERE id = \(entityID)", logger: logger)
+    for try await row in tombstoneRows { if try row.decode(Bool.self) { return } }
+
+    try await connection.query("DELETE FROM projects WHERE id = \(entityID)", logger: logger)
+    try await upsertAction(Action(converting: project), on: connection, logger: logger)
   }
 
   /// Route a tombstone to the projection for its ``EntityKind``. One arm per

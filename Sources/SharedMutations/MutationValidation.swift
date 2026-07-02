@@ -167,7 +167,7 @@ public enum MutationValidation {
       case .unknown:
         switch mutation.operation {
         case .createAction, .createProject, .createArea: return nil
-        case .setFields, .delete: return .unknownEntity
+        case .setFields, .delete, .convertToProject, .convertToAction: return .unknownEntity
         }
       case .live: return nil
       }
@@ -229,6 +229,15 @@ public enum MutationValidation {
     case .createProject, .createArea, .delete:
       // A tombstone has no containment; the two non-action creates never reach
       // here (kind is .action).
+      return nil
+
+    case .convertToProject, .convertToAction:
+      // A convert (§8.4, JB-278) derives its resulting snapshot from the
+      // shared mapping (``SharedModels/Project/init(converting:)`` /
+      // ``SharedModels/Action/init(converting:)``), which preserves this
+      // invariant by construction: a project may be parentless, and a
+      // top-level project converts to a *Triage* action — the one category
+      // §8.4 allows to be parentless. Nothing to evaluate here.
       return nil
     }
 
@@ -326,6 +335,18 @@ public enum MutationValidation {
 
     case .createAction, .delete:
       return nil
+
+    case .convertToProject, .convertToAction:
+      // A convert carries no payload, so it proposes no *new* parent edge the
+      // walk could inspect — the converted entity inherits the parent it
+      // already has. `convertToAction` only removes a container node (actions
+      // are leaves), and `convertToProject` introduces a container at a UUID
+      // no live container occupies, whose inherited parent chain could only
+      // reach back to it through a reference left dangling by a prior reverse
+      // conversion — a state the clarify flow does not produce. If stored
+      // state ever did contain such a loop, the `seen` set in
+      // ``cycleReason(_:containerParent:)`` still bounds every later walk.
+      return nil
     }
   }
 
@@ -334,6 +355,11 @@ public enum MutationValidation {
     case .createAction: return mutation.entityKind == .action ? nil : .malformedOperation
     case .createProject: return mutation.entityKind == .project ? nil : .malformedOperation
     case .createArea: return mutation.entityKind == .area ? nil : .malformedOperation
+
+    // A convert names its *source* kind (§8.4, JB-278): only an action can
+    // become a project, and only a project can become an action.
+    case .convertToProject: return mutation.entityKind == .action ? nil : .malformedOperation
+    case .convertToAction: return mutation.entityKind == .project ? nil : .malformedOperation
 
     case .delete:
       // Every kind with a create lifecycle can be tombstoned; the singleton

@@ -8,7 +8,10 @@ import Tagged
 /// The slice's three op kinds (PRD §8.11): create an entity, set one or more
 /// fields, or delete (tombstone). A `create*` op carries the full initial
 /// entity snapshot so replay can insert it in one step; later `setFields`
-/// writes override individual fields by last-writer-wins.
+/// writes override individual fields by last-writer-wins. The P5 domain
+/// expansion adds a fourth family (PRD §8.4, JB-278): the payload-less
+/// kind-conversion ops `convertToProject`/`convertToAction`, which change an
+/// entity's kind in place at the same id.
 ///
 /// ## Create-op shape: one typed case per entity kind
 ///
@@ -58,6 +61,22 @@ public enum Operation: Codable, Sendable, Equatable {
   /// Tombstone the entity. Terminal: a tombstoned entity ignores all later
   /// writes and cannot be recreated (PRD §8.10, soft-delete via tombstones).
   case delete
+
+  /// Convert the target action into a project **at the same id** (PRD §8.4):
+  /// clarify decided a captured action is really a multi-step outcome, so the
+  /// entity changes kind in place, keeping its UUID so relationship links and
+  /// sync history survive. Carries no payload — every fold derives the
+  /// converted snapshot from the entity's *current* state through the shared
+  /// mapping on ``SharedModels/Project/init(converting:)``. Only valid for
+  /// ``EntityKind/action`` (the envelope names the *source* kind, the entity
+  /// the mutation targets).
+  case convertToProject
+
+  /// Convert the target project into an action at the same id — the reverse of
+  /// ``convertToProject``, for a project that turns out to be a single step.
+  /// Field mapping: ``SharedModels/Action/init(converting:)``. Only valid for
+  /// ``EntityKind/project``.
+  case convertToAction
 }
 
 /// One entry in the append-only mutation log — the unit of sync (PRD §8.10).
@@ -139,7 +158,7 @@ extension Mutation {
         }
       }
       return nil
-    case .delete: return nil
+    case .delete, .convertToProject, .convertToAction: return nil
     }
   }
 }
@@ -239,6 +258,30 @@ extension Mutation {
     Mutation(
       id: id, entityID: areaID.rawValue, entityKind: .area, author: author, timestamp: timestamp,
       operation: .delete, sequence: sequence)
+  }
+
+  /// Mint a convert-to-project mutation targeting an action (§8.4): the target
+  /// keeps its UUID and re-materializes as a project. The envelope names the
+  /// *source* kind, `.action` — the entity as it currently exists.
+  public static func convertToProject(
+    _ actionID: SharedUtilities.ID<Action>, id: SharedUtilities.ID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: actionID.rawValue, entityKind: .action, author: author,
+      timestamp: timestamp, operation: .convertToProject, sequence: sequence)
+  }
+
+  /// Mint a convert-to-action mutation targeting a project (§8.4): the target
+  /// keeps its UUID and re-materializes as an action. The envelope names the
+  /// *source* kind, `.project` — the entity as it currently exists.
+  public static func convertToAction(
+    _ projectID: SharedUtilities.ID<Project>, id: SharedUtilities.ID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: projectID.rawValue, entityKind: .project, author: author,
+      timestamp: timestamp, operation: .convertToAction, sequence: sequence)
   }
 
   /// Mint a set-coefficient mutation targeting the single coefficient-config

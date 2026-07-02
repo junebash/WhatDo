@@ -824,4 +824,206 @@ import Testing
         .setAreaFields(Self.areaID(1), [.areaParent(x)]), targetStatus: .live,
         containerParent: { parents[$0] }) == nil)
   }
+
+  // MARK: Convert Action <-> Project (§8.4, JB-278)
+
+  @Test("Action → project → action round-trips at the same UUID with fields mapped")
+  func convertRoundTrip() {
+    // The one entity, addressed as either kind by the same raw UUID.
+    let sharedID = Self.actionID(1).rawValue
+    let asProject = ID<Project>(rawValue: sharedID)
+
+    let log: [Mutation] = [
+      .create(
+        Self.area(1, title: "Home", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0,
+        sequence: 1),
+      .create(
+        Self.action(1, title: "Plan move", createdAt: Self.t0), id: Self.mutationID(2),
+        timestamp: Self.t0, sequence: 2),
+      .setActionFields(
+        Self.actionID(1), [.status(.toDo), .parent(.area(Self.areaID(1))), .dueDate(Self.t0)],
+        id: Self.mutationID(3), timestamp: Self.t0, sequence: 3),
+      .convertToProject(Self.actionID(1), id: Self.mutationID(4), timestamp: Self.t0, sequence: 4),
+    ]
+
+    let converted = WorldState.materialize(log)
+    let project = converted.projects[asProject]
+    #expect(project?.title == "Plan move")
+    #expect(project?.status == .active)  // toDo → active
+    #expect(project?.parent == .area(Self.areaID(1)))
+    #expect(project?.dueDate == Self.t0)
+    #expect(project?.createdAt == Self.t0)  // the creation anchor survives the kind change
+    // The entity *moved* — it did not die, so nothing is tombstoned.
+    #expect(converted.actions.isEmpty)
+    #expect(converted.tombstonedActions.isEmpty)
+
+    // Later mutations of the new kind apply at the same id; a stale write of
+    // the vacated kind finds no live action and is dropped.
+    let extended =
+      log + [
+        .setProjectFields(
+          asProject, [.projectTitle("Move house")], id: Self.mutationID(5), timestamp: Self.t0,
+          sequence: 5),
+        .setActionFields(
+          Self.actionID(1), [.title("stale")], id: Self.mutationID(6), timestamp: Self.t0,
+          sequence: 6),
+        .convertToAction(asProject, id: Self.mutationID(7), timestamp: Self.t0, sequence: 7),
+      ]
+
+    let roundTripped = WorldState.materialize(extended)
+    let action = roundTripped.actions[Self.actionID(1)]
+    #expect(action?.title == "Move house")  // the project-side edit survived the trip back
+    #expect(action?.status == .toDo)  // active → toDo
+    #expect(action?.parent == .area(Self.areaID(1)))
+    #expect(action?.priority == Priority.none)
+    #expect(action?.dueDate == Self.t0)
+    #expect(action?.createdAt == Self.t0)
+    #expect(roundTripped.projects.isEmpty)
+    #expect(roundTripped.tombstonedProjects.isEmpty)
+  }
+
+  @Test("A converted entity still resolves as a parent endpoint under its original UUID")
+  func convertedEntityResolvesAsParent() {
+    let asProject = ID<Project>(rawValue: Self.actionID(1).rawValue)
+    let log: [Mutation] = [
+      .create(
+        Self.area(1, title: "Home", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0,
+        sequence: 1),
+      .create(
+        Self.action(1, title: "Plan trip", createdAt: Self.t0), id: Self.mutationID(2),
+        timestamp: Self.t0, sequence: 2),
+      .setActionFields(
+        Self.actionID(1), [.status(.toDo), .parent(.area(Self.areaID(1)))], id: Self.mutationID(3),
+        timestamp: Self.t0, sequence: 3),
+      .convertToProject(Self.actionID(1), id: Self.mutationID(4), timestamp: Self.t0, sequence: 4),
+      // A second action filed under the *converted* entity, by the same UUID
+      // it had while it was still an action.
+      .create(
+        Self.action(2, title: "Book flights", createdAt: Self.t0.addingTimeInterval(1)),
+        id: Self.mutationID(5), timestamp: Self.t0.addingTimeInterval(1), sequence: 5),
+      .setActionFields(
+        Self.actionID(2), [.status(.toDo), .parent(.project(asProject))], id: Self.mutationID(6),
+        timestamp: Self.t0, sequence: 6),
+    ]
+
+    let state = WorldState.materialize(log)
+    #expect(state.actions[Self.actionID(2)]?.parent == .project(asProject))
+    // The endpoint resolves: the parent id names a live project.
+    #expect(state.projects[asProject]?.title == "Plan trip")
+  }
+
+  @Test("Status maps to the target workflow in both conversion directions")
+  func conversionStatusMapping() {
+    let forward: [(ActionStatusCategory, ProjectStatusCategory)] = [
+      (.triage, .onHold), (.backlog, .onHold), (.toDo, .active), (.done, .done),
+      (.cancelled, .cancelled),
+    ]
+    for (source, expected) in forward {
+      let action = Action(
+        id: Self.actionID(1), title: "a", status: source, parent: .area(Self.areaID(1)),
+        createdAt: Self.t0)
+      let project = Project(converting: action)
+      #expect(project.status == expected)
+      #expect(project.id.rawValue == Self.actionID(1).rawValue)
+    }
+
+    let reverse: [(ProjectStatusCategory, ActionStatusCategory)] = [
+      (.active, .toDo), (.onHold, .backlog), (.done, .done), (.cancelled, .cancelled),
+    ]
+    for (source, expected) in reverse {
+      let project = Project(
+        id: Self.projectID(1), title: "p", status: source, parent: .area(Self.areaID(1)),
+        createdAt: Self.t0)
+      let action = Action(converting: project)
+      #expect(action.status == expected)
+      #expect(action.id.rawValue == Self.projectID(1).rawValue)
+      #expect(action.priority == Priority.none)  // projects carry no priority to inherit
+    }
+  }
+
+  @Test("A top-level project converts to a Triage action — §8.4 forbids floating actions")
+  func parentlessProjectConvertsToTriage() {
+    let project = Project(
+      id: Self.projectID(1), title: "Someday", status: .active, createdAt: Self.t0)
+    let action = Action(converting: project)
+    #expect(action.status == .triage)
+    #expect(action.parent == nil)
+    #expect(action.title == "Someday")
+  }
+
+  @Test("Convert ops validate kind pairing and target existence") func convertValidation() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      convertValidationBody()
+    }
+  }
+
+  private func convertValidationBody() {
+    // Well-formed against a live source entity.
+    #expect(
+      MutationValidation.reject(.convertToProject(Self.actionID(1)), targetStatus: .live) == nil)
+    #expect(
+      MutationValidation.reject(.convertToAction(Self.projectID(1)), targetStatus: .live) == nil)
+
+    // The envelope must name the *source* kind: a convert-to-project against
+    // anything but an action is malformed, and vice versa.
+    let projectToProject = Mutation(
+      id: Self.mutationID(1), entityID: Self.projectID(1).rawValue, entityKind: .project,
+      timestamp: Self.t0, operation: .convertToProject)
+    #expect(MutationValidation.reject(projectToProject, targetStatus: .live) == .malformedOperation)
+    let actionToAction = Mutation(
+      id: Self.mutationID(2), entityID: Self.actionID(1).rawValue, entityKind: .action,
+      timestamp: Self.t0, operation: .convertToAction)
+    #expect(MutationValidation.reject(actionToAction, targetStatus: .live) == .malformedOperation)
+
+    // A convert needs a live source: unknown and tombstoned targets are
+    // refused, so a stale convert of a vacated kind is rejected — never
+    // silently misapplied.
+    #expect(
+      MutationValidation.reject(.convertToProject(Self.actionID(1)), targetStatus: .unknown)
+        == .unknownEntity)
+    #expect(
+      MutationValidation.reject(.convertToAction(Self.projectID(1)), targetStatus: .tombstoned)
+        == .tombstonedReference)
+  }
+
+  @Test("Convert ops round-trip through the shared JSON coders") func convertEncodingRoundTrip()
+    throws
+  {
+    let mutations: [Mutation] = [
+      .convertToProject(Self.actionID(1), id: Self.mutationID(1), timestamp: Self.t0, sequence: 3),
+      .convertToAction(Self.projectID(1), id: Self.mutationID(2), timestamp: Self.t0),
+    ]
+
+    for mutation in mutations {
+      let data = try JSONEncoder.whatDo.encode(mutation)
+      let decoded = try JSONDecoder.whatDo.decode(Mutation.self, from: data)
+      #expect(decoded == mutation)
+    }
+  }
+
+  @Test("Converting into a tombstoned destination kind is dropped; the entity keeps its kind")
+  func convertIntoTombstonedDestinationIsDropped() {
+    // Pathological same-UUID setup: a project once lived (and died) at the
+    // UUID an action now occupies. The destination tombstone is terminal, so
+    // the convert is dropped and the entity stays an action.
+    let doomedProject = ID<Project>(rawValue: Self.actionID(1).rawValue)
+    let log: [Mutation] = [
+      .create(
+        Project(id: doomedProject, title: "old life", createdAt: Self.t0), id: Self.mutationID(1),
+        timestamp: Self.t0, sequence: 1),
+      .deleteProject(doomedProject, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .create(
+        Self.action(1, title: "still an action", createdAt: Self.t0), id: Self.mutationID(3),
+        timestamp: Self.t0, sequence: 3),
+      .convertToProject(Self.actionID(1), id: Self.mutationID(4), timestamp: Self.t0, sequence: 4),
+    ]
+
+    let state = WorldState.materialize(log)
+    #expect(state.actions[Self.actionID(1)]?.title == "still an action")
+    #expect(state.projects[doomedProject] == nil)
+    #expect(state.tombstonedProjects.contains(doomedProject))
+  }
 }

@@ -159,6 +159,14 @@ extension WorldState {
       for change in changes { apply(change, entityID: mutation.entityID) }
 
     case .delete: applyDelete(entityID: mutation.entityID, kind: mutation.entityKind)
+
+    case .convertToProject:
+      guard mutation.entityKind == .action else { return }
+      applyConvertToProject(entityID: mutation.entityID)
+
+    case .convertToAction:
+      guard mutation.entityKind == .project else { return }
+      applyConvertToAction(entityID: mutation.entityID)
     }
   }
 
@@ -269,6 +277,47 @@ extension WorldState {
       return
     }
     projects[id] = project
+  }
+
+  // MARK: - Kind conversion (§8.4, JB-278)
+
+  /// Convert a live action into a project **at the same id** (PRD §8.4): the
+  /// entity leaves the action projection and re-materializes in the project
+  /// projection under the identical UUID, so relationship links and sync
+  /// history survive. The converted snapshot is derived from the action's
+  /// current state via ``SharedModels/Project/init(converting:)`` — the single
+  /// shared field mapping every fold uses.
+  ///
+  /// Chosen semantics, mirrored by the client and server folds:
+  /// - The vacated action id is **not** tombstoned — the entity moved kinds,
+  ///   it did not die — so a later ``Operation/convertToAction`` can
+  ///   re-materialize it, and the tombstone sets stay a record of genuine
+  ///   deletes only.
+  /// - A stale mutation of the vacated kind finds no live snapshot and is
+  ///   dropped by the existing per-field guards (server-side,
+  ///   ``MutationValidation`` rejects it as `unknownEntity` before it is ever
+  ///   ordered, so a server-ordered log never carries one).
+  /// - A tombstone in the *destination* kind is terminal as everywhere else:
+  ///   converting into it is dropped and the entity stays in its current kind.
+  /// - A convert whose source is not live is dropped (validation rejects it
+  ///   upstream; the pure fold degrades to a no-op on a broken log).
+  private mutating func applyConvertToProject(entityID: UUID) {
+    let actionID = ID<Action>(rawValue: entityID)
+    let projectID = ID<Project>(rawValue: entityID)
+    guard !tombstonedProjects.contains(projectID), let action = actions[actionID] else { return }
+    actions[actionID] = nil
+    projects[projectID] = Project(converting: action)
+  }
+
+  /// Convert a live project into an action at the same id — the reverse of
+  /// ``applyConvertToProject(entityID:)``, with the identical semantics and the
+  /// shared mapping on ``SharedModels/Action/init(converting:)``.
+  private mutating func applyConvertToAction(entityID: UUID) {
+    let actionID = ID<Action>(rawValue: entityID)
+    let projectID = ID<Project>(rawValue: entityID)
+    guard !tombstonedActions.contains(actionID), let project = projects[projectID] else { return }
+    projects[projectID] = nil
+    actions[actionID] = Action(converting: project)
   }
 
   // MARK: - Area projection
