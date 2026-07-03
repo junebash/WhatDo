@@ -6,7 +6,7 @@ external tracker.
 
 ## Convention
 
-- **One task per file**, named `<id>-<slug>.md`.
+- **One task per file**, named `<id>_<slug>.md` (id first, e.g. `FU-06_delete-before-create-divergence.md`).
 - **Open tasks** live in `TODO/`; **completed tasks** move to `TODO/archive/` (set `status: done`, add `resolved`).
 - **Front-matter is the source of truth** — the index below is a convenience snapshot and may lag; query the files directly.
 
@@ -38,7 +38,7 @@ grep -rl 'priority: urgent' TODO --include='*.md' | grep -v /archive/
 grep -rL 'status: done' TODO/*.md
 
 # one task's metadata
-sed -n '/^---$/,/^---$/p' TODO/FU-02-*.md
+sed -n '/^---$/,/^---$/p' TODO/FU-02_*.md
 ```
 
 ## Open (snapshot)
