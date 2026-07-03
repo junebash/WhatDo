@@ -1,0 +1,70 @@
+# TODO
+
+Local task tracker — the single source of truth for deferred work. One file per
+task, YAML front-matter for the metadata, prose below it for the detail. No
+external tracker.
+
+## Convention
+
+- **One task per file**, named `<id>-<slug>.md`.
+- **Open tasks** live in `TODO/`; **completed tasks** move to `TODO/archive/` (set `status: done`, add `resolved`).
+- **Front-matter is the source of truth** — the index below is a convenience snapshot and may lag; query the files directly.
+
+### Front-matter schema
+
+```yaml
+---
+id: FU-06                       # stable; FU-NN for follow-ups, FX-NN for shipped fixes
+title: Short imperative summary
+priority: urgent | high | medium | low
+status: open | in-progress | done
+source: where it came from
+created: YYYY-MM-DD
+tags: [free, form, labels]
+# optional:
+resolved: <commit-sha>          # on done items
+resolved-date: YYYY-MM-DD
+related: [FU-03]
+---
+```
+
+### Querying
+
+```sh
+# open urgents, by file
+grep -rl 'priority: urgent' TODO --include='*.md' | grep -v /archive/
+
+# everything still open
+grep -rL 'status: done' TODO/*.md
+
+# one task's metadata
+sed -n '/^---$/,/^---$/p' TODO/FU-02-*.md
+```
+
+## Open (snapshot)
+
+| ID | Priority | Title |
+|----|----------|-------|
+| FU-01 | urgent | Completing a captured Triage action dead-ends |
+| FU-02 | urgent | Reject re-parenting under a deleted/tombstoned parent |
+| FU-03 | urgent | Harden Action↔Project convert validation (cycle + orphaned children) |
+| FU-04 | high | SyncRejectionReason: degrade unknown wire reasons to `.other` |
+| FU-05 | medium | P5 tech-debt: structural duplication (FieldChange / convert folds / JSONB) |
+| FU-06 | medium | Delete-before-create fold divergence |
+| FU-07 | medium | Convert folds untested on the client + Postgres |
+| FU-08 | low | Silent/loose convert & create at an occupied UUID |
+| FU-09 | low | fieldKey disjoint-id rationale invalidated by convert (latent) |
+| FU-10 | low | Minor consistency nits |
+
+## Done → `archive/`
+
+| ID | Commit | Title |
+|----|--------|-------|
+| FX-01 | 519a656 | Drop kind-mismatched field writes in the reference fold |
+| FX-02 | 35cc069 | Surface local write rejects, never silently |
+| FX-03 | d37cfc7 | Guard the client coefficient fold arm by kind |
+
+## Deferred to later roadmap phases (not tracked here)
+
+- Container **cascade-delete** via per-child tombstones (PRD §8.10) — roadmap phase P13 (sync hardening).
+- **Terminal-requires-descendants-resolved** validation + one-tap bulk resolve (PRD §8.4) — roadmap phase P8 (status lifecycle).
