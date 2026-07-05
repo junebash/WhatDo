@@ -42,8 +42,8 @@ public struct Area: Codable, Sendable, Equatable, Hashable, Identifiable {
   public var createdAt: Date
 
   public init(
-    id: ID<Area> = .generate(), title: String, status: AreaStatusCategory = .active,
-    parent: ID<Area>? = nil, createdAt: Date = currentDate()
+    id: SharedUtilities.ID<Area> = .generate(), title: String, status: AreaStatusCategory = .active,
+    parent: SharedUtilities.ID<Area>? = nil, createdAt: Date = currentDate()
   ) {
     self.id = id
     self.title = title

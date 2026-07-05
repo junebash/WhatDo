@@ -61,7 +61,11 @@ public actor InMemoryMutationStore: MutationStore {
     if let reason = MutationValidation.reject(
       mutation, targetStatus: targetStatus(of: mutation),
       currentAction: currentActionContainment(of: mutation),
-      containerParent: { Self.containerParent(of: $0, in: state) })
+      foreignStatus: { status(for: $0, entityID: mutation.entityID) },
+      containerParent: { Self.containerParent(of: $0, in: state) },
+      parentStatus: { Self.containerStatus(of: $0, in: state) },
+      rejectAbsentParent: true,
+      hasLiveChildren: { Self.hasLiveChildren(of: $0, in: state) })
     {
       return .rejected(reason)
     }
@@ -77,21 +81,30 @@ public actor InMemoryMutationStore: MutationStore {
   /// `state`. The coefficient config has no create/delete lifecycle, so it is
   /// always considered `.live`.
   private func targetStatus(of mutation: Mutation) -> EntityStatus {
-    switch mutation.entityKind {
+    status(for: mutation.entityKind, entityID: mutation.entityID)
+  }
+
+  /// The materialized status of `kind`'s row at `entityID`, per the running
+  /// `state` — the one table-lookup helper both ``targetStatus(of:)`` (the
+  /// entity's own kind) and the FU-08 kind-occupancy pass (a *foreign* kind at
+  /// the same id, via ``SharedMutations/MutationValidation/relevantForeignKinds(_:)``)
+  /// share, so the three near-identical per-kind arms live in one place.
+  private func status(for kind: EntityKind, entityID: UUID) -> EntityStatus {
+    switch kind {
     case .coefficientConfig: return .live
 
     case .action:
-      let id = ID<Action>(rawValue: mutation.entityID)
+      let id = ID<Action>(rawValue: entityID)
       if state.tombstonedActions.contains(id) { return .tombstoned }
       return state.actions[id] != nil ? .live : .unknown
 
     case .project:
-      let id = ID<Project>(rawValue: mutation.entityID)
+      let id = ID<Project>(rawValue: entityID)
       if state.tombstonedProjects.contains(id) { return .tombstoned }
       return state.projects[id] != nil ? .live : .unknown
 
     case .area:
-      let id = ID<Area>(rawValue: mutation.entityID)
+      let id = ID<Area>(rawValue: entityID)
       if state.tombstonedAreas.contains(id) { return .tombstoned }
       return state.areas[id] != nil ? .live : .unknown
     }
@@ -123,10 +136,44 @@ public actor InMemoryMutationStore: MutationStore {
     }
   }
 
+  /// The materialized status of a container node, per the running `state` —
+  /// mirroring ``targetStatus(of:)`` for the parent a non-Triage action write
+  /// would file under, so ``SharedMutations/MutationValidation``'s containment
+  /// pass can refuse a reference to a tombstoned parent (FU-02). Consults the
+  /// tombstone sets first (a tombstone is terminal), then the live projection.
+  private static func containerStatus(of node: ContainerNode, in state: WorldState) -> EntityStatus
+  {
+    switch node {
+    case .project(let id):
+      if state.tombstonedProjects.contains(id) { return .tombstoned }
+      return state.projects[id] != nil ? .live : .unknown
+    case .area(let id):
+      if state.tombstonedAreas.contains(id) { return .tombstoned }
+      return state.areas[id] != nil ? .live : .unknown
+    }
+  }
+
+  /// Whether a container node still holds a live child, per the running
+  /// `state` — the lookup
+  /// ``SharedMutations/MutationValidation/orphanReason(_:hasLiveChildren:)``
+  /// consults to refuse a `convertToAction` that would orphan the items filed
+  /// under the project it strips away (FU-03). Only a project is ever a convert
+  /// source, so `.area` (never converted, and area-parented only by areas) has
+  /// no children to check here.
+  private static func hasLiveChildren(of node: ContainerNode, in state: WorldState) -> Bool {
+    switch node {
+    case .project(let id):
+      if state.actions.values.contains(where: { $0.parent == .project(id) }) { return true }
+      return state.projects.values.contains { $0.parent == .project(id) }
+    case .area:
+      return false
+    }
+  }
+
   public func mutations(since cursor: PullCursor) async throws -> [Mutation] {
-    let after = cursor.lastSequence ?? Int.min
-    return log.filter { ($0.sequence ?? Int.min) > after }.sorted {
-      ($0.sequence ?? Int.min) < ($1.sequence ?? Int.min)
+    let after = cursor.lastSequence ?? 0
+    return log.filter { ($0.sequence ?? 0) > after }.sorted {
+      ($0.sequence ?? 0) < ($1.sequence ?? 0)
     }.prefix(mutationPullPageSize).map { $0 }
   }
 

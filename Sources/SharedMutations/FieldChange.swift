@@ -31,10 +31,19 @@ import Tagged
 /// route a write to the one projection that owns it with no ambiguity.
 ///
 /// Note this is orthogonal to ``fieldKey``: the *keys* can safely collide
-/// across kinds (both `.title` and `.projectTitle` key `"title"`) because
-/// last-writer-wins is scoped per entity id, and different kinds have disjoint
-/// ids — a `"title"` write only ever resolves against writes to the *same*
-/// entity, which is necessarily the same kind.
+/// across kinds today (both `.title` and `.projectTitle` key `"title"`)
+/// simply because nothing yet resolves last-writer-wins *by* `fieldKey` —
+/// only `Mutation`'s own fold (keyed by full `FieldChange` case, not by the
+/// string) and this repo's tests read it. It is **not** true that different
+/// kinds have disjoint ids: `Mutation.convertToProject`/`.convertToAction`
+/// (see `Mutation.swift`) convert an entity in place under its existing id,
+/// so one UUID can carry an action-era `.title` write and a project-era
+/// `.projectTitle` write, both keyed `"title"`. That's harmless *now*
+/// because `fieldKey` isn't consumed by any fold. If per-`fieldKey`
+/// last-writer-wins is ever implemented, the keys must be namespaced per
+/// kind (e.g. `"title"` vs `"project.title"` vs `"area.title"`) so a
+/// same-id convert can't let a stale action-era write clobber, or be
+/// clobbered by, a project-era one.
 public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set an action's title.
   case title(String)

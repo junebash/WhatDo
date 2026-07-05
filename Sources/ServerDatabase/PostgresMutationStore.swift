@@ -91,27 +91,54 @@ public struct PostgresMutationStore: MutationStore {
 
   /// The materialized status of the entity `mutation` targets, per its
   /// projection table (JB-260). The coefficient config has no create/delete
-  /// lifecycle, so it is always `.live`. One arm per kind with a table to check
-  /// — a new create/delete-lifecycle kind adds an arm here (the compiler flags
-  /// the gap).
+  /// lifecycle, so it is always `.live`.
   private static func targetStatus(
     for mutation: Mutation, on connection: PostgresConnection, logger: Logger
   ) async throws -> EntityStatus {
+    try await status(for: mutation.entityKind, entityID: mutation.entityID, on: connection, logger: logger)
+  }
+
+  /// The materialized status of `kind`'s row at `entityID`, per its projection
+  /// table — the one query helper both ``targetStatus(for:on:logger:)`` (the
+  /// entity's own kind) and ``foreignStatusMap(for:on:logger:)`` (a *foreign*
+  /// kind at the same id, FU-08) share. One arm per kind with a table to check
+  /// — a new create/delete-lifecycle kind adds an arm here (the compiler flags
+  /// the gap).
+  private static func status(
+    for kind: EntityKind, entityID: UUID, on connection: PostgresConnection, logger: Logger
+  ) async throws -> EntityStatus {
     let rows: PostgresRowSequence
-    switch mutation.entityKind {
+    switch kind {
     case .coefficientConfig: return .live
     case .action:
       rows = try await connection.query(
-        "SELECT tombstoned FROM actions WHERE id = \(mutation.entityID)", logger: logger)
+        "SELECT tombstoned FROM actions WHERE id = \(entityID)", logger: logger)
     case .project:
       rows = try await connection.query(
-        "SELECT tombstoned FROM projects WHERE id = \(mutation.entityID)", logger: logger)
+        "SELECT tombstoned FROM projects WHERE id = \(entityID)", logger: logger)
     case .area:
       rows = try await connection.query(
-        "SELECT tombstoned FROM areas WHERE id = \(mutation.entityID)", logger: logger)
+        "SELECT tombstoned FROM areas WHERE id = \(entityID)", logger: logger)
     }
     for try await row in rows { return try row.decode(Bool.self) ? .tombstoned : .live }
     return .unknown
+  }
+
+  /// A prefetched map of every kind `mutation` needs cross-kind occupancy
+  /// checked for (FU-08), per ``SharedMutations/MutationValidation/relevantForeignKinds(_:)``
+  /// — 0 extra `SELECT`s for a `setFields`/`delete`, 1 for a convert, 2 for a
+  /// create.
+  private static func foreignStatusMap(
+    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+  ) async throws -> [EntityKind: EntityStatus] {
+    let foreignKinds = MutationValidation.relevantForeignKinds(mutation)
+    guard !foreignKinds.isEmpty else { return [:] }
+
+    var map: [EntityKind: EntityStatus] = [:]
+    for kind in foreignKinds {
+      map[kind] = try await status(for: kind, entityID: mutation.entityID, on: connection, logger: logger)
+    }
+    return map
   }
 
   /// The containment-relevant snapshot of the live action `mutation` targets, so
@@ -144,12 +171,20 @@ public struct PostgresMutationStore: MutationStore {
   /// top-level container.
   ///
   /// Skipped entirely for a mutation that cannot write a container's parent
-  /// field (every action write, a coefficient write, a delete) — those two
-  /// queries would otherwise run on every single push.
+  /// field (every plain action write, a coefficient write, a delete) — those
+  /// two queries would otherwise run on every single push. A `convertToProject`
+  /// is the exception: its envelope kind is `.action`, but it re-materializes a
+  /// container that inherits the source action's parent edge, so its cycle walk
+  /// needs the ancestor map too (FU-03).
   private static func containerParentMap(
     for mutation: Mutation, on connection: PostgresConnection, logger: Logger
   ) async throws -> [ContainerNode: ContainerNode] {
-    guard mutation.entityKind == .project || mutation.entityKind == .area else { return [:] }
+    let isConvertToProject: Bool
+    if case .convertToProject = mutation.operation { isConvertToProject = true } else {
+      isConvertToProject = false
+    }
+    guard mutation.entityKind == .project || mutation.entityKind == .area || isConvertToProject
+    else { return [:] }
 
     var map: [ContainerNode: ContainerNode] = [:]
 
@@ -170,6 +205,83 @@ public struct PostgresMutationStore: MutationStore {
     }
 
     return map
+  }
+
+  /// The materialized status of the container a non-Triage action write would
+  /// file its target under, prefetched so
+  /// ``SharedMutations/MutationValidation``'s containment pass can refuse a
+  /// reference to a tombstoned parent (FU-02) with a synchronous lookup. Only
+  /// the single node the mutation actually references is queried — via
+  /// ``SharedMutations/MutationValidation/referencedActionParent(_:currentAction:)``,
+  /// which already folds in `currentAction` for a `setFields` — so every other
+  /// write (and a Triage or parentless result) issues no query at all.
+  private static func referencedParentStatus(
+    for mutation: Mutation, currentAction: ActionContainment?, on connection: PostgresConnection,
+    logger: Logger
+  ) async throws -> [ContainerNode: EntityStatus] {
+    guard
+      let node = MutationValidation.referencedActionParent(mutation, currentAction: currentAction)
+    else { return [:] }
+    return [node: try await containerStatus(of: node, on: connection, logger: logger)]
+  }
+
+  /// The materialized status of one container node, per its projection table —
+  /// mirroring ``targetStatus(for:on:logger:)`` for a project/area parent. A row
+  /// with `tombstoned = true` is `.tombstoned`; a live row is `.live`; a missing
+  /// row is `.unknown`.
+  private static func containerStatus(
+    of node: ContainerNode, on connection: PostgresConnection, logger: Logger
+  ) async throws -> EntityStatus {
+    let rows: PostgresRowSequence
+    switch node {
+    case .project(let id):
+      rows = try await connection.query(
+        "SELECT tombstoned FROM projects WHERE id = \(id.rawValue)", logger: logger)
+    case .area(let id):
+      rows = try await connection.query(
+        "SELECT tombstoned FROM areas WHERE id = \(id.rawValue)", logger: logger)
+    }
+    for try await row in rows { return try row.decode(Bool.self) ? .tombstoned : .live }
+    return .unknown
+  }
+
+  /// Whether the container a `convertToAction` would strip still holds a live
+  /// child, prefetched so ``SharedMutations/MutationValidation``'s orphan pass
+  /// (FU-03) can refuse the convert with a synchronous lookup. Only a
+  /// `convertToAction` (source kind `.project`) is checked — every other write
+  /// issues no query at all. The one node is `.project(entityID)`; areas never
+  /// convert and are area-parented only, so no area is ever a child here.
+  private static func hasChildrenMap(
+    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+  ) async throws -> [ContainerNode: Bool] {
+    guard case .convertToAction = mutation.operation, mutation.entityKind == .project else {
+      return [:]
+    }
+    let node = ContainerNode.project(ID(rawValue: mutation.entityID))
+    return [node: try await projectHasLiveChildren(id: mutation.entityID, on: connection, logger: logger)]
+  }
+
+  /// `true` if any live action or live sub-project is currently filed under the
+  /// project at `id`. Compared as `jsonb` against the same-encoded parent value,
+  /// so key ordering and whitespace in the stored payload never matter.
+  private static func projectHasLiveChildren(
+    id: UUID, on connection: PostgresConnection, logger: Logger
+  ) async throws -> Bool {
+    guard let actionParent = try encodeParent(.project(ID(rawValue: id))),
+      let projectParent = try encodeProjectParent(.project(ID(rawValue: id)))
+    else { return false }
+    let rows = try await connection.query(
+      """
+      SELECT
+        EXISTS (
+          SELECT 1 FROM actions WHERE tombstoned = false AND parent = \(actionParent)::jsonb
+        )
+        OR EXISTS (
+          SELECT 1 FROM projects WHERE tombstoned = false AND parent = \(projectParent)::jsonb
+        )
+      """, logger: logger)
+    for try await row in rows { return try row.decode(Bool.self) }
+    return false
   }
 
   /// Insert one log row (letting BIGSERIAL assign the total-order sequence) and
@@ -197,11 +309,19 @@ public struct PostgresMutationStore: MutationStore {
     let status = try await targetStatus(for: mutation, on: connection, logger: logger)
     let containment = try await currentActionContainment(
       for: mutation, on: connection, logger: logger)
+    let foreignStatuses = try await foreignStatusMap(for: mutation, on: connection, logger: logger)
     let containerParents = try await containerParentMap(
       for: mutation, on: connection, logger: logger)
+    let parentStatuses = try await referencedParentStatus(
+      for: mutation, currentAction: containment, on: connection, logger: logger)
+    let hasChildren = try await hasChildrenMap(for: mutation, on: connection, logger: logger)
     if let reason = MutationValidation.reject(
       mutation, targetStatus: status, currentAction: containment,
-      containerParent: { containerParents[$0] })
+      foreignStatus: { foreignStatuses[$0] ?? .unknown },
+      containerParent: { containerParents[$0] },
+      parentStatus: { parentStatuses[$0] ?? .unknown },
+      rejectAbsentParent: true,
+      hasLiveChildren: { hasChildren[$0] ?? false })
     {
       return .rejected(RejectedAppend(id: mutation.id, reason: reason))
     }
@@ -328,6 +448,19 @@ public struct PostgresMutationStore: MutationStore {
 // MARK: - Materialization
 
 extension PostgresMutationStore {
+  /// Fold `mutation` straight into the materialized tables in its own
+  /// transaction, bypassing the append path's validation and log insert. A test
+  /// seam (FU-06) for exercising a materialization branch that `appendOne` would
+  /// reject before it could ever run — e.g. a delete against a not-yet-created
+  /// id, which validation refuses as `unknownEntity` upstream. Not used by
+  /// production code, which only reaches ``materialize(_:on:logger:)`` through
+  /// ``appendOne(_:on:logger:)``.
+  func materializeDirect(_ mutation: Mutation) async throws {
+    try await client.withTransaction(logger: logger) { connection in
+      try await Self.materialize(mutation, on: connection, logger: logger)
+    }
+  }
+
   /// Fold one mutation into the materialized `actions` table. Applied in the same
   /// transaction as the log insert, in server-sequence order, so a straight
   /// column write is correct per-field last-writer-wins.
@@ -437,21 +570,43 @@ extension PostgresMutationStore {
   /// Route a tombstone to the projection for its ``EntityKind``. One arm per
   /// kind: a new kind adds a case here (the compiler flags the gap), leaving
   /// `action` untouched.
+  ///
+  /// A tombstone is *unconditional*, matching ``SharedMutations/WorldState``: it
+  /// must be terminal even for an id with no materialized row yet, so a later
+  /// create is ignored (the `[delete X, create X]` log leaves X dead, FU-06). A
+  /// bare `UPDATE … WHERE id = X` would match no row for a never-created id and
+  /// record nothing — diverging from the reference — so each arm inserts a
+  /// placeholder tombstone when absent, else flips the existing row (its data is
+  /// kept). This branch is unreachable on the server append path (validation
+  /// rejects a delete-against-unknown as `unknownEntity` before materialize); it
+  /// exists for fold parity with the reference and the client fold.
   private static func applyDelete(
     entityID: UUID, kind: EntityKind, on connection: PostgresConnection, logger: Logger
   ) async throws {
     switch kind {
     case .action:
       try await connection.query(
-        "UPDATE actions SET tombstoned = true WHERE id = \(entityID)", logger: logger)
+        """
+        INSERT INTO actions (id, title, status, priority, created_at, tombstoned)
+        VALUES (\(entityID), '', 'triage', 'none', 'epoch'::timestamptz, true)
+        ON CONFLICT (id) DO UPDATE SET tombstoned = true
+        """, logger: logger)
 
     case .project:
       try await connection.query(
-        "UPDATE projects SET tombstoned = true WHERE id = \(entityID)", logger: logger)
+        """
+        INSERT INTO projects (id, title, status, created_at, tombstoned)
+        VALUES (\(entityID), '', 'active', 'epoch'::timestamptz, true)
+        ON CONFLICT (id) DO UPDATE SET tombstoned = true
+        """, logger: logger)
 
     case .area:
       try await connection.query(
-        "UPDATE areas SET tombstoned = true WHERE id = \(entityID)", logger: logger)
+        """
+        INSERT INTO areas (id, title, status, created_at, tombstoned)
+        VALUES (\(entityID), '', 'active', 'epoch'::timestamptz, true)
+        ON CONFLICT (id) DO UPDATE SET tombstoned = true
+        """, logger: logger)
 
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to

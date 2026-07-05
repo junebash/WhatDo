@@ -2,9 +2,11 @@
 id: FU-06
 title: Delete-before-create fold divergence (reference tombstones, SQL folds no-op)
 priority: medium
-status: open
+status: done
 source: P5 code review (Fable second pass)
 created: 2026-07-02
+resolved: 523acc8
+resolved-date: 2026-07-05
 tags: [fold-agreement, sync, integrity]
 ---
 

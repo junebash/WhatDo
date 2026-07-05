@@ -241,6 +241,8 @@ extension SyncRejectionReason {
     case .unknownEntity: return "targets an unknown item"
     case .malformedOperation: return "was not a valid change"
     case .missingParent: return "needs a parent unless it is in Triage"
+    case .kindConflict: return "conflicts with an existing item of a different kind"
+    case .wouldOrphanChildren: return "would orphan the items filed under it"
     case .other(let detail): return detail
     }
   }

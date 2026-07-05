@@ -2,9 +2,11 @@
 id: FU-08
 title: Silent/loose convert & create at an occupied UUID
 priority: low
-status: open
+status: done
 source: P5 code review (Fable second pass)
 created: 2026-07-02
+resolved: 523acc8
+resolved-date: 2026-07-05
 tags: [validation, convert, edge-case]
 ---
 

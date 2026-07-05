@@ -62,6 +62,21 @@ import Testing
     }
   }
 
+  @Test(
+    "mutations(since:) with an explicit zero cursor matches the initial/nil-cursor page, mirroring Postgres's ?? 0 sentinel"
+  ) func readsSinceZeroCursorMatchesInitial() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      _ = try await store.append(.create(Self.action(title: "one")))
+      _ = try await store.append(.create(Self.action(title: "two")))
+
+      let sinceInitial = try await store.mutations(since: .initial)
+      let sinceZero = try await store.mutations(since: PullCursor(lastSequence: 0))
+      #expect(sinceZero == sinceInitial)
+      #expect(sinceZero.count == 2)
+    }
+  }
+
   // MARK: In-memory store — materialization
 
   @Test("materialized state reflects create, set-fields, and tombstone") func materializes()
@@ -230,17 +245,22 @@ import Testing
       let rejected = try await store.appendBatch([orphanPromote])
       #expect(rejected.rejected == [RejectedAppend(id: orphanPromote.id, reason: .missingParent)])
 
-      // The same promotion carrying a parent in one batch is accepted.
+      // The same promotion carrying a *live* parent in one batch is accepted.
+      // The parent must exist: filing a non-Triage action under a container the
+      // server has never seen is itself refused (FU-02 — see
+      // `appendBatchRejectsAbsentParent`), so seed the area first.
+      let area = Self.area(title: "home")
+      _ = try await store.append(.create(area, id: Self.mutationID(3)))
       let filedPromote = Mutation.setActionFields(
-        action.id, [.status(.toDo), .parent(.area(ID<Area>(rawValue: UUID())))],
-        id: Self.mutationID(3))
+        action.id, [.status(.toDo), .parent(.area(area.id))],
+        id: Self.mutationID(4))
       let accepted = try await store.appendBatch([filedPromote])
       #expect(accepted.rejected.isEmpty)
       #expect(try await store.materializedAction(id: action.id)?.status == .toDo)
 
       // A parentless non-Triage create is refused up front.
       let orphanCreate = Mutation.create(
-        Action(id: .generate(), title: "floating", status: .toDo), id: Self.mutationID(4))
+        Action(id: .generate(), title: "floating", status: .toDo), id: Self.mutationID(5))
       let createResult = try await store.appendBatch([orphanCreate])
       #expect(
         createResult.rejected == [RejectedAppend(id: orphanCreate.id, reason: .missingParent)])
@@ -307,6 +327,252 @@ import Testing
         try await store.append(reparent)
       }
       #expect(try await store.materializedArea(id: area1.id)?.parent == nil)
+    }
+  }
+
+  /// FU-03 Gap 1: a `convertToProject` re-materializes a container that
+  /// inherits the source action's parent edge, so the cycle walk must inspect
+  /// it. Built through the store so the check runs against the running
+  /// materialized state, not a hand-supplied lookup.
+  @Test("appendBatch rejects a convertToProject that re-materializes an inherited cycle")
+  func appendBatchRejectsConvertCycle() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let sharedID = UUID()
+      let aProjectID = ID<Project>(rawValue: sharedID)
+      let aActionID = ID<Action>(rawValue: sharedID)
+      let bProjectID = ID<Project>(rawValue: UUID())
+
+      // Convert A to an action *before* B exists (so it isn't refused for
+      // orphaning B), then file B under A, then A under B, closing the loop.
+      let createA = Mutation.create(Project(id: aProjectID, title: "A"), id: Self.mutationID(1))
+      let convertAToAction = Mutation.convertToAction(aProjectID, id: Self.mutationID(2))
+      let createB = Mutation.create(
+        Project(id: bProjectID, title: "B", parent: .project(aProjectID)), id: Self.mutationID(3))
+      let fileAUnderB = Mutation.setActionFields(
+        aActionID, [.status(.toDo), .parent(.project(bProjectID))], id: Self.mutationID(4))
+      let convertABack = Mutation.convertToProject(aActionID, id: Self.mutationID(5))
+
+      let result = try await store.appendBatch([
+        createA, convertAToAction, createB, fileAUnderB, convertABack,
+      ])
+      #expect(result.accepted.map(\.id) == [createA.id, convertAToAction.id, createB.id, fileAUnderB.id])
+      #expect(result.rejected == [RejectedAppend(id: convertABack.id, reason: .cycle)])
+
+      // The rejected convert never landed: A is still a live action under B.
+      #expect(try await store.materializedAction(id: aActionID)?.parent == .project(bProjectID))
+      #expect(try await store.materializedProject(id: aProjectID) == nil)
+    }
+  }
+
+  /// FU-03 Gap 2: a `convertToAction` strips the project's container node, so a
+  /// live child still filed under it would be orphaned — refused rather than
+  /// silently dangling until §8.10's cascade-delete (P13).
+  @Test("appendBatch rejects a convertToAction that would orphan live children")
+  func appendBatchRejectsConvertOrphan() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let parent = Project(id: ID<Project>(rawValue: UUID()), title: "P")
+      let child = Project(id: ID<Project>(rawValue: UUID()), title: "C", parent: .project(parent.id))
+
+      let createParent = Mutation.create(parent, id: Self.mutationID(1))
+      let createChild = Mutation.create(child, id: Self.mutationID(2))
+      let convertParent = Mutation.convertToAction(parent.id, id: Self.mutationID(3))
+
+      let result = try await store.appendBatch([createParent, createChild, convertParent])
+      #expect(result.accepted.map(\.id) == [createParent.id, createChild.id])
+      #expect(result.rejected == [RejectedAppend(id: convertParent.id, reason: .wouldOrphanChildren)])
+
+      // The refused convert left the project live and its child intact.
+      #expect(try await store.materializedProject(id: parent.id)?.title == "P")
+      #expect(try await store.materializedAction(id: ID<Action>(rawValue: parent.id.rawValue)) == nil)
+    }
+  }
+
+  /// FU-03: a childless project converts cleanly — the orphan pass only fires
+  /// when a live child would actually be stranded.
+  @Test("appendBatch accepts a convertToAction of a childless project")
+  func appendBatchAcceptsChildlessConvertToAction() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let solo = Project(id: ID<Project>(rawValue: UUID()), title: "Solo")
+
+      let createSolo = Mutation.create(solo, id: Self.mutationID(1))
+      let convertSolo = Mutation.convertToAction(solo.id, id: Self.mutationID(2))
+
+      let result = try await store.appendBatch([createSolo, convertSolo])
+      #expect(result.rejected.isEmpty)
+      #expect(result.accepted.map(\.id) == [createSolo.id, convertSolo.id])
+      #expect(try await store.materializedAction(id: ID<Action>(rawValue: solo.id.rawValue)) != nil)
+      #expect(try await store.materializedProject(id: solo.id) == nil)
+    }
+  }
+
+  /// FU-02: the containment pass must also refuse a non-Triage action whose
+  /// *resulting parent* is a tombstoned container — "re-parenting under a
+  /// deleted subtree" (PRD §8.10). At the server, the parent's delete can order
+  /// ahead of a create/setFields that still references it; that later write must
+  /// be rejected as a tombstoned reference rather than silently ordered under a
+  /// dead project, and must never touch the log/sequence or the projection.
+  @Test("appendBatch rejects a create or setFields whose resulting parent is a tombstoned container")
+  func appendBatchRejectsTombstonedParent() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let project = Self.project(title: "container")
+      let area = Self.area(title: "elsewhere")
+
+      _ = try await store.append(.create(project, id: Self.mutationID(1)))
+      _ = try await store.append(.create(area, id: Self.mutationID(2)))
+      // A non-Triage action filed under the live project is accepted up front.
+      let child = Action(
+        id: .generate(), title: "child", status: .toDo, parent: .project(project.id))
+      _ = try await store.append(.create(child, id: Self.mutationID(3)))
+      // A second live action, parented elsewhere, we will try to reparent later.
+      let sibling = Action(id: .generate(), title: "sibling", status: .toDo, parent: .area(area.id))
+      _ = try await store.append(.create(sibling, id: Self.mutationID(4)))
+
+      // Delete the project: its tombstone orders ahead of the doomed writes.
+      _ = try await store.append(.deleteProject(project.id, id: Self.mutationID(5)))
+
+      let logBefore = try await store.mutations(since: .initial)
+      let seqBefore = try #require(logBefore.compactMap(\.sequence).max())
+
+      // A late create of a new non-Triage action still pointing at the dead
+      // project, and a setFields reparenting the live sibling onto it, are both
+      // rejected as tombstoned references.
+      let orphanCreate = Mutation.create(
+        Action(id: .generate(), title: "too late", status: .toDo, parent: .project(project.id)),
+        id: Self.mutationID(6))
+      let staleReparent = Mutation.setActionFields(
+        sibling.id, [.parent(.project(project.id))], id: Self.mutationID(7))
+
+      let result = try await store.appendBatch([orphanCreate, staleReparent])
+      #expect(result.accepted.isEmpty)
+      #expect(
+        result.rejected == [
+          RejectedAppend(id: orphanCreate.id, reason: .tombstonedReference),
+          RejectedAppend(id: staleReparent.id, reason: .tombstonedReference),
+        ])
+
+      // Neither rejected write touched the log/sequence: no new id was ordered
+      // and the max sequence is unchanged.
+      let logAfter = try await store.mutations(since: .initial)
+      #expect(logAfter.map(\.id) == logBefore.map(\.id))
+      #expect(try #require(logAfter.compactMap(\.sequence).max()) == seqBefore)
+      // Nor the projection: the doomed create never materialized and the
+      // sibling keeps its original parent.
+      #expect(try await store.materializedActions().contains { $0.title == "too late" } == false)
+      #expect(try await store.materializedAction(id: sibling.id)?.parent == .area(area.id))
+    }
+  }
+
+  /// FU-02 (absent half): the containment pass must also refuse a non-Triage
+  /// action whose resulting parent references a container the server has *never
+  /// seen* — its create was itself rejected, or it was never pushed. Unlike the
+  /// tombstoned case there is no delete to order ahead; the parent is simply
+  /// `.unknown`. Accepting it would sequence a dangling non-Triage action. The
+  /// server enforces this (`rejectAbsentParent`) where the client stays
+  /// permissive toward not-yet-synced parents.
+  @Test("appendBatch rejects a create or setFields whose resulting parent was never created")
+  func appendBatchRejectsAbsentParent() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let area = Self.area(title: "elsewhere")
+      _ = try await store.append(.create(area, id: Self.mutationID(1)))
+      // A live action we will try to reparent onto a never-created project.
+      let sibling = Action(id: .generate(), title: "sibling", status: .toDo, parent: .area(area.id))
+      _ = try await store.append(.create(sibling, id: Self.mutationID(2)))
+
+      let logBefore = try await store.mutations(since: .initial)
+      let seqBefore = try #require(logBefore.compactMap(\.sequence).max())
+
+      // `phantom` is never created, so the server reports it `.unknown`.
+      let phantom = ID<Project>(rawValue: UUID())
+      let orphanCreate = Mutation.create(
+        Action(id: .generate(), title: "orphan", status: .toDo, parent: .project(phantom)),
+        id: Self.mutationID(3))
+      let staleReparent = Mutation.setActionFields(
+        sibling.id, [.parent(.project(phantom))], id: Self.mutationID(4))
+
+      let result = try await store.appendBatch([orphanCreate, staleReparent])
+      #expect(result.accepted.isEmpty)
+      #expect(
+        result.rejected == [
+          RejectedAppend(id: orphanCreate.id, reason: .tombstonedReference),
+          RejectedAppend(id: staleReparent.id, reason: .tombstonedReference),
+        ])
+
+      // Neither rejected write touched the log/sequence or the projection.
+      let logAfter = try await store.mutations(since: .initial)
+      #expect(logAfter.map(\.id) == logBefore.map(\.id))
+      #expect(try #require(logAfter.compactMap(\.sequence).max()) == seqBefore)
+      #expect(try await store.materializedActions().contains { $0.title == "orphan" } == false)
+      #expect(try await store.materializedAction(id: sibling.id)?.parent == .area(area.id))
+    }
+  }
+
+  /// FU-08: the pathological same-UUID history from the FU doc — a project
+  /// once lived (and died) at the UUID an action now occupies. Converting the
+  /// live action into a project at that id must be refused up front as a
+  /// tombstoned reference, not silently ordered and then dropped by the fold
+  /// (`convertIntoTombstonedDestinationIsDropped` in SharedMutationsTests keeps
+  /// covering the fold-level drop as defense-in-depth for a hand-built log).
+  @Test(
+    "appendBatch rejects a convertToProject whose destination id is already a tombstoned project"
+  )
+  func appendBatchRejectsConvertIntoTombstonedDestination() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let doomedProjectID = ID<Project>(rawValue: UUID())
+      let liveActionID = ID<Action>(rawValue: doomedProjectID.rawValue)
+
+      _ = try await store.append(
+        .create(
+          Project(id: doomedProjectID, title: "old life"), id: Self.mutationID(1)))
+      _ = try await store.append(.deleteProject(doomedProjectID, id: Self.mutationID(2)))
+      _ = try await store.append(
+        .create(Action(id: liveActionID, title: "still an action"), id: Self.mutationID(3)))
+
+      let logBefore = try await store.mutations(since: .initial)
+
+      let convert = Mutation.convertToProject(liveActionID, id: Self.mutationID(4))
+      let result = try await store.appendBatch([convert])
+      #expect(result.accepted.isEmpty)
+      #expect(result.rejected == [RejectedAppend(id: convert.id, reason: .tombstonedReference)])
+
+      // Never sequenced, and the entity is still a live action.
+      let logAfter = try await store.mutations(since: .initial)
+      #expect(logAfter.map(\.id) == logBefore.map(\.id))
+      #expect(try await store.materializedAction(id: liveActionID)?.title == "still an action")
+      #expect(try await store.materializedProject(id: doomedProjectID) == nil)
+    }
+  }
+
+  /// FU-08: a `createProject` at a UUID where an **action** is already live is
+  /// rejected as a kind conflict — the target-kind existence check alone (the
+  /// projects table is `.unknown` at this id) can't see the foreign occupant.
+  @Test("appendBatch rejects a createProject at a UUID where an action is already live")
+  func appendBatchRejectsCreateAtLiveForeignKind() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let action = Self.action(title: "already here")
+      let sharedID = action.id
+
+      _ = try await store.append(.create(action, id: Self.mutationID(1)))
+
+      let logBefore = try await store.mutations(since: .initial)
+
+      let conflictingProject = Project(id: ID<Project>(rawValue: sharedID.rawValue), title: "usurper")
+      let createProject = Mutation.create(conflictingProject, id: Self.mutationID(2))
+      let result = try await store.appendBatch([createProject])
+      #expect(result.accepted.isEmpty)
+      #expect(result.rejected == [RejectedAppend(id: createProject.id, reason: .kindConflict)])
+
+      // Never sequenced, and no project ever materialized at this id.
+      let logAfter = try await store.mutations(since: .initial)
+      #expect(logAfter.map(\.id) == logBefore.map(\.id))
+      #expect(try await store.materializedProject(id: conflictingProject.id) == nil)
+      #expect(try await store.materializedAction(id: action.id)?.title == "already here")
     }
   }
 
@@ -583,6 +849,33 @@ struct ServerDatabasePostgresTests {
     }
   }
 
+  /// FU-06 fold parity against real Postgres: a `[delete X, create X]` log where
+  /// X was never created records a *terminal* tombstone, so the later create is
+  /// ignored and X stays dead — matching ``SharedMutations/WorldState``. Folded
+  /// straight through ``PostgresMutationStore/materializeDirect(_:)`` because the
+  /// append path would reject the delete-against-unknown as `unknownEntity`
+  /// before this materialization branch could run. Fresh random id so this
+  /// re-runs against a dirty DB.
+  @Test("Postgres: delete before create is terminal (fold parity, FU-06)")
+  func deleteBeforeCreateIsTerminal() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        let action = Action(id: ID<Action>(rawValue: UUID()), title: "never was \(UUID())")
+        try await store.materializeDirect(
+          .deleteAction(action.id, id: ID<Mutation>(rawValue: UUID())))
+        try await store.materializeDirect(.create(action, id: ID<Mutation>(rawValue: UUID())))
+
+        #expect(try await store.materializedAction(id: action.id) == nil)
+      }
+    }
+  }
+
   /// The real-Postgres analogue of the in-memory reject-path tests (JB-260): a
   /// push batch with one mutation referencing a tombstoned entity comes back
   /// with that mutation rejected and a reason, while a valid mutation
@@ -626,6 +919,249 @@ struct ServerDatabasePostgresTests {
         }
         #expect(renamed.title == expected)
       }
+    }
+  }
+
+  /// FU-02 against real Postgres: a create/setFields whose *resulting parent* is
+  /// a tombstoned project is rejected as `.tombstonedReference` (re-parenting
+  /// under a deleted subtree, PRD §8.10), and the rejected writes never touch the
+  /// projection. Fresh random ids so this re-runs against a dirty DB.
+  @Test("Postgres: appendBatch rejects a write whose resulting parent is a tombstoned container")
+  func rejectsTombstonedParent() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        let project = Project(id: ID<Project>(rawValue: UUID()), title: "container \(UUID())")
+        let area = Area(id: ID<Area>(rawValue: UUID()), title: "elsewhere \(UUID())")
+        _ = try await store.append(.create(project, id: ID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(area, id: ID<Mutation>(rawValue: UUID())))
+        let sibling = Action(
+          id: ID<Action>(rawValue: UUID()), title: "sibling \(UUID())", status: .toDo,
+          parent: .area(area.id))
+        _ = try await store.append(.create(sibling, id: ID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.deleteProject(project.id, id: ID<Mutation>(rawValue: UUID())))
+
+        let orphanCreate = Mutation.create(
+          Action(
+            id: ID<Action>(rawValue: UUID()), title: "too late \(UUID())", status: .toDo,
+            parent: .project(project.id)), id: ID<Mutation>(rawValue: UUID()))
+        let staleReparent = Mutation.setActionFields(
+          sibling.id, [.parent(.project(project.id))], id: ID<Mutation>(rawValue: UUID()))
+
+        let result = try await store.appendBatch([orphanCreate, staleReparent])
+        #expect(result.accepted.isEmpty)
+        #expect(
+          result.rejected == [
+            RejectedAppend(id: orphanCreate.id, reason: .tombstonedReference),
+            RejectedAppend(id: staleReparent.id, reason: .tombstonedReference),
+          ])
+        // The sibling keeps its original parent; the doomed create never landed.
+        #expect(try await store.materializedAction(id: sibling.id)?.parent == .area(area.id))
+      }
+    }
+  }
+
+  /// FU-02 absent half against real Postgres: a create/setFields whose resulting
+  /// parent references a project that was *never created* (the folder reports it
+  /// `.unknown`, not tombstoned) is rejected as `.tombstonedReference` under the
+  /// server's authoritative `rejectAbsentParent`, and never touches the
+  /// projection. Fresh random ids so this re-runs against a dirty DB.
+  @Test("Postgres: appendBatch rejects a write whose resulting parent was never created")
+  func rejectsAbsentParent() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        let area = Area(id: ID<Area>(rawValue: UUID()), title: "elsewhere \(UUID())")
+        _ = try await store.append(.create(area, id: ID<Mutation>(rawValue: UUID())))
+        let sibling = Action(
+          id: ID<Action>(rawValue: UUID()), title: "sibling \(UUID())", status: .toDo,
+          parent: .area(area.id))
+        _ = try await store.append(.create(sibling, id: ID<Mutation>(rawValue: UUID())))
+
+        // `phantom` is never created — the server has never seen it.
+        let phantom = ID<Project>(rawValue: UUID())
+        let orphanCreate = Mutation.create(
+          Action(
+            id: ID<Action>(rawValue: UUID()), title: "orphan \(UUID())", status: .toDo,
+            parent: .project(phantom)), id: ID<Mutation>(rawValue: UUID()))
+        let staleReparent = Mutation.setActionFields(
+          sibling.id, [.parent(.project(phantom))], id: ID<Mutation>(rawValue: UUID()))
+
+        let result = try await store.appendBatch([orphanCreate, staleReparent])
+        #expect(result.accepted.isEmpty)
+        #expect(
+          result.rejected == [
+            RejectedAppend(id: orphanCreate.id, reason: .tombstonedReference),
+            RejectedAppend(id: staleReparent.id, reason: .tombstonedReference),
+          ])
+        // The sibling keeps its original parent; the doomed create never landed.
+        #expect(try await store.materializedAction(id: sibling.id)?.parent == .area(area.id))
+      }
+    }
+  }
+
+  /// FU-08 against real Postgres, mirroring
+  /// ``ServerDatabaseTests/appendBatchRejectsConvertIntoTombstonedDestination()``:
+  /// a project once lived (and died) at the UUID a live action now occupies;
+  /// converting that action into a project must be refused as a tombstoned
+  /// reference, never silently sequenced and dropped by materialization.
+  @Test(
+    "Postgres: appendBatch rejects a convertToProject whose destination id is a tombstoned project"
+  )
+  func rejectsConvertIntoTombstonedDestination() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // Fresh random shared id so this re-runs against a dirty DB.
+        let sharedID = UUID()
+        let doomedProjectID = ID<Project>(rawValue: sharedID)
+        let liveActionID = ID<Action>(rawValue: sharedID)
+
+        _ = try await store.append(
+          .create(
+            Project(id: doomedProjectID, title: "old life \(UUID())"),
+            id: ID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(
+          .deleteProject(doomedProjectID, id: ID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(
+          .create(
+            Action(id: liveActionID, title: "still an action \(UUID())"),
+            id: ID<Mutation>(rawValue: UUID())))
+
+        let convert = Mutation.convertToProject(liveActionID, id: ID<Mutation>(rawValue: UUID()))
+        let result = try await store.appendBatch([convert])
+        #expect(result.accepted.isEmpty)
+        #expect(
+          result.rejected == [RejectedAppend(id: convert.id, reason: .tombstonedReference)])
+
+        #expect(try await store.materializedAction(id: liveActionID) != nil)
+        #expect(try await store.materializedProject(id: doomedProjectID) == nil)
+      }
+    }
+  }
+
+  // MARK: Convert fold parity with WorldState (§8.4, FU-07)
+
+  // The Postgres convert folds (`convertActionToProject` /
+  // `convertProjectToAction`, PostgresMutationStore.swift:~520) are hand-copied
+  // from the reference `WorldState` fold, including their
+  // destination-tombstone-is-terminal guards. This is the *only* place they get
+  // separate coverage: the in-memory store reuses `WorldState`, so an in-memory
+  // convert test would check the oracle against itself. Each test folds a convert
+  // log straight through `materializeDirect` (→ the static `materialize`),
+  // bypassing the append path's validation — which rejects some awkward-but-legal
+  // convert logs upstream — then asserts the entity at the (single, shared) id
+  // agrees with `WorldState.materialize` of the identical list.
+
+  /// Fold `buildLog().mutations` through the Postgres materializer, then assert
+  /// the action and project at `buildLog().id` each agree with the `WorldState`
+  /// oracle. Per-id (not whole-table) so it stays correct against the shared,
+  /// dirty DB; `buildLog` runs under the frozen clock so mutation ids ascend in
+  /// construction order (matching the oracle's total order) while entity ids stay
+  /// freshly random per run for re-runnability.
+  private func expectPostgresConvertFoldMatchesWorldState(
+    _ buildLog: () -> (mutations: [Mutation], id: UUID)
+  ) async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+    try await ServerDatabaseTests.withFrozenClock {
+      let log = buildLog()
+      let actionID = ID<Action>(rawValue: log.id)
+      let projectID = ID<Project>(rawValue: log.id)
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+        for mutation in log.mutations { try await store.materializeDirect(mutation) }
+
+        let world = WorldState.materialize(log.mutations)
+        #expect(try await store.materializedAction(id: actionID) == world.actions[actionID])
+        #expect(try await store.materializedProject(id: projectID) == world.projects[projectID])
+      }
+    }
+  }
+
+  @Test("Postgres: convertToProject folds an action into a project (fold parity, FU-07)")
+  func convertActionToProjectFoldParity() async throws {
+    try await expectPostgresConvertFoldMatchesWorldState {
+      let id = UUID()
+      let action = Action(id: ID<Action>(rawValue: id), title: "convert me")
+      return ([.create(action), .convertToProject(action.id)], id)
+    }
+  }
+
+  @Test("Postgres: convertToAction folds a project into an action (fold parity, FU-07)")
+  func convertProjectToActionFoldParity() async throws {
+    try await expectPostgresConvertFoldMatchesWorldState {
+      let id = UUID()
+      let project = Project(id: ID<Project>(rawValue: id), title: "convert me")
+      return ([.create(project), .convertToAction(project.id)], id)
+    }
+  }
+
+  @Test("Postgres: convertToProject into a tombstoned project id is terminal (fold parity, FU-07)")
+  func convertActionIntoTombstonedProjectFoldParity() async throws {
+    // A project once lived (and died) at the UUID a live action now occupies. The
+    // destination-kind tombstone is terminal (PostgresMutationStore.swift:537), so
+    // the convert is dropped and the entity stays a live action.
+    try await expectPostgresConvertFoldMatchesWorldState {
+      let id = UUID()
+      let projectID = ID<Project>(rawValue: id)
+      let actionID = ID<Action>(rawValue: id)
+      return (
+        [
+          .create(Project(id: projectID, title: "old life")),
+          .deleteProject(projectID),
+          .create(Action(id: actionID, title: "still an action")),
+          .convertToProject(actionID),
+        ], id)
+    }
+  }
+
+  @Test("Postgres: convertToAction into a tombstoned action id is terminal (fold parity, FU-07)")
+  func convertProjectIntoTombstonedActionFoldParity() async throws {
+    // The symmetric guard (PostgresMutationStore.swift:563): an action once lived
+    // and died at the UUID a live project now occupies, so converting the project
+    // back into an action is dropped and it stays a live project.
+    try await expectPostgresConvertFoldMatchesWorldState {
+      let id = UUID()
+      let actionID = ID<Action>(rawValue: id)
+      let projectID = ID<Project>(rawValue: id)
+      return (
+        [
+          .create(Action(id: actionID, title: "old life")),
+          .deleteAction(actionID),
+          .create(Project(id: projectID, title: "still a project")),
+          .convertToAction(projectID),
+        ], id)
+    }
+  }
+
+  @Test("Postgres: a convert round-trip action -> project -> action matches WorldState (FU-07)")
+  func convertRoundTripFoldParity() async throws {
+    try await expectPostgresConvertFoldMatchesWorldState {
+      let id = UUID()
+      let action = Action(id: ID<Action>(rawValue: id), title: "round trip")
+      return (
+        [
+          .create(action),
+          .convertToProject(action.id),
+          .convertToAction(ID<Project>(rawValue: id)),
+        ], id)
     }
   }
 

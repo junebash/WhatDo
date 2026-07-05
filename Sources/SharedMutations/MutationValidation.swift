@@ -25,7 +25,7 @@ public enum EntityStatus: Sendable, Equatable {
 /// its current status and parent, read from the caller's materialized
 /// projection.
 ///
-/// ``MutationValidation/containmentReason(_:currentAction:)`` needs this to
+/// ``MutationValidation/containmentReason(_:currentAction:parentStatus:)`` needs this to
 /// resolve the *resulting* state of a `setFields` batch that changes only one of
 /// status/parent — the other field is carried over from here — so the §8.4
 /// "parent required unless Triage" rule can be evaluated on the post-application
@@ -56,8 +56,25 @@ public struct ActionContainment: Sendable, Equatable {
 /// can still be globally invalid once the server checks it against the
 /// materialized world.
 public enum MutationRejectionReason: Sendable, Equatable, Hashable {
-  /// The mutation targets an entity the server has already tombstoned.
+  /// The mutation references a non-live entity (PRD §8.10). Either it
+  /// *targets* an entity the server has already tombstoned, or — for a
+  /// non-Triage action write — it files (or leaves) the action under a
+  /// **parent** container that is not live: a tombstoned parent (re-parenting
+  /// under a deleted subtree) always, or — under authoritative server
+  /// validation only (`rejectAbsentParent`) — a parent the folder has never
+  /// seen at all. Both are references to a dead or dangling entity.
   case tombstonedReference
+
+  /// A **live** entity of a different kind already occupies this id (FU-08) —
+  /// as opposed to ``tombstonedReference``, which covers a *tombstoned*
+  /// foreign occupant. Two shapes: a `convertToProject`/`convertToAction`
+  /// whose destination kind is already live at this id (the source side's own
+  /// existence check can't see this — a convert names only its source kind),
+  /// or a `createProject`/`createAction`/`createArea` at an id where a
+  /// different kind's row is already live (the target kind's own table is
+  /// `.unknown`, so the plain existence pass can't see it either). See
+  /// ``MutationValidation/relevantForeignKinds(_:)``.
+  case kindConflict
 
   /// The mutation targets an entity the server has never seen (e.g. a
   /// `setFields`/`delete` against an action that was never `create`d).
@@ -78,8 +95,15 @@ public enum MutationRejectionReason: Sendable, Equatable, Hashable {
   /// Applying the mutation would make its target its own ancestor in the
   /// containment graph (PRD §8.1/§8.10, JB-277) — e.g. a project reparented
   /// under one of its own sub-projects, or an area nested under one of its own
-  /// descendant areas. See ``MutationValidation/cycleReason(_:containerParent:)``.
+  /// descendant areas. See ``MutationValidation/cycleReason(_:currentAction:containerParent:)``.
   case cycle
+
+  /// A `convertToAction` (§8.4, FU-03) would strip the container node the entity
+  /// occupied while still a project, orphaning every live action or sub-project
+  /// filed under it into a dangling parent edge. Until §8.10's cascade-delete is
+  /// implemented (P13), such a convert is refused rather than silently orphaning
+  /// its children. See ``MutationValidation/orphanReason(_:hasLiveChildren:)``.
+  case wouldOrphanChildren
 }
 
 /// One node in the containment graph a project's or an area's `parent` field
@@ -104,6 +128,16 @@ extension ContainerNode {
     case .area(let id): self = .area(id)
     }
   }
+
+  /// Narrow an ``ActionParent`` (project-or-area) into the container node it
+  /// names — the container an action is filed under, so the containment pass
+  /// can check that parent is still live (FU-02).
+  public init(_ parent: ActionParent) {
+    switch parent {
+    case .project(let id): self = .project(id)
+    case .area(let id): self = .area(id)
+    }
+  }
 }
 
 /// Pure validation the server runs on a mutation **before** ordering it into
@@ -118,8 +152,9 @@ public enum MutationValidation {
   /// `nil` if `mutation` may be applied given `targetStatus` (and, for an
   /// action, `currentAction`); otherwise the reason it must be rejected.
   ///
-  /// Runs four passes, cheapest and most fundamental first: the op must be
-  /// well-formed for its kind, the target must exist and not be tombstoned, the
+  /// Runs five passes, cheapest and most fundamental first: the op must be
+  /// well-formed for its kind, the target must exist and not be tombstoned, no
+  /// *foreign*-kind occupant may already sit at this same id (FU-08), the
   /// write must not break the §8.1/§8.4 containment invariant, and finally it
   /// must not close a §8.1/§8.10 containment cycle (JB-277). Every
   /// ``MutationStore`` (and the reference materializer) calls this one function,
@@ -127,25 +162,70 @@ public enum MutationValidation {
   ///
   /// `currentAction` supplies the target action's live status/parent so the
   /// containment pass can evaluate a `setFields` batch against the resulting
-  /// state (see ``containmentReason(_:currentAction:)``); it is unused for every
+  /// state (see ``containmentReason(_:currentAction:parentStatus:)``); it is unused for every
   /// other kind and may be omitted.
   ///
+  /// `foreignStatus` is the caller's materialized "is this *other* kind's table
+  /// occupied at this id" lookup, used only by the kind-occupancy pass (see
+  /// ``kindOccupancyReason(_:foreignStatus:)`` and ``relevantForeignKinds(_:)``);
+  /// it defaults to "no foreign kind is ever occupied", so a caller that hasn't
+  /// threaded a real cross-kind lookup through still compiles and keeps today's
+  /// (pre-FU-08) permissive result.
+  ///
   /// `containerParent` is the caller's materialized "what does this project or
-  /// area currently point at" lookup, used only by the final cycle pass (see
-  /// ``cycleReason(_:containerParent:)``); it defaults to "nothing has a
+  /// area currently point at" lookup, used only by the cycle pass (see
+  /// ``cycleReason(_:currentAction:containerParent:)``); it defaults to "nothing has a
   /// parent", under which only the trivial self-parent cycle is ever caught, so
   /// a caller that hasn't threaded a real containment map through still gets a
   /// correct (if incomplete) answer rather than a compile error.
+  ///
+  /// `parentStatus` is the caller's materialized "is this container live" lookup,
+  /// used only by the containment pass to refuse filing a non-Triage action
+  /// under a tombstoned parent (see ``containmentReason(_:currentAction:parentStatus:)``);
+  /// it defaults to permissive `.live`, so a caller that hasn't threaded a real
+  /// status map through still accepts every existing (non-tombstoned-parent)
+  /// write rather than failing to compile.
+  ///
+  /// `rejectAbsentParent` promotes an *absent* parent (`.unknown` — a container
+  /// the folder has never seen) from tolerated to rejected. The two server
+  /// stores set it: at reconcile a non-Triage action must never be sequenced
+  /// under a parent that does not exist (its own create was rejected, or it was
+  /// never pushed), which would materialize a dangling action (FU-02). It
+  /// defaults to `false` so the client stays permissive — a parent that simply
+  /// hasn't synced to this device yet must not spuriously reject its children.
+  ///
+  /// `hasLiveChildren` is the caller's materialized "does this container still
+  /// hold any live action or sub-project" lookup, used only by the final orphan
+  /// pass (see ``orphanReason(_:hasLiveChildren:)``) to refuse a `convertToAction`
+  /// that would strip a container endpoint out from under its children (FU-03);
+  /// it defaults to "nothing has children", so a caller that hasn't threaded a
+  /// real child lookup through still compiles and keeps the permissive
+  /// (pre-FU-03) result.
   public static func reject(
     _ mutation: Mutation, targetStatus: EntityStatus, currentAction: ActionContainment? = nil,
-    containerParent: (ContainerNode) -> ContainerNode? = { _ in nil }
+    foreignStatus: (EntityKind) -> EntityStatus = { _ in .unknown },
+    containerParent: (ContainerNode) -> ContainerNode? = { _ in nil },
+    parentStatus: (ContainerNode) -> EntityStatus = { _ in .live },
+    rejectAbsentParent: Bool = false,
+    hasLiveChildren: (ContainerNode) -> Bool = { _ in false }
   ) -> MutationRejectionReason? {
     if let malformed = malformedOperationReason(mutation) { return malformed }
     if let existence = existenceReason(mutation, targetStatus: targetStatus) { return existence }
-    if let containment = containmentReason(mutation, currentAction: currentAction) {
+    if let kindConflict = kindOccupancyReason(mutation, foreignStatus: foreignStatus) {
+      return kindConflict
+    }
+    if let containment = containmentReason(
+      mutation, currentAction: currentAction, parentStatus: parentStatus,
+      rejectAbsentParent: rejectAbsentParent)
+    {
       return containment
     }
-    return cycleReason(mutation, containerParent: containerParent)
+    if let cycle = cycleReason(
+      mutation, currentAction: currentAction, containerParent: containerParent)
+    {
+      return cycle
+    }
+    return orphanReason(mutation, hasLiveChildren: hasLiveChildren)
   }
 
   /// The lifecycle (existence/tombstone) verdict, independent of containment: a
@@ -174,6 +254,68 @@ public enum MutationValidation {
     }
   }
 
+  /// Which foreign (i.e. not-`mutation.entityKind`) kinds occupancy at this
+  /// same id would matter for (FU-08) — the single source of truth for "which
+  /// other tables does a caller need to check before ordering this mutation".
+  ///
+  /// A convert's own-kind existence check only ever sees the *source* side (a
+  /// `convertToProject` names `.action` as its envelope kind), so it can't
+  /// catch a *destination* kind already occupied at the same id — hence
+  /// `[.project]`/`[.action]` here. A create's own-kind check sees `.unknown`
+  /// for an id no row of *its* kind occupies, even when a different kind's row
+  /// is live there — hence the other two entity kinds for each create op. A
+  /// `setFields`/`delete` only ever touches its own kind's row, so neither can
+  /// conflict with a foreign kind: `[]`.
+  public static func relevantForeignKinds(_ mutation: Mutation) -> [EntityKind] {
+    switch mutation.operation {
+    case .convertToProject: return [.project]
+    case .convertToAction: return [.action]
+    case .createAction: return [.project, .area]
+    case .createProject: return [.action, .area]
+    case .createArea: return [.action, .project]
+    case .setFields, .delete: return []
+    }
+  }
+
+  /// The FU-08 kind-occupancy verdict: `nil` unless a *foreign* kind (per
+  /// ``relevantForeignKinds(_:)``) is already occupied at this same id in a way
+  /// that conflicts with `mutation`.
+  ///
+  /// For a convert, the destination kind's status decides it: `.tombstoned`
+  /// means the destination is dead and the convert would silently vanish (so
+  /// it is refused up front with ``MutationRejectionReason/tombstonedReference``,
+  /// matching the "references a dead entity" framing every other tombstone
+  /// check uses), and `.live` means a different live entity already sits at
+  /// this id (``MutationRejectionReason/kindConflict``). `.unknown` is fine —
+  /// nothing occupies the destination.
+  ///
+  /// For a create, only a *live* foreign occupant conflicts
+  /// (``MutationRejectionReason/kindConflict``); a tombstoned foreign kind is
+  /// an unrelated dead entity at a UUID that happens to coincide, which is not
+  /// this op's concern.
+  private static func kindOccupancyReason(
+    _ mutation: Mutation, foreignStatus: (EntityKind) -> EntityStatus
+  ) -> MutationRejectionReason? {
+    let foreignKinds = relevantForeignKinds(mutation)
+    guard !foreignKinds.isEmpty else { return nil }
+
+    switch mutation.operation {
+    case .convertToProject, .convertToAction:
+      // Exactly one destination kind per `relevantForeignKinds(_:)`.
+      switch foreignStatus(foreignKinds[0]) {
+      case .tombstoned: return .tombstonedReference
+      case .live: return .kindConflict
+      case .unknown: return nil
+      }
+
+    case .createAction, .createProject, .createArea:
+      return foreignKinds.contains { foreignStatus($0) == .live } ? .kindConflict : nil
+
+    case .setFields, .delete:
+      return nil
+    }
+  }
+
   /// The §8.1/§8.4 single-parent containment verdict for `mutation`, evaluated
   /// against the *resulting* state it would leave — `nil` if it keeps the
   /// invariant, otherwise the reason it breaks it.
@@ -187,7 +329,7 @@ public enum MutationValidation {
   /// rejected with ``MutationRejectionReason/missingParent``.
   ///
   /// The client optimistic-write path calls this directly (existence is the
-  /// server's authoritative call), while the full ``reject(_:targetStatus:currentAction:)``
+  /// server's authoritative call), while the full ``reject(_:targetStatus:currentAction:foreignStatus:containerParent:parentStatus:)``
   /// runs it as its last pass — the identical containment rule at optimistic
   /// write and at server reconcile.
   ///
@@ -197,22 +339,61 @@ public enum MutationValidation {
   /// `nil` for any non-action target: projects and areas may sit at the top
   /// level, and an area's parent is type-enforced to be an area (`ID<Area>?`), so
   /// neither kind needs a runtime containment check here.
-  public static func containmentReason(_ mutation: Mutation, currentAction: ActionContainment?)
-    -> MutationRejectionReason?
-  {
-    guard mutation.entityKind == .action else { return nil }
+  ///
+  /// `parentStatus` is the caller's materialized "is this container live" lookup
+  /// (FU-02, PRD §8.10): when the resulting parent is required (a non-Triage
+  /// result), this rule rejects it with ``MutationRejectionReason/tombstonedReference``
+  /// if the parent container is tombstoned — no floating action may reference a
+  /// deleted subtree. It defaults to permissive `.live`, so a caller that hasn't
+  /// threaded a real status map through preserves the pre-FU-02 behavior of
+  /// accepting any non-nil parent. A *Triage* result is left permissive here
+  /// (its parent is optional), so a stale reference on a Triage capture is not
+  /// over-rejected.
+  public static func containmentReason(
+    _ mutation: Mutation, currentAction: ActionContainment?,
+    parentStatus: (ContainerNode) -> EntityStatus = { _ in .live },
+    rejectAbsentParent: Bool = false
+  ) -> MutationRejectionReason? {
+    guard let resulting = resultingActionState(mutation, currentAction: currentAction) else {
+      return nil
+    }
+    // Triage is the one category §8.4 allows to be parentless, so it is exempt
+    // from both the parent-required and the live-parent checks.
+    guard resulting.status != .triage else { return nil }
+    guard let parent = resulting.parent else { return .missingParent }
+    // A non-Triage action may only reference a *live* container. A tombstoned
+    // parent is always refused (re-parenting under a deleted subtree, §8.10).
+    // An *absent* parent (`.unknown`) is refused only under authoritative server
+    // validation (`rejectAbsentParent`): the server must never sequence a
+    // dangling action, while the client tolerates a parent that simply hasn't
+    // synced to this device yet.
+    switch parentStatus(ContainerNode(parent)) {
+    case .tombstoned: return .tombstonedReference
+    case .unknown where rejectAbsentParent: return .tombstonedReference
+    case .live, .unknown: return nil
+    }
+  }
 
-    let resultingStatus: ActionStatusCategory
-    let resultingParent: ActionParent?
+  /// The action's *resulting* status and parent after `mutation` applies, or
+  /// `nil` when the mutation has no action-containment state to evaluate: a
+  /// non-action target, a `delete`/convert (a tombstone has no containment; a
+  /// convert derives its snapshot from the shared mapping, which preserves the
+  /// invariant by construction — a top-level project converts to a *Triage*
+  /// action), or a `setFields` against an action the caller hasn't materialized
+  /// (left to the existence pass — there is nothing to overlay the changes onto).
+  ///
+  /// This is the single derivation both ``containmentReason(_:currentAction:parentStatus:)``
+  /// and ``referencedActionParent(_:currentAction:)`` read, so the resulting-state
+  /// rule can never disagree between the two.
+  private static func resultingActionState(
+    _ mutation: Mutation, currentAction: ActionContainment?
+  ) -> (status: ActionStatusCategory, parent: ActionParent?)? {
+    guard mutation.entityKind == .action else { return nil }
     switch mutation.operation {
     case .createAction(let action):
-      resultingStatus = action.status
-      resultingParent = action.parent
+      return (action.status, action.parent)
 
     case .setFields(let changes):
-      // Only a live action has a resulting state to evaluate; a set-fields
-      // against an action the caller hasn't materialized is left to the
-      // existence pass (unknown) — there is nothing to overlay the changes onto.
       guard let currentAction else { return nil }
       var status = currentAction.status
       var parent = currentAction.parent
@@ -223,26 +404,27 @@ public enum MutationValidation {
         default: continue
         }
       }
-      resultingStatus = status
-      resultingParent = parent
+      return (status, parent)
 
-    case .createProject, .createArea, .delete:
-      // A tombstone has no containment; the two non-action creates never reach
-      // here (kind is .action).
-      return nil
-
-    case .convertToProject, .convertToAction:
-      // A convert (§8.4, JB-278) derives its resulting snapshot from the
-      // shared mapping (``SharedModels/Project/init(converting:)`` /
-      // ``SharedModels/Action/init(converting:)``), which preserves this
-      // invariant by construction: a project may be parentless, and a
-      // top-level project converts to a *Triage* action — the one category
-      // §8.4 allows to be parentless. Nothing to evaluate here.
+    case .createProject, .createArea, .delete, .convertToProject, .convertToAction:
       return nil
     }
+  }
 
-    if resultingStatus != .triage, resultingParent == nil { return .missingParent }
-    return nil
+  /// The container an action write would file its target under **and** whose
+  /// liveness the containment pass will check — i.e. the resulting parent when
+  /// the mutation leaves the action non-Triage and parented (FU-02). `nil`
+  /// whenever no live-parent check applies (a Triage or parentless result, or a
+  /// non-action mutation), so a fold backed by a database can prefetch a status
+  /// for precisely the one node ``containmentReason(_:currentAction:parentStatus:)``
+  /// consults and issue no query at all otherwise.
+  public static func referencedActionParent(
+    _ mutation: Mutation, currentAction: ActionContainment?
+  ) -> ContainerNode? {
+    guard let resulting = resultingActionState(mutation, currentAction: currentAction),
+      resulting.status != .triage, let parent = resulting.parent
+    else { return nil }
+    return ContainerNode(parent)
   }
 
   /// The containment-cycle verdict (PRD §8.1/§8.10, JB-277): `nil` unless
@@ -278,10 +460,18 @@ public enum MutationValidation {
   /// state that should never arise, since this same rule guards every write
   /// that could have produced it), and the walk stops rather than loop
   /// forever, reporting no cycle since this mutation isn't the cause.
+  ///
+  /// `currentAction` supplies the source action's live parent for a
+  /// `convertToProject`: a convert carries no payload, so the container it
+  /// re-materializes as inherits the parent the source action currently has,
+  /// and that inherited edge is what the walk must inspect to catch a convert
+  /// that would close a loop (FU-03). It is unused for every other mutation and
+  /// may be omitted.
   public static func cycleReason(
-    _ mutation: Mutation, containerParent: (ContainerNode) -> ContainerNode?
+    _ mutation: Mutation, currentAction: ActionContainment? = nil,
+    containerParent: (ContainerNode) -> ContainerNode?
   ) -> MutationRejectionReason? {
-    guard let edit = containerEdit(mutation) else { return nil }
+    guard let edit = containerEdit(mutation, currentAction: currentAction) else { return nil }
 
     var seen: Set<ContainerNode> = []
     var current = edit.proposedParent
@@ -298,7 +488,7 @@ public enum MutationValidation {
   /// mutation cannot write a container's parent field at all — every action
   /// mutation, a `delete`, a coefficient write, or a `setFields` batch that
   /// never touches `projectParent`/`areaParent`.
-  private static func containerEdit(_ mutation: Mutation) -> (
+  private static func containerEdit(_ mutation: Mutation, currentAction: ActionContainment?) -> (
     target: ContainerNode, proposedParent: ContainerNode?
   )? {
     switch mutation.operation {
@@ -335,18 +525,52 @@ public enum MutationValidation {
 
     case .createAction, .delete: return nil
 
-    case .convertToProject, .convertToAction:
-      // A convert carries no payload, so it proposes no *new* parent edge the
-      // walk could inspect — the converted entity inherits the parent it
-      // already has. `convertToAction` only removes a container node (actions
-      // are leaves), and `convertToProject` introduces a container at a UUID
-      // no live container occupies, whose inherited parent chain could only
-      // reach back to it through a reference left dangling by a prior reverse
-      // conversion — a state the clarify flow does not produce. If stored
-      // state ever did contain such a loop, the `seen` set in
-      // ``cycleReason(_:containerParent:)`` still bounds every later walk.
+    case .convertToProject:
+      // A convert carries no payload: the project it re-materializes as
+      // inherits the parent the source action currently has (FU-03). That
+      // inherited edge *can* close a loop — a prior `convertToAction` may have
+      // left the action filed under a project that itself descends from this
+      // id — so the walk must inspect it, mapping the source action's
+      // ``ActionParent`` case-wise to the ``ContainerNode`` the new project
+      // will carry (mirroring ``SharedModels/Project/init(converting:)``).
+      guard mutation.entityKind == .action else { return nil }
+      return (
+        .project(ID(rawValue: mutation.entityID)),
+        currentAction?.parent.map(ContainerNode.init))
+
+    case .convertToAction:
+      // The result is a leaf action, which can never be another entity's
+      // parent, so it introduces no container edge a walk could inspect —
+      // orphaning of its former children is the ``orphanReason(_:hasLiveChildren:)``
+      // pass's concern, not this one's.
       return nil
     }
+  }
+
+  /// The FU-03 orphan verdict: `nil` unless `mutation` is a `convertToAction`
+  /// whose target still holds live children, in which case
+  /// ``MutationRejectionReason/wouldOrphanChildren``.
+  ///
+  /// A `convertToAction` removes the project's container node — an action is a
+  /// leaf — so any live action or sub-project still filed under it would be left
+  /// pointing at a parent that no longer exists as a container. Until §8.10's
+  /// cascade-delete lands (P13), the convert is refused rather than silently
+  /// orphaning them. Only projects can be an action-converted source *and* a
+  /// parent endpoint, so the one node checked is `.project(entityID)`; areas
+  /// nest only under areas and never convert, so they never reach here.
+  ///
+  /// `hasLiveChildren` is the caller's materialized "does this container still
+  /// hold a live child" lookup (an in-memory scan of the reference projection, a
+  /// SQLite `EXISTS`, or a Postgres `EXISTS` — see the call sites in
+  /// `InMemoryMutationStore`/`PostgresMutationStore`/`DatabaseClient`), so the
+  /// identical rule runs against whatever a store already has materialized.
+  public static func orphanReason(
+    _ mutation: Mutation, hasLiveChildren: (ContainerNode) -> Bool
+  ) -> MutationRejectionReason? {
+    guard case .convertToAction = mutation.operation, mutation.entityKind == .project else {
+      return nil
+    }
+    return hasLiveChildren(.project(ID(rawValue: mutation.entityID))) ? .wouldOrphanChildren : nil
   }
 
   private static func malformedOperationReason(_ mutation: Mutation) -> MutationRejectionReason? {

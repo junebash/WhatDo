@@ -2,9 +2,11 @@
 id: FU-10
 title: "Minor consistency nits (?? Int.min vs ?? 0; unqualified ID<Area>)"
 priority: low
-status: open
+status: done
 source: P5 code review (Fable second pass)
 created: 2026-07-02
+resolved: 523acc8
+resolved-date: 2026-07-05
 tags: [consistency, minor]
 ---
 

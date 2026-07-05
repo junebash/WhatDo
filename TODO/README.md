@@ -46,15 +46,7 @@ sed -n '/^---$/,/^---$/p' TODO/FU-02_*.md
 | ID | Priority | Title |
 |----|----------|-------|
 | FU-01 | urgent | Completing a captured Triage action dead-ends |
-| FU-02 | urgent | Reject re-parenting under a deleted/tombstoned parent |
-| FU-03 | urgent | Harden Action↔Project convert validation (cycle + orphaned children) |
-| FU-04 | high | SyncRejectionReason: degrade unknown wire reasons to `.other` |
 | FU-05 | medium | P5 tech-debt: structural duplication (FieldChange / convert folds / JSONB) |
-| FU-06 | medium | Delete-before-create fold divergence |
-| FU-07 | medium | Convert folds untested on the client + Postgres |
-| FU-08 | low | Silent/loose convert & create at an occupied UUID |
-| FU-09 | low | fieldKey disjoint-id rationale invalidated by convert (latent) |
-| FU-10 | low | Minor consistency nits |
 
 ## Done → `archive/`
 
@@ -63,6 +55,14 @@ sed -n '/^---$/,/^---$/p' TODO/FU-02_*.md
 | FX-01 | 519a656 | Drop kind-mismatched field writes in the reference fold |
 | FX-02 | 35cc069 | Surface local write rejects, never silently |
 | FX-03 | d37cfc7 | Guard the client coefficient fold arm by kind |
+| FU-02 | 523acc8 | Reject re-parenting under a tombstoned/absent parent |
+| FU-03 | 523acc8 | Harden Action↔Project convert validation (cycle + orphan) |
+| FU-04 | 523acc8 | SyncRejectionReason: degrade unknown wire reasons to `.other` |
+| FU-06 | 523acc8 | Delete-before-create terminal tombstone in the SQL folds |
+| FU-07 | 523acc8 | Convert-fold parity tests (client + Postgres) |
+| FU-08 | 523acc8 | Reject convert/create at an occupied UUID |
+| FU-09 | 523acc8 | Correct the fieldKey disjoint-id rationale |
+| FU-10 | 523acc8 | Consistency nits (nil-sequence sentinel; `ID<Area>`) |
 
 ## Deferred to later roadmap phases (not tracked here)
 

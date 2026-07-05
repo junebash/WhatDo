@@ -2,9 +2,11 @@
 id: FU-04
 title: "SyncRejectionReason: degrade unknown wire reasons to .other"
 priority: high
-status: open
+status: done
 source: P5 code review
 created: 2026-07-02
+resolved: 523acc8
+resolved-date: 2026-07-05
 tags: [sync, wire-compat, api, codable]
 ---
 

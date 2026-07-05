@@ -119,7 +119,7 @@ import URLRouting
   @Test("every SyncRejectionReason case round-trips") func rejectionReasonRoundTrip() throws {
     let reasons: [SyncRejectionReason] = [
       .cycle, .tombstonedReference, .unknownEntity, .malformedOperation, .missingParent,
-      .other("boom"),
+      .kindConflict, .wouldOrphanChildren, .other("boom"),
     ]
     for reason in reasons {
       let data = try JSONEncoder.whatDo.encode(reason)
@@ -134,5 +134,18 @@ import URLRouting
     #expect(SyncRejectionReason(.unknownEntity) == .unknownEntity)
     #expect(SyncRejectionReason(.malformedOperation) == .malformedOperation)
     #expect(SyncRejectionReason(.missingParent) == .missingParent)
+    #expect(SyncRejectionReason(.kindConflict) == .kindConflict)
+    #expect(SyncRejectionReason(.wouldOrphanChildren) == .wouldOrphanChildren)
+  }
+
+  @Test("an unknown SyncRejectionReason wire case degrades to .other")
+  func unknownReasonDegradesToOther() throws {
+    let withDetail = try JSONDecoder.whatDo.decode(
+      SyncRejectionReason.self, from: Data(#"{"futureReason":{"_0":"detail from the future"}}"#.utf8))
+    #expect(withDetail == .other("detail from the future"))
+
+    let withoutDetail = try JSONDecoder.whatDo.decode(
+      SyncRejectionReason.self, from: Data(#"{"futureReason":{}}"#.utf8))
+    #expect(withoutDetail == .other("futureReason"))
   }
 }

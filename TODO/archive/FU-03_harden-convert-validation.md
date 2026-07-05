@@ -2,9 +2,11 @@
 id: FU-03
 title: Harden Action↔Project convert validation (cycle + orphaned children)
 priority: urgent
-status: open
+status: done
 source: P5 code review
 created: 2026-07-02
+resolved: 523acc8
+resolved-date: 2026-07-05
 tags: [validation, convert, integrity]
 ---
 

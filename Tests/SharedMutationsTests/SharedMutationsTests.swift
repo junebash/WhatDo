@@ -213,6 +213,25 @@ import Testing
     #expect(state.liveActions.isEmpty)
   }
 
+  @Test("Delete before create is terminal: the reference tombstones an id it never held")
+  func deleteBeforeCreateIsTerminal() {
+    // A `[delete X, create X]` log — X was never created first. The reference
+    // tombstones unconditionally, so the tombstone is terminal and the later
+    // create is ignored. This is the contract the client and Postgres SQL folds
+    // must match (FU-06); locking it here guards against a reference regression.
+    let log: [Mutation] = [
+      .deleteAction(Self.actionID(1), id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(
+        Self.action(1, title: "reborn", createdAt: Self.t0), id: Self.mutationID(2),
+        timestamp: Self.t0, sequence: 2),
+    ]
+
+    let state = WorldState.materialize(log)
+    #expect(state.actions[Self.actionID(1)] == nil)
+    #expect(state.tombstonedActions.contains(Self.actionID(1)))
+    #expect(state.liveActions.isEmpty)
+  }
+
   // MARK: Entity-kind routing (JB-270)
 
   // These pin the routing seams the multi-entity refactor introduced, so a later
@@ -722,6 +741,133 @@ import Testing
     #expect(MutationValidation.reject(.deleteAction(Self.actionID(1)), targetStatus: .live) == nil)
   }
 
+  // MARK: Containment — tombstoned parent (§8.10, FU-02)
+
+  @Test("A non-Triage action referencing a tombstoned parent is rejected; a Triage one is not")
+  func containmentRejectsTombstonedParent() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      containmentRejectsTombstonedParentBody()
+    }
+  }
+
+  private func containmentRejectsTombstonedParentBody() {
+    // Only projectID(2) is tombstoned; every other container is live.
+    let tombstoned = ContainerNode.project(Self.projectID(2))
+    let status: (ContainerNode) -> EntityStatus = { $0 == tombstoned ? .tombstoned : .live }
+
+    // (a) A createAction with a non-Triage status under a tombstoned parent is
+    // refused — no action may reference a deleted subtree.
+    #expect(
+      MutationValidation.reject(
+        .create(Self.action(1, status: .toDo, parent: .project(Self.projectID(2)))),
+        targetStatus: .unknown, parentStatus: status) == .tombstonedReference)
+
+    // (c) The same create under a *live* parent is accepted.
+    #expect(
+      MutationValidation.reject(
+        .create(Self.action(1, status: .toDo, parent: .project(Self.projectID(1)))),
+        targetStatus: .unknown, parentStatus: status) == nil)
+
+    // (b) A setFields promoting Triage→To Do while carrying over a tombstoned
+    // parent is rejected — the resulting non-Triage state references a dead
+    // container.
+    let triageUnderTombstoned = ActionContainment(
+      status: .triage, parent: .project(Self.projectID(2)))
+    #expect(
+      MutationValidation.reject(
+        .setActionFields(Self.actionID(1), [.status(.toDo)]), targetStatus: .live,
+        currentAction: triageUnderTombstoned, parentStatus: status) == .tombstonedReference)
+
+    // (b) A setFields that reparents a live To Do action onto a tombstoned
+    // parent is likewise rejected.
+    let toDoUnderLive = ActionContainment(status: .toDo, parent: .project(Self.projectID(1)))
+    #expect(
+      MutationValidation.reject(
+        .setActionFields(Self.actionID(1), [.parent(.project(Self.projectID(2)))]),
+        targetStatus: .live, currentAction: toDoUnderLive, parentStatus: status)
+        == .tombstonedReference)
+
+    // (c) Reparenting onto a live parent (here an area) is accepted.
+    #expect(
+      MutationValidation.reject(
+        .setActionFields(Self.actionID(1), [.parent(.area(Self.areaID(1)))]), targetStatus: .live,
+        currentAction: toDoUnderLive, parentStatus: status) == nil)
+
+    // (e) A *Triage* action under a tombstoned parent still passes containment —
+    // Triage's parent is optional, so a stale reference must not be over-rejected.
+    #expect(
+      MutationValidation.reject(
+        .create(Self.action(1, status: .triage, parent: .project(Self.projectID(2)))),
+        targetStatus: .unknown, parentStatus: status) == nil)
+
+    // (d) With no parent-status threaded, the default permissive `.live` closure
+    // accepts a non-Triage action under any parent — proving source and behavior
+    // compatibility with every pre-FU-02 caller/test.
+    #expect(
+      MutationValidation.reject(
+        .create(Self.action(1, status: .toDo, parent: .project(Self.projectID(2)))),
+        targetStatus: .unknown) == nil)
+    #expect(
+      MutationValidation.containmentReason(
+        .create(Self.action(1, status: .toDo, parent: .project(Self.projectID(2)))),
+        currentAction: nil) == nil)
+
+    // The prefetch helper a database-backed fold uses points at exactly the
+    // resulting parent node for a non-Triage result, and at nothing for a
+    // Triage or parentless one — so it queries precisely what the rule consults.
+    #expect(
+      MutationValidation.referencedActionParent(
+        .create(Self.action(1, status: .toDo, parent: .project(Self.projectID(2)))),
+        currentAction: nil) == .project(Self.projectID(2)))
+    #expect(
+      MutationValidation.referencedActionParent(
+        .create(Self.action(1, status: .triage, parent: .project(Self.projectID(2)))),
+        currentAction: nil) == nil)
+    #expect(
+      MutationValidation.referencedActionParent(
+        .setActionFields(Self.actionID(1), [.status(.toDo)]), currentAction: triageUnderTombstoned)
+        == .project(Self.projectID(2)))
+  }
+
+  @Test("An absent (.unknown) parent is refused only under server validation, tolerated otherwise")
+  func containmentRejectsAbsentParentOnlyWhenServerAuthoritative() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      // projectID(9) was never created — the folder reports it `.unknown`.
+      let absent: (ContainerNode) -> EntityStatus = { _ in .unknown }
+      let create = Mutation.create(
+        Self.action(1, status: .toDo, parent: .project(Self.projectID(9))))
+
+      // Server (rejectAbsentParent: true): a non-Triage action under a parent the
+      // server has never seen is a dangling reference — refused, so it can never
+      // be sequenced (FU-02).
+      #expect(
+        MutationValidation.reject(
+          create, targetStatus: .unknown, parentStatus: absent, rejectAbsentParent: true)
+          == .tombstonedReference)
+
+      // Client (default): the same absent parent is tolerated — it may simply not
+      // have synced to this device yet, and its children must not be over-rejected.
+      #expect(
+        MutationValidation.reject(create, targetStatus: .unknown, parentStatus: absent) == nil)
+      #expect(
+        MutationValidation.containmentReason(create, currentAction: nil, parentStatus: absent)
+          == nil)
+
+      // A *Triage* capture under an absent parent stays accepted under server
+      // validation too — Triage is exempt from the live-parent rule.
+      #expect(
+        MutationValidation.reject(
+          .create(Self.action(1, status: .triage, parent: .project(Self.projectID(9)))),
+          targetStatus: .unknown, parentStatus: absent, rejectAbsentParent: true) == nil)
+    }
+  }
+
   // MARK: Containment cycle detection (§8.1/§8.10, JB-277)
 
   @Test("A project or area set as its own parent is rejected as a self-parent cycle")
@@ -1049,5 +1195,296 @@ import Testing
     #expect(state.actions[Self.actionID(1)]?.title == "still an action")
     #expect(state.projects[doomedProject] == nil)
     #expect(state.tombstonedProjects.contains(doomedProject))
+  }
+
+  // MARK: FU-03 — convert cycle + orphan hardening
+
+  @Test("A convertToProject that re-materializes an inherited parent cycle is rejected")
+  func convertToProjectClosesInheritedCycle() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      convertToProjectClosesInheritedCycleBody()
+    }
+  }
+
+  private func convertToProjectClosesInheritedCycleBody() {
+    // The one entity A, addressed as either kind by the same raw UUID, plus a
+    // separate project B.
+    let sharedID = Self.actionID(1).rawValue
+    let aAsAction = ID<Action>(rawValue: sharedID)
+    let aAsProject = ID<Project>(rawValue: sharedID)
+    let b = Self.projectID(2)
+
+    // The full task sequence: create project A; convert A to an action; create
+    // project B filed under A's (now dangling) project id; file A under B; then
+    // try to convert A back to a project. B -> A already, and A would inherit
+    // -> B, closing the loop. (The convertToAction step is placed *before* B
+    // exists so it isn't refused for orphaning B — see the orphan test below.)
+    let log: [Mutation] = [
+      .create(
+        Project(id: aAsProject, title: "A", createdAt: Self.t0), id: Self.mutationID(1),
+        timestamp: Self.t0, sequence: 1),
+      .convertToAction(aAsProject, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .create(
+        Project(id: b, title: "B", parent: .project(aAsProject), createdAt: Self.t0),
+        id: Self.mutationID(3), timestamp: Self.t0, sequence: 3),
+      .setActionFields(
+        aAsAction, [.status(.toDo), .parent(.project(b))], id: Self.mutationID(4),
+        timestamp: Self.t0, sequence: 4),
+    ]
+    let state = WorldState.materialize(log)
+    let currentAction = state.actions[aAsAction].map {
+      ActionContainment(status: $0.status, parent: $0.parent)
+    }
+    #expect(currentAction?.parent == .project(b))
+
+    let convert = Mutation.convertToProject(
+      aAsAction, id: Self.mutationID(5), timestamp: Self.t0, sequence: 5)
+    #expect(
+      MutationValidation.reject(
+        convert, targetStatus: .live, currentAction: currentAction,
+        containerParent: { node in
+          switch node {
+          case .project(let id): return state.projects[id]?.parent.map(ContainerNode.init)
+          case .area(let id): return state.areas[id]?.parent.map(ContainerNode.area)
+          }
+        }) == .cycle)
+  }
+
+  @Test("cycleReason walks a convertToProject's inherited parent edge")
+  func cycleReasonInspectsConvertInheritedParent() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      let sharedID = Self.actionID(1).rawValue
+      let aAsAction = ID<Action>(rawValue: sharedID)
+      let aAsProject = ID<Project>(rawValue: sharedID)
+      let b = Self.projectID(2)
+      let inheritedParent = ActionContainment(status: .toDo, parent: .project(b))
+
+      // With B -> A stored, converting A (inheriting -> B) closes A -> B -> A.
+      let cyclic: [ContainerNode: ContainerNode] = [.project(b): .project(aAsProject)]
+      #expect(
+        MutationValidation.cycleReason(
+          .convertToProject(aAsAction), currentAction: inheritedParent,
+          containerParent: { cyclic[$0] }) == .cycle)
+
+      // With B top-level, the inherited chain is acyclic — no cycle.
+      #expect(
+        MutationValidation.cycleReason(
+          .convertToProject(aAsAction), currentAction: inheritedParent,
+          containerParent: { _ in nil }) == nil)
+
+      // A convertToProject of a top-level (parentless) action inherits no edge
+      // to walk, so it is never a cycle.
+      #expect(
+        MutationValidation.cycleReason(
+          .convertToProject(aAsAction),
+          currentAction: ActionContainment(status: .triage, parent: nil),
+          containerParent: { _ in nil }) == nil)
+    }
+  }
+
+  @Test("A convertToAction that would orphan live children is rejected")
+  func convertToActionOrphansChildren() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      let p = Self.projectID(1)
+
+      // reject: with a child under P, the convert is refused; childless, it passes.
+      #expect(
+        MutationValidation.reject(
+          .convertToAction(p), targetStatus: .live, hasLiveChildren: { $0 == .project(p) })
+          == .wouldOrphanChildren)
+      #expect(
+        MutationValidation.reject(
+          .convertToAction(p), targetStatus: .live, hasLiveChildren: { _ in false }) == nil)
+
+      // orphanReason directly.
+      #expect(
+        MutationValidation.orphanReason(
+          .convertToAction(p), hasLiveChildren: { $0 == .project(p) }) == .wouldOrphanChildren)
+      #expect(
+        MutationValidation.orphanReason(.convertToAction(p), hasLiveChildren: { _ in false }) == nil)
+
+      // A convertToProject (its result is a leaf) never triggers the orphan pass.
+      #expect(
+        MutationValidation.orphanReason(
+          .convertToProject(Self.actionID(1)), hasLiveChildren: { _ in true }) == nil)
+    }
+  }
+
+  @Test("The Gap 1/Gap 2 convert sequences reject against a materialized reference fold")
+  func convertGapsRejectAgainstReferenceFold() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      // Gap 2: create project P, create project C under P — convertToAction P
+      // would orphan C.
+      let p = Self.projectID(1)
+      let c = Self.projectID(2)
+      let gap2Log: [Mutation] = [
+        .create(
+          Project(id: p, title: "P", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0,
+          sequence: 1),
+        .create(
+          Project(id: c, title: "C", parent: .project(p), createdAt: Self.t0),
+          id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      ]
+      let state = WorldState.materialize(gap2Log)
+      #expect(
+        MutationValidation.reject(
+          .convertToAction(p), targetStatus: .live,
+          hasLiveChildren: { node in
+            if case .project(let id) = node {
+              return state.actions.values.contains { $0.parent == .project(id) }
+                || state.projects.values.contains { $0.parent == .project(id) }
+            }
+            return false
+          }) == .wouldOrphanChildren)
+    }
+  }
+
+  // MARK: FU-08 — kind occupancy at a shared id
+
+  @Test(
+    "relevantForeignKinds names the destination kind for a convert and the other two kinds for a create"
+  )
+  func relevantForeignKindsPerOp() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      #expect(
+        MutationValidation.relevantForeignKinds(.convertToProject(Self.actionID(1))) == [.project])
+      #expect(
+        MutationValidation.relevantForeignKinds(.convertToAction(Self.projectID(1))) == [.action])
+      #expect(
+        MutationValidation.relevantForeignKinds(
+          .create(Self.action(1, title: "A", createdAt: Self.t0))) == [.project, .area])
+      #expect(
+        MutationValidation.relevantForeignKinds(.create(Self.project(1, title: "P", createdAt: Self.t0)))
+          == [.action, .area])
+      #expect(
+        MutationValidation.relevantForeignKinds(.create(Self.area(1, title: "Ar", createdAt: Self.t0)))
+          == [.action, .project])
+      #expect(
+        MutationValidation.relevantForeignKinds(.deleteAction(Self.actionID(1))) == [])
+      #expect(
+        MutationValidation.relevantForeignKinds(
+          .setActionFields(Self.actionID(1), [.title("x")])) == [])
+    }
+  }
+
+  @Test("A convert into a live destination kind is rejected with kindConflict, not silently sequenced")
+  func convertIntoLiveDestinationIsKindConflict() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      #expect(
+        MutationValidation.reject(
+          .convertToProject(Self.actionID(1)), targetStatus: .live,
+          foreignStatus: { $0 == .project ? .live : .unknown }) == .kindConflict)
+      #expect(
+        MutationValidation.reject(
+          .convertToAction(Self.projectID(1)), targetStatus: .live,
+          foreignStatus: { $0 == .action ? .live : .unknown }) == .kindConflict)
+    }
+  }
+
+  @Test("A convert into a tombstoned destination kind is rejected with tombstonedReference")
+  func convertIntoTombstonedDestinationIsRejectedAtValidation() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      #expect(
+        MutationValidation.reject(
+          .convertToProject(Self.actionID(1)), targetStatus: .live,
+          foreignStatus: { $0 == .project ? .tombstoned : .unknown }) == .tombstonedReference)
+      #expect(
+        MutationValidation.reject(
+          .convertToAction(Self.projectID(1)), targetStatus: .live,
+          foreignStatus: { $0 == .action ? .tombstoned : .unknown }) == .tombstonedReference)
+    }
+  }
+
+  @Test("A convert into an unknown destination kind is unaffected")
+  func convertIntoUnknownDestinationIsUnaffected() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      #expect(
+        MutationValidation.reject(
+          .convertToProject(Self.actionID(1)), targetStatus: .live,
+          foreignStatus: { _ in .unknown }) == nil)
+    }
+  }
+
+  @Test("A create at an id a foreign kind already holds live is rejected with kindConflict")
+  func createAtLiveForeignKindIsKindConflict() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      let createProject = Mutation.create(Self.project(1, title: "P", createdAt: Self.t0))
+      #expect(
+        MutationValidation.reject(
+          createProject, targetStatus: .unknown,
+          foreignStatus: { $0 == .action ? .live : .unknown }) == .kindConflict)
+
+      let createAction = Mutation.create(Self.action(1, title: "A", createdAt: Self.t0))
+      #expect(
+        MutationValidation.reject(
+          createAction, targetStatus: .unknown,
+          foreignStatus: { $0 == .project ? .live : .unknown }) == .kindConflict)
+
+      let createArea = Mutation.create(Self.area(1, title: "Ar", createdAt: Self.t0))
+      #expect(
+        MutationValidation.reject(
+          createArea, targetStatus: .unknown,
+          foreignStatus: { $0 == .project ? .live : .unknown }) == .kindConflict)
+    }
+  }
+
+  @Test("A create at an id only a tombstoned or unknown foreign kind holds is unaffected")
+  func createAtTombstonedOrUnknownForeignKindIsUnaffected() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      let createProject = Mutation.create(Self.project(1, title: "P", createdAt: Self.t0))
+      #expect(
+        MutationValidation.reject(
+          createProject, targetStatus: .unknown,
+          foreignStatus: { $0 == .action ? .tombstoned : .unknown }) == nil)
+      #expect(
+        MutationValidation.reject(createProject, targetStatus: .unknown, foreignStatus: { _ in .unknown })
+          == nil)
+    }
+  }
+
+  @Test("Omitting foreignStatus preserves today's permissive (pre-FU-08) behavior")
+  func foreignStatusDefaultsToPermissive() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      // A convert into a destination that would in fact be occupied still
+      // passes when the caller hasn't threaded a real cross-kind lookup
+      // through — matching every existing call site's expectation.
+      #expect(
+        MutationValidation.reject(.convertToProject(Self.actionID(1)), targetStatus: .live) == nil)
+      let createProject = Mutation.create(Self.project(1, title: "P", createdAt: Self.t0))
+      #expect(MutationValidation.reject(createProject, targetStatus: .unknown) == nil)
+    }
   }
 }

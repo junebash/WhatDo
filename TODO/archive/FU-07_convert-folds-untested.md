@@ -2,9 +2,11 @@
 id: FU-07
 title: Convert folds untested on the client + Postgres
 priority: medium
-status: open
+status: done
 source: P5 code review (Fable second pass)
 created: 2026-07-02
+resolved: 523acc8
+resolved-date: 2026-07-05
 tags: [testing, convert, folds]
 related: [FU-03]
 ---

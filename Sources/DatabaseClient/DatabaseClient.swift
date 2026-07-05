@@ -90,17 +90,31 @@ extension DatabaseClient {
         // after a server reject. Existence/tombstone checks stay the server's
         // authoritative call — the client tolerates writes to not-yet-synced
         // entities.
-        if let reason = MutationValidation.containmentReason(
-          mutation, currentAction: try currentActionContainment(mutation, in: db))
-        {
-          throw DatabaseClientError.rejected(reason)
+        // `containmentReason`'s `parentStatus` closure can't itself throw, but
+        // the SQLite read underneath it can — stash the first read failure and
+        // surface it after the (synchronous, pure) pass finishes rather than
+        // silently treating a lookup failure as "not tombstoned".
+        let currentAction = try currentActionContainment(mutation, in: db)
+        var parentLookupError: (any Error)?
+        let containment = MutationValidation.containmentReason(
+          mutation, currentAction: currentAction
+        ) { node in
+          do { return try containerStatus(of: node, in: db) } catch {
+            parentLookupError = error
+            return .unknown
+          }
         }
+        if let parentLookupError { throw parentLookupError }
+        if let containment { throw DatabaseClientError.rejected(containment) }
         // `cycleReason`'s lookup closure can't itself throw, but the SQLite
         // read underneath it can — stash the first read failure and surface it
         // after the (synchronous, pure) walk finishes rather than silently
-        // treating a lookup failure as "top-level".
+        // treating a lookup failure as "top-level". `currentAction` feeds the
+        // convert arm: a `convertToProject` inherits the source action's parent
+        // edge, which the walk must inspect to catch a convert-induced loop
+        // (FU-03).
         var containerLookupError: (any Error)?
-        let cycle = MutationValidation.cycleReason(mutation) { node in
+        let cycle = MutationValidation.cycleReason(mutation, currentAction: currentAction) { node in
           do { return try containerParent(of: node, in: db) } catch {
             containerLookupError = error
             return nil
@@ -108,6 +122,18 @@ extension DatabaseClient {
         }
         if let containerLookupError { throw containerLookupError }
         if let cycle { throw DatabaseClientError.rejected(cycle) }
+        // A `convertToAction` strips the project's container node; refuse it
+        // while any live action or sub-project is still filed under it, rather
+        // than orphaning them into dangling edges (FU-03).
+        var childLookupError: (any Error)?
+        let orphan = MutationValidation.orphanReason(mutation) { node in
+          do { return try hasLiveChildren(of: node, in: db) } catch {
+            childLookupError = error
+            return false
+          }
+        }
+        if let childLookupError { throw childLookupError }
+        if let orphan { throw DatabaseClientError.rejected(orphan) }
         try materialize(mutation, into: db)
         try OutboxRecord.upsert { OutboxRecord(mutation) }.execute(db)
       }
@@ -201,6 +227,50 @@ extension DatabaseClient {
       return record.parent.map { .area(ID(rawValue: $0)) }
     }
   }
+
+  /// The materialized status of a container node, per the local
+  /// `ProjectRecord`/`AreaRecord` tables — the lookup
+  /// ``SharedMutations/MutationValidation``'s containment pass consults to
+  /// refuse filing a non-Triage action under a tombstoned parent (FU-02). A
+  /// node with no row is `.unknown` (the client tolerates a parent it hasn't
+  /// synced yet — existence stays the server's authoritative call); a
+  /// tombstoned row is `.tombstoned`; a live row is `.live`.
+  static func containerStatus(of node: ContainerNode, in db: Database) throws -> EntityStatus {
+    switch node {
+    case .project(let id):
+      guard let record = try ProjectRecord.where({ $0.id.eq(id.rawValue) }).fetchOne(db)
+      else { return .unknown }
+      return record.tombstoned ? .tombstoned : .live
+
+    case .area(let id):
+      guard let record = try AreaRecord.where({ $0.id.eq(id.rawValue) }).fetchOne(db)
+      else { return .unknown }
+      return record.tombstoned ? .tombstoned : .live
+    }
+  }
+
+  /// Whether a container node still holds any live child, per the local
+  /// `ActionRecord`/`ProjectRecord` tables — the lookup
+  /// ``SharedMutations/MutationValidation/orphanReason(_:hasLiveChildren:)``
+  /// consults to refuse a `convertToAction` that would orphan the items filed
+  /// under the project it strips away (FU-03). Only a project node is ever
+  /// asked (a convert's source is a project); an area is never a convert source,
+  /// so `.area` has no children to check here and answers `false`.
+  static func hasLiveChildren(of node: ContainerNode, in db: Database) throws -> Bool {
+    switch node {
+    case .project(let id):
+      // The parent columns are JSON-encoded enums, so filter on the decoded
+      // domain value rather than a fragile encoded-JSON `WHERE` comparison.
+      let childAction = try ActionRecord.where { !$0.tombstoned }.fetchAll(db)
+        .contains { $0.parent == .project(id) }
+      if childAction { return true }
+      return try ProjectRecord.where { !$0.tombstoned }.fetchAll(db)
+        .contains { $0.parent == .project(id) }
+
+    case .area:
+      return false
+    }
+  }
 }
 
 /// A local write the client refused before it touched the materialized tables or
@@ -224,6 +294,9 @@ extension DatabaseClientError: LocalizedError {
     case .rejected(.unknownEntity): return "That item does not exist."
     case .rejected(.malformedOperation): return "That change is not valid for this item."
     case .rejected(.cycle): return "That change would create a cycle."
+    case .rejected(.kindConflict): return "An item of a different kind already exists there."
+    case .rejected(.wouldOrphanChildren):
+      return "That item still has things filed under it."
     }
   }
 }
@@ -307,16 +380,51 @@ extension DatabaseClient {
   /// Route a tombstone to the table for its ``EntityKind``. One arm per kind: a
   /// new kind adds a case here (the compiler flags the gap), leaving `action`
   /// untouched.
+  ///
+  /// A tombstone is *unconditional*, matching ``SharedMutations/WorldState``: it
+  /// must be terminal even for an id that was never created locally, so a later
+  /// create is ignored (the `[delete X, create X]` log leaves X dead, FU-06).
+  /// The optimistic client path deliberately tolerates a delete for a not-yet-
+  /// synced id, so an update-in-place `WHERE id = X` would match no row and
+  /// record nothing — diverging from the reference. Each arm therefore inserts a
+  /// placeholder tombstone row when none exists, else flips the existing row.
+  /// The placeholder's fields are never surfaced (every read filters
+  /// `!tombstoned`), but they must decode, so it carries valid enum raws.
   private static func applyDelete(entityID: UUID, kind: EntityKind, into db: Database) throws {
     switch kind {
     case .action:
-      try ActionRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
+      if try ActionRecord.find(entityID).fetchOne(db) == nil {
+        try ActionRecord.upsert {
+          ActionRecord(
+            id: entityID, title: "", status: .triage, priority: .none, parent: nil, dueDate: nil,
+            deferDate: nil, plannedDate: nil, createdAt: Date(timeIntervalSince1970: 0),
+            tombstoned: true)
+        }.execute(db)
+      } else {
+        try ActionRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
+      }
 
     case .project:
-      try ProjectRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
+      if try ProjectRecord.find(entityID).fetchOne(db) == nil {
+        try ProjectRecord.upsert {
+          ProjectRecord(
+            id: entityID, title: "", status: .active, parent: nil, dueDate: nil, deferDate: nil,
+            plannedDate: nil, createdAt: Date(timeIntervalSince1970: 0), tombstoned: true)
+        }.execute(db)
+      } else {
+        try ProjectRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
+      }
 
     case .area:
-      try AreaRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
+      if try AreaRecord.find(entityID).fetchOne(db) == nil {
+        try AreaRecord.upsert {
+          AreaRecord(
+            id: entityID, title: "", status: .active, parent: nil,
+            createdAt: Date(timeIntervalSince1970: 0), tombstoned: true)
+        }.execute(db)
+      } else {
+        try AreaRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
+      }
 
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
