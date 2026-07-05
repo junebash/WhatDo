@@ -62,7 +62,7 @@ sed -n '/^---$/,/^---$/p' TODO/FU-02_*.md
 | FU-08 | 9d63dc8 | Reject convert/create at an occupied UUID |
 | FU-09 | 9d63dc8 | Correct the fieldKey disjoint-id rationale |
 | FU-10 | 9d63dc8 | Consistency nits (nil-sequence sentinel; `ID<Area>`) |
-| FU-01 | PENDING | Complete/cancel a bare Triage capture directly (terminal parent-exemption) |
+| FU-01 | 2b9f8c5 | Complete/cancel a bare Triage capture directly (terminal parent-exemption) |
 
 ## Deferred to later roadmap phases (not tracked here)
 

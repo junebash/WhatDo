@@ -5,7 +5,7 @@ priority: urgent
 status: done
 source: P5 code review
 created: 2026-07-02
-resolved: PENDING
+resolved: 2b9f8c5
 resolved-date: 2026-07-05
 tags: [ux, validation, mvp, list-feature]
 ---
