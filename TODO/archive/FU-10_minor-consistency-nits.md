@@ -5,7 +5,7 @@ priority: low
 status: done
 source: P5 code review (Fable second pass)
 created: 2026-07-02
-resolved: 523acc8
+resolved: 9d63dc8
 resolved-date: 2026-07-05
 tags: [consistency, minor]
 ---
