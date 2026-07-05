@@ -26,4 +26,15 @@ public enum ActionStatusCategory: String, Codable, Sendable, Equatable, Hashable
 
   /// Terminal: abandoned.
   case cancelled
+
+  /// Whether the action has left the active lifecycle (`Done` or `Cancelled`).
+  /// Terminal actions drop out of engage (§8.4) and — per FU-01 — are exempt
+  /// from the parent-required rule: a completed or cancelled action needs no
+  /// container, so a bare Triage capture can be checked off directly.
+  public var isTerminal: Bool {
+    switch self {
+    case .triage, .backlog, .toDo: false
+    case .done, .cancelled: true
+    }
+  }
 }

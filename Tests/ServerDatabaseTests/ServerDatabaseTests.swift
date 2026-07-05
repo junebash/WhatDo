@@ -252,8 +252,7 @@ import Testing
       let area = Self.area(title: "home")
       _ = try await store.append(.create(area, id: Self.mutationID(3)))
       let filedPromote = Mutation.setActionFields(
-        action.id, [.status(.toDo), .parent(.area(area.id))],
-        id: Self.mutationID(4))
+        action.id, [.status(.toDo), .parent(.area(area.id))], id: Self.mutationID(4))
       let accepted = try await store.appendBatch([filedPromote])
       #expect(accepted.rejected.isEmpty)
       #expect(try await store.materializedAction(id: action.id)?.status == .toDo)
@@ -356,7 +355,8 @@ import Testing
       let result = try await store.appendBatch([
         createA, convertAToAction, createB, fileAUnderB, convertABack,
       ])
-      #expect(result.accepted.map(\.id) == [createA.id, convertAToAction.id, createB.id, fileAUnderB.id])
+      #expect(
+        result.accepted.map(\.id) == [createA.id, convertAToAction.id, createB.id, fileAUnderB.id])
       #expect(result.rejected == [RejectedAppend(id: convertABack.id, reason: .cycle)])
 
       // The rejected convert never landed: A is still a live action under B.
@@ -373,7 +373,8 @@ import Testing
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
       let parent = Project(id: ID<Project>(rawValue: UUID()), title: "P")
-      let child = Project(id: ID<Project>(rawValue: UUID()), title: "C", parent: .project(parent.id))
+      let child = Project(
+        id: ID<Project>(rawValue: UUID()), title: "C", parent: .project(parent.id))
 
       let createParent = Mutation.create(parent, id: Self.mutationID(1))
       let createChild = Mutation.create(child, id: Self.mutationID(2))
@@ -381,11 +382,13 @@ import Testing
 
       let result = try await store.appendBatch([createParent, createChild, convertParent])
       #expect(result.accepted.map(\.id) == [createParent.id, createChild.id])
-      #expect(result.rejected == [RejectedAppend(id: convertParent.id, reason: .wouldOrphanChildren)])
+      #expect(
+        result.rejected == [RejectedAppend(id: convertParent.id, reason: .wouldOrphanChildren)])
 
       // The refused convert left the project live and its child intact.
       #expect(try await store.materializedProject(id: parent.id)?.title == "P")
-      #expect(try await store.materializedAction(id: ID<Action>(rawValue: parent.id.rawValue)) == nil)
+      #expect(
+        try await store.materializedAction(id: ID<Action>(rawValue: parent.id.rawValue)) == nil)
     }
   }
 
@@ -414,7 +417,8 @@ import Testing
   /// ahead of a create/setFields that still references it; that later write must
   /// be rejected as a tombstoned reference rather than silently ordered under a
   /// dead project, and must never touch the log/sequence or the projection.
-  @Test("appendBatch rejects a create or setFields whose resulting parent is a tombstoned container")
+  @Test(
+    "appendBatch rejects a create or setFields whose resulting parent is a tombstoned container")
   func appendBatchRejectsTombstonedParent() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
@@ -511,6 +515,33 @@ import Testing
     }
   }
 
+  /// FU-01: a bare capture lands in Triage, parentless. Completing it (a
+  /// terminal transition) must be accepted at reconcile without a parent — the
+  /// §8.4 terminal exemption — so a captured item can be checked off directly
+  /// from the inbox rather than dead-ending. Server twin of the client
+  /// end-to-end path in `ListFeatureTests.completeTriageCaptureSucceeds`.
+  @Test("appendBatch accepts completing a parentless Triage capture")
+  func appendBatchAcceptsCompletingTriageCapture() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      // Default create lands the action in Triage, parentless.
+      let capture = Action(id: .generate(), title: "buy milk")
+      _ = try await store.append(.create(capture, id: Self.mutationID(1)))
+      #expect(try await store.materializedAction(id: capture.id)?.status == .triage)
+
+      let complete = Mutation.setActionFields(capture.id, [.status(.done)], id: Self.mutationID(2))
+      let result = try await store.appendBatch([complete])
+      #expect(result.rejected.isEmpty)
+      #expect(result.accepted.count == 1)
+      // It completed in place — Done, still parentless. (Dropping Done items out
+      // of engage is a view concern, covered by
+      // `ListFeatureTests.completeTriageCaptureSucceeds`; the server projection
+      // keeps the terminal row.)
+      #expect(try await store.materializedAction(id: capture.id)?.status == .done)
+      #expect(try await store.materializedAction(id: capture.id)?.parent == nil)
+    }
+  }
+
   /// FU-08: the pathological same-UUID history from the FU doc — a project
   /// once lived (and died) at the UUID an action now occupies. Converting the
   /// live action into a project at that id must be refused up front as a
@@ -518,8 +549,7 @@ import Testing
   /// (`convertIntoTombstonedDestinationIsDropped` in SharedMutationsTests keeps
   /// covering the fold-level drop as defense-in-depth for a hand-built log).
   @Test(
-    "appendBatch rejects a convertToProject whose destination id is already a tombstoned project"
-  )
+    "appendBatch rejects a convertToProject whose destination id is already a tombstoned project")
   func appendBatchRejectsConvertIntoTombstonedDestination() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
@@ -527,8 +557,7 @@ import Testing
       let liveActionID = ID<Action>(rawValue: doomedProjectID.rawValue)
 
       _ = try await store.append(
-        .create(
-          Project(id: doomedProjectID, title: "old life"), id: Self.mutationID(1)))
+        .create(Project(id: doomedProjectID, title: "old life"), id: Self.mutationID(1)))
       _ = try await store.append(.deleteProject(doomedProjectID, id: Self.mutationID(2)))
       _ = try await store.append(
         .create(Action(id: liveActionID, title: "still an action"), id: Self.mutationID(3)))
@@ -562,7 +591,8 @@ import Testing
 
       let logBefore = try await store.mutations(since: .initial)
 
-      let conflictingProject = Project(id: ID<Project>(rawValue: sharedID.rawValue), title: "usurper")
+      let conflictingProject = Project(
+        id: ID<Project>(rawValue: sharedID.rawValue), title: "usurper")
       let createProject = Mutation.create(conflictingProject, id: Self.mutationID(2))
       let result = try await store.appendBatch([createProject])
       #expect(result.accepted.isEmpty)
@@ -1016,8 +1046,7 @@ struct ServerDatabasePostgresTests {
   /// converting that action into a project must be refused as a tombstoned
   /// reference, never silently sequenced and dropped by materialization.
   @Test(
-    "Postgres: appendBatch rejects a convertToProject whose destination id is a tombstoned project"
-  )
+    "Postgres: appendBatch rejects a convertToProject whose destination id is a tombstoned project")
   func rejectsConvertIntoTombstonedDestination() async throws {
     let configuration = try PostgresDatabase.configurationFromEnvironment()
 
@@ -1046,8 +1075,7 @@ struct ServerDatabasePostgresTests {
         let convert = Mutation.convertToProject(liveActionID, id: ID<Mutation>(rawValue: UUID()))
         let result = try await store.appendBatch([convert])
         #expect(result.accepted.isEmpty)
-        #expect(
-          result.rejected == [RejectedAppend(id: convert.id, reason: .tombstonedReference)])
+        #expect(result.rejected == [RejectedAppend(id: convert.id, reason: .tombstonedReference)])
 
         #expect(try await store.materializedAction(id: liveActionID) != nil)
         #expect(try await store.materializedProject(id: doomedProjectID) == nil)
@@ -1124,11 +1152,10 @@ struct ServerDatabasePostgresTests {
       let actionID = ID<Action>(rawValue: id)
       return (
         [
-          .create(Project(id: projectID, title: "old life")),
-          .deleteProject(projectID),
-          .create(Action(id: actionID, title: "still an action")),
-          .convertToProject(actionID),
-        ], id)
+          .create(Project(id: projectID, title: "old life")), .deleteProject(projectID),
+          .create(Action(id: actionID, title: "still an action")), .convertToProject(actionID),
+        ], id
+      )
     }
   }
 
@@ -1143,11 +1170,10 @@ struct ServerDatabasePostgresTests {
       let projectID = ID<Project>(rawValue: id)
       return (
         [
-          .create(Action(id: actionID, title: "old life")),
-          .deleteAction(actionID),
-          .create(Project(id: projectID, title: "still a project")),
-          .convertToAction(projectID),
-        ], id)
+          .create(Action(id: actionID, title: "old life")), .deleteAction(actionID),
+          .create(Project(id: projectID, title: "still a project")), .convertToAction(projectID),
+        ], id
+      )
     }
   }
 
@@ -1158,10 +1184,10 @@ struct ServerDatabasePostgresTests {
       let action = Action(id: ID<Action>(rawValue: id), title: "round trip")
       return (
         [
-          .create(action),
-          .convertToProject(action.id),
+          .create(action), .convertToProject(action.id),
           .convertToAction(ID<Project>(rawValue: id)),
-        ], id)
+        ], id
+      )
     }
   }
 

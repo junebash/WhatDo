@@ -634,8 +634,9 @@ import Testing
     -> Action
   { Action(id: actionID(n), title: "a\(n)", status: status, parent: parent, createdAt: t0) }
 
-  @Test("A Triage action may be parentless; any other category requires a parent on create")
-  func containmentOnCreate() {
+  @Test(
+    "A Triage or terminal action may be parentless; a live non-Triage category requires a parent on create"
+  ) func containmentOnCreate() {
     withDependencies {
       $0.uuid = .incrementing
       $0.date = .constant(Self.t0)
@@ -659,16 +660,20 @@ import Testing
       MutationValidation.reject(
         .create(Self.action(2, status: .toDo, parent: .project(Self.projectID(1)))),
         targetStatus: .unknown) == nil)
-    // A parentless non-Triage action is rejected — including the terminal
-    // categories, which are still "non-Triage" and so still require a parent.
+    // A parentless *live* non-Triage action is rejected — the parent-required
+    // invariant holds while the action is in engage.
     #expect(
       MutationValidation.reject(
         .create(Self.action(3, status: .toDo, parent: nil)), targetStatus: .unknown)
         == .missingParent)
+    // But a terminal (Done/Cancelled) action may be parentless — it has left
+    // engage, so the invariant does not apply (FU-01, §8.4).
     #expect(
       MutationValidation.reject(
-        .create(Self.action(4, status: .done, parent: nil)), targetStatus: .unknown)
-        == .missingParent)
+        .create(Self.action(4, status: .done, parent: nil)), targetStatus: .unknown) == nil)
+    #expect(
+      MutationValidation.reject(
+        .create(Self.action(5, status: .cancelled, parent: nil)), targetStatus: .unknown) == nil)
   }
 
   @Test("A set-fields batch is judged on its resulting status/parent, not field-by-field")
@@ -865,6 +870,45 @@ import Testing
         MutationValidation.reject(
           .create(Self.action(1, status: .triage, parent: .project(Self.projectID(9)))),
           targetStatus: .unknown, parentStatus: absent, rejectAbsentParent: true) == nil)
+    }
+  }
+
+  @Test("A terminal (Done/Cancelled) transition is exempt from the parent-required rule (FU-01)")
+  func containmentExemptsTerminalFromParentRule() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      let triageParentless = ActionContainment(status: .triage, parent: nil)
+
+      // Completing or cancelling a bare parentless Triage capture is accepted —
+      // a terminal action has left engage, so it needs no container (FU-01).
+      #expect(
+        MutationValidation.reject(
+          .setActionFields(Self.actionID(1), [.status(.done)]), targetStatus: .live,
+          currentAction: triageParentless) == nil)
+      #expect(
+        MutationValidation.reject(
+          .setActionFields(Self.actionID(1), [.status(.cancelled)]), targetStatus: .live,
+          currentAction: triageParentless) == nil)
+
+      // Even carrying a tombstoned/absent parent, completing is allowed — the
+      // action is leaving the system, so a stale parent edge is harmless.
+      let toDoUnderTombstoned = ActionContainment(
+        status: .toDo, parent: .project(Self.projectID(2)))
+      #expect(
+        MutationValidation.reject(
+          .setActionFields(Self.actionID(1), [.status(.done)]), targetStatus: .live,
+          currentAction: toDoUnderTombstoned, parentStatus: { _ in .tombstoned },
+          rejectAbsentParent: true) == nil)
+
+      // Regression: promoting the same capture to a *non-terminal* non-Triage
+      // status with no parent is still rejected — the invariant holds for live
+      // actions.
+      #expect(
+        MutationValidation.reject(
+          .setActionFields(Self.actionID(1), [.status(.toDo)]), targetStatus: .live,
+          currentAction: triageParentless) == .missingParent)
     }
   }
 
@@ -1307,10 +1351,11 @@ import Testing
 
       // orphanReason directly.
       #expect(
-        MutationValidation.orphanReason(
-          .convertToAction(p), hasLiveChildren: { $0 == .project(p) }) == .wouldOrphanChildren)
+        MutationValidation.orphanReason(.convertToAction(p), hasLiveChildren: { $0 == .project(p) })
+          == .wouldOrphanChildren)
       #expect(
-        MutationValidation.orphanReason(.convertToAction(p), hasLiveChildren: { _ in false }) == nil)
+        MutationValidation.orphanReason(.convertToAction(p), hasLiveChildren: { _ in false }) == nil
+      )
 
       // A convertToProject (its result is a leaf) never triggers the orphan pass.
       #expect(
@@ -1331,8 +1376,8 @@ import Testing
       let c = Self.projectID(2)
       let gap2Log: [Mutation] = [
         .create(
-          Project(id: p, title: "P", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0,
-          sequence: 1),
+          Project(id: p, title: "P", createdAt: Self.t0), id: Self.mutationID(1),
+          timestamp: Self.t0, sequence: 1),
         .create(
           Project(id: c, title: "C", parent: .project(p), createdAt: Self.t0),
           id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
@@ -1355,8 +1400,7 @@ import Testing
 
   @Test(
     "relevantForeignKinds names the destination kind for a convert and the other two kinds for a create"
-  )
-  func relevantForeignKindsPerOp() {
+  ) func relevantForeignKindsPerOp() {
     withDependencies {
       $0.uuid = .incrementing
       $0.date = .constant(Self.t0)
@@ -1369,20 +1413,20 @@ import Testing
         MutationValidation.relevantForeignKinds(
           .create(Self.action(1, title: "A", createdAt: Self.t0))) == [.project, .area])
       #expect(
-        MutationValidation.relevantForeignKinds(.create(Self.project(1, title: "P", createdAt: Self.t0)))
-          == [.action, .area])
-      #expect(
-        MutationValidation.relevantForeignKinds(.create(Self.area(1, title: "Ar", createdAt: Self.t0)))
-          == [.action, .project])
-      #expect(
-        MutationValidation.relevantForeignKinds(.deleteAction(Self.actionID(1))) == [])
+        MutationValidation.relevantForeignKinds(
+          .create(Self.project(1, title: "P", createdAt: Self.t0))) == [.action, .area])
       #expect(
         MutationValidation.relevantForeignKinds(
-          .setActionFields(Self.actionID(1), [.title("x")])) == [])
+          .create(Self.area(1, title: "Ar", createdAt: Self.t0))) == [.action, .project])
+      #expect(MutationValidation.relevantForeignKinds(.deleteAction(Self.actionID(1))) == [])
+      #expect(
+        MutationValidation.relevantForeignKinds(.setActionFields(Self.actionID(1), [.title("x")]))
+          == [])
     }
   }
 
-  @Test("A convert into a live destination kind is rejected with kindConflict, not silently sequenced")
+  @Test(
+    "A convert into a live destination kind is rejected with kindConflict, not silently sequenced")
   func convertIntoLiveDestinationIsKindConflict() {
     withDependencies {
       $0.uuid = .incrementing
@@ -1424,8 +1468,8 @@ import Testing
     } operation: {
       #expect(
         MutationValidation.reject(
-          .convertToProject(Self.actionID(1)), targetStatus: .live,
-          foreignStatus: { _ in .unknown }) == nil)
+          .convertToProject(Self.actionID(1)), targetStatus: .live, foreignStatus: { _ in .unknown }
+        ) == nil)
     }
   }
 
@@ -1438,20 +1482,20 @@ import Testing
       let createProject = Mutation.create(Self.project(1, title: "P", createdAt: Self.t0))
       #expect(
         MutationValidation.reject(
-          createProject, targetStatus: .unknown,
-          foreignStatus: { $0 == .action ? .live : .unknown }) == .kindConflict)
+          createProject, targetStatus: .unknown, foreignStatus: { $0 == .action ? .live : .unknown }
+        ) == .kindConflict)
 
       let createAction = Mutation.create(Self.action(1, title: "A", createdAt: Self.t0))
       #expect(
         MutationValidation.reject(
-          createAction, targetStatus: .unknown,
-          foreignStatus: { $0 == .project ? .live : .unknown }) == .kindConflict)
+          createAction, targetStatus: .unknown, foreignStatus: { $0 == .project ? .live : .unknown }
+        ) == .kindConflict)
 
       let createArea = Mutation.create(Self.area(1, title: "Ar", createdAt: Self.t0))
       #expect(
         MutationValidation.reject(
-          createArea, targetStatus: .unknown,
-          foreignStatus: { $0 == .project ? .live : .unknown }) == .kindConflict)
+          createArea, targetStatus: .unknown, foreignStatus: { $0 == .project ? .live : .unknown })
+          == .kindConflict)
     }
   }
 
@@ -1467,8 +1511,8 @@ import Testing
           createProject, targetStatus: .unknown,
           foreignStatus: { $0 == .action ? .tombstoned : .unknown }) == nil)
       #expect(
-        MutationValidation.reject(createProject, targetStatus: .unknown, foreignStatus: { _ in .unknown })
-          == nil)
+        MutationValidation.reject(
+          createProject, targetStatus: .unknown, foreignStatus: { _ in .unknown }) == nil)
     }
   }
 

@@ -141,7 +141,7 @@ Three entity types in MVP (**Goal is deferred to v1.5** — see §11):
 
 **Containment — Model B (resolved).** Single-parent containment plus typed cross-links.
 
-- An action has **one** parent (project or area). The parent is **non-nullable except while the action is in Triage** — the only legal parentless state. There are **no standalone (floating) actions**: a one-off task lives in an **Area**.
+- An action has **one** parent (project or area). The parent is **non-nullable except while the action is in Triage, or in a terminal state (Done/Cancelled)** — parentless is legal for an unclarified capture and for an item completed or cancelled straight from the inbox (§8.4). There are **no standalone (floating) _live_ actions**: a one-off task you intend to keep working lives in an **Area**.
 - A project has **one** parent (project or area).
 - An area has **one** parent area.
 - Consequences that earned this decision: one inheritance path to root → urgency breakdown is a single chain, trivial to display; containment edits are clean single-field LWW with no silently-dropped memberships under offline sync.
@@ -197,7 +197,7 @@ Linear-style: a fixed set of **categories** the engine reasons about, with a **s
 Key semantics:
 
 - **Completion is a category**, not a separate flag — `Done` vs `Cancelled` comes for free. Areas never "complete"; their terminal state is `Retired`.
-- **Triage = the inbox**, loosely coupled to parentlessness: _parentless ⟹ Triage_, but a Triage item _may_ have a parent (file-into-an-area-now, process-later). Non-Triage items must have a parent. The **inbox view = all Triage items**.
+- **Triage = the inbox**, loosely coupled to parentlessness: _parentless ⟹ Triage_, but a Triage item _may_ have a parent (file-into-an-area-now, process-later). Non-Triage items must have a parent — **except terminal (Done/Cancelled) actions**, which may be completed or cancelled directly from Triage without filing (FU-01): a completed action is out of engage, so the single-inheritance invariant, which exists for engage visibility, does not apply to it. The **inbox view = all Triage items**.
 - **No "In Progress" for actions.** A well-formed GTD action is one-sitting-sized; a persistent "started but not done" state is a smell, not a state worth modeling.
 - **On Hold absorbs "not started yet" and "paused"** for projects — both mean the same thing to the engine (descendants hidden from engage). New projects default `On Hold`; **Activating** is an explicit gesture, so engage only ever shows actions from projects you have consciously committed to right now.
 - **Container gating.** On Hold / terminal containers hide their descendants from engage. The engage-visibility predicate (see §8.5) requires every ancestor project to be `Active` and every ancestor area to be `Active`.

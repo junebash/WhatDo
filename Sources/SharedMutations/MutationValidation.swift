@@ -357,9 +357,13 @@ public enum MutationValidation {
     guard let resulting = resultingActionState(mutation, currentAction: currentAction) else {
       return nil
     }
-    // Triage is the one category §8.4 allows to be parentless, so it is exempt
-    // from both the parent-required and the live-parent checks.
-    guard resulting.status != .triage else { return nil }
+    // Triage (the inbox) and terminal states are exempt from the parent-required
+    // and live-parent checks. Triage is the one category §8.4 allows to be
+    // parentless; a Done/Cancelled action has left engage entirely, so the
+    // single-inheritance invariant — which exists only for engage visibility —
+    // no longer applies, and a bare capture may be completed or cancelled
+    // directly from Triage without filing (FU-01, §8.4).
+    guard resulting.status != .triage, !resulting.status.isTerminal else { return nil }
     guard let parent = resulting.parent else { return .missingParent }
     // A non-Triage action may only reference a *live* container. A tombstoned
     // parent is always refused (re-parenting under a deleted subtree, §8.10).
