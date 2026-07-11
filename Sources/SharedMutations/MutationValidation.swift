@@ -104,7 +104,7 @@ public enum MutationRejectionReason: Sendable, Equatable, Hashable {
   /// A `convertToAction` (§8.4, FU-03) would strip the container node the entity
   /// occupied while still a project, orphaning every live action or sub-project
   /// filed under it into a dangling parent edge. Until §8.10's cascade-delete is
-  /// implemented (P13), such a convert is refused rather than silently orphaning
+  /// implemented (P16), such a convert is refused rather than silently orphaning
   /// its children. See ``MutationValidation/orphanReason(_:hasLiveChildren:)``.
   case wouldOrphanChildren
 }
@@ -564,7 +564,7 @@ public enum MutationValidation {
   /// A `convertToAction` removes the project's container node — an action is a
   /// leaf — so any live action or sub-project still filed under it would be left
   /// pointing at a parent that no longer exists as a container. Until §8.10's
-  /// cascade-delete lands (P13), the convert is refused rather than silently
+  /// cascade-delete lands (P16), the convert is refused rather than silently
   /// orphaning them. Only projects can be an action-converted source *and* a
   /// parent endpoint, so the one node checked is `.project(entityID)`; areas
   /// nest only under areas and never convert, so they never reach here.

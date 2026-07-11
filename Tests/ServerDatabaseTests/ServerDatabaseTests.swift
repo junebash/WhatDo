@@ -367,7 +367,7 @@ import Testing
 
   /// FU-03 Gap 2: a `convertToAction` strips the project's container node, so a
   /// live child still filed under it would be orphaned — refused rather than
-  /// silently dangling until §8.10's cascade-delete (P13).
+  /// silently dangling until §8.10's cascade-delete (P16).
   @Test("appendBatch rejects a convertToAction that would orphan live children")
   func appendBatchRejectsConvertOrphan() async throws {
     try await Self.withFrozenClock {

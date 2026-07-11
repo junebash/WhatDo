@@ -68,5 +68,9 @@ sed -n '/^---$/,/^---$/p' TODO/FU-02_*.md
 
 ## Deferred to later roadmap phases (not tracked here)
 
-- Container **cascade-delete** via per-child tombstones (PRD §8.10) — roadmap phase P13 (sync hardening).
-- **Terminal-requires-descendants-resolved** validation + one-tap bulk resolve (PRD §8.4) — roadmap phase P8 (status lifecycle).
+See `docs/roadmap.md` for the adopted v0.5 roadmap (P6–P19).
+
+- Container **cascade-delete** via per-child tombstones (PRD §8.10) — roadmap phase P16 (data-integrity guards).
+- **Terminal-requires-descendants-resolved** validation + one-tap bulk resolve (PRD §8.4) — roadmap phase P16 (data-integrity guards).
+
+Note: `TODO/archive/` files reference the superseded pre-adoption phase IDs (P8/P10/P13) — resolve them via the anchor-mapping table in `docs/roadmap.md`.
