@@ -45,7 +45,7 @@ sed -n '/^---$/,/^---$/p' TODO/FU-02_*.md
 
 | ID | Priority | Title |
 |----|----------|-------|
-| — | | (nothing open) |
+| FU-11 | low | containerEdit reads the first parent write in a batch; folds apply the last |
 
 ## Done → `archive/`
 
