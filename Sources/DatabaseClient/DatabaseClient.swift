@@ -443,35 +443,34 @@ extension DatabaseClient {
     }
   }
 
-  /// Route one field write to the table that owns its field. Each
-  /// ``SharedMutations/FieldChange`` case names a single entity kind, so a new
-  /// kind's fields add arms here that delegate to a new `apply…Field` sibling.
+  /// Route one field write to the table that owns its field, via
+  /// ``SharedMutations/FieldChange/routed``. Each arm keeps its `guard kind ==`
+  /// check — a `.coefficient` write against an action envelope, say, is a
+  /// mispaired write the malformed pass rejects, dropped here to stay in step
+  /// with `WorldState.apply` (which drops any change whose owning kind
+  /// disagrees with the envelope) and the server fold. Past the guard, the
+  /// applier receives a per-kind field enum, so a mispaired write cannot reach
+  /// the wrong table by construction.
   private static func apply(
     _ change: FieldChange, entityID: UUID, kind: EntityKind, into db: Database
   ) throws {
-    switch change {
+    switch change.routed {
     case .coefficient(let priority, let value):
-      // Guard by kind like every other field arm: a `.coefficient` write belongs
-      // to the coefficient config, so a mutation whose envelope names a different
-      // kind is a mispaired write the malformed pass rejects — dropped here to
-      // stay in step with `WorldState.apply` (which drops any change whose
-      // owning kind disagrees with the envelope) and the server folds.
       guard kind == .coefficientConfig else { return }
       try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }.execute(
         db)
 
-    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate:
+    case .action(let field):
       guard kind == .action else { return }
-      try applyActionField(change, actionID: entityID, into: db)
+      try applyActionField(field, actionID: entityID, into: db)
 
-    case .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
-      .projectPlannedDate:
+    case .project(let field):
       guard kind == .project else { return }
-      try applyProjectField(change, projectID: entityID, into: db)
+      try applyProjectField(field, projectID: entityID, into: db)
 
-    case .areaTitle, .areaStatus, .areaParent:
+    case .area(let field):
       guard kind == .area else { return }
-      try applyAreaField(change, areaID: entityID, into: db)
+      try applyAreaField(field, areaID: entityID, into: db)
     }
   }
 
@@ -487,11 +486,11 @@ extension DatabaseClient {
 
   /// Apply one action-field write. Never touches a tombstoned row, and a write to
   /// an action not yet created is a no-op (the `WHERE` matches nothing).
-  private static func applyActionField(_ change: FieldChange, actionID: UUID, into db: Database)
-    throws
-  {
+  private static func applyActionField(
+    _ field: FieldChange.ActionField, actionID: UUID, into db: Database
+  ) throws {
     let live = ActionRecord.where { $0.id.eq(actionID) }.where { !$0.tombstoned }
-    switch change {
+    switch field {
     case .title(let value): try live.update { $0.title = value }.execute(db)
     case .status(let value): try live.update { $0.status = value }.execute(db)
     case .priority(let value): try live.update { $0.priority = value }.execute(db)
@@ -499,11 +498,6 @@ extension DatabaseClient {
     case .dueDate(let value): try live.update { $0.dueDate = value }.execute(db)
     case .deferDate(let value): try live.update { $0.deferDate = value }.execute(db)
     case .plannedDate(let value): try live.update { $0.plannedDate = value }.execute(db)
-    case .coefficient, .projectTitle, .projectStatus, .projectParent, .projectDueDate,
-      .projectDeferDate, .projectPlannedDate, .areaTitle, .areaStatus, .areaParent:
-      // Not an action field; the router only reaches here for action fields, so
-      // these are unreachable and present for exhaustiveness only.
-      return
     }
   }
 
@@ -520,22 +514,17 @@ extension DatabaseClient {
   /// Apply one project-field write. Never touches a tombstoned row, and a write
   /// to a project not yet created is a no-op (the `WHERE` matches nothing) —
   /// mirroring ``applyActionField(_:actionID:into:)``.
-  private static func applyProjectField(_ change: FieldChange, projectID: UUID, into db: Database)
-    throws
-  {
+  private static func applyProjectField(
+    _ field: FieldChange.ProjectField, projectID: UUID, into db: Database
+  ) throws {
     let live = ProjectRecord.where { $0.id.eq(projectID) }.where { !$0.tombstoned }
-    switch change {
-    case .projectTitle(let value): try live.update { $0.title = value }.execute(db)
-    case .projectStatus(let value): try live.update { $0.status = value }.execute(db)
-    case .projectParent(let value): try live.update { $0.parent = #bind(value) }.execute(db)
-    case .projectDueDate(let value): try live.update { $0.dueDate = value }.execute(db)
-    case .projectDeferDate(let value): try live.update { $0.deferDate = value }.execute(db)
-    case .projectPlannedDate(let value): try live.update { $0.plannedDate = value }.execute(db)
-    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
-      .areaTitle, .areaStatus, .areaParent:
-      // Not a project field; the router only reaches here for project fields,
-      // so these are unreachable and present for exhaustiveness only.
-      return
+    switch field {
+    case .title(let value): try live.update { $0.title = value }.execute(db)
+    case .status(let value): try live.update { $0.status = value }.execute(db)
+    case .parent(let value): try live.update { $0.parent = #bind(value) }.execute(db)
+    case .dueDate(let value): try live.update { $0.dueDate = value }.execute(db)
+    case .deferDate(let value): try live.update { $0.deferDate = value }.execute(db)
+    case .plannedDate(let value): try live.update { $0.plannedDate = value }.execute(db)
     }
   }
 
@@ -552,19 +541,14 @@ extension DatabaseClient {
   /// Apply one area-field write. Never touches a tombstoned row, and a write to
   /// an area not yet created is a no-op (the `WHERE` matches nothing) —
   /// mirroring ``applyActionField(_:actionID:into:)``.
-  private static func applyAreaField(_ change: FieldChange, areaID: UUID, into db: Database) throws
-  {
+  private static func applyAreaField(
+    _ field: FieldChange.AreaField, areaID: UUID, into db: Database
+  ) throws {
     let live = AreaRecord.where { $0.id.eq(areaID) }.where { !$0.tombstoned }
-    switch change {
-    case .areaTitle(let value): try live.update { $0.title = value }.execute(db)
-    case .areaStatus(let value): try live.update { $0.status = value }.execute(db)
-    case .areaParent(let value): try live.update { $0.parent = value?.rawValue }.execute(db)
-    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
-      .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
-      .projectPlannedDate:
-      // Not an area field; the router only reaches here for area fields, so
-      // these are unreachable and present for exhaustiveness only.
-      return
+    switch field {
+    case .title(let value): try live.update { $0.title = value }.execute(db)
+    case .status(let value): try live.update { $0.status = value }.execute(db)
+    case .parent(let value): try live.update { $0.parent = value?.rawValue }.execute(db)
     }
   }
 

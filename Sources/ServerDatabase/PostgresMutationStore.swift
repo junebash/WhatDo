@@ -628,31 +628,33 @@ extension PostgresMutationStore {
     }
   }
 
-  /// Route one field write to the projection that owns its field. Each
-  /// ``SharedMutations/FieldChange`` case names a single entity kind, so a new
-  /// kind's fields add arms here that delegate to a new `apply…Field` sibling.
+  /// Route one field write to the projection that owns its field, via
+  /// ``SharedMutations/FieldChange/routed``. Each arm keeps its `guard kind ==`
+  /// check as the belt-and-suspenders drop for a mispaired envelope (validation
+  /// rejects one upstream); past the guard, the applier receives a per-kind
+  /// field enum, so a mispaired write cannot reach the wrong projection by
+  /// construction.
   private static func apply(
     _ change: FieldChange, entityID: UUID, kind: EntityKind, on connection: PostgresConnection,
     logger: Logger
   ) async throws {
-    switch change {
+    switch change.routed {
     case .coefficient:
       // The coefficient config is not materialized into `actions`; it stays in
       // the log and is replayed by readers that need it (out of JB-256 scope).
       return
 
-    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate:
+    case .action(let field):
       guard kind == .action else { return }
-      try await applyActionField(change, actionID: entityID, on: connection, logger: logger)
+      try await applyActionField(field, actionID: entityID, on: connection, logger: logger)
 
-    case .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
-      .projectPlannedDate:
+    case .project(let field):
       guard kind == .project else { return }
-      try await applyProjectField(change, projectID: entityID, on: connection, logger: logger)
+      try await applyProjectField(field, projectID: entityID, on: connection, logger: logger)
 
-    case .areaTitle, .areaStatus, .areaParent:
+    case .area(let field):
       guard kind == .area else { return }
-      try await applyAreaField(change, areaID: entityID, on: connection, logger: logger)
+      try await applyAreaField(field, areaID: entityID, on: connection, logger: logger)
     }
   }
 
@@ -682,9 +684,10 @@ extension PostgresMutationStore {
   /// tombstoned row, and a write to an action that has not been created yet is a
   /// no-op (the `WHERE id` matches nothing) — mirroring ``SharedMutations/WorldState``.
   private static func applyActionField(
-    _ change: FieldChange, actionID: UUID, on connection: PostgresConnection, logger: Logger
+    _ field: FieldChange.ActionField, actionID: UUID, on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
-    switch change {
+    switch field {
     case .title(let value):
       try await connection.query(
         "UPDATE actions SET title = \(value) WHERE id = \(actionID) AND tombstoned = false",
@@ -716,12 +719,6 @@ extension PostgresMutationStore {
       try await connection.query(
         "UPDATE actions SET planned_date = \(value) WHERE id = \(actionID) AND tombstoned = false",
         logger: logger)
-    case .coefficient, .projectTitle, .projectStatus, .projectParent, .projectDueDate,
-      .projectDeferDate, .projectPlannedDate, .areaTitle, .areaStatus, .areaParent:
-      // Unreachable: the router (`apply(_:entityID:kind:…)`) intercepts these
-      // non-action writes before they reach the action projection. Present for
-      // exhaustiveness only.
-      return
     }
   }
 
@@ -751,46 +748,41 @@ extension PostgresMutationStore {
   /// is a no-op (the `WHERE id` matches nothing) — mirroring
   /// ``applyActionField(_:actionID:on:logger:)``.
   private static func applyProjectField(
-    _ change: FieldChange, projectID: UUID, on connection: PostgresConnection, logger: Logger
+    _ field: FieldChange.ProjectField, projectID: UUID, on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
-    switch change {
-    case .projectTitle(let value):
+    switch field {
+    case .title(let value):
       try await connection.query(
         "UPDATE projects SET title = \(value) WHERE id = \(projectID) AND tombstoned = false",
         logger: logger)
-    case .projectStatus(let value):
+    case .status(let value):
       try await connection.query(
         """
         UPDATE projects SET status = \(value.rawValue)
         WHERE id = \(projectID) AND tombstoned = false
         """, logger: logger)
-    case .projectParent(let value):
+    case .parent(let value):
       let parent = try encodeJSONB(value)
       try await connection.query(
         """
         UPDATE projects SET parent = \(parent)::jsonb
         WHERE id = \(projectID) AND tombstoned = false
         """, logger: logger)
-    case .projectDueDate(let value):
+    case .dueDate(let value):
       try await connection.query(
         "UPDATE projects SET due_date = \(value) WHERE id = \(projectID) AND tombstoned = false",
         logger: logger)
-    case .projectDeferDate(let value):
+    case .deferDate(let value):
       try await connection.query(
         "UPDATE projects SET defer_date = \(value) WHERE id = \(projectID) AND tombstoned = false",
         logger: logger)
-    case .projectPlannedDate(let value):
+    case .plannedDate(let value):
       try await connection.query(
         """
         UPDATE projects SET planned_date = \(value)
         WHERE id = \(projectID) AND tombstoned = false
         """, logger: logger)
-    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
-      .areaTitle, .areaStatus, .areaParent:
-      // Unreachable: the router (`apply(_:entityID:kind:…)`) intercepts these
-      // non-project writes before they reach the project projection. Present
-      // for exhaustiveness only.
-      return
     }
   }
 
@@ -816,31 +808,24 @@ extension PostgresMutationStore {
   /// no-op (the `WHERE id` matches nothing) — mirroring
   /// ``applyActionField(_:actionID:on:logger:)``.
   private static func applyAreaField(
-    _ change: FieldChange, areaID: UUID, on connection: PostgresConnection, logger: Logger
+    _ field: FieldChange.AreaField, areaID: UUID, on connection: PostgresConnection, logger: Logger
   ) async throws {
-    switch change {
-    case .areaTitle(let value):
+    switch field {
+    case .title(let value):
       try await connection.query(
         "UPDATE areas SET title = \(value) WHERE id = \(areaID) AND tombstoned = false",
         logger: logger)
-    case .areaStatus(let value):
+    case .status(let value):
       try await connection.query(
         """
         UPDATE areas SET status = \(value.rawValue)
         WHERE id = \(areaID) AND tombstoned = false
         """, logger: logger)
-    case .areaParent(let value):
+    case .parent(let value):
       let parent = try encodeJSONB(value)
       try await connection.query(
         "UPDATE areas SET parent = \(parent)::jsonb WHERE id = \(areaID) AND tombstoned = false",
         logger: logger)
-    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
-      .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
-      .projectPlannedDate:
-      // Unreachable: the router (`apply(_:entityID:kind:…)`) intercepts these
-      // non-area writes before they reach the area projection. Present for
-      // exhaustiveness only.
-      return
     }
   }
 }

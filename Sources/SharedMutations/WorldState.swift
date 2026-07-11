@@ -205,23 +205,16 @@ extension WorldState {
     }
   }
 
-  /// Route one field write to the projection that owns its field. Each
-  /// ``FieldChange`` case belongs to exactly one entity kind, so the field case
-  /// *is* the routing key: a new kind's fields add arms here that delegate to
-  /// that kind's applier, leaving every existing kind untouched.
+  /// Route one field write to the projection that owns its field, via
+  /// ``FieldChange/routed`` — which hands each applier a per-kind field enum,
+  /// so the applier is exhaustive over only its own fields and a mispaired
+  /// write cannot reach the wrong projection by construction.
   private mutating func apply(_ change: FieldChange, entityID: UUID) {
-    switch change {
+    switch change.routed {
     case .coefficient(let priority, let value): coefficients[priority] = value
-
-    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate:
-      applyActionField(change, id: ID<Action>(rawValue: entityID))
-
-    case .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
-      .projectPlannedDate:
-      applyProjectField(change, id: ID<Project>(rawValue: entityID))
-
-    case .areaTitle, .areaStatus, .areaParent:
-      applyAreaField(change, id: ID<Area>(rawValue: entityID))
+    case .action(let field): applyActionField(field, id: ID<Action>(rawValue: entityID))
+    case .project(let field): applyProjectField(field, id: ID<Project>(rawValue: entityID))
+    case .area(let field): applyAreaField(field, id: ID<Area>(rawValue: entityID))
     }
   }
 
@@ -238,9 +231,9 @@ extension WorldState {
   /// Apply one action-field write. Dropped if the action is tombstoned or has
   /// not been created yet (a write can only lose to a tombstone or arrive before
   /// its create under a broken log).
-  private mutating func applyActionField(_ change: FieldChange, id: ID<Action>) {
+  private mutating func applyActionField(_ field: FieldChange.ActionField, id: ID<Action>) {
     guard !tombstonedActions.contains(id), var action = actions[id] else { return }
-    switch change {
+    switch field {
     case .title(let value): action.title = value
     case .status(let value): action.status = value
     case .priority(let value): action.priority = value
@@ -248,11 +241,6 @@ extension WorldState {
     case .dueDate(let value): action.dueDate = value
     case .deferDate(let value): action.deferDate = value
     case .plannedDate(let value): action.plannedDate = value
-    case .coefficient, .projectTitle, .projectStatus, .projectParent, .projectDueDate,
-      .projectDeferDate, .projectPlannedDate, .areaTitle, .areaStatus, .areaParent:
-      // Not an action field; routed here only if a caller mispairs kind and
-      // change. Ignore rather than corrupt the action.
-      return
     }
     actions[id] = action
   }
@@ -269,20 +257,15 @@ extension WorldState {
 
   /// Apply one project-field write. Dropped if the project is tombstoned or has
   /// not been created yet — mirroring ``applyActionField(_:id:)``.
-  private mutating func applyProjectField(_ change: FieldChange, id: ID<Project>) {
+  private mutating func applyProjectField(_ field: FieldChange.ProjectField, id: ID<Project>) {
     guard !tombstonedProjects.contains(id), var project = projects[id] else { return }
-    switch change {
-    case .projectTitle(let value): project.title = value
-    case .projectStatus(let value): project.status = value
-    case .projectParent(let value): project.parent = value
-    case .projectDueDate(let value): project.dueDate = value
-    case .projectDeferDate(let value): project.deferDate = value
-    case .projectPlannedDate(let value): project.plannedDate = value
-    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
-      .areaTitle, .areaStatus, .areaParent:
-      // Not a project field; routed here only if a caller mispairs kind and
-      // change. Ignore rather than corrupt the project.
-      return
+    switch field {
+    case .title(let value): project.title = value
+    case .status(let value): project.status = value
+    case .parent(let value): project.parent = value
+    case .dueDate(let value): project.dueDate = value
+    case .deferDate(let value): project.deferDate = value
+    case .plannedDate(let value): project.plannedDate = value
     }
     projects[id] = project
   }
@@ -348,18 +331,12 @@ extension WorldState {
 
   /// Apply one area-field write. Dropped if the area is tombstoned or has not
   /// been created yet — mirroring ``applyActionField(_:id:)``.
-  private mutating func applyAreaField(_ change: FieldChange, id: ID<Area>) {
+  private mutating func applyAreaField(_ field: FieldChange.AreaField, id: ID<Area>) {
     guard !tombstonedAreas.contains(id), var area = areas[id] else { return }
-    switch change {
-    case .areaTitle(let value): area.title = value
-    case .areaStatus(let value): area.status = value
-    case .areaParent(let value): area.parent = value
-    case .title, .status, .priority, .parent, .dueDate, .deferDate, .plannedDate, .coefficient,
-      .projectTitle, .projectStatus, .projectParent, .projectDueDate, .projectDeferDate,
-      .projectPlannedDate:
-      // Not an area field; routed here only if a caller mispairs kind and
-      // change. Ignore rather than corrupt the area.
-      return
+    switch field {
+    case .title(let value): area.title = value
+    case .status(let value): area.status = value
+    case .parent(let value): area.parent = value
     }
     areas[id] = area
   }

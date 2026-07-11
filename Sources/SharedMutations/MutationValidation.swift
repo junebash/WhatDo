@@ -402,10 +402,13 @@ public enum MutationValidation {
       var status = currentAction.status
       var parent = currentAction.parent
       for change in changes {
-        switch change {
+        // Route through the projection so a future action field is
+        // compiler-flagged here: does it affect containment or not?
+        guard case .action(let field) = change.routed else { continue }
+        switch field {
         case .status(let value): status = value
         case .parent(let value): parent = value
-        default: continue
+        case .title, .priority, .dueDate, .deferDate, .plannedDate: continue
         }
       }
       return (status, parent)
