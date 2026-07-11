@@ -158,7 +158,8 @@ public struct PostgresMutationStore: MutationStore {
       guard let statusCategory = ActionStatusCategory(rawValue: status) else {
         throw MutationStoreError.corruptRow("unknown action status '\(status)'")
       }
-      return ActionContainment(status: statusCategory, parent: try decodeParent(parent))
+      return ActionContainment(
+        status: statusCategory, parent: try decodeJSONB(parent, context: "action parent"))
     }
     return nil
   }
@@ -192,7 +193,7 @@ public struct PostgresMutationStore: MutationStore {
       "SELECT id, parent::text FROM projects WHERE tombstoned = false", logger: logger)
     for try await row in projectRows {
       let (id, parent) = try row.decode((UUID, String?).self)
-      if let parent = try decodeProjectParent(parent) {
+      if let parent: ProjectParent = try decodeJSONB(parent, context: "project parent") {
         map[.project(ID(rawValue: id))] = ContainerNode(parent)
       }
     }
@@ -201,7 +202,9 @@ public struct PostgresMutationStore: MutationStore {
       "SELECT id, parent::text FROM areas WHERE tombstoned = false", logger: logger)
     for try await row in areaRows {
       let (id, parent) = try row.decode((UUID, String?).self)
-      if let parent = try decodeAreaParent(parent) { map[.area(ID(rawValue: id))] = .area(parent) }
+      if let parent: ID<Area> = try decodeJSONB(parent, context: "area parent") {
+        map[.area(ID(rawValue: id))] = .area(parent)
+      }
     }
 
     return map
@@ -267,8 +270,8 @@ public struct PostgresMutationStore: MutationStore {
   private static func projectHasLiveChildren(
     id: UUID, on connection: PostgresConnection, logger: Logger
   ) async throws -> Bool {
-    guard let actionParent = try encodeParent(.project(ID(rawValue: id))),
-      let projectParent = try encodeProjectParent(.project(ID(rawValue: id)))
+    guard let actionParent = try encodeJSONB(ActionParent.project(ID(rawValue: id))),
+      let projectParent = try encodeJSONB(ProjectParent.project(ID(rawValue: id)))
     else { return false }
     let rows = try await connection.query(
       """
@@ -646,7 +649,7 @@ extension PostgresMutationStore {
   private static func upsertAction(
     _ action: Action, on connection: PostgresConnection, logger: Logger
   ) async throws {
-    let parent = try encodeParent(action.parent)
+    let parent = try encodeJSONB(action.parent)
     // A tombstone is terminal: an already-deleted row ignores a re-create.
     try await connection.query(
       """
@@ -687,7 +690,7 @@ extension PostgresMutationStore {
         WHERE id = \(actionID) AND tombstoned = false
         """, logger: logger)
     case .parent(let value):
-      let parent = try encodeParent(value)
+      let parent = try encodeJSONB(value)
       try await connection.query(
         "UPDATE actions SET parent = \(parent)::jsonb WHERE id = \(actionID) AND tombstoned = false",
         logger: logger)
@@ -715,7 +718,7 @@ extension PostgresMutationStore {
   private static func upsertProject(
     _ project: Project, on connection: PostgresConnection, logger: Logger
   ) async throws {
-    let parent = try encodeProjectParent(project.parent)
+    let parent = try encodeJSONB(project.parent)
     // A tombstone is terminal: an already-deleted row ignores a re-create.
     try await connection.query(
       """
@@ -752,7 +755,7 @@ extension PostgresMutationStore {
         WHERE id = \(projectID) AND tombstoned = false
         """, logger: logger)
     case .projectParent(let value):
-      let parent = try encodeProjectParent(value)
+      let parent = try encodeJSONB(value)
       try await connection.query(
         """
         UPDATE projects SET parent = \(parent)::jsonb
@@ -784,7 +787,7 @@ extension PostgresMutationStore {
   private static func upsertArea(_ area: Area, on connection: PostgresConnection, logger: Logger)
     async throws
   {
-    let parent = try encodeAreaParent(area.parent)
+    let parent = try encodeJSONB(area.parent)
     // A tombstone is terminal: an already-deleted row ignores a re-create.
     try await connection.query(
       """
@@ -817,7 +820,7 @@ extension PostgresMutationStore {
         WHERE id = \(areaID) AND tombstoned = false
         """, logger: logger)
     case .areaParent(let value):
-      let parent = try encodeAreaParent(value)
+      let parent = try encodeJSONB(value)
       try await connection.query(
         "UPDATE areas SET parent = \(parent)::jsonb WHERE id = \(areaID) AND tombstoned = false",
         logger: logger)
@@ -853,16 +856,23 @@ extension PostgresMutationStore {
     return mutation
   }
 
-  static func encodeParent(_ parent: ActionParent?) throws -> String? {
-    guard let parent else { return nil }
-    let data = try JSONEncoder.whatDo.encode(parent)
+  /// The one shape every `JSONB` parent column shares: `nil` in ↔ SQL `NULL`
+  /// out, and `JSONEncoder.whatDo` bytes otherwise — so stored values compare
+  /// as `jsonb` against freshly encoded ones (``projectHasLiveChildren``). The
+  /// value type varies per column (`ActionParent`, `ProjectParent`, a bare
+  /// `ID<Area>`), so the pair is generic over any `Codable` value.
+  static func encodeJSONB<Value: Encodable>(_ value: Value?) throws -> String? {
+    guard let value else { return nil }
+    let data = try JSONEncoder.whatDo.encode(value)
     return String(decoding: data, as: UTF8.self)
   }
 
-  static func decodeParent(_ json: String?) throws -> ActionParent? {
+  /// `context` names the column in the ``MutationStoreError/corruptRow(_:)``
+  /// message (e.g. `"action parent"`), preserving per-column diagnostics.
+  static func decodeJSONB<Value: Decodable>(_ json: String?, context: String) throws -> Value? {
     guard let json, !json.isEmpty else { return nil }
-    do { return try JSONDecoder.whatDo.decode(ActionParent.self, from: Data(json.utf8)) } catch {
-      throw MutationStoreError.corruptRow("action parent: \(error)")
+    do { return try JSONDecoder.whatDo.decode(Value.self, from: Data(json.utf8)) } catch {
+      throw MutationStoreError.corruptRow("\(context): \(error)")
     }
   }
 
@@ -879,21 +889,8 @@ extension PostgresMutationStore {
 
     return Action(
       id: ID<Action>(rawValue: id), title: title, status: statusCategory, priority: priorityLevel,
-      parent: try decodeParent(parent), dueDate: dueDate, deferDate: deferDate,
-      plannedDate: plannedDate, createdAt: createdAt)
-  }
-
-  static func encodeProjectParent(_ parent: ProjectParent?) throws -> String? {
-    guard let parent else { return nil }
-    let data = try JSONEncoder.whatDo.encode(parent)
-    return String(decoding: data, as: UTF8.self)
-  }
-
-  static func decodeProjectParent(_ json: String?) throws -> ProjectParent? {
-    guard let json, !json.isEmpty else { return nil }
-    do { return try JSONDecoder.whatDo.decode(ProjectParent.self, from: Data(json.utf8)) } catch {
-      throw MutationStoreError.corruptRow("project parent: \(error)")
-    }
+      parent: try decodeJSONB(parent, context: "action parent"), dueDate: dueDate,
+      deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt)
   }
 
   static func decodeProject(_ row: PostgresRow) throws -> Project {
@@ -906,25 +903,8 @@ extension PostgresMutationStore {
 
     return Project(
       id: ID<Project>(rawValue: id), title: title, status: statusCategory,
-      parent: try decodeProjectParent(parent), dueDate: dueDate, deferDate: deferDate,
-      plannedDate: plannedDate, createdAt: createdAt)
-  }
-
-  /// An area's parent is a plain `ID<Area>?` (areas nest only under areas), but
-  /// still stored as `JSONB` — mirroring ``encodeParent(_:)``/``encodeProjectParent(_:)``
-  /// so the three parent columns share one shape even though only two of them
-  /// are payload-carrying enums.
-  static func encodeAreaParent(_ parent: ID<Area>?) throws -> String? {
-    guard let parent else { return nil }
-    let data = try JSONEncoder.whatDo.encode(parent)
-    return String(decoding: data, as: UTF8.self)
-  }
-
-  static func decodeAreaParent(_ json: String?) throws -> ID<Area>? {
-    guard let json, !json.isEmpty else { return nil }
-    do { return try JSONDecoder.whatDo.decode(ID<Area>.self, from: Data(json.utf8)) } catch {
-      throw MutationStoreError.corruptRow("area parent: \(error)")
-    }
+      parent: try decodeJSONB(parent, context: "project parent"), dueDate: dueDate,
+      deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt)
   }
 
   static func decodeArea(_ row: PostgresRow) throws -> Area {
@@ -937,6 +917,6 @@ extension PostgresMutationStore {
 
     return Area(
       id: ID<Area>(rawValue: id), title: title, status: statusCategory,
-      parent: try decodeAreaParent(parent), createdAt: createdAt)
+      parent: try decodeJSONB(parent, context: "area parent"), createdAt: createdAt)
   }
 }
