@@ -26,9 +26,7 @@ public enum ConvertOutcome<Destination>: Sendable where Destination: Sendable {
 /// before any effect runs, the destination-tombstone check always precedes
 /// the source removal.
 public func convertOutcome<Source, Destination>(
-  source: Source?,
-  destinationTombstoned: Bool,
-  mapping: (Source) -> Destination
+  source: Source?, destinationTombstoned: Bool, mapping: (Source) -> Destination
 ) -> ConvertOutcome<Destination> {
   guard let source, !destinationTombstoned else { return .skip }
   return .convert(mapping(source))

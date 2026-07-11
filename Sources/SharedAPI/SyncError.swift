@@ -65,13 +65,9 @@ extension SyncRejectionReason: Codable {
     var stringValue: String
     var intValue: Int? { nil }
 
-    init(stringValue: String) {
-      self.stringValue = stringValue
-    }
+    init(stringValue: String) { self.stringValue = stringValue }
 
-    init?(intValue: Int) {
-      nil
-    }
+    init?(intValue: Int) { nil }
   }
 
   /// An empty payload for the no-associated-value cases, so they encode as
@@ -123,8 +119,7 @@ extension SyncRejectionReason: Codable {
   public func encode(to encoder: Encoder) throws {
     var container = encoder.container(keyedBy: WireKey.self)
     switch self {
-    case .cycle:
-      try container.encode(EmptyPayload(), forKey: WireKey(stringValue: "cycle"))
+    case .cycle: try container.encode(EmptyPayload(), forKey: WireKey(stringValue: "cycle"))
     case .tombstonedReference:
       try container.encode(EmptyPayload(), forKey: WireKey(stringValue: "tombstonedReference"))
     case .unknownEntity:

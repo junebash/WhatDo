@@ -141,7 +141,8 @@ import URLRouting
   @Test("an unknown SyncRejectionReason wire case degrades to .other")
   func unknownReasonDegradesToOther() throws {
     let withDetail = try JSONDecoder.whatDo.decode(
-      SyncRejectionReason.self, from: Data(#"{"futureReason":{"_0":"detail from the future"}}"#.utf8))
+      SyncRejectionReason.self,
+      from: Data(#"{"futureReason":{"_0":"detail from the future"}}"#.utf8))
     #expect(withDetail == .other("detail from the future"))
 
     let withoutDetail = try JSONDecoder.whatDo.decode(

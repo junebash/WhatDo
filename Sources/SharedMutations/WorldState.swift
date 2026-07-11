@@ -290,8 +290,7 @@ extension WorldState {
     let actionID = ID<Action>(rawValue: entityID)
     let projectID = ID<Project>(rawValue: entityID)
     switch convertOutcome(
-      source: actions[actionID],
-      destinationTombstoned: tombstonedProjects.contains(projectID),
+      source: actions[actionID], destinationTombstoned: tombstonedProjects.contains(projectID),
       mapping: { Project(converting: $0) })
     {
     case .skip: return
@@ -308,8 +307,7 @@ extension WorldState {
     let actionID = ID<Action>(rawValue: entityID)
     let projectID = ID<Project>(rawValue: entityID)
     switch convertOutcome(
-      source: projects[projectID],
-      destinationTombstoned: tombstonedActions.contains(actionID),
+      source: projects[projectID], destinationTombstoned: tombstonedActions.contains(actionID),
       mapping: { Action(converting: $0) })
     {
     case .skip: return

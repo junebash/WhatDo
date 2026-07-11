@@ -63,8 +63,7 @@ public actor InMemoryMutationStore: MutationStore {
       currentAction: currentActionContainment(of: mutation),
       foreignStatus: { status(for: $0, entityID: mutation.entityID) },
       containerParent: { Self.containerParent(of: $0, in: state) },
-      parentStatus: { Self.containerStatus(of: $0, in: state) },
-      rejectAbsentParent: true,
+      parentStatus: { Self.containerStatus(of: $0, in: state) }, rejectAbsentParent: true,
       hasLiveChildren: { Self.hasLiveChildren(of: $0, in: state) })
     {
       return .rejected(reason)
@@ -165,8 +164,7 @@ public actor InMemoryMutationStore: MutationStore {
     case .project(let id):
       if state.actions.values.contains(where: { $0.parent == .project(id) }) { return true }
       return state.projects.values.contains { $0.parent == .project(id) }
-    case .area:
-      return false
+    case .area: return false
     }
   }
 

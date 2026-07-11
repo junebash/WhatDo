@@ -13,8 +13,7 @@ import Testing
     #expect(destination == "mapped-3")
   }
 
-  @Test("missing source skips")
-  func missingSourceSkips() {
+  @Test("missing source skips") func missingSourceSkips() {
     let outcome = convertOutcome(source: Int?.none, destinationTombstoned: false) { "mapped-\($0)" }
     guard case .skip = outcome else {
       Issue.record("expected .skip")

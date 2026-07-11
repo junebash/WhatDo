@@ -95,7 +95,8 @@ public struct PostgresMutationStore: MutationStore {
   private static func targetStatus(
     for mutation: Mutation, on connection: PostgresConnection, logger: Logger
   ) async throws -> EntityStatus {
-    try await status(for: mutation.entityKind, entityID: mutation.entityID, on: connection, logger: logger)
+    try await status(
+      for: mutation.entityKind, entityID: mutation.entityID, on: connection, logger: logger)
   }
 
   /// The materialized status of `kind`'s row at `entityID`, per its projection
@@ -136,7 +137,8 @@ public struct PostgresMutationStore: MutationStore {
 
     var map: [EntityKind: EntityStatus] = [:]
     for kind in foreignKinds {
-      map[kind] = try await status(for: kind, entityID: mutation.entityID, on: connection, logger: logger)
+      map[kind] = try await status(
+        for: kind, entityID: mutation.entityID, on: connection, logger: logger)
     }
     return map
   }
@@ -181,7 +183,9 @@ public struct PostgresMutationStore: MutationStore {
     for mutation: Mutation, on connection: PostgresConnection, logger: Logger
   ) async throws -> [ContainerNode: ContainerNode] {
     let isConvertToProject: Bool
-    if case .convertToProject = mutation.operation { isConvertToProject = true } else {
+    if case .convertToProject = mutation.operation {
+      isConvertToProject = true
+    } else {
       isConvertToProject = false
     }
     guard mutation.entityKind == .project || mutation.entityKind == .area || isConvertToProject
@@ -261,7 +265,9 @@ public struct PostgresMutationStore: MutationStore {
       return [:]
     }
     let node = ContainerNode.project(ID(rawValue: mutation.entityID))
-    return [node: try await projectHasLiveChildren(id: mutation.entityID, on: connection, logger: logger)]
+    return [
+      node: try await projectHasLiveChildren(id: mutation.entityID, on: connection, logger: logger)
+    ]
   }
 
   /// `true` if any live action or live sub-project is currently filed under the
@@ -320,10 +326,8 @@ public struct PostgresMutationStore: MutationStore {
     let hasChildren = try await hasChildrenMap(for: mutation, on: connection, logger: logger)
     if let reason = MutationValidation.reject(
       mutation, targetStatus: status, currentAction: containment,
-      foreignStatus: { foreignStatuses[$0] ?? .unknown },
-      containerParent: { containerParents[$0] },
-      parentStatus: { parentStatuses[$0] ?? .unknown },
-      rejectAbsentParent: true,
+      foreignStatus: { foreignStatuses[$0] ?? .unknown }, containerParent: { containerParents[$0] },
+      parentStatus: { parentStatuses[$0] ?? .unknown }, rejectAbsentParent: true,
       hasLiveChildren: { hasChildren[$0] ?? false })
     {
       return .rejected(RejectedAppend(id: mutation.id, reason: reason))

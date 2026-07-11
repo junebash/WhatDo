@@ -19,17 +19,19 @@ import Testing
   private static let pinned: [(json: String, expected: FieldChange)] = [
     (#"{"title":{"_0":"Buy milk"}}"#, .title("Buy milk")),
     (#"{"status":{"_0":"triage"}}"#, .status(.triage)),
-    (#"{"parent":{"_0":{"project":{"_0":"22222222-2222-2222-2222-222222222222"}}}}"#,
-     .parent(.project(projectID))),
-    (#"{"coefficient":{"_0":"high","_1":1.5}}"#, .coefficient(.high, 1.5)),
+    (
+      #"{"parent":{"_0":{"project":{"_0":"22222222-2222-2222-2222-222222222222"}}}}"#,
+      .parent(.project(projectID))
+    ), (#"{"coefficient":{"_0":"high","_1":1.5}}"#, .coefficient(.high, 1.5)),
     (#"{"projectTitle":{"_0":"Renovate"}}"#, .projectTitle("Renovate")),
     (#"{"projectStatus":{"_0":"onHold"}}"#, .projectStatus(.onHold)),
     (#"{"areaTitle":{"_0":"Home"}}"#, .areaTitle("Home")),
     (#"{"areaParent":{"_0":"11111111-1111-1111-1111-111111111111"}}"#, .areaParent(areaID)),
   ]
 
-  @Test("pre-refactor JSON literals still decode to the same cases")
-  func pinnedLiteralsDecode() throws {
+  @Test("pre-refactor JSON literals still decode to the same cases") func pinnedLiteralsDecode()
+    throws
+  {
     for (json, expected) in Self.pinned {
       let decoded = try JSONDecoder.whatDo.decode(FieldChange.self, from: Data(json.utf8))
       #expect(decoded == expected, "literal \(json)")
@@ -45,20 +47,26 @@ import Testing
     }
   }
 
-  @Test("routed projection agrees with every flat case's owning kind")
-  func routedOwningKindAgrees() {
+  @Test("routed projection agrees with every flat case's owning kind") func routedOwningKindAgrees()
+  {
     let byKind: [(EntityKind, [FieldChange])] = [
-      (.action, [.title(""), .status(.triage), .priority(.low), .parent(nil), .dueDate(nil),
-                 .deferDate(nil), .plannedDate(nil)]),
-      (.coefficientConfig, [.coefficient(.none, 0)]),
-      (.project, [.projectTitle(""), .projectStatus(.onHold), .projectParent(nil),
-                  .projectDueDate(nil), .projectDeferDate(nil), .projectPlannedDate(nil)]),
-      (.area, [.areaTitle(""), .areaStatus(.active), .areaParent(nil)]),
+      (
+        .action,
+        [
+          .title(""), .status(.triage), .priority(.low), .parent(nil), .dueDate(nil),
+          .deferDate(nil), .plannedDate(nil),
+        ]
+      ), (.coefficientConfig, [.coefficient(.none, 0)]),
+      (
+        .project,
+        [
+          .projectTitle(""), .projectStatus(.onHold), .projectParent(nil), .projectDueDate(nil),
+          .projectDeferDate(nil), .projectPlannedDate(nil),
+        ]
+      ), (.area, [.areaTitle(""), .areaStatus(.active), .areaParent(nil)]),
     ]
     for (kind, changes) in byKind {
-      for change in changes {
-        #expect(change.owningKind == kind, "\(change)")
-      }
+      for change in changes { #expect(change.owningKind == kind, "\(change)") }
     }
   }
 }
