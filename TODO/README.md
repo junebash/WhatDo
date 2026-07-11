@@ -45,7 +45,7 @@ sed -n '/^---$/,/^---$/p' TODO/FU-02_*.md
 
 | ID | Priority | Title |
 |----|----------|-------|
-| FU-11 | low | containerEdit reads the first parent write in a batch; folds apply the last |
+| _(none)_ | | |
 
 ## Done → `archive/`
 
@@ -64,6 +64,7 @@ sed -n '/^---$/,/^---$/p' TODO/FU-02_*.md
 | FU-10 | 9d63dc8 | Consistency nits (nil-sequence sentinel; `ID<Area>`) |
 | FU-01 | 2b9f8c5 | Complete/cancel a bare Triage capture directly (terminal parent-exemption) |
 | FU-05 | 78451d0 | P5 tech-debt: structural duplication (FieldChange / convert folds / JSONB) |
+| FU-11 | a290550 | Reject duplicate-field setFields batches; containerEdit first-vs-last dissolved |
 
 ## Deferred to later roadmap phases (not tracked here)
 
