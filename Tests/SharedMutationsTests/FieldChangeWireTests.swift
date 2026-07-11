@@ -1,0 +1,64 @@
+import Foundation
+import SharedModels
+import SharedUtilities
+import Testing
+
+@testable import SharedMutations
+
+/// Pins ``FieldChange``'s wire format to pre-FU-05 JSON literals. The flat
+/// cases are what the mutation log and outboxes store, so the in-memory
+/// ``FieldChange/routed`` projection must never change how they encode — this
+/// suite turns that invariant into a failing test if a future edit ever
+/// respells a flat case.
+@Suite("FieldChange wire format") struct FieldChangeWireTests {
+  private static let areaID = ID<Area>(
+    rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID())
+  private static let projectID = ID<Project>(
+    rawValue: UUID(uuidString: "22222222-2222-2222-2222-222222222222") ?? UUID())
+
+  private static let pinned: [(json: String, expected: FieldChange)] = [
+    (#"{"title":{"_0":"Buy milk"}}"#, .title("Buy milk")),
+    (#"{"status":{"_0":"triage"}}"#, .status(.triage)),
+    (#"{"parent":{"_0":{"project":{"_0":"22222222-2222-2222-2222-222222222222"}}}}"#,
+     .parent(.project(projectID))),
+    (#"{"coefficient":{"_0":"high","_1":1.5}}"#, .coefficient(.high, 1.5)),
+    (#"{"projectTitle":{"_0":"Renovate"}}"#, .projectTitle("Renovate")),
+    (#"{"projectStatus":{"_0":"onHold"}}"#, .projectStatus(.onHold)),
+    (#"{"areaTitle":{"_0":"Home"}}"#, .areaTitle("Home")),
+    (#"{"areaParent":{"_0":"11111111-1111-1111-1111-111111111111"}}"#, .areaParent(areaID)),
+  ]
+
+  @Test("pre-refactor JSON literals still decode to the same cases")
+  func pinnedLiteralsDecode() throws {
+    for (json, expected) in Self.pinned {
+      let decoded = try JSONDecoder.whatDo.decode(FieldChange.self, from: Data(json.utf8))
+      #expect(decoded == expected, "literal \(json)")
+    }
+  }
+
+  @Test("re-encoding a pinned case round-trips through the shared coders")
+  func pinnedCasesRoundTrip() throws {
+    for (_, change) in Self.pinned {
+      let data = try JSONEncoder.whatDo.encode(change)
+      let decoded = try JSONDecoder.whatDo.decode(FieldChange.self, from: data)
+      #expect(decoded == change)
+    }
+  }
+
+  @Test("routed projection agrees with every flat case's owning kind")
+  func routedOwningKindAgrees() {
+    let byKind: [(EntityKind, [FieldChange])] = [
+      (.action, [.title(""), .status(.triage), .priority(.low), .parent(nil), .dueDate(nil),
+                 .deferDate(nil), .plannedDate(nil)]),
+      (.coefficientConfig, [.coefficient(.none, 0)]),
+      (.project, [.projectTitle(""), .projectStatus(.onHold), .projectParent(nil),
+                  .projectDueDate(nil), .projectDeferDate(nil), .projectPlannedDate(nil)]),
+      (.area, [.areaTitle(""), .areaStatus(.active), .areaParent(nil)]),
+    ]
+    for (kind, changes) in byKind {
+      for change in changes {
+        #expect(change.owningKind == kind, "\(change)")
+      }
+    }
+  }
+}

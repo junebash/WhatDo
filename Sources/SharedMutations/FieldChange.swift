@@ -127,3 +127,96 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     }
   }
 }
+
+// MARK: - Routing projection
+
+/// `FieldChange` deliberately has two representations. The flat cases above
+/// are the **wire and construction shape**: they are what `Codable` encodes
+/// into the mutation log and outboxes, so they must never change spelling.
+/// ``FieldChange/routed`` is the **routing shape**: an in-memory projection
+/// that groups the same writes per owning kind, so each fold's per-kind
+/// applier can switch exhaustively over *only its own* fields — no
+/// "unreachable foreign-kind" arms that would silently swallow a mispaired
+/// write. The nested field enums are deliberately **not** `Codable`, so
+/// nothing can ever serialize the projection and drift the wire format.
+extension FieldChange {
+  /// An action-owned field write, unwrapped from its flat wire case.
+  public enum ActionField: Sendable, Equatable, Hashable {
+    case title(String)
+    case status(ActionStatusCategory)
+    case priority(Priority)
+    case parent(ActionParent?)
+    case dueDate(Date?)
+    case deferDate(Date?)
+    case plannedDate(Date?)
+  }
+
+  /// A project-owned field write, unwrapped from its flat wire case.
+  public enum ProjectField: Sendable, Equatable, Hashable {
+    case title(String)
+    case status(ProjectStatusCategory)
+    case parent(ProjectParent?)
+    case dueDate(Date?)
+    case deferDate(Date?)
+    case plannedDate(Date?)
+  }
+
+  /// An area-owned field write, unwrapped from its flat wire case.
+  public enum AreaField: Sendable, Equatable, Hashable {
+    case title(String)
+    case status(AreaStatusCategory)
+    case parent(ID<Area>?)
+  }
+
+  /// A field write grouped by the kind that owns it.
+  public enum Routed: Sendable {
+    case action(ActionField)
+    case project(ProjectField)
+    case area(AreaField)
+    case coefficient(Priority, Double)
+
+    /// The one ``EntityKind`` this field write is meaningful against — derived
+    /// from the grouping itself, so the routing and the owning kind can never
+    /// disagree. ``MutationValidation`` uses it to reject a `setFields` that
+    /// mixes a field into the wrong entity, and ``WorldState/apply(_:)`` drops
+    /// the same mispaired write so the reference fold agrees with the SQL
+    /// folds' `guard kind == …`.
+    public var owningKind: EntityKind {
+      switch self {
+      case .action: return .action
+      case .project: return .project
+      case .area: return .area
+      case .coefficient: return .coefficientConfig
+      }
+    }
+  }
+
+  /// The single exhaustive switch over all the flat wire cases. Every fold's
+  /// router and ``owningKind`` derive from this one mapping, so adding a
+  /// kind's wire cases forces the compiler through here — and from here
+  /// through ``Routed``, every router, and every per-kind applier.
+  public var routed: Routed {
+    switch self {
+    case .title(let value): return .action(.title(value))
+    case .status(let value): return .action(.status(value))
+    case .priority(let value): return .action(.priority(value))
+    case .parent(let value): return .action(.parent(value))
+    case .dueDate(let value): return .action(.dueDate(value))
+    case .deferDate(let value): return .action(.deferDate(value))
+    case .plannedDate(let value): return .action(.plannedDate(value))
+    case .coefficient(let priority, let value): return .coefficient(priority, value)
+    case .projectTitle(let value): return .project(.title(value))
+    case .projectStatus(let value): return .project(.status(value))
+    case .projectParent(let value): return .project(.parent(value))
+    case .projectDueDate(let value): return .project(.dueDate(value))
+    case .projectDeferDate(let value): return .project(.deferDate(value))
+    case .projectPlannedDate(let value): return .project(.plannedDate(value))
+    case .areaTitle(let value): return .area(.title(value))
+    case .areaStatus(let value): return .area(.status(value))
+    case .areaParent(let value): return .area(.parent(value))
+    }
+  }
+
+  /// The one ``EntityKind`` this field write is meaningful against.
+  public var owningKind: EntityKind { routed.owningKind }
+}
