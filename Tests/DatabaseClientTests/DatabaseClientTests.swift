@@ -179,6 +179,23 @@ import Testing
     #expect(try databaseClient.pendingMutations().count == 2)
   }
 
+  @Test("enqueue refuses a batch that writes the same field twice (FU-11)")
+  func enqueueRejectsDuplicateFieldWrite() async throws {
+    // The client runs the same well-formedness pass as the server, so a batch
+    // carrying two writes to one field is refused up front — never applied
+    // locally, never enqueued.
+    let project = Project(title: "Original")
+    try databaseClient.enqueue(.create(project))
+
+    #expect(throws: DatabaseClientError.rejected(.malformedOperation)) {
+      try databaseClient.enqueue(
+        .setProjectFields(project.id, [.projectTitle("first"), .projectTitle("second")]))
+    }
+    let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(materialized.first?.title == "Original")
+    #expect(try databaseClient.pendingMutations().count == 1)
+  }
+
   // MARK: Containment cycles (§8.1/§8.10, JB-277)
 
   @Test("enqueue refuses a project set as its own parent") func enqueueRejectsSelfParent()
@@ -314,19 +331,13 @@ import Testing
   @Test("convertToProject folds an action into a project, matching WorldState")
   func convertActionToProjectFoldMatchesWorldState() async throws {
     let action = Action(title: "Water the plants")
-    try await expectClientFoldMatchesWorldState([
-      .create(action),
-      .convertToProject(action.id),
-    ])
+    try await expectClientFoldMatchesWorldState([.create(action), .convertToProject(action.id)])
   }
 
   @Test("convertToAction folds a project into an action, matching WorldState")
   func convertProjectToActionFoldMatchesWorldState() async throws {
     let project = Project(title: "Plant a garden")
-    try await expectClientFoldMatchesWorldState([
-      .create(project),
-      .convertToAction(project.id),
-    ])
+    try await expectClientFoldMatchesWorldState([.create(project), .convertToAction(project.id)])
   }
 
   @Test("convertToProject into a tombstoned project id is terminal, matching WorldState")
@@ -338,10 +349,8 @@ import Testing
     let projectID = ID<Project>(rawValue: sharedID)
     let actionID = ID<Action>(rawValue: sharedID)
     try await expectClientFoldMatchesWorldState([
-      .create(Project(id: projectID, title: "old life")),
-      .deleteProject(projectID),
-      .create(Action(id: actionID, title: "still an action")),
-      .convertToProject(actionID),
+      .create(Project(id: projectID, title: "old life")), .deleteProject(projectID),
+      .create(Action(id: actionID, title: "still an action")), .convertToProject(actionID),
     ])
   }
 
@@ -354,10 +363,8 @@ import Testing
     let actionID = ID<Action>(rawValue: sharedID)
     let projectID = ID<Project>(rawValue: sharedID)
     try await expectClientFoldMatchesWorldState([
-      .create(Action(id: actionID, title: "old life")),
-      .deleteAction(actionID),
-      .create(Project(id: projectID, title: "still a project")),
-      .convertToAction(projectID),
+      .create(Action(id: actionID, title: "old life")), .deleteAction(actionID),
+      .create(Project(id: projectID, title: "still a project")), .convertToAction(projectID),
     ])
   }
 
@@ -365,8 +372,7 @@ import Testing
   func convertRoundTripFoldMatchesWorldState() async throws {
     let action = Action(title: "Round trip")
     try await expectClientFoldMatchesWorldState([
-      .create(action),
-      .convertToProject(action.id),
+      .create(action), .convertToProject(action.id),
       .convertToAction(ID<Project>(rawValue: action.id.rawValue)),
     ])
   }
@@ -435,7 +441,8 @@ import Testing
     #expect(try databaseClient.pendingMutations().count == 1)
   }
 
-  @Test("enqueue surfaces a genuine parent-lookup read error instead of treating it as not-tombstoned")
+  @Test(
+    "enqueue surfaces a genuine parent-lookup read error instead of treating it as not-tombstoned")
   func enqueueSurfacesParentLookupError() async throws {
     // Force the parent-status lookup's SQLite read to fail by dropping the
     // projects table out from under it. A non-Triage action referencing a

@@ -94,6 +94,12 @@ extension DatabaseClient {
         // the SQLite read underneath it can — stash the first read failure and
         // surface it after the (synchronous, pure) pass finishes rather than
         // silently treating a lookup failure as "not tombstoned".
+        // The well-formedness pass is pure and runs first, as it does inside
+        // the server's `reject` — the containment and cycle passes below are
+        // entitled to assume a surviving batch writes each field at most once.
+        if let malformed = MutationValidation.malformedReason(mutation) {
+          throw DatabaseClientError.rejected(malformed)
+        }
         let currentAction = try currentActionContainment(mutation, in: db)
         var parentLookupError: (any Error)?
         let containment = MutationValidation.containmentReason(
@@ -238,13 +244,15 @@ extension DatabaseClient {
   static func containerStatus(of node: ContainerNode, in db: Database) throws -> EntityStatus {
     switch node {
     case .project(let id):
-      guard let record = try ProjectRecord.where({ $0.id.eq(id.rawValue) }).fetchOne(db)
-      else { return .unknown }
+      guard let record = try ProjectRecord.where({ $0.id.eq(id.rawValue) }).fetchOne(db) else {
+        return .unknown
+      }
       return record.tombstoned ? .tombstoned : .live
 
     case .area(let id):
-      guard let record = try AreaRecord.where({ $0.id.eq(id.rawValue) }).fetchOne(db)
-      else { return .unknown }
+      guard let record = try AreaRecord.where({ $0.id.eq(id.rawValue) }).fetchOne(db) else {
+        return .unknown
+      }
       return record.tombstoned ? .tombstoned : .live
     }
   }
@@ -261,14 +269,15 @@ extension DatabaseClient {
     case .project(let id):
       // The parent columns are JSON-encoded enums, so filter on the decoded
       // domain value rather than a fragile encoded-JSON `WHERE` comparison.
-      let childAction = try ActionRecord.where { !$0.tombstoned }.fetchAll(db)
-        .contains { $0.parent == .project(id) }
+      let childAction = try ActionRecord.where { !$0.tombstoned }.fetchAll(db).contains {
+        $0.parent == .project(id)
+      }
       if childAction { return true }
-      return try ProjectRecord.where { !$0.tombstoned }.fetchAll(db)
-        .contains { $0.parent == .project(id) }
+      return try ProjectRecord.where { !$0.tombstoned }.fetchAll(db).contains {
+        $0.parent == .project(id)
+      }
 
-    case .area:
-      return false
+    case .area: return false
     }
   }
 }
@@ -276,11 +285,13 @@ extension DatabaseClient {
 /// A local write the client refused before it touched the materialized tables or
 /// the outbox.
 ///
-/// Today this is only the §8.1/§8.4 containment invariant (JB-276): the client
-/// applies the identical containment rule the server does, so an illegal write
-/// fails fast at the optimistic write instead of being applied and then rolled
-/// back after a server reject. It is a `LocalizedError` so the list UI can show
-/// the reason directly.
+/// The client applies the identical pure validation passes the server does —
+/// well-formedness (FU-11), the §8.1/§8.4 containment invariant (JB-276), the
+/// §8.1/§8.10 cycle walk (JB-277), and the FU-03 orphan rule — so an illegal
+/// write fails fast at the optimistic write instead of being applied and then
+/// rolled back after a server reject. Existence/tombstone checks stay the
+/// server's authoritative call. It is a `LocalizedError` so the list UI can
+/// show the reason directly.
 public enum DatabaseClientError: Error, Equatable, Sendable {
   /// The mutation failed ``SharedMutations/MutationValidation`` locally.
   case rejected(MutationRejectionReason)
@@ -295,8 +306,7 @@ extension DatabaseClientError: LocalizedError {
     case .rejected(.malformedOperation): return "That change is not valid for this item."
     case .rejected(.cycle): return "That change would create a cycle."
     case .rejected(.kindConflict): return "An item of a different kind already exists there."
-    case .rejected(.wouldOrphanChildren):
-      return "That item still has things filed under it."
+    case .rejected(.wouldOrphanChildren): return "That item still has things filed under it."
     }
   }
 }
@@ -355,8 +365,8 @@ extension DatabaseClient {
   /// identical UUID. A stale action-field write then matches no live row and
   /// is dropped.
   private static func convertActionToProject(entityID: UUID, into db: Database) throws {
-    let source = try ActionRecord.where({ $0.id.eq(entityID) }).where({ !$0.tombstoned })
-      .fetchOne(db)
+    let source = try ActionRecord.where({ $0.id.eq(entityID) }).where({ !$0.tombstoned }).fetchOne(
+      db)
     let destinationTombstoned = try ProjectRecord.find(entityID).fetchOne(db)?.tombstoned == true
     switch convertOutcome(
       source: source, destinationTombstoned: destinationTombstoned,
@@ -373,8 +383,8 @@ extension DatabaseClient {
   /// ``convertActionToProject(entityID:into:)``, with the identical semantics
   /// and the shared mapping on ``SharedModels/Action/init(converting:)``.
   private static func convertProjectToAction(entityID: UUID, into db: Database) throws {
-    let source = try ProjectRecord.where({ $0.id.eq(entityID) }).where({ !$0.tombstoned })
-      .fetchOne(db)
+    let source = try ProjectRecord.where({ $0.id.eq(entityID) }).where({ !$0.tombstoned }).fetchOne(
+      db)
     let destinationTombstoned = try ActionRecord.find(entityID).fetchOne(db)?.tombstoned == true
     switch convertOutcome(
       source: source, destinationTombstoned: destinationTombstoned,

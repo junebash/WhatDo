@@ -80,9 +80,12 @@ public enum MutationRejectionReason: Sendable, Equatable, Hashable {
   /// `setFields`/`delete` against an action that was never `create`d).
   case unknownEntity
 
-  /// The operation is invalid for the target's ``EntityKind`` (e.g. a
-  /// `createAction` op against the coefficient config, or a coefficient
-  /// `FieldChange` against an action).
+  /// The operation is structurally invalid: wrong for the target's
+  /// ``EntityKind`` (e.g. a `createAction` op against the coefficient config,
+  /// or a coefficient `FieldChange` against an action), or a `setFields`
+  /// batch that writes the same field more than once (FU-11 — within one
+  /// batch a repeated ``FieldChange/fieldKey`` has no defined winner). See
+  /// ``MutationValidation/malformedReason(_:)``.
   case malformedOperation
 
   /// The mutation would leave an action with no parent while its resulting
@@ -153,7 +156,8 @@ public enum MutationValidation {
   /// action, `currentAction`); otherwise the reason it must be rejected.
   ///
   /// Runs five passes, cheapest and most fundamental first: the op must be
-  /// well-formed for its kind, the target must exist and not be tombstoned, no
+  /// well-formed — structurally valid for its kind, each field written at
+  /// most once (``malformedReason(_:)``) — the target must exist and not be tombstoned, no
   /// *foreign*-kind occupant may already sit at this same id (FU-08), the
   /// write must not break the §8.1/§8.4 containment invariant, and finally it
   /// must not close a §8.1/§8.10 containment cycle (JB-277). Every
@@ -206,10 +210,9 @@ public enum MutationValidation {
     foreignStatus: (EntityKind) -> EntityStatus = { _ in .unknown },
     containerParent: (ContainerNode) -> ContainerNode? = { _ in nil },
     parentStatus: (ContainerNode) -> EntityStatus = { _ in .live },
-    rejectAbsentParent: Bool = false,
-    hasLiveChildren: (ContainerNode) -> Bool = { _ in false }
+    rejectAbsentParent: Bool = false, hasLiveChildren: (ContainerNode) -> Bool = { _ in false }
   ) -> MutationRejectionReason? {
-    if let malformed = malformedOperationReason(mutation) { return malformed }
+    if let malformed = malformedReason(mutation) { return malformed }
     if let existence = existenceReason(mutation, targetStatus: targetStatus) { return existence }
     if let kindConflict = kindOccupancyReason(mutation, foreignStatus: foreignStatus) {
       return kindConflict
@@ -311,8 +314,7 @@ public enum MutationValidation {
     case .createAction, .createProject, .createArea:
       return foreignKinds.contains { foreignStatus($0) == .live } ? .kindConflict : nil
 
-    case .setFields, .delete:
-      return nil
+    case .setFields, .delete: return nil
     }
   }
 
@@ -351,8 +353,7 @@ public enum MutationValidation {
   /// over-rejected.
   public static func containmentReason(
     _ mutation: Mutation, currentAction: ActionContainment?,
-    parentStatus: (ContainerNode) -> EntityStatus = { _ in .live },
-    rejectAbsentParent: Bool = false
+    parentStatus: (ContainerNode) -> EntityStatus = { _ in .live }, rejectAbsentParent: Bool = false
   ) -> MutationRejectionReason? {
     guard let resulting = resultingActionState(mutation, currentAction: currentAction) else {
       return nil
@@ -389,13 +390,12 @@ public enum MutationValidation {
   /// This is the single derivation both ``containmentReason(_:currentAction:parentStatus:)``
   /// and ``referencedActionParent(_:currentAction:)`` read, so the resulting-state
   /// rule can never disagree between the two.
-  private static func resultingActionState(
-    _ mutation: Mutation, currentAction: ActionContainment?
-  ) -> (status: ActionStatusCategory, parent: ActionParent?)? {
+  private static func resultingActionState(_ mutation: Mutation, currentAction: ActionContainment?)
+    -> (status: ActionStatusCategory, parent: ActionParent?)?
+  {
     guard mutation.entityKind == .action else { return nil }
     switch mutation.operation {
-    case .createAction(let action):
-      return (action.status, action.parent)
+    case .createAction(let action): return (action.status, action.parent)
 
     case .setFields(let changes):
       guard let currentAction else { return nil }
@@ -413,8 +413,7 @@ public enum MutationValidation {
       }
       return (status, parent)
 
-    case .createProject, .createArea, .delete, .convertToProject, .convertToAction:
-      return nil
+    case .createProject, .createArea, .delete, .convertToProject, .convertToAction: return nil
     }
   }
 
@@ -425,9 +424,9 @@ public enum MutationValidation {
   /// non-action mutation), so a fold backed by a database can prefetch a status
   /// for precisely the one node ``containmentReason(_:currentAction:parentStatus:)``
   /// consults and issue no query at all otherwise.
-  public static func referencedActionParent(
-    _ mutation: Mutation, currentAction: ActionContainment?
-  ) -> ContainerNode? {
+  public static func referencedActionParent(_ mutation: Mutation, currentAction: ActionContainment?)
+    -> ContainerNode?
+  {
     guard let resulting = resultingActionState(mutation, currentAction: currentAction),
       resulting.status != .triage, let parent = resulting.parent
     else { return nil }
@@ -508,6 +507,10 @@ public enum MutationValidation {
       return (.area(ID(rawValue: mutation.entityID)), area.parent.map(ContainerNode.area))
 
     case .setFields(let changes):
+      // The first parent write is the *only* parent write in any batch that
+      // reaches this pass: ``malformedReason(_:)`` runs first everywhere this
+      // walk does and rejects a batch writing the same field twice, so the
+      // walk can never be checking a parent the folds won't apply (FU-11).
       switch mutation.entityKind {
       case .project:
         for change in changes {
@@ -542,8 +545,8 @@ public enum MutationValidation {
       // will carry (mirroring ``SharedModels/Project/init(converting:)``).
       guard mutation.entityKind == .action else { return nil }
       return (
-        .project(ID(rawValue: mutation.entityID)),
-        currentAction?.parent.map(ContainerNode.init))
+        .project(ID(rawValue: mutation.entityID)), currentAction?.parent.map(ContainerNode.init)
+      )
 
     case .convertToAction:
       // The result is a leaf action, which can never be another entity's
@@ -571,16 +574,32 @@ public enum MutationValidation {
   /// SQLite `EXISTS`, or a Postgres `EXISTS` — see the call sites in
   /// `InMemoryMutationStore`/`PostgresMutationStore`/`DatabaseClient`), so the
   /// identical rule runs against whatever a store already has materialized.
-  public static func orphanReason(
-    _ mutation: Mutation, hasLiveChildren: (ContainerNode) -> Bool
-  ) -> MutationRejectionReason? {
+  public static func orphanReason(_ mutation: Mutation, hasLiveChildren: (ContainerNode) -> Bool)
+    -> MutationRejectionReason?
+  {
     guard case .convertToAction = mutation.operation, mutation.entityKind == .project else {
       return nil
     }
     return hasLiveChildren(.project(ID(rawValue: mutation.entityID))) ? .wouldOrphanChildren : nil
   }
 
-  private static func malformedOperationReason(_ mutation: Mutation) -> MutationRejectionReason? {
+  /// The well-formedness verdict: `nil` unless the operation is structurally
+  /// invalid for its envelope's kind, or a `setFields` batch writes the same
+  /// field more than once, in which case ``MutationRejectionReason/malformedOperation``.
+  ///
+  /// Public so the client's optimistic write can refuse a malformed mutation
+  /// up front with the identical rule the server applies at reconcile — the
+  /// same reasoning as the containment/cycle/orphan passes. It is pure (no
+  /// materialized-state lookups), so a call site needs no closures.
+  ///
+  /// The duplicate-field rule exists because ``FieldChange/fieldKey`` is the
+  /// granularity at which last-writer-wins resolves *between* mutations;
+  /// within one batch a repeated key has no defined winner, so rather than
+  /// silently picking one (and risking validators and folds picking
+  /// differently — FU-11) the batch is refused outright. Downstream passes
+  /// (``cycleReason(_:currentAction:containerParent:)`` in particular) may
+  /// therefore assume a surviving batch writes each field at most once.
+  public static func malformedReason(_ mutation: Mutation) -> MutationRejectionReason? {
     switch mutation.operation {
     case .createAction: return mutation.entityKind == .action ? nil : .malformedOperation
     case .createProject: return mutation.entityKind == .project ? nil : .malformedOperation
@@ -603,8 +622,17 @@ public enum MutationValidation {
       // A set-fields op is well-formed only when every field it writes belongs
       // to the entity kind the envelope targets. A coefficient write against an
       // action, or a project field against an area, is malformed.
-      return changes.allSatisfy { $0.owningKind == mutation.entityKind } ? nil : .malformedOperation
+      guard changes.allSatisfy({ $0.owningKind == mutation.entityKind }) else {
+        return .malformedOperation
+      }
+      // ...and when it writes each field at most once. Kind-homogeneity above
+      // makes the bare `fieldKey` unambiguous here (the keys deliberately
+      // repeat across kinds — "title" is action, project, *and* area).
+      var seen: Set<String> = []
+      for change in changes where !seen.insert(change.fieldKey).inserted {
+        return .malformedOperation
+      }
+      return nil
     }
   }
 }
-

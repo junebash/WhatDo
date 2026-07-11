@@ -1039,6 +1039,72 @@ import Testing
         containerParent: { parents[$0] }) == nil)
   }
 
+  @Test("A batch that writes the same field twice is rejected as malformed (FU-11)")
+  func duplicateFieldWriteInBatchIsMalformed() {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      duplicateFieldWriteInBatchIsMalformedBody()
+    }
+  }
+
+  private func duplicateFieldWriteInBatchIsMalformedBody() {
+    // A repeated fieldKey within one batch has no defined winner — the cycle
+    // walk read the first write while the folds applied the last (FU-11) —
+    // so such a batch is refused outright, in whichever order the conflicting
+    // writes arrive, and regardless of whether either one would be a cycle.
+    // Chain: A's parent is B, so parenting B under A would close a loop.
+    let projectA = Self.projectID(1)
+    let projectB = Self.projectID(2)
+    let safe = Self.projectID(3)
+    let parents: [ContainerNode: ContainerNode] = [.project(projectA): .project(projectB)]
+
+    #expect(
+      MutationValidation.reject(
+        .setProjectFields(
+          projectB, [.projectParent(.project(safe)), .projectParent(.project(projectA))]),
+        targetStatus: .live, containerParent: { parents[$0] }) == .malformedOperation)
+    #expect(
+      MutationValidation.reject(
+        .setProjectFields(
+          projectB, [.projectParent(.project(projectA)), .projectParent(.project(safe))]),
+        targetStatus: .live, containerParent: { parents[$0] }) == .malformedOperation)
+
+    // Same rule for areas, and for a non-containment field.
+    let areaX = Self.areaID(1)
+    let areaY = Self.areaID(2)
+    #expect(
+      MutationValidation.reject(
+        .setAreaFields(areaY, [.areaParent(areaX), .areaParent(nil)]), targetStatus: .live)
+        == .malformedOperation)
+    #expect(
+      MutationValidation.reject(
+        .setProjectFields(projectA, [.projectTitle("a"), .projectTitle("b")]), targetStatus: .live)
+        == .malformedOperation)
+
+    // Distinct fields in one batch stay legal — including two *different*
+    // per-priority coefficient keys, which deliberately do not conflict.
+    #expect(
+      MutationValidation.reject(
+        .setProjectFields(projectA, [.projectTitle("a"), .projectDueDate(Self.t0)]),
+        targetStatus: .live) == nil)
+    #expect(
+      MutationValidation.reject(
+        Mutation(
+          id: Self.mutationID(8), entityID: CoefficientConfig.entityID,
+          entityKind: .coefficientConfig, timestamp: Self.t0,
+          operation: .setFields([.coefficient(.high, 2), .coefficient(.low, 0.5)]), sequence: nil),
+        targetStatus: .live) == nil)
+    #expect(
+      MutationValidation.reject(
+        Mutation(
+          id: Self.mutationID(9), entityID: CoefficientConfig.entityID,
+          entityKind: .coefficientConfig, timestamp: Self.t0,
+          operation: .setFields([.coefficient(.high, 2), .coefficient(.high, 3)]), sequence: nil),
+        targetStatus: .live) == .malformedOperation)
+  }
+
   // MARK: Convert Action <-> Project (§8.4, JB-278)
 
   @Test("Action → project → action round-trips at the same UUID with fields mapped")

@@ -33,17 +33,19 @@ import Tagged
 /// Note this is orthogonal to ``fieldKey``: the *keys* can safely collide
 /// across kinds today (both `.title` and `.projectTitle` key `"title"`)
 /// simply because nothing yet resolves last-writer-wins *by* `fieldKey` —
-/// only `Mutation`'s own fold (keyed by full `FieldChange` case, not by the
-/// string) and this repo's tests read it. It is **not** true that different
-/// kinds have disjoint ids: `Mutation.convertToProject`/`.convertToAction`
-/// (see `Mutation.swift`) convert an entity in place under its existing id,
-/// so one UUID can carry an action-era `.title` write and a project-era
-/// `.projectTitle` write, both keyed `"title"`. That's harmless *now*
-/// because `fieldKey` isn't consumed by any fold. If per-`fieldKey`
-/// last-writer-wins is ever implemented, the keys must be namespaced per
-/// kind (e.g. `"title"` vs `"project.title"` vs `"area.title"`) so a
-/// same-id convert can't let a stale action-era write clobber, or be
-/// clobbered by, a project-era one.
+/// `Mutation`'s own fold is keyed by full `FieldChange` case, not by the
+/// string. The production readers of `fieldKey` are duplicate detection
+/// *within* one batch (`MutationValidation.malformedReason`, FU-11 — safe
+/// because a batch is kind-homogeneous by the time keys are compared) and
+/// this repo's tests. It is **not** true that different kinds have disjoint
+/// ids: `Mutation.convertToProject`/`.convertToAction` (see `Mutation.swift`)
+/// convert an entity in place under its existing id, so one UUID can carry an
+/// action-era `.title` write and a project-era `.projectTitle` write, both
+/// keyed `"title"`. That's harmless *now* because no fold resolves LWW by
+/// `fieldKey`. If per-`fieldKey` last-writer-wins is ever implemented, the
+/// keys must be namespaced per kind (e.g. `"title"` vs `"project.title"` vs
+/// `"area.title"`) so a same-id convert can't let a stale action-era write
+/// clobber, or be clobbered by, a project-era one.
 public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set an action's title.
   case title(String)
