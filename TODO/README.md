@@ -45,7 +45,7 @@ sed -n '/^---$/,/^---$/p' TODO/FU-02_*.md
 
 | ID | Priority | Title |
 |----|----------|-------|
-| FU-05 | medium | P5 tech-debt: structural duplication (FieldChange / convert folds / JSONB) |
+| — | | (nothing open) |
 
 ## Done → `archive/`
 
@@ -63,6 +63,7 @@ sed -n '/^---$/,/^---$/p' TODO/FU-02_*.md
 | FU-09 | 9d63dc8 | Correct the fieldKey disjoint-id rationale |
 | FU-10 | 9d63dc8 | Consistency nits (nil-sequence sentinel; `ID<Area>`) |
 | FU-01 | 2b9f8c5 | Complete/cancel a bare Triage capture directly (terminal parent-exemption) |
+| FU-05 | 78451d0 | P5 tech-debt: structural duplication (FieldChange / convert folds / JSONB) |
 
 ## Deferred to later roadmap phases (not tracked here)
 
