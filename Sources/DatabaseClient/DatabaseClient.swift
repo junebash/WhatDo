@@ -347,34 +347,44 @@ extension DatabaseClient {
   // MARK: - Kind conversion (§8.4, JB-278)
 
   /// Convert a live action into a project at the same id, mirroring
-  /// ``SharedMutations/WorldState``: the actions row is removed outright — not
-  /// tombstoned, the entity moved kinds rather than dying, so a later convert
-  /// back can re-materialize it — and the mapped project
+  /// ``SharedMutations/WorldState``: the shared
+  /// ``SharedMutations/convertOutcome(source:destinationTombstoned:mapping:)``
+  /// seam decides (skip on a not-live source or tombstoned destination), and on
+  /// convert the actions row is removed outright and the mapped project
   /// (``SharedModels/Project/init(converting:)``) is upserted under the
   /// identical UUID. A stale action-field write then matches no live row and
-  /// is dropped. A tombstone in the destination kind is terminal, so
-  /// converting into it is dropped; a convert of a not-live action is a no-op.
+  /// is dropped.
   private static func convertActionToProject(entityID: UUID, into db: Database) throws {
-    guard
-      let record = try ActionRecord.where({ $0.id.eq(entityID) }).where({ !$0.tombstoned })
-        .fetchOne(db)
-    else { return }
-    if try ProjectRecord.find(entityID).fetchOne(db)?.tombstoned == true { return }
-    try ActionRecord.where { $0.id.eq(entityID) }.delete().execute(db)
-    try ProjectRecord.upsert { ProjectRecord(Project(converting: record.action)) }.execute(db)
+    let source = try ActionRecord.where({ $0.id.eq(entityID) }).where({ !$0.tombstoned })
+      .fetchOne(db)
+    let destinationTombstoned = try ProjectRecord.find(entityID).fetchOne(db)?.tombstoned == true
+    switch convertOutcome(
+      source: source, destinationTombstoned: destinationTombstoned,
+      mapping: { Project(converting: $0.action) })
+    {
+    case .skip: return
+    case .convert(let project):
+      try ActionRecord.where { $0.id.eq(entityID) }.delete().execute(db)
+      try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
+    }
   }
 
   /// Convert a live project into an action at the same id — the reverse of
   /// ``convertActionToProject(entityID:into:)``, with the identical semantics
   /// and the shared mapping on ``SharedModels/Action/init(converting:)``.
   private static func convertProjectToAction(entityID: UUID, into db: Database) throws {
-    guard
-      let record = try ProjectRecord.where({ $0.id.eq(entityID) }).where({ !$0.tombstoned })
-        .fetchOne(db)
-    else { return }
-    if try ActionRecord.find(entityID).fetchOne(db)?.tombstoned == true { return }
-    try ProjectRecord.where { $0.id.eq(entityID) }.delete().execute(db)
-    try ActionRecord.upsert { ActionRecord(Action(converting: record.project)) }.execute(db)
+    let source = try ProjectRecord.where({ $0.id.eq(entityID) }).where({ !$0.tombstoned })
+      .fetchOne(db)
+    let destinationTombstoned = try ActionRecord.find(entityID).fetchOne(db)?.tombstoned == true
+    switch convertOutcome(
+      source: source, destinationTombstoned: destinationTombstoned,
+      mapping: { Action(converting: $0.project) })
+    {
+    case .skip: return
+    case .convert(let action):
+      try ProjectRecord.where { $0.id.eq(entityID) }.delete().execute(db)
+      try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+    }
   }
 
   /// Route a tombstone to the table for its ``EntityKind``. One arm per kind: a

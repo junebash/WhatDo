@@ -296,25 +296,26 @@ extension WorldState {
   /// current state via ``SharedModels/Project/init(converting:)`` — the single
   /// shared field mapping every fold uses.
   ///
-  /// Chosen semantics, mirrored by the client and server folds:
-  /// - The vacated action id is **not** tombstoned — the entity moved kinds,
-  ///   it did not die — so a later ``Operation/convertToAction`` can
-  ///   re-materialize it, and the tombstone sets stay a record of genuine
-  ///   deletes only.
-  /// - A stale mutation of the vacated kind finds no live snapshot and is
-  ///   dropped by the existing per-field guards (server-side,
-  ///   ``MutationValidation`` rejects it as `unknownEntity` before it is ever
-  ///   ordered, so a server-ordered log never carries one).
-  /// - A tombstone in the *destination* kind is terminal as everywhere else:
-  ///   converting into it is dropped and the entity stays in its current kind.
-  /// - A convert whose source is not live is dropped (validation rejects it
-  ///   upstream; the pure fold degrades to a no-op on a broken log).
+  /// The decision itself — skip on a not-live source or a tombstoned
+  /// destination — lives in ``convertOutcome(source:destinationTombstoned:mapping:)``,
+  /// the seam every fold shares so their convert semantics cannot drift. A
+  /// stale mutation of the vacated kind finds no live snapshot afterwards and
+  /// is dropped by the existing per-field guards (server-side,
+  /// ``MutationValidation`` rejects it as `unknownEntity` before it is ever
+  /// ordered, so a server-ordered log never carries one).
   private mutating func applyConvertToProject(entityID: UUID) {
     let actionID = ID<Action>(rawValue: entityID)
     let projectID = ID<Project>(rawValue: entityID)
-    guard !tombstonedProjects.contains(projectID), let action = actions[actionID] else { return }
-    actions[actionID] = nil
-    projects[projectID] = Project(converting: action)
+    switch convertOutcome(
+      source: actions[actionID],
+      destinationTombstoned: tombstonedProjects.contains(projectID),
+      mapping: { Project(converting: $0) })
+    {
+    case .skip: return
+    case .convert(let project):
+      actions[actionID] = nil
+      projects[projectID] = project
+    }
   }
 
   /// Convert a live project into an action at the same id — the reverse of
@@ -323,9 +324,16 @@ extension WorldState {
   private mutating func applyConvertToAction(entityID: UUID) {
     let actionID = ID<Action>(rawValue: entityID)
     let projectID = ID<Project>(rawValue: entityID)
-    guard !tombstonedActions.contains(actionID), let project = projects[projectID] else { return }
-    projects[projectID] = nil
-    actions[actionID] = Action(converting: project)
+    switch convertOutcome(
+      source: projects[projectID],
+      destinationTombstoned: tombstonedActions.contains(actionID),
+      mapping: { Action(converting: $0) })
+    {
+    case .skip: return
+    case .convert(let action):
+      projects[projectID] = nil
+      actions[actionID] = action
+    }
   }
 
   // MARK: - Area projection
