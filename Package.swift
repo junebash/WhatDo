@@ -111,8 +111,9 @@ let package = Package(
     .target(
       name: "AppFeature",
       dependencies: [
-        "ApiClient", "DatabaseClient", "ListFeature", "SharedAPI", "SyncEngine", "SharedUtilities",
-        .product(name: "Dependencies", package: "swift-dependencies"),
+        "ApiClient", "DatabaseClient", "ListFeature", "SharedAPI", "SharedModels", "SyncEngine",
+        "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
       ]),
 
     // The DO-91 multi-writer spike: a standalone CLI that opens the client
@@ -211,9 +212,10 @@ let package = Package(
     .testTarget(
       name: "AppFeatureTests",
       dependencies: [
-        "AppFeature", "ApiClient", "DatabaseClient", "SharedAPI", "SharedMutations",
+        "AppFeature", "ApiClient", "DatabaseClient", "SharedAPI", "SharedModels", "SharedMutations",
         "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Clocks", package: "swift-clocks"),
       ]),
     .testTarget(

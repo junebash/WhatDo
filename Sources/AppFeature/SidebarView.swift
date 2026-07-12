@@ -1,0 +1,170 @@
+// The shell's left rail (design handoff: Capture button, the Views group,
+// the Areas + Projects tree, and a bottom-left sync indicator). Colors and
+// spacing are light approximations built from system SwiftUI styles
+// (`.secondary`/`.tertiary`, `Color.accentColor`) per DO-92's scope — the
+// formal design-tokens module (DO-97) and shared status components (DO-98)
+// are separate, parked issues this view does not anticipate.
+import ListFeature
+import SwiftUI
+
+/// The left rail: a stub Capture button, the four-item Views group bound to
+/// ``AppModel/selectedView``, the read-only Areas + Projects tree, and the
+/// bottom-left sync indicator.
+struct SidebarView: View {
+  @Binding var selectedView: SidebarDestination
+  var sidebar: SidebarModel
+  var list: ListModel
+
+  var body: some View {
+    VStack(spacing: 0) {
+      CaptureButton()
+
+      ScrollView {
+        VStack(alignment: .leading, spacing: 20) {
+          ViewsSection(selectedView: $selectedView)
+          ContainerTreeSection(rows: sidebar.containerTree)
+        }.padding(.vertical, 12)
+      }
+
+      Divider()
+      SyncIndicator(list: list)
+    }
+  }
+}
+
+/// The prominent top-of-rail Capture affordance. A stub for this issue: the
+/// quick-capture sheet it will eventually present is DO-32, and the global
+/// ⌘N shortcut is DO-30 — this button is present and tappable but wired to a
+/// no-op until that surface exists.
+private struct CaptureButton: View {
+  var body: some View {
+    Button {
+      // Intentionally a no-op: quick-capture (DO-32) is out of scope for the
+      // shell.
+    } label: {
+      HStack {
+        Image(systemName: "plus.circle.fill")
+        Text("Capture")
+        Spacer()
+        Text("⌘N").foregroundStyle(.secondary).font(.caption.monospaced())
+      }
+    }.buttonStyle(.borderedProminent).controlSize(.large).padding(12)
+  }
+}
+
+/// The collapsible "Views" nav group: Engage / Planning / Inbox / Review.
+/// Only Engage routes to real content in this issue; the rest are stubs.
+private struct ViewsSection: View {
+  @Binding var selectedView: SidebarDestination
+  @State private var isExpanded = true
+
+  var body: some View {
+    DisclosureGroup(isExpanded: $isExpanded) {
+      VStack(alignment: .leading, spacing: 2) {
+        ForEach(SidebarDestination.allCases) { destination in
+          SidebarNavRow(destination: destination, selection: $selectedView)
+        }
+      }.padding(.top, 4)
+    } label: {
+      SectionLabel("Views")
+    }.padding(.horizontal, 12)
+  }
+}
+
+/// One selectable row in the Views group: the selected row gets the design's
+/// tint background plus a 2pt indigo leading bar; unselected rows are plain.
+private struct SidebarNavRow: View {
+  let destination: SidebarDestination
+  @Binding var selection: SidebarDestination
+
+  private var isSelected: Bool { selection == destination }
+
+  var body: some View {
+    Button {
+      selection = destination
+    } label: {
+      HStack(spacing: 8) {
+        Image(systemName: destination.systemImage).frame(width: 16)
+        Text(destination.title)
+        Spacer()
+      }.padding(.vertical, 6).padding(.horizontal, 8).contentShape(Rectangle())
+    }.buttonStyle(.plain).background(alignment: .leading) {
+      if isSelected {
+        RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.12))
+        Rectangle().fill(Color.accentColor).frame(width: 2)
+      }
+    }
+  }
+}
+
+/// The read-only Areas + Projects tree. Rows are display-only in this issue —
+/// no tap-to-select, no create/rename/on-hold affordances (DO-93/94/95).
+private struct ContainerTreeSection: View {
+  let rows: [ContainerTreeRow]
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      SectionLabel("Areas & Projects").padding(.horizontal, 12)
+      if rows.isEmpty {
+        Text("No areas or projects yet.").font(.callout).foregroundStyle(.tertiary).padding(
+          .horizontal, 12)
+      } else {
+        VStack(alignment: .leading, spacing: 2) {
+          ForEach(rows) { row in ContainerTreeRowView(row: row) }
+        }
+      }
+    }
+  }
+}
+
+private struct ContainerTreeRowView: View {
+  let row: ContainerTreeRow
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Image(systemName: row.kind == .area ? "hexagon" : "shippingbox").foregroundStyle(
+        row.isOnHold ? .tertiary : .secondary
+      ).frame(width: 16)
+      Text(row.title).foregroundStyle(row.isOnHold ? .tertiary : .primary)
+      Spacer()
+    }.padding(.vertical, 4).padding(.leading, 12 + CGFloat(row.depth) * 14).padding(.trailing, 12)
+  }
+}
+
+/// The bottom-left sync indicator: a solid green dot (the design system's
+/// only filled dot) plus a short status word. Reads ``ListModel/lastSyncedAt``
+/// rather than ``ListModel/syncSummary`` — the summary is a *transient* banner
+/// message that auto-clears a few seconds after a successful sync (and clears
+/// immediately if the user dismisses the root banner), so deriving a
+/// persistent indicator from it would regress to "Not yet synced" moments
+/// after every real sync. `lastSyncedAt` is the model's actual persistent
+/// sync-status field and never auto-clears.
+private struct SyncIndicator: View {
+  var list: ListModel
+
+  private var statusText: String {
+    if list.lastErrorMessage != nil { return "Sync error" }
+    if list.lastSyncedAt != nil { return "Synced" }
+    return "Not yet synced"
+  }
+
+  var body: some View {
+    HStack(spacing: 6) {
+      Circle().fill(Color.green).frame(width: 6, height: 6)
+      Text(statusText).font(.caption).foregroundStyle(.secondary)
+      Spacer()
+    }.padding(12)
+  }
+}
+
+/// The ALL-CAPS, faint section-label style shared by the Views and Areas +
+/// Projects group headers.
+private struct SectionLabel: View {
+  let title: String
+  init(_ title: String) { self.title = title }
+
+  var body: some View {
+    Text(title.uppercased()).font(.system(size: 11, weight: .medium)).tracking(0.4).foregroundStyle(
+      .tertiary)
+  }
+}

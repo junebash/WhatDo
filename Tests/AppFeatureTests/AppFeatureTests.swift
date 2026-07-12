@@ -22,6 +22,14 @@ import Testing
   // smoke tests drive sync explicitly via syncOnActivate() instead.
   .dependency(\.continuousClock, TestClock()), .dependencies { try $0.bootstrapDatabase() })
 struct AppFeatureTests {
+  @Test("AppModel defaults to the Engage view with the inspector closed")
+  func defaultsToEngageWithInspectorClosed() {
+    let model = AppModel()
+
+    #expect(model.selectedView == .engage)
+    #expect(model.isInspectorPresented == false)
+  }
+
   @Test("constructing AppModel composes a working ListModel against the test stack")
   func constructsGraph() async throws {
     try await withDependencies {

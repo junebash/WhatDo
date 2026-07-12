@@ -52,6 +52,13 @@ import UrgencyEngine
   /// The last local-write failure, if any, surfaced non-blockingly.
   public var lastErrorMessage: String?
 
+  /// The time of the last ``syncNow()`` pass that completed without a
+  /// transport error (a server-side rejection still counts as "completed" —
+  /// only a thrown error leaves this untouched). Unlike ``syncSummary``, this
+  /// never auto-clears, so it is the field a *persistent* sync-status
+  /// indicator (as opposed to a transient banner) should read.
+  public private(set) var lastSyncedAt: Date?
+
   @ObservationIgnored @Dependency(\.syncEngine) private var syncEngine
   @ObservationIgnored @Dependency(\.date) private var date
   @ObservationIgnored @Dependency(\.continuousClock) private var clock
@@ -152,6 +159,7 @@ import UrgencyEngine
     pendingAutoSync?.cancel()
     do {
       let outcome = try await syncEngine.sync()
+      lastSyncedAt = date.now
       if let rejection = outcome.rejectionMessage {
         setSyncSummary(rejection, autoDismiss: false)
       } else {
