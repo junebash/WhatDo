@@ -81,6 +81,12 @@ extension DependencyValues {
   /// nothing else in `AppModel` depends on its shape.
   public var pendingClarifyAction: Action?
 
+  /// The in-progress "New Area"/"New Project" sheet's model, or `nil` when not
+  /// presented (DO-93). Minted fresh by ``presentContainerCreate(_:)`` each
+  /// time, for the same reason ``capture`` is — a stale title must never leak
+  /// into the next presentation.
+  public var containerCreate: ContainerCreateModel?
+
   /// This app's one `GlobalHotKeyCenter`, or `nil` until `startGlobalHotKey()`
   /// runs (DO-30). `@ObservationIgnored`: not UI-observable state.
   ///
@@ -115,12 +121,13 @@ extension DependencyValues {
 
   /// Record which Triage action the user wants to clarify — the ``InboxFeature/InboxView``
   /// `onClarify` target. **Provisional** — see ``pendingClarifyAction``. A
-  /// no-op while capture is up: `content` and the outer `NavigationSplitView`
-  /// are the same macOS window, which can host only one `.sheet` at a time,
-  /// so staging a clarify over an open capture sheet would silently fail to
-  /// present — see ``presentCapture()``'s matching guard.
+  /// no-op while capture or container-create is up: `content` and the outer
+  /// `NavigationSplitView` are the same macOS window, which can host only one
+  /// `.sheet` at a time, so staging a clarify over an already-open sheet
+  /// would silently fail to present — see ``presentCapture()``'s and
+  /// ``presentContainerCreate(_:)``'s matching guards.
   public func beginClarify(_ action: Action) {
-    guard capture == nil else { return }
+    guard capture == nil, containerCreate == nil else { return }
     pendingClarifyAction = action
   }
 
@@ -131,13 +138,13 @@ extension DependencyValues {
   /// stays enabled behind the window-modal sheet on macOS, and re-minting
   /// the model there would swap the sheet out under the user and silently
   /// drop whatever they had typed. Also a no-op while the DO-29 clarify
-  /// placeholder is up — `content`'s clarify sheet and this file's capture
-  /// sheet are two `.sheet(item:)` bindings on the same macOS window, which
-  /// can present only one sheet at a time; without this guard ⌘N would
-  /// silently do nothing while capture actually lost the race to the
-  /// already-presented clarify sheet.
+  /// placeholder or the DO-93 container-create sheet is up — the window can
+  /// host only one `.sheet` at a time (three now compete: capture,
+  /// pendingClarifyAction, containerCreate), so without this guard ⌘N would
+  /// silently do nothing while capture actually lost the race to whichever
+  /// sheet is already presented.
   public func presentCapture() {
-    guard capture == nil, pendingClarifyAction == nil else { return }
+    guard capture == nil, pendingClarifyAction == nil, containerCreate == nil else { return }
     capture = CaptureModel()
   }
 
@@ -157,6 +164,40 @@ extension DependencyValues {
   public func commitCapture() async {
     guard let capture, capture.capture() else { return }
     self.capture = nil
+    await list.syncNow()
+  }
+
+  /// Open the "New Area"/"New Project" sheet (DO-93) for `kind`. The
+  /// sidebar's "+" menu is today's one call site; DO-28's clarify flow
+  /// reuses ``ContainerCreateModel``/``ContainerCreateForm`` directly rather
+  /// than this entry point (it embeds the form in its own sheet). A no-op
+  /// while capture or clarify is up, mirroring ``presentCapture()``'s guard —
+  /// the window can host only one `.sheet` at a time.
+  public func presentContainerCreate(_ kind: ContainerCreateModel.Kind) {
+    guard capture == nil, pendingClarifyAction == nil, containerCreate == nil else { return }
+    containerCreate = ContainerCreateModel(kind: kind)
+  }
+
+  /// Dismiss the sheet without creating anything.
+  public func cancelContainerCreate() { containerCreate = nil }
+
+  /// Commit the draft: write it, dismiss on success, and nudge a sync
+  /// (best-effort, same rationale as ``commitCapture()``). On a blank title or
+  /// write failure this is a no-op and the sheet stays open with
+  /// ``ContainerCreateModel/errorMessage`` set for a retry. The `guard let`
+  /// also makes a stray double-submit a structural no-op: the first call nils
+  /// `containerCreate` before any suspension, so the second's guard fails.
+  ///
+  /// The created container's identity is intentionally discarded here — the
+  /// sidebar's standalone "+" has no action in context to file anywhere.
+  /// DO-28's clarify session drives its own ``ContainerCreateModel`` and
+  /// consumes `create()`'s returned ``SharedModels/ActionParent`` to file the
+  /// item it is clarifying, in the same gesture. That reuse is why `create()`
+  /// returns the parent instead of `Void`; this call site just doesn't need
+  /// it.
+  public func commitContainerCreate() async {
+    guard let containerCreate, containerCreate.create() != nil else { return }
+    self.containerCreate = nil
     await list.syncNow()
   }
 }
@@ -180,8 +221,17 @@ public struct AppView: View {
     NavigationSplitView(columnVisibility: $columnVisibility) {
       SidebarView(
         selectedView: $model.selectedView, sidebar: model.sidebar, list: model.list,
-        onCapture: model.presentCapture
+        onCapture: model.presentCapture, onCreateContainer: model.presentContainerCreate
       ).navigationSplitViewColumnWidth(248)
+        // DO-93: the third `.sheet(item:)`, attached to a third distinct view
+        // node (the sidebar) for the same reason the clarify placeholder below
+        // is attached to `content` rather than here — two `.sheet(item:)`
+        // modifiers on the *same* view is a known SwiftUI flake.
+        .sheet(item: $model.containerCreate) { containerModel in
+          ContainerCreateSheet(
+            model: containerModel, onCommit: { Task { await model.commitContainerCreate() } },
+            onCancel: { model.cancelContainerCreate() })
+        }
     } detail: {
       content
         // DO-29 placeholder: proves the Inbox → Clarify wiring end-to-end

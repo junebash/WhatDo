@@ -266,4 +266,129 @@ struct AppFeatureTests {
     #expect(model.capture != nil)
     #expect(model.pendingClarifyAction == nil)
   }
+
+  // MARK: DO-93 container creation
+
+  @Test("presentContainerCreate and cancelContainerCreate toggle the sheet")
+  func presentAndCancelContainerCreateToggle() {
+    let model = AppModel()
+    model.presentContainerCreate(.area)
+    #expect(model.containerCreate != nil)
+    #expect(model.containerCreate?.kind == .area)
+    model.cancelContainerCreate()
+    #expect(model.containerCreate == nil)
+  }
+
+  @Test("presentContainerCreate mints a fresh draft every time")
+  func presentContainerCreateMintsFreshDraft() {
+    let model = AppModel()
+    model.presentContainerCreate(.area)
+    model.containerCreate?.title = "stale"
+    model.cancelContainerCreate()
+    model.presentContainerCreate(.area)
+    #expect(model.containerCreate?.title == "")
+  }
+
+  @Test("presentContainerCreate while already up preserves the in-progress draft")
+  func presentContainerCreateIsReentrancySafe() {
+    let model = AppModel()
+    model.presentContainerCreate(.project)
+    model.containerCreate?.title = "Half-typed"
+    model.presentContainerCreate(.project)
+    #expect(model.containerCreate?.title == "Half-typed")
+  }
+
+  @Test("presentCapture is a no-op while container-create is pending")
+  func presentCaptureIsNoOpWhileContainerCreatePending() {
+    let model = AppModel()
+    model.presentContainerCreate(.area)
+    model.presentCapture()
+    #expect(model.capture == nil)
+    #expect(model.containerCreate != nil)
+  }
+
+  @Test("presentContainerCreate is a no-op while capture is presented")
+  func presentContainerCreateIsNoOpWhileCapturePresented() {
+    let model = AppModel()
+    model.presentCapture()
+    model.presentContainerCreate(.area)
+    #expect(model.capture != nil)
+    #expect(model.containerCreate == nil)
+  }
+
+  @Test("presentContainerCreate is a no-op while a clarify is pending")
+  func presentContainerCreateIsNoOpWhileClarifyPending() {
+    let model = AppModel()
+    let action = Action(title: "Needs filing", status: .triage)
+    model.beginClarify(action)
+    model.presentContainerCreate(.project)
+    #expect(model.pendingClarifyAction?.id == action.id)
+    #expect(model.containerCreate == nil)
+  }
+
+  @Test("beginClarify is a no-op while container-create is pending")
+  func beginClarifyIsNoOpWhileContainerCreatePending() {
+    let model = AppModel()
+    model.presentContainerCreate(.area)
+    let action = Action(title: "Needs filing", status: .triage)
+    model.beginClarify(action)
+    #expect(model.containerCreate != nil)
+    #expect(model.pendingClarifyAction == nil)
+  }
+
+  @Test("a second commitContainerCreate is a structural no-op — exactly one write lands")
+  func doubleCommitContainerCreateWritesOnce() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    try await withDependencies {
+      $0.apiClient = .mock(pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+      $0.syncEngine.sync = { SyncOutcome(accepted: 1, pulled: 0) }
+    } operation: {
+      let model = AppModel()
+      model.presentContainerCreate(.area)
+      model.containerCreate?.title = "Once only"
+
+      await model.commitContainerCreate()
+      await model.commitContainerCreate()
+
+      #expect(model.containerCreate == nil)
+      let pendingWrites = try databaseClient.pendingMutations().count
+      #expect(pendingWrites == 1)
+    }
+  }
+
+  @Test("committing a container create writes it, syncs, and it appears in the sidebar tree")
+  func commitContainerCreateWritesSyncsAndAppearsInSidebar() async throws {
+    try await withDependencies {
+      $0.apiClient = .mock(pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+      $0.syncEngine.sync = { SyncOutcome(accepted: 1, pulled: 0) }
+    } operation: {
+      let model = AppModel()
+      model.presentContainerCreate(.area)
+      model.containerCreate?.title = "Health"
+      await model.commitContainerCreate()
+
+      #expect(model.containerCreate == nil)
+      try await model.sidebar.load()
+      #expect(model.sidebar.containerTree.map(\.title).contains("Health"))
+
+      let banner = try #require(model.bannerMessage)
+      #expect(banner.contains("Synced"))
+    }
+  }
+
+  @Test("commitContainerCreate on a write failure leaves the sheet open with the error surfaced")
+  func commitContainerCreateOnWriteFailureLeavesSheetOpen() async throws {
+    struct SomeError: Error {}
+    try await withDependencies {
+      $0.syncEngine.write = { _ in throw SomeError() }
+    } operation: {
+      let model = AppModel()
+      model.presentContainerCreate(.project)
+      model.containerCreate?.title = "Doomed project"
+      await model.commitContainerCreate()
+
+      #expect(model.containerCreate != nil)
+      #expect(model.containerCreate?.errorMessage != nil)
+    }
+  }
 }

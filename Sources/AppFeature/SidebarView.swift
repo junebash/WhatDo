@@ -15,6 +15,7 @@ struct SidebarView: View {
   var sidebar: SidebarModel
   var list: ListModel
   var onCapture: () -> Void
+  var onCreateContainer: (ContainerCreateModel.Kind) -> Void
 
   var body: some View {
     VStack(spacing: 0) {
@@ -23,7 +24,7 @@ struct SidebarView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
           ViewsSection(selectedView: $selectedView)
-          ContainerTreeSection(rows: sidebar.containerTree)
+          ContainerTreeSection(rows: sidebar.containerTree, onCreateContainer: onCreateContainer)
         }.padding(.vertical, 12)
       }
 
@@ -99,14 +100,28 @@ private struct SidebarNavRow: View {
   }
 }
 
-/// The read-only Areas + Projects tree. Rows are display-only in this issue —
-/// no tap-to-select, no create/rename/on-hold affordances (DO-93/94/95).
+/// The Areas + Projects tree. Rows stay display-only (no tap-to-select/rename/
+/// on-hold — DO-94/DO-95); the section header now carries the one DO-93
+/// affordance: a "+" menu offering "New Area…" / "New Project…", each opening
+/// ``ContainerCreateSheet`` via ``AppFeature/AppModel/presentContainerCreate(_:)``.
 private struct ContainerTreeSection: View {
   let rows: [ContainerTreeRow]
+  let onCreateContainer: (ContainerCreateModel.Kind) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
-      SectionLabel("Areas & Projects").padding(.horizontal, 12)
+      HStack {
+        SectionLabel("Areas & Projects")
+        Spacer()
+        Menu {
+          Button("New Area…") { onCreateContainer(.area) }
+          Button("New Project…") { onCreateContainer(.project) }
+        } label: {
+          Image(systemName: "plus")
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(
+          "New area or project")
+      }.padding(.horizontal, 12)
+
       if rows.isEmpty {
         Text("No areas or projects yet.").font(.callout).foregroundStyle(.tertiary).padding(
           .horizontal, 12)

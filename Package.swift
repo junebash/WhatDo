@@ -127,7 +127,7 @@ let package = Package(
       name: "AppFeature",
       dependencies: [
         "ApiClient", "CaptureFeature", "DatabaseClient", "InboxFeature", "ListFeature", "SharedAPI",
-        "SharedModels", "SyncEngine", "SharedUtilities",
+        "SharedModels", "SharedMutations", "SyncEngine", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]),
