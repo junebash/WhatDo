@@ -83,11 +83,12 @@ extension DependencyValues {
   public func syncOnActivate() async { await list.syncNow() }
 
   /// Open the quick-capture sheet (PRD §8.7) with a blank draft. The single
-  /// entry point ⌘N, the sidebar's Capture button, and (later) DO-30's global
-  /// shortcut and DO-31's on-screen buttons all call. A no-op while a draft is
-  /// already up: the ⌘N menu command stays enabled behind the window-modal
-  /// sheet on macOS, and re-minting the model there would swap the sheet out
-  /// under the user and silently drop whatever they had typed.
+  /// entry point ⌘N, the sidebar's Capture button, the app-chrome toolbar
+  /// button (DO-31), and (later) DO-30's global shortcut all call. A no-op
+  /// while a draft is already up: the ⌘N menu command stays enabled behind
+  /// the window-modal sheet on macOS, and re-minting the model there would
+  /// swap the sheet out under the user and silently drop whatever they had
+  /// typed.
   public func presentCapture() {
     guard capture == nil else { return }
     capture = CaptureModel()
@@ -136,6 +137,22 @@ public struct AppView: View {
       ).navigationSplitViewColumnWidth(248)
     } detail: {
       content.toolbar {
+        // DO-31: the app-chrome capture affordance (PRD §8.7). Attached to
+        // `content` — outside the `selectedView` switch — so it renders on
+        // every top-level surface (engage/planning/inbox/review) through one
+        // declaration, and, because SwiftUI toolbars *compose* rather than
+        // replace, it survives as DO-29/Planning/Review later add their own
+        // screen-level toolbars. Deliberately carries NO `.keyboardShortcut`:
+        // ⌘N is already owned by `WhatDoApp`'s `CommandGroup(replacing:
+        // .newItem)`, and a second registration of the same chord would be a
+        // duplicate/ambiguous binding — the shortcut is surfaced only in
+        // `.help`. Re-entry is a no-op inside `presentCapture()`, so the
+        // button needs no `.disabled` gate.
+        ToolbarItem(placement: .navigation) {
+          Button(action: model.presentCapture) {
+            Label("Capture", systemImage: "square.and.pencil")
+          }.help("Capture (⌘N)")
+        }
         ToolbarItem {
           Button {
             model.isInspectorPresented.toggle()

@@ -201,4 +201,26 @@ struct AppFeatureTests {
       #expect(model.capture?.errorMessage != nil)
     }
   }
+
+  // MARK: DO-31 on-screen capture
+
+  @Test(
+    "capture is reachable from every top-level screen — presentCapture is not screen-gated",
+    arguments: SidebarDestination.allCases) func captureReachableFromEveryScreen(
+      destination: SidebarDestination
+    )
+  {
+    let model = AppModel()
+    model.selectedView = destination
+
+    // DO-31 places one capture affordance on the shared app-chrome toolbar so
+    // it is one click away regardless of which top-level surface is showing.
+    // This pins the model-level half of that guarantee: presenting capture
+    // must never depend on `selectedView`. (The button's actual on-screen
+    // presence is a UI fact this model-level suite can't assert — see the
+    // design doc §5.)
+    model.presentCapture()
+
+    #expect(model.capture != nil)
+  }
 }
