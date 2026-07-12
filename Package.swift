@@ -32,6 +32,7 @@ let package = Package(
     .library(name: "ServerDatabase", targets: ["ServerDatabase"]),
     .library(name: "ServerCore", targets: ["ServerCore"]),
     .executable(name: "server", targets: ["server"]),
+    .executable(name: "multiwriterspike", targets: ["multiwriterspike"]),
   ],
   dependencies: [
     .package(url: "https://github.com/pointfreeco/swift-parsing", from: "0.15.0"),
@@ -111,6 +112,19 @@ let package = Package(
       name: "AppFeature",
       dependencies: [
         "ApiClient", "DatabaseClient", "ListFeature", "SharedAPI", "SyncEngine", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]),
+
+    // The DO-91 multi-writer spike: a standalone CLI that opens the client
+    // store (via `DatabaseClient.bootstrapDatabase(path:configuration:)`) from
+    // separate OS processes and writes through the real `DatabaseClient.enqueue`
+    // path, to observe cross-process WAL/lock behavior. Run via
+    // `just spike-multi-writer`.
+    .executableTarget(
+      name: "multiwriterspike",
+      dependencies: [
+        "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
+        .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
       ]),
 
