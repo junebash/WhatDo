@@ -336,7 +336,7 @@ OmniFocus-free days elapse → declare v0.5.
 ## Anchor mapping
 
 The prior roadmap was never committed, but its phase IDs live in committed code
-comments and the TODO tree. Old → new:
+comments and the historical TODO tree (now retired — see below). Old → new:
 
 | Old anchor | Content | New phase |
 |---|---|---|
@@ -347,9 +347,13 @@ comments and the TODO tree. Old → new:
 
 Live references were retargeted when this roadmap was adopted
 (`Sources/SharedMutations/MutationValidation.swift`,
-`Tests/ServerDatabaseTests/ServerDatabaseTests.swift`, `TODO/README.md`).
-Historical files under `TODO/archive/` retain old IDs — resolve them through
-the table above.
+`Tests/ServerDatabaseTests/ServerDatabaseTests.swift`).
+
+The local `TODO/` tracker was retired on 2026-07-11 in favor of Linear (team
+**WhatDo**, project *WhatDo — v0.5 MVP*); its archived task files (`FU-NN` /
+`FX-NN`, still cited in code comments) live in git history — recover them with
+`git log --all -- TODO/`. Those historical files retain old phase IDs —
+resolve them through the table above.
 
 ## Residual risks
 
