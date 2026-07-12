@@ -5,6 +5,7 @@ import Dependencies
 import DependenciesTestSupport
 import Foundation
 import SharedAPI
+import SharedModels
 import SharedMutations
 import SharedUtilities
 import SyncEngine
@@ -222,5 +223,47 @@ struct AppFeatureTests {
     model.presentCapture()
 
     #expect(model.capture != nil)
+  }
+
+  // MARK: DO-29 inbox → clarify entry point
+
+  @Test("selecting Clarify on an inbox action stages it for the DO-28 clarify flow")
+  func beginClarifyStagesTheAction() {
+    let model = AppModel()
+    let action = Action(title: "Needs filing", status: .triage)
+
+    model.beginClarify(action)
+
+    #expect(model.pendingClarifyAction?.id == action.id)
+  }
+
+  @Test("presentCapture is a no-op while a clarify is pending — the window can host only one sheet")
+  func presentCaptureIsNoOpWhileClarifyPending() {
+    let model = AppModel()
+    let action = Action(title: "Needs filing", status: .triage)
+    model.beginClarify(action)
+
+    // Regression: without this guard, ⌘N after tapping Clarify would set
+    // `model.capture` alongside the still-non-nil `pendingClarifyAction`,
+    // and AppKit would silently fail to present a second sheet on the same
+    // window until the clarify sheet was dismissed.
+    model.presentCapture()
+
+    #expect(model.capture == nil)
+    #expect(model.pendingClarifyAction?.id == action.id)
+  }
+
+  @Test("beginClarify is a no-op while capture is presented — the window can host only one sheet")
+  func beginClarifyIsNoOpWhileCapturePresented() {
+    let model = AppModel()
+    model.presentCapture()
+    let action = Action(title: "Needs filing", status: .triage)
+
+    // Mirror of the guard above, for the opposite ordering: capture opened
+    // first, then a Clarify tap must not stage a second, unpresentable sheet.
+    model.beginClarify(action)
+
+    #expect(model.capture != nil)
+    #expect(model.pendingClarifyAction == nil)
   }
 }

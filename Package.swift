@@ -29,6 +29,7 @@ let package = Package(
     .library(name: "UrgencyEngine", targets: ["UrgencyEngine"]),
     .library(name: "ListFeature", targets: ["ListFeature"]),
     .library(name: "CaptureFeature", targets: ["CaptureFeature"]),
+    .library(name: "InboxFeature", targets: ["InboxFeature"]),
     .library(name: "AppFeature", targets: ["AppFeature"]),
     .library(name: "ServerDatabase", targets: ["ServerDatabase"]),
     .library(name: "ServerCore", targets: ["ServerCore"]),
@@ -116,10 +117,17 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
       ]),
     .target(
+      name: "InboxFeature",
+      dependencies: [
+        "DatabaseClient", "SharedModels", "SharedUtilities",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]),
+    .target(
       name: "AppFeature",
       dependencies: [
-        "ApiClient", "CaptureFeature", "DatabaseClient", "ListFeature", "SharedAPI", "SharedModels",
-        "SyncEngine", "SharedUtilities",
+        "ApiClient", "CaptureFeature", "DatabaseClient", "InboxFeature", "ListFeature", "SharedAPI",
+        "SharedModels", "SyncEngine", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]),
@@ -225,6 +233,14 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "Clocks", package: "swift-clocks"),
+      ]),
+    .testTarget(
+      name: "InboxFeatureTests",
+      dependencies: [
+        "InboxFeature", "DatabaseClient", "SharedModels", "SharedUtilities",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
       ]),
     .testTarget(
       name: "AppFeatureTests",

@@ -74,6 +74,17 @@ extension ActionRecord {
   /// server materializer uses (creation time, then id).
   public static let live = ActionRecord.where { !$0.tombstoned }.order { ($0.createdAt, $0.id) }
 
+  /// Live (non-tombstoned), Triage-status actions, oldest-first — the Inbox
+  /// surface's source of truth (PRD §8.4/§8.6): every action captured but not
+  /// yet clarified, in capture order so the oldest surfaces first for
+  /// processing. A named query, not client-side filtering of ``live``, for the
+  /// same reason ``live`` is one: the predicate is queryable, so it belongs
+  /// beside ``live`` where every consumer shares one definition — `InboxModel`
+  /// today, and an optional sidebar Triage-count badge reusing it later.
+  public static let triage = ActionRecord.where { !$0.tombstoned }.where {
+    $0.status.eq(ActionStatusCategory.triage)
+  }.order { ($0.createdAt, $0.id) }
+
   /// Build a record from a domain ``SharedModels/Action``.
   public init(_ action: Action, tombstoned: Bool = false) {
     self.init(

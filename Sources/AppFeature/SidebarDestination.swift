@@ -3,11 +3,12 @@
 // row list share one source of truth for the four destinations, their titles,
 // and their SF Symbols.
 //
-// Only ``SidebarDestination/engage`` routes to real feature content in this
-// issue (DO-92 hosts ``ListFeature`` there unchanged); the other three are
-// navigation stubs — their content and any triage/review-due counts are later
-// Linear items (DO-29 inbox, and the not-yet-filed Planning/Review surfaces),
-// not shell scaffolding.
+// ``SidebarDestination/engage`` (DO-92 hosts ``ListFeature`` there unchanged)
+// and ``SidebarDestination/inbox`` (DO-29 hosts ``InboxFeature`` there) route
+// to real feature content; ``SidebarDestination/planning``/
+// ``SidebarDestination/review`` remain navigation stubs — their content and
+// any review-due counts are later, not-yet-filed Linear items, not shell
+// scaffolding.
 public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Sendable {
   case engage
   case planning

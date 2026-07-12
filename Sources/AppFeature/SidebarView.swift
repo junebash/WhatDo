@@ -55,7 +55,7 @@ private struct CaptureButton: View {
 }
 
 /// The collapsible "Views" nav group: Engage / Planning / Inbox / Review.
-/// Only Engage routes to real content in this issue; the rest are stubs.
+/// Engage and Inbox route to real content; Planning and Review are stubs.
 private struct ViewsSection: View {
   @Binding var selectedView: SidebarDestination
   @State private var isExpanded = true

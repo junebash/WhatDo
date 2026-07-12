@@ -15,8 +15,10 @@ import CaptureFeature
 import DatabaseClient
 import Dependencies
 import Foundation
+import InboxFeature
 import ListFeature
 import SharedAPI
+import SharedModels
 import SwiftUI
 import SyncEngine
 
@@ -54,8 +56,14 @@ extension DependencyValues {
   /// dependency stack as ``list``.
   public let sidebar: SidebarModel
 
-  /// Which top-level nav destination is showing in the content region. Only
-  /// ``SidebarDestination/engage`` hosts real content in this issue.
+  /// The Inbox surface: every live Triage action (DO-29). Composed from the
+  /// same dependency stack as ``list``/``sidebar``.
+  public let inbox: InboxModel
+
+  /// Which top-level nav destination is showing in the content region.
+  /// ``SidebarDestination/engage`` and ``SidebarDestination/inbox`` host real
+  /// content; ``SidebarDestination/planning``/``SidebarDestination/review``
+  /// are still stubs.
   public var selectedView: SidebarDestination = .engage
 
   /// Whether the inspector pane is open, toggled by the toolbar's (i) button.
@@ -66,6 +74,12 @@ extension DependencyValues {
   /// long-lived draft would leak stale text into the next presentation, and
   /// capture is meant to be a single fire-once gesture.
   public var capture: CaptureModel?
+
+  /// The Triage action the user tapped "Clarify" on, or `nil`. **Provisional**
+  /// — DO-28 replaces this bare `Action?` with a real `ClarifyModel?` session
+  /// (mirroring `capture`/`presentCapture()`) and this property goes away;
+  /// nothing else in `AppModel` depends on its shape.
+  public var pendingClarifyAction: Action?
 
   /// This app's one `GlobalHotKeyCenter`, or `nil` until `startGlobalHotKey()`
   /// runs (DO-30). `@ObservationIgnored`: not UI-observable state.
@@ -85,9 +99,13 @@ extension DependencyValues {
   /// never blocks the user).
   public var bannerMessage: String? { list.syncSummary ?? list.lastErrorMessage }
 
-  public init(list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel()) {
+  public init(
+    list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel(),
+    inbox: InboxModel = InboxModel()
+  ) {
     self.list = list
     self.sidebar = sidebar
+    self.inbox = inbox
   }
 
   /// Run one sync pass. Called on launch and whenever the app returns to the
@@ -95,15 +113,31 @@ extension DependencyValues {
   /// of the banner message, same as a per-mutation reject.
   public func syncOnActivate() async { await list.syncNow() }
 
+  /// Record which Triage action the user wants to clarify — the ``InboxFeature/InboxView``
+  /// `onClarify` target. **Provisional** — see ``pendingClarifyAction``. A
+  /// no-op while capture is up: `content` and the outer `NavigationSplitView`
+  /// are the same macOS window, which can host only one `.sheet` at a time,
+  /// so staging a clarify over an open capture sheet would silently fail to
+  /// present — see ``presentCapture()``'s matching guard.
+  public func beginClarify(_ action: Action) {
+    guard capture == nil else { return }
+    pendingClarifyAction = action
+  }
+
   /// Open the quick-capture sheet (PRD §8.7) with a blank draft. The single
   /// entry point ⌘N, the sidebar's Capture button, the app-chrome toolbar
   /// button (DO-31), and DO-30's global shortcut (via ``summonCapture()``)
   /// all call. A no-op while a draft is already up: the ⌘N menu command
   /// stays enabled behind the window-modal sheet on macOS, and re-minting
   /// the model there would swap the sheet out under the user and silently
-  /// drop whatever they had typed.
+  /// drop whatever they had typed. Also a no-op while the DO-29 clarify
+  /// placeholder is up — `content`'s clarify sheet and this file's capture
+  /// sheet are two `.sheet(item:)` bindings on the same macOS window, which
+  /// can present only one sheet at a time; without this guard ⌘N would
+  /// silently do nothing while capture actually lost the race to the
+  /// already-presented clarify sheet.
   public func presentCapture() {
-    guard capture == nil else { return }
+    guard capture == nil, pendingClarifyAction == nil else { return }
     capture = CaptureModel()
   }
 
@@ -149,33 +183,46 @@ public struct AppView: View {
         onCapture: model.presentCapture
       ).navigationSplitViewColumnWidth(248)
     } detail: {
-      content.toolbar {
-        // DO-31: the app-chrome capture affordance (PRD §8.7). Attached to
-        // `content` — outside the `selectedView` switch — so it renders on
-        // every top-level surface (engage/planning/inbox/review) through one
-        // declaration, and, because SwiftUI toolbars *compose* rather than
-        // replace, it survives as DO-29/Planning/Review later add their own
-        // screen-level toolbars. Deliberately carries NO `.keyboardShortcut`:
-        // ⌘N is already owned by `WhatDoApp`'s `CommandGroup(replacing:
-        // .newItem)`, and a second registration of the same chord would be a
-        // duplicate/ambiguous binding — the shortcut is surfaced only in
-        // `.help`. Re-entry is a no-op inside `presentCapture()`, so the
-        // button needs no `.disabled` gate.
-        ToolbarItem(placement: .navigation) {
-          Button(action: model.presentCapture) {
-            Label("Capture", systemImage: "square.and.pencil")
-          }.help("Capture (⌘N)")
+      content
+        // DO-29 placeholder: proves the Inbox → Clarify wiring end-to-end
+        // without pretending to design DO-28's parent tree-picker; DO-28
+        // replaces this wholesale. Attached to `content` — a different node
+        // from the outer `.sheet(item: $model.capture)` below — because two
+        // `.sheet(item:)` modifiers on the *same* view is a known SwiftUI
+        // flake where only one reliably presents.
+        .sheet(item: $model.pendingClarifyAction) { action in
+          VStack(spacing: 12) {
+            Text("Clarify \u{201c}\(action.title)\u{201d}").font(.headline)
+            Text("The parent tree-picker lands in DO-28.").foregroundStyle(.secondary)
+            Button("Close") { model.pendingClarifyAction = nil }
+          }.padding(24).frame(width: 360)
+        }.toolbar {
+          // DO-31: the app-chrome capture affordance (PRD §8.7). Attached to
+          // `content` — outside the `selectedView` switch — so it renders on
+          // every top-level surface (engage/planning/inbox/review) through one
+          // declaration, and, because SwiftUI toolbars *compose* rather than
+          // replace, it survives as Planning/Review later add their own
+          // screen-level toolbars. Deliberately carries NO `.keyboardShortcut`:
+          // ⌘N is already owned by `WhatDoApp`'s `CommandGroup(replacing:
+          // .newItem)`, and a second registration of the same chord would be a
+          // duplicate/ambiguous binding — the shortcut is surfaced only in
+          // `.help`. Re-entry is a no-op inside `presentCapture()`, so the
+          // button needs no `.disabled` gate.
+          ToolbarItem(placement: .navigation) {
+            Button(action: model.presentCapture) {
+              Label("Capture", systemImage: "square.and.pencil")
+            }.help("Capture (⌘N)")
+          }
+          ToolbarItem {
+            Button {
+              model.isInspectorPresented.toggle()
+            } label: {
+              Image(systemName: "info.circle")
+            }.help("Toggle inspector")
+          }
+        }.inspector(isPresented: $model.isInspectorPresented) {
+          InspectorView().inspectorColumnWidth(372)
         }
-        ToolbarItem {
-          Button {
-            model.isInspectorPresented.toggle()
-          } label: {
-            Image(systemName: "info.circle")
-          }.help("Toggle inspector")
-        }
-      }.inspector(isPresented: $model.isInspectorPresented) {
-        InspectorView().inspectorColumnWidth(372)
-      }
     }.task { await model.syncOnActivate() }.onChange(of: scenePhase) { _, newPhase in
       guard newPhase == .active else { return }
       Task { await model.syncOnActivate() }
@@ -194,13 +241,14 @@ public struct AppView: View {
   }
 
   /// The main content region: the real ``ListFeature`` engage list for
-  /// ``SidebarDestination/engage``; a bare placeholder for the other three nav
-  /// destinations, which have no feature content yet (DO-29 and the
-  /// not-yet-filed Planning/Review surfaces).
+  /// ``SidebarDestination/engage`` and the real ``InboxFeature`` Inbox list
+  /// for ``SidebarDestination/inbox``; a bare placeholder for the
+  /// not-yet-filed Planning/Review surfaces.
   @ViewBuilder private var content: some View {
     switch model.selectedView {
     case .engage: ListView(model: model.list)
-    case .planning, .inbox, .review:
+    case .inbox: InboxView(model: model.inbox, onClarify: model.beginClarify)
+    case .planning, .review:
       ContentUnavailableView(
         model.selectedView.title, systemImage: model.selectedView.systemImage,
         description: Text("Coming soon."))
