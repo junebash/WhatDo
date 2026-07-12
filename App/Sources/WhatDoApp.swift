@@ -20,7 +20,14 @@ struct WhatDoApp: App {
     // explicitly here instead. Hoisted (rather than left to `AppView`'s own
     // lazy default) so the DO-32 ⌘N `CommandGroup` below has an `AppModel` to
     // call `presentCapture()` on.
-    _model = State(wrappedValue: AppModel())
+    let model = AppModel()
+    _model = State(wrappedValue: model)
+    // DO-30: the one and only call site — see AppModel.startGlobalHotKey()'s doc
+    // for why this must not move into AppModel.init(). If hand-verify (design §8
+    // item 1) shows the chord registers but never fires because init() runs
+    // before the run loop is fully up, move this call to a root-scene `.task`
+    // or an AppDelegate `applicationDidFinishLaunching`.
+    model.startGlobalHotKey()
   }
 
   var body: some Scene {

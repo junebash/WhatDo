@@ -36,9 +36,9 @@ struct SidebarView: View {
 /// The prominent top-of-rail Capture affordance. Presents the DO-32
 /// quick-capture sheet via ``AppModel/presentCapture()``, threaded in from the
 /// one ``SidebarView`` call site so this view stays decoupled from
-/// `AppModel`'s concrete type. The global (system-wide) ⌘N shortcut is DO-30,
-/// still out of scope; the in-app ⌘N via `CommandGroup` is wired in
-/// `WhatDoApp`.
+/// `AppModel`'s concrete type. The global (system-wide) ⌥Space summon
+/// shortcut landed in DO-30 (see `AppModel.startGlobalHotKey()`); the in-app
+/// ⌘N via `CommandGroup` is wired in `WhatDoApp`.
 private struct CaptureButton: View {
   var onCapture: () -> Void
 

@@ -67,6 +67,19 @@ extension DependencyValues {
   /// capture is meant to be a single fire-once gesture.
   public var capture: CaptureModel?
 
+  /// This app's one `GlobalHotKeyCenter`, or `nil` until `startGlobalHotKey()`
+  /// runs (DO-30). `@ObservationIgnored`: not UI-observable state.
+  ///
+  /// **`internal`, not `private`, on purpose.** Its accessors
+  /// (`startGlobalHotKey()` / `summonCapture()`) live in `extension AppModel` in
+  /// the separate `GlobalHotKey.swift` — deliberately, to keep `import AppKit`
+  /// out of this composition-root file. Swift's `private` is file-scoped even
+  /// for extensions of the same type, so `private` here would make those
+  /// accessors fail to compile. `internal` still keeps it out of `AppModel`'s
+  /// public API; the only public consumer (`WhatDoApp`) touches only
+  /// `startGlobalHotKey()`.
+  @ObservationIgnored var hotKeyCenter: GlobalHotKeyCenter?
+
   /// The last sync pass's non-blocking summary, mirrored from ``list`` for the
   /// root banner (PRD §8.10: a reject is surfaced, never silent, but also
   /// never blocks the user).
@@ -84,11 +97,11 @@ extension DependencyValues {
 
   /// Open the quick-capture sheet (PRD §8.7) with a blank draft. The single
   /// entry point ⌘N, the sidebar's Capture button, the app-chrome toolbar
-  /// button (DO-31), and (later) DO-30's global shortcut all call. A no-op
-  /// while a draft is already up: the ⌘N menu command stays enabled behind
-  /// the window-modal sheet on macOS, and re-minting the model there would
-  /// swap the sheet out under the user and silently drop whatever they had
-  /// typed.
+  /// button (DO-31), and DO-30's global shortcut (via ``summonCapture()``)
+  /// all call. A no-op while a draft is already up: the ⌘N menu command
+  /// stays enabled behind the window-modal sheet on macOS, and re-minting
+  /// the model there would swap the sheet out under the user and silently
+  /// drop whatever they had typed.
   public func presentCapture() {
     guard capture == nil else { return }
     capture = CaptureModel()
