@@ -7,6 +7,7 @@ import Foundation
 import SharedAPI
 import SharedMutations
 import SharedUtilities
+import SyncEngine
 import Testing
 
 @testable import AppFeature
@@ -87,6 +88,117 @@ struct AppFeatureTests {
 
       let banner = try #require(model.bannerMessage)
       #expect(banner.contains("rolled back"))
+    }
+  }
+
+  // MARK: DO-32 quick-capture sheet
+
+  @Test("presentCapture and cancelCapture toggle the sheet's presentation")
+  func presentAndCancelCaptureToggle() {
+    let model = AppModel()
+
+    model.presentCapture()
+    #expect(model.capture != nil)
+
+    model.cancelCapture()
+    #expect(model.capture == nil)
+  }
+
+  @Test("presentCapture mints a fresh draft every time, never a stale one")
+  func presentCaptureMintsFreshDraft() {
+    let model = AppModel()
+
+    model.presentCapture()
+    model.capture?.title = "stale"
+    model.cancelCapture()
+
+    model.presentCapture()
+
+    // Guards against a regression to a long-lived singleton `CaptureModel`
+    // that would leak the prior draft into the next presentation.
+    #expect(model.capture?.title == "")
+  }
+
+  @Test("presentCapture while the sheet is already up preserves the in-progress draft")
+  func presentCaptureIsReentrancySafe() {
+    let model = AppModel()
+
+    model.presentCapture()
+    model.capture?.title = "Half-typed thought"
+
+    // The ⌘N menu command stays enabled behind the window-modal sheet on
+    // macOS, so a habitual second press must not swap in a fresh model and
+    // silently drop what the user has typed.
+    model.presentCapture()
+
+    #expect(model.capture?.title == "Half-typed thought")
+  }
+
+  @Test("a second commitCapture is a structural no-op — exactly one write lands")
+  func doubleCommitCaptureWritesOnce() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+
+    try await withDependencies {
+      $0.apiClient = .mock(pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+      $0.syncEngine.sync = { SyncOutcome(accepted: 1, pulled: 0) }
+    } operation: {
+      let model = AppModel()
+
+      model.presentCapture()
+      model.capture?.title = "Once only"
+
+      // Return can fire both the title field's `.onSubmit` and the sheet's
+      // default-action button, spawning two commits. The first nils `capture`
+      // before any suspension, so the second dies at the nil-guard.
+      await model.commitCapture()
+      await model.commitCapture()
+
+      #expect(model.capture == nil)
+      let pendingWrites = try databaseClient.pendingMutations().count
+      #expect(pendingWrites == 1)
+    }
+  }
+
+  @Test("committing a capture writes it, syncs, and it appears in the engage list")
+  func commitCaptureWritesSyncsAndAppearsInEngageList() async throws {
+    try await withDependencies {
+      $0.apiClient = .mock(pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+      // The capture write leaves a mutation in the outbox, so unlike the bare
+      // `syncOnActivate` smoke test above this pass has something to push;
+      // pin the outcome so the banner assertion is deterministic.
+      $0.syncEngine.sync = { SyncOutcome(accepted: 1, pulled: 0) }
+    } operation: {
+      let model = AppModel()
+
+      model.presentCapture()
+      model.capture?.title = "Ship DO-32"
+      await model.commitCapture()
+
+      #expect(model.capture == nil)
+
+      try await model.list.load()
+      #expect(model.list.engageActions.map(\.title).contains("Ship DO-32"))
+
+      let banner = try #require(model.bannerMessage)
+      #expect(banner.contains("Synced"))
+    }
+  }
+
+  @Test("commitCapture on a write failure leaves the sheet open with the error surfaced")
+  func commitCaptureOnWriteFailureLeavesSheetOpen() async throws {
+    struct SomeError: Error {}
+
+    try await withDependencies {
+      $0.syncEngine.write = { _ in throw SomeError() }
+    } operation: {
+      let model = AppModel()
+
+      model.presentCapture()
+      model.capture?.title = "Doomed capture"
+      await model.commitCapture()
+
+      #expect(model.capture != nil)
+      #expect(model.capture?.errorMessage != nil)
     }
   }
 }

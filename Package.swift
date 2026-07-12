@@ -28,6 +28,7 @@ let package = Package(
     .library(name: "SyncEngine", targets: ["SyncEngine"]),
     .library(name: "UrgencyEngine", targets: ["UrgencyEngine"]),
     .library(name: "ListFeature", targets: ["ListFeature"]),
+    .library(name: "CaptureFeature", targets: ["CaptureFeature"]),
     .library(name: "AppFeature", targets: ["AppFeature"]),
     .library(name: "ServerDatabase", targets: ["ServerDatabase"]),
     .library(name: "ServerCore", targets: ["ServerCore"]),
@@ -109,10 +110,17 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
       ]),
     .target(
+      name: "CaptureFeature",
+      dependencies: [
+        "SyncEngine", "SharedModels", "SharedMutations", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]),
+    .target(
       name: "AppFeature",
       dependencies: [
-        "ApiClient", "DatabaseClient", "ListFeature", "SharedAPI", "SharedModels", "SyncEngine",
-        "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
+        "ApiClient", "CaptureFeature", "DatabaseClient", "ListFeature", "SharedAPI", "SharedModels",
+        "SyncEngine", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]),
 
@@ -210,10 +218,20 @@ let package = Package(
         .product(name: "Clocks", package: "swift-clocks"),
       ]),
     .testTarget(
+      name: "CaptureFeatureTests",
+      dependencies: [
+        "CaptureFeature", "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
+        "SyncEngine", .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "Clocks", package: "swift-clocks"),
+      ]),
+    .testTarget(
       name: "AppFeatureTests",
       dependencies: [
         "AppFeature", "ApiClient", "DatabaseClient", "SharedAPI", "SharedModels", "SharedMutations",
-        "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
+        "SharedUtilities", "SyncEngine",
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Clocks", package: "swift-clocks"),

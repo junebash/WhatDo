@@ -11,6 +11,7 @@
 // renders for the last sync pass.
 
 import ApiClient
+import CaptureFeature
 import DatabaseClient
 import Dependencies
 import Foundation
@@ -60,6 +61,12 @@ extension DependencyValues {
   /// Whether the inspector pane is open, toggled by the toolbar's (i) button.
   public var isInspectorPresented: Bool = false
 
+  /// The in-progress quick-capture sheet's model, or `nil` when not presented
+  /// (PRD §8.7, DO-32). Minted fresh by ``presentCapture()`` each time — a
+  /// long-lived draft would leak stale text into the next presentation, and
+  /// capture is meant to be a single fire-once gesture.
+  public var capture: CaptureModel?
+
   /// The last sync pass's non-blocking summary, mirrored from ``list`` for the
   /// root banner (PRD §8.10: a reject is surfaced, never silent, but also
   /// never blocks the user).
@@ -74,6 +81,36 @@ extension DependencyValues {
   /// foreground; never throws to the caller — a transport failure becomes part
   /// of the banner message, same as a per-mutation reject.
   public func syncOnActivate() async { await list.syncNow() }
+
+  /// Open the quick-capture sheet (PRD §8.7) with a blank draft. The single
+  /// entry point ⌘N, the sidebar's Capture button, and (later) DO-30's global
+  /// shortcut and DO-31's on-screen buttons all call. A no-op while a draft is
+  /// already up: the ⌘N menu command stays enabled behind the window-modal
+  /// sheet on macOS, and re-minting the model there would swap the sheet out
+  /// under the user and silently drop whatever they had typed.
+  public func presentCapture() {
+    guard capture == nil else { return }
+    capture = CaptureModel()
+  }
+
+  /// Dismiss the sheet without capturing.
+  public func cancelCapture() { capture = nil }
+
+  /// Commit the draft: write it, and on success dismiss the sheet and nudge a
+  /// sync so it reaches the server promptly. The nudge is best-effort, not a
+  /// correctness requirement — the write is durable in the local store the
+  /// instant it returns, and the next launch/foreground ``syncOnActivate()``
+  /// would push it regardless. On failure the sheet stays open with
+  /// ``CaptureFeature/CaptureModel/errorMessage`` set so the user can retry
+  /// without losing the draft. The `guard let capture` also makes a stray
+  /// double-commit (Return firing both `.onSubmit` and the default-action
+  /// button) a structural no-op: the first commit nils `capture` before any
+  /// suspension, so the second's guard fails.
+  public func commitCapture() async {
+    guard let capture, capture.capture() else { return }
+    self.capture = nil
+    await list.syncNow()
+  }
 }
 
 // MARK: - View
@@ -93,8 +130,10 @@ public struct AppView: View {
 
   public var body: some View {
     NavigationSplitView(columnVisibility: $columnVisibility) {
-      SidebarView(selectedView: $model.selectedView, sidebar: model.sidebar, list: model.list)
-        .navigationSplitViewColumnWidth(248)
+      SidebarView(
+        selectedView: $model.selectedView, sidebar: model.sidebar, list: model.list,
+        onCapture: model.presentCapture
+      ).navigationSplitViewColumnWidth(248)
     } detail: {
       content.toolbar {
         ToolbarItem {
@@ -117,6 +156,10 @@ public struct AppView: View {
           model.list.dismissSyncSummary()
         }
       }
+    }.sheet(item: $model.capture) { captureModel in
+      CaptureSheet(
+        model: captureModel, onCommit: { Task { await model.commitCapture() } },
+        onCancel: { model.cancelCapture() })
     }
   }
 

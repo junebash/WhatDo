@@ -7,17 +7,18 @@
 import ListFeature
 import SwiftUI
 
-/// The left rail: a stub Capture button, the four-item Views group bound to
+/// The left rail: the Capture button, the four-item Views group bound to
 /// ``AppModel/selectedView``, the read-only Areas + Projects tree, and the
 /// bottom-left sync indicator.
 struct SidebarView: View {
   @Binding var selectedView: SidebarDestination
   var sidebar: SidebarModel
   var list: ListModel
+  var onCapture: () -> Void
 
   var body: some View {
     VStack(spacing: 0) {
-      CaptureButton()
+      CaptureButton(onCapture: onCapture)
 
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
@@ -32,16 +33,17 @@ struct SidebarView: View {
   }
 }
 
-/// The prominent top-of-rail Capture affordance. A stub for this issue: the
-/// quick-capture sheet it will eventually present is DO-32, and the global
-/// ⌘N shortcut is DO-30 — this button is present and tappable but wired to a
-/// no-op until that surface exists.
+/// The prominent top-of-rail Capture affordance. Presents the DO-32
+/// quick-capture sheet via ``AppModel/presentCapture()``, threaded in from the
+/// one ``SidebarView`` call site so this view stays decoupled from
+/// `AppModel`'s concrete type. The global (system-wide) ⌘N shortcut is DO-30,
+/// still out of scope; the in-app ⌘N via `CommandGroup` is wired in
+/// `WhatDoApp`.
 private struct CaptureButton: View {
+  var onCapture: () -> Void
+
   var body: some View {
-    Button {
-      // Intentionally a no-op: quick-capture (DO-32) is out of scope for the
-      // shell.
-    } label: {
+    Button(action: onCapture) {
       HStack {
         Image(systemName: "plus.circle.fill")
         Text("Capture")
