@@ -264,6 +264,33 @@ extension PullCursorRecord {
 
 /// The client SQLite schema and its migrator.
 public enum WhatDoDatabase {
+  /// The client store's default `Configuration`: GRDB's stock settings plus a
+  /// `busy_timeout`.
+  ///
+  /// The DO-91 multi-writer spike opened the same on-disk store from two OS
+  /// processes within milliseconds of each other and found GRDB's stock
+  /// `busyMode` (`.immediateError`) returns `SQLITE_BUSY` immediately — either
+  /// at `DatabasePool` open time (the losing process fails outright before it
+  /// writes anything) or at essentially any subsequent write — rather than
+  /// waiting out the winner's momentary lock. A `busy_timeout` (the standard
+  /// fix alongside WAL, which GRDB's `DatabasePool` already forces) instead
+  /// retries for up to 5 seconds; under the spike this made every
+  /// cross-process write succeed with zero contention failures. Applied here,
+  /// ahead of need, because cross-process writers are coming in P15 and stock
+  /// GRDB is not safe for them.
+  ///
+  /// The accepted trade-off: a write that hits contention now blocks (for up
+  /// to 5 seconds, possibly on the caller's thread — the main thread, if
+  /// called from the UI) instead of failing fast. That is deliberate: the only
+  /// realistic trigger today is a second writer process, which single-user
+  /// v0.5 does not yet have (P15 introduces one), so this is dormant insurance
+  /// rather than a live risk to UI responsiveness.
+  public static var defaultConfiguration: Configuration {
+    var configuration = Configuration()
+    configuration.busyMode = .timeout(5)
+    return configuration
+  }
+
   /// A ``DatabaseMigrator`` that creates the client schema. Migrations are
   /// append-only; in DEBUG the database is erased when the schema changes so
   /// local iteration never fights a stale store.
@@ -356,11 +383,26 @@ public enum WhatDoDatabase {
 }
 
 extension DependencyValues {
-  /// Open the client database (on-disk when live, in-memory under tests and
-  /// previews), run migrations, and install it as ``defaultDatabase``. Call once
-  /// at the app entry point via `prepareDependencies`, and in test suite traits.
-  public mutating func bootstrapDatabase() throws {
-    let database = try SQLiteData.defaultDatabase()
+  /// Open the client database — on disk, always (Application Support in a live
+  /// context, a temp file under tests/previews; ``SQLiteData/defaultDatabase``
+  /// never opens an in-memory store) — run migrations, and install it as
+  /// ``defaultDatabase``. Call once at the app entry point via
+  /// `prepareDependencies`, and in test suite traits.
+  ///
+  /// `path` defaults to the same behavior as
+  /// ``SQLiteData/defaultDatabase(path:configuration:)`` (Application Support
+  /// in a live context, a temp file under tests/previews) — every existing
+  /// call site is unaffected. `configuration` defaults to
+  /// ``WhatDoDatabase/defaultConfiguration`` (WAL + a busy_timeout; see its
+  /// doc for why). Both parameters exist so a caller can pin the store to an
+  /// explicit location and/or override its lock behavior: the multi-writer
+  /// spike (DO-91) opens the same on-disk path from two processes under both a
+  /// stock and a hardened `Configuration` to compare them, and the App-Group
+  /// store move (DO-90, P6) needs the explicit-path seam.
+  public mutating func bootstrapDatabase(
+    path: String? = nil, configuration: Configuration = WhatDoDatabase.defaultConfiguration
+  ) throws {
+    let database = try SQLiteData.defaultDatabase(path: path, configuration: configuration)
     try WhatDoDatabase.migrator().migrate(database)
     defaultDatabase = database
   }
