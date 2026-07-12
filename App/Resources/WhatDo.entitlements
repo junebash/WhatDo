@@ -9,5 +9,11 @@
 	     `ApiClient.defaultBaseURL` talks to 127.0.0.1:8080 over `URLSession`. -->
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<!-- DO-90: the client store lives in this shared container so the iOS app
+	     and Share Extension (P14/P15) read/write the same on-disk file. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.junebash.WhatDo</string>
+	</array>
 </dict>
 </plist>

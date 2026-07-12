@@ -36,7 +36,16 @@ let project = Project(
       entitlements: .file(path: "App/Resources/WhatDo.entitlements"),
       dependencies: [
         .package(product: "AppFeature")
-      ]
+      ],
+      settings: .settings(base: [
+        "DEVELOPMENT_TEAM": "A9CHM3ED66",
+        "CODE_SIGN_STYLE": "Automatic",
+        // Tuist's generated project defaults every target to ad-hoc local
+        // signing (`CODE_SIGN_IDENTITY = "-"`), which can't carry the
+        // App-Group entitlement (DO-90) — override it here so automatic
+        // signing actually picks a Development certificate + profile.
+        "CODE_SIGN_IDENTITY": "Apple Development",
+      ])
     ),
     .target(
       name: "server",

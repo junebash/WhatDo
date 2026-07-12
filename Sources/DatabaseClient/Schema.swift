@@ -291,6 +291,32 @@ public enum WhatDoDatabase {
     return configuration
   }
 
+  /// The App Group registered for DO-89 in the Apple Developer portal and
+  /// consumed here for DO-90: the client store lives in this shared container
+  /// (not the app's own Application Support directory) so P14's iOS standup
+  /// and the Share Extension in P15 read/write the same on-disk file with no
+  /// later relocation.
+  public static let appGroupIdentifier = "group.com.junebash.WhatDo"
+
+  /// The container is unresolvable: the entitlement is missing, the App
+  /// Group isn't registered on the provisioning profile the binary was
+  /// signed with, or the binary isn't signed at all (a plain `swift build`
+  /// executable has no group container regardless of entitlements). Thrown
+  /// rather than silently falling back to a different location, since a
+  /// silent location switch is exactly the kind of divergence that would
+  /// later look like "my data disappeared."
+  public struct AppGroupContainerUnavailable: Error {}
+
+  /// Resolves the on-disk path for the store inside the App Group's shared
+  /// container.
+  public static func appGroupDatabasePath() throws -> String {
+    guard
+      let container = FileManager.default.containerURL(
+        forSecurityApplicationGroupIdentifier: appGroupIdentifier)
+    else { throw AppGroupContainerUnavailable() }
+    return container.appendingPathComponent("SQLiteData.db").path
+  }
+
   /// A ``DatabaseMigrator`` that creates the client schema. Migrations are
   /// append-only; in DEBUG the database is erased when the schema changes so
   /// local iteration never fights a stale store.

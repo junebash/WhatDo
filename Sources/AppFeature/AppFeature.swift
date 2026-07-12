@@ -22,14 +22,16 @@ import SyncEngine
 // MARK: - Live graph bootstrap
 
 extension DependencyValues {
-  /// Install the live client stack this app runs on: the on-disk database
-  /// (``DatabaseClient/bootstrapDatabase()``) plus an ``ApiClient`` pointed at
-  /// `baseURL` — by default ``ApiClient/defaultBaseURL``, the same
-  /// `127.0.0.1:8080` that `just run-server` binds. Call once, at the app
-  /// entry point, via `prepareDependencies` — never in tests or previews,
-  /// which install their own in-memory / mock stack instead.
+  /// Install the live client stack this app runs on: the on-disk database,
+  /// located in the DO-90 App Group container
+  /// (``DatabaseClient/WhatDoDatabase/appGroupDatabasePath()``),
+  /// plus an ``ApiClient`` pointed at `baseURL` — by default
+  /// ``ApiClient/defaultBaseURL``, the same `127.0.0.1:8080` that `just
+  /// run-server` binds. Call once, at the app entry point, via
+  /// `prepareDependencies` — never in tests or previews, which install their
+  /// own in-memory / mock stack instead.
   public mutating func bootstrapLiveApp(baseURL: URL = ApiClient.defaultBaseURL) throws {
-    try bootstrapDatabase()
+    try bootstrapDatabase(path: WhatDoDatabase.appGroupDatabasePath())
     apiClient = .live(baseURL: baseURL)
   }
 }
