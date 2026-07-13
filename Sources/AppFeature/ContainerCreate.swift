@@ -140,8 +140,8 @@ import SyncEngine
 /// **Split from ``ContainerCreateSheet`` on purpose.** The obvious first draft
 /// bundles this straight into a `.sheet`-only view, the way `CaptureSheet` is
 /// one view. That works for the sidebar (DO-93's only host), but DO-28's
-/// clarify surface is *itself* a `.sheet` (`AppModel.pendingClarifyAction`,
-/// soon a real `ClarifyModel` session per its own doc). Presenting a second
+/// clarify surface is *itself* a `.sheet` (`AppModel.clarify`, a real
+/// `ClarifyModel` session). Presenting a second
 /// `.sheet` from inside that one is exactly the "two `.sheet(item:)` on the
 /// same view is a known SwiftUI flake" trap `AppFeature.swift` already
 /// documents working around. So `ContainerCreateForm` is the reusable unit:

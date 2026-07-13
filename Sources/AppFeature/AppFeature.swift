@@ -75,11 +75,11 @@ extension DependencyValues {
   /// capture is meant to be a single fire-once gesture.
   public var capture: CaptureModel?
 
-  /// The Triage action the user tapped "Clarify" on, or `nil`. **Provisional**
-  /// — DO-28 replaces this bare `Action?` with a real `ClarifyModel?` session
-  /// (mirroring `capture`/`presentCapture()`) and this property goes away;
-  /// nothing else in `AppModel` depends on its shape.
-  public var pendingClarifyAction: Action?
+  /// The in-progress clarify session, or `nil` when not presented (DO-28).
+  /// Minted fresh by `beginClarify(_:)` each time, mirroring `capture`/
+  /// `containerCreate` — a stale picker selection must never leak into the
+  /// next item being clarified.
+  public var clarify: ClarifyModel?
 
   /// The in-progress "New Area"/"New Project" sheet's model, or `nil` when not
   /// presented (DO-93). Minted fresh by ``presentContainerCreate(_:)`` each
@@ -119,16 +119,31 @@ extension DependencyValues {
   /// of the banner message, same as a per-mutation reject.
   public func syncOnActivate() async { await list.syncNow() }
 
-  /// Record which Triage action the user wants to clarify — the ``InboxFeature/InboxView``
-  /// `onClarify` target. **Provisional** — see ``pendingClarifyAction``. A
-  /// no-op while capture or container-create is up: `content` and the outer
+  /// Open the DO-28 clarify session for `action` — the
+  /// ``InboxFeature/InboxView`` `onClarify` target. A no-op while capture,
+  /// container-create, or another clarify is up: `content` and the outer
   /// `NavigationSplitView` are the same macOS window, which can host only one
   /// `.sheet` at a time, so staging a clarify over an already-open sheet
   /// would silently fail to present — see ``presentCapture()``'s and
   /// ``presentContainerCreate(_:)``'s matching guards.
   public func beginClarify(_ action: Action) {
-    guard capture == nil, containerCreate == nil else { return }
-    pendingClarifyAction = action
+    guard capture == nil, containerCreate == nil, clarify == nil else { return }
+    clarify = ClarifyModel(action: action)
+  }
+
+  /// Dismiss the clarify sheet without writing anything.
+  public func cancelClarify() { clarify = nil }
+
+  /// Commit the clarify decision: write it, and on success dismiss the sheet
+  /// and nudge a sync (best-effort, same rationale as ``commitCapture()``). One
+  /// `commit()` covers both plain-clarify and convert-to-project — the model
+  /// branches internally on ``ClarifyModel/convertToProject`` — so this needs
+  /// only one intent. The `guard let clarify, clarify.commit()` also makes a
+  /// stray double-commit a structural no-op, exactly like ``commitCapture()``.
+  public func commitClarify() async {
+    guard let clarify, clarify.commit() else { return }
+    self.clarify = nil
+    await list.syncNow()
   }
 
   /// Open the quick-capture sheet (PRD §8.7) with a blank draft. The single
@@ -137,14 +152,14 @@ extension DependencyValues {
   /// all call. A no-op while a draft is already up: the ⌘N menu command
   /// stays enabled behind the window-modal sheet on macOS, and re-minting
   /// the model there would swap the sheet out under the user and silently
-  /// drop whatever they had typed. Also a no-op while the DO-29 clarify
-  /// placeholder or the DO-93 container-create sheet is up — the window can
-  /// host only one `.sheet` at a time (three now compete: capture,
-  /// pendingClarifyAction, containerCreate), so without this guard ⌘N would
-  /// silently do nothing while capture actually lost the race to whichever
-  /// sheet is already presented.
+  /// drop whatever they had typed. Also a no-op while the DO-28 clarify
+  /// session or the DO-93 container-create sheet is up — the window can
+  /// host only one `.sheet` at a time (three now compete: capture, clarify,
+  /// containerCreate), so without this guard ⌘N would silently do nothing
+  /// while capture actually lost the race to whichever sheet is already
+  /// presented.
   public func presentCapture() {
-    guard capture == nil, pendingClarifyAction == nil, containerCreate == nil else { return }
+    guard capture == nil, clarify == nil, containerCreate == nil else { return }
     capture = CaptureModel()
   }
 
@@ -174,7 +189,7 @@ extension DependencyValues {
   /// while capture or clarify is up, mirroring ``presentCapture()``'s guard —
   /// the window can host only one `.sheet` at a time.
   public func presentContainerCreate(_ kind: ContainerCreateModel.Kind) {
-    guard capture == nil, pendingClarifyAction == nil, containerCreate == nil else { return }
+    guard capture == nil, clarify == nil, containerCreate == nil else { return }
     containerCreate = ContainerCreateModel(kind: kind)
   }
 
@@ -234,18 +249,14 @@ public struct AppView: View {
         }
     } detail: {
       content
-        // DO-29 placeholder: proves the Inbox → Clarify wiring end-to-end
-        // without pretending to design DO-28's parent tree-picker; DO-28
-        // replaces this wholesale. Attached to `content` — a different node
-        // from the outer `.sheet(item: $model.capture)` below — because two
-        // `.sheet(item:)` modifiers on the *same* view is a known SwiftUI
+        // DO-28: the real clarify sheet. Attached to `content` — a different
+        // node from the outer `.sheet(item: $model.capture)` below — because
+        // two `.sheet(item:)` modifiers on the *same* view is a known SwiftUI
         // flake where only one reliably presents.
-        .sheet(item: $model.pendingClarifyAction) { action in
-          VStack(spacing: 12) {
-            Text("Clarify \u{201c}\(action.title)\u{201d}").font(.headline)
-            Text("The parent tree-picker lands in DO-28.").foregroundStyle(.secondary)
-            Button("Close") { model.pendingClarifyAction = nil }
-          }.padding(24).frame(width: 360)
+        .sheet(item: $model.clarify) { clarifyModel in
+          ClarifyView(
+            model: clarifyModel, onCommit: { Task { await model.commitClarify() } },
+            onCancel: { model.cancelClarify() })
         }.toolbar {
           // DO-31: the app-chrome capture affordance (PRD §8.7). Attached to
           // `content` — outside the `selectedView` switch — so it renders on

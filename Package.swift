@@ -30,6 +30,7 @@ let package = Package(
     .library(name: "ListFeature", targets: ["ListFeature"]),
     .library(name: "CaptureFeature", targets: ["CaptureFeature"]),
     .library(name: "InboxFeature", targets: ["InboxFeature"]),
+    .library(name: "ContainerPickerFeature", targets: ["ContainerPickerFeature"]),
     .library(name: "AppFeature", targets: ["AppFeature"]),
     .library(name: "ServerDatabase", targets: ["ServerDatabase"]),
     .library(name: "ServerCore", targets: ["ServerCore"]),
@@ -124,11 +125,18 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
       ]),
     .target(
+      name: "ContainerPickerFeature",
+      dependencies: [
+        "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]),
+    .target(
       name: "AppFeature",
       dependencies: [
-        "ApiClient", "CaptureFeature", "DatabaseClient", "InboxFeature", "ListFeature", "SharedAPI",
-        "SharedModels", "SharedMutations", "SyncEngine", "SharedUtilities",
-        .product(name: "Dependencies", package: "swift-dependencies"),
+        "ApiClient", "CaptureFeature", "ContainerPickerFeature", "DatabaseClient", "InboxFeature",
+        "ListFeature", "SharedAPI", "SharedModels", "SharedMutations", "SyncEngine",
+        "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]),
 
@@ -243,10 +251,18 @@ let package = Package(
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
       ]),
     .testTarget(
+      name: "ContainerPickerFeatureTests",
+      dependencies: [
+        "ContainerPickerFeature", "DatabaseClient", "SharedModels", "SharedMutations",
+        "SharedUtilities", .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+      ]),
+    .testTarget(
       name: "AppFeatureTests",
       dependencies: [
-        "AppFeature", "ApiClient", "DatabaseClient", "SharedAPI", "SharedModels", "SharedMutations",
-        "SharedUtilities", "SyncEngine",
+        "AppFeature", "ApiClient", "ContainerPickerFeature", "DatabaseClient", "SharedAPI",
+        "SharedModels", "SharedMutations", "SharedUtilities", "SyncEngine",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),

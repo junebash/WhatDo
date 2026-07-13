@@ -1597,4 +1597,21 @@ import Testing
       #expect(MutationValidation.reject(createProject, targetStatus: .unknown) == nil)
     }
   }
+
+  // MARK: DO-28 ActionParent(_:ContainerNode) — the inverse of ContainerNode(_:ActionParent)
+
+  @Test("ActionParent(_:ContainerNode) maps each case through unchanged")
+  func actionParentFromContainerNodeMapsCasewise() {
+    #expect(ActionParent(ContainerNode.project(Self.projectID(1))) == .project(Self.projectID(1)))
+    #expect(ActionParent(ContainerNode.area(Self.areaID(1))) == .area(Self.areaID(1)))
+  }
+
+  @Test("ContainerNode(_:) and ActionParent(_:) round-trip for both container kinds")
+  func containerNodeActionParentRoundTrips() {
+    let project = ContainerNode.project(Self.projectID(2))
+    let area = ContainerNode.area(Self.areaID(2))
+
+    #expect(ContainerNode(ActionParent(project)) == project)
+    #expect(ContainerNode(ActionParent(area)) == area)
+  }
 }

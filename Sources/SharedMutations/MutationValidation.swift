@@ -143,6 +143,20 @@ extension ContainerNode {
   }
 }
 
+extension ActionParent {
+  /// Widen a containment-graph ``ContainerNode`` (project-or-area) back into the
+  /// ``ActionParent`` shape a ``FieldChange/parent(_:)`` write needs — the
+  /// inverse of ``ContainerNode/init(_:)``. The tree-picker's selection is a
+  /// `ContainerNode` (only projects/areas can be a parent); this is the one
+  /// place that value crosses back into an action-mutation payload.
+  public init(_ node: ContainerNode) {
+    switch node {
+    case .project(let id): self = .project(id)
+    case .area(let id): self = .area(id)
+    }
+  }
+}
+
 /// Pure validation the server runs on a mutation **before** ordering it into
 /// the log — the single reference rule every ``MutationStore`` implementation
 /// applies, so an in-memory store and a Postgres-backed one can never disagree

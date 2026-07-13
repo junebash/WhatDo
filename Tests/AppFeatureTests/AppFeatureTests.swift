@@ -4,6 +4,7 @@ import DatabaseClient
 import Dependencies
 import DependenciesTestSupport
 import Foundation
+import SQLiteData
 import SharedAPI
 import SharedModels
 import SharedMutations
@@ -234,7 +235,7 @@ struct AppFeatureTests {
 
     model.beginClarify(action)
 
-    #expect(model.pendingClarifyAction?.id == action.id)
+    #expect(model.clarify?.action.id == action.id)
   }
 
   @Test("presentCapture is a no-op while a clarify is pending — the window can host only one sheet")
@@ -244,13 +245,13 @@ struct AppFeatureTests {
     model.beginClarify(action)
 
     // Regression: without this guard, ⌘N after tapping Clarify would set
-    // `model.capture` alongside the still-non-nil `pendingClarifyAction`,
-    // and AppKit would silently fail to present a second sheet on the same
-    // window until the clarify sheet was dismissed.
+    // `model.capture` alongside the still-non-nil `clarify`, and AppKit would
+    // silently fail to present a second sheet on the same window until the
+    // clarify sheet was dismissed.
     model.presentCapture()
 
     #expect(model.capture == nil)
-    #expect(model.pendingClarifyAction?.id == action.id)
+    #expect(model.clarify?.action.id == action.id)
   }
 
   @Test("beginClarify is a no-op while capture is presented — the window can host only one sheet")
@@ -264,7 +265,7 @@ struct AppFeatureTests {
     model.beginClarify(action)
 
     #expect(model.capture != nil)
-    #expect(model.pendingClarifyAction == nil)
+    #expect(model.clarify == nil)
   }
 
   // MARK: DO-93 container creation
@@ -322,7 +323,7 @@ struct AppFeatureTests {
     let action = Action(title: "Needs filing", status: .triage)
     model.beginClarify(action)
     model.presentContainerCreate(.project)
-    #expect(model.pendingClarifyAction?.id == action.id)
+    #expect(model.clarify?.action.id == action.id)
     #expect(model.containerCreate == nil)
   }
 
@@ -333,7 +334,105 @@ struct AppFeatureTests {
     let action = Action(title: "Needs filing", status: .triage)
     model.beginClarify(action)
     #expect(model.containerCreate != nil)
-    #expect(model.pendingClarifyAction == nil)
+    #expect(model.clarify == nil)
+  }
+
+  // MARK: DO-28 clarify commit
+
+  @Test("committing a clarify writes it, syncs, and the action leaves the inbox")
+  func commitClarifyWritesSyncsAndLeavesInbox() async throws {
+    @Dependency(\.defaultDatabase) var database
+    try await withDependencies {
+      $0.apiClient = .mock(pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+      $0.syncEngine.sync = { SyncOutcome(accepted: 1, pulled: 0) }
+    } operation: {
+      let action = Action(title: "Needs filing", status: .triage)
+      try await database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+      }
+      let area = Area(title: "Health")
+      try await database.write { db in try AreaRecord.upsert { AreaRecord(area) }.execute(db) }
+
+      let model = AppModel()
+      model.beginClarify(action)
+      try await model.clarify?.picker.load()
+      model.clarify?.picker.selection = .area(area.id)
+
+      await model.commitClarify()
+
+      #expect(model.clarify == nil)
+
+      try await model.inbox.load()
+      #expect(model.inbox.triageActions.map(\.id).contains(action.id) == false)
+    }
+  }
+
+  @Test("committing a convert appears as a Project in the sidebar tree")
+  func commitConvertAppearsInSidebar() async throws {
+    @Dependency(\.defaultDatabase) var database
+    try await withDependencies {
+      $0.apiClient = .mock(pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+      $0.syncEngine.sync = { SyncOutcome(accepted: 1, pulled: 0) }
+    } operation: {
+      let action = Action(title: "Ship the launch", status: .triage)
+      try await database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+      }
+
+      let model = AppModel()
+      model.beginClarify(action)
+      model.clarify?.convertToProject = true
+
+      await model.commitClarify()
+
+      #expect(model.clarify == nil)
+      try await model.sidebar.load()
+      #expect(model.sidebar.containerTree.map(\.title).contains("Ship the launch"))
+    }
+  }
+
+  @Test("a second commitClarify after success is a structural no-op — exactly one write lands")
+  func doubleCommitClarifyWritesOnce() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
+    try await withDependencies {
+      $0.apiClient = .mock(pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+      $0.syncEngine.sync = { SyncOutcome(accepted: 1, pulled: 0) }
+    } operation: {
+      let action = Action(title: "Needs filing", status: .triage)
+      try await database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+      }
+
+      let model = AppModel()
+      model.beginClarify(action)
+      model.clarify?.convertToProject = true
+
+      await model.commitClarify()
+      await model.commitClarify()
+
+      #expect(model.clarify == nil)
+      let pendingWrites = try databaseClient.pendingMutations().count
+      #expect(pendingWrites == 1)
+    }
+  }
+
+  @Test("commitClarify on a write failure leaves the sheet open with the error surfaced")
+  func commitClarifyOnWriteFailureLeavesSheetOpen() async throws {
+    struct SomeError: Error {}
+    @Dependency(\.defaultDatabase) var database
+    let action = Action(title: "Needs filing", status: .triage)
+    try await database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
+
+    try await withDependencies {
+      $0.syncEngine.write = { _ in throw SomeError() }
+    } operation: {
+      let model = AppModel()
+      model.beginClarify(action)
+      model.clarify?.convertToProject = true
+
+      await model.commitClarify()
+
+      #expect(model.clarify != nil)
+      #expect(model.clarify?.errorMessage != nil)
+    }
   }
 
   @Test("a second commitContainerCreate is a structural no-op — exactly one write lands")
