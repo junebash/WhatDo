@@ -4,7 +4,9 @@ import DependenciesTestSupport
 import Foundation
 import SQLiteData
 import SharedModels
+import SharedMutations
 import SharedUtilities
+import SyncEngine
 import Testing
 
 @testable import AppFeature
@@ -32,7 +34,7 @@ import Testing
       model.containerTree == [
         ContainerTreeRow(
           id: "area-\(area.id.rawValue.uuidString)", title: "Health", kind: .area, depth: 0,
-          isOnHold: false)
+          isOnHold: false, projectID: nil)
       ])
   }
 
@@ -98,6 +100,79 @@ import Testing
     try await model.load()
 
     #expect(model.containerTree.map(\.title) == ["Health"])
+  }
+
+  // MARK: - Project status toggle (DO-95)
+
+  @Test(
+    "setProjectStatus(.onHold) on an active project writes one setProjectFields and the row materializes On Hold"
+  ) func setProjectStatusToOnHoldWritesAndMaterializes() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
+    let project = Project(title: "Run a 5k", status: .active)
+    try insert(project)
+
+    let model = SidebarModel()
+    model.setProjectStatus(.onHold, for: project.id)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields mutation")
+      return
+    }
+    #expect(changes == [.projectStatus(.onHold)])
+
+    let row = try #require(
+      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) })
+    #expect(row.status == .onHold)
+    #expect(model.errorMessage == nil)
+  }
+
+  @Test("setProjectStatus(.active) on an on-hold project reactivates it")
+  func setProjectStatusToActiveReactivates() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let project = Project(title: "Run a 5k", status: .onHold)
+    try insert(project)
+
+    let model = SidebarModel()
+    model.setProjectStatus(.active, for: project.id)
+
+    let row = try #require(
+      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) })
+    #expect(row.status == .active)
+    #expect(model.errorMessage == nil)
+  }
+
+  @Test("a project-status write failure surfaces errorMessage, doesn't throw")
+  func setProjectStatusWriteFailureSurfacesError() throws {
+    struct SomeError: Error {}
+    let project = Project(title: "Run a 5k", status: .active)
+    try insert(project)
+
+    try withDependencies {
+      $0.syncEngine.write = { _ in throw SomeError() }
+    } operation: {
+      let model = SidebarModel()
+      model.setProjectStatus(.onHold, for: project.id)
+      #expect(model.errorMessage != nil)
+    }
+  }
+
+  @Test("containerTree project rows carry projectID; area rows carry nil")
+  func containerTreeCarriesProjectID() async throws {
+    let area = Area(title: "Health")
+    let project = Project(title: "Run a 5k", status: .active, parent: .area(area.id))
+    try insert(area)
+    try insert(project)
+
+    let model = SidebarModel()
+    try await model.load()
+
+    let areaRow = try #require(model.containerTree.first { $0.kind == .area })
+    let projectRow = try #require(model.containerTree.first { $0.kind == .project })
+    #expect(areaRow.projectID == nil)
+    #expect(projectRow.projectID == project.id)
   }
 }
 

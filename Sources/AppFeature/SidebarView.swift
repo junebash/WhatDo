@@ -5,6 +5,8 @@
 // formal design-tokens module (DO-97) and shared status components (DO-98)
 // are separate, parked issues this view does not anticipate.
 import ListFeature
+import SharedModels
+import SharedUtilities
 import SwiftUI
 
 /// The left rail: the Capture button, the four-item Views group bound to
@@ -24,8 +26,18 @@ struct SidebarView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
           ViewsSection(selectedView: $selectedView)
-          ContainerTreeSection(rows: sidebar.containerTree, onCreateContainer: onCreateContainer)
+          ContainerTreeSection(
+            rows: sidebar.containerTree, onCreateContainer: onCreateContainer,
+            onSetProjectStatus: sidebar.setProjectStatus)
         }.padding(.vertical, 12)
+      }
+
+      // Never silent (PRD §8.10): a project-status-toggle write failure that
+      // can't reach the root banner (`AppModel.bannerMessage` reads only
+      // `list`) surfaces here instead.
+      if let errorMessage = sidebar.errorMessage {
+        Text(errorMessage).font(.caption).foregroundStyle(.red).padding(.horizontal, 12).padding(
+          .bottom, 4)
       }
 
       Divider()
@@ -100,13 +112,15 @@ private struct SidebarNavRow: View {
   }
 }
 
-/// The Areas + Projects tree. Rows stay display-only (no tap-to-select/rename/
-/// on-hold — DO-94/DO-95); the section header now carries the one DO-93
-/// affordance: a "+" menu offering "New Area…" / "New Project…", each opening
-/// ``ContainerCreateSheet`` via ``AppFeature/AppModel/presentContainerCreate(_:)``.
+/// The Areas + Projects tree. Rows stay display-only (no tap-to-select/rename —
+/// DO-94); the section header carries the DO-93 "+" menu ("New Area…" / "New
+/// Project…", opening ``ContainerCreateSheet`` via
+/// ``AppFeature/AppModel/presentContainerCreate(_:)``), and project rows carry
+/// the DO-95 on-hold ⇄ active toggle via a right-click context menu.
 private struct ContainerTreeSection: View {
   let rows: [ContainerTreeRow]
   let onCreateContainer: (ContainerCreateModel.Kind) -> Void
+  let onSetProjectStatus: (ProjectStatusCategory, SharedUtilities.ID<Project>) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -127,7 +141,9 @@ private struct ContainerTreeSection: View {
           .horizontal, 12)
       } else {
         VStack(alignment: .leading, spacing: 2) {
-          ForEach(rows) { row in ContainerTreeRowView(row: row) }
+          ForEach(rows) { row in
+            ContainerTreeRowView(row: row, onSetProjectStatus: onSetProjectStatus)
+          }
         }
       }
     }
@@ -136,6 +152,7 @@ private struct ContainerTreeSection: View {
 
 private struct ContainerTreeRowView: View {
   let row: ContainerTreeRow
+  let onSetProjectStatus: (ProjectStatusCategory, SharedUtilities.ID<Project>) -> Void
 
   var body: some View {
     HStack(spacing: 8) {
@@ -145,6 +162,24 @@ private struct ContainerTreeRowView: View {
       Text(row.title).foregroundStyle(row.isOnHold ? .tertiary : .primary)
       Spacer()
     }.padding(.vertical, 4).padding(.leading, 12 + CGFloat(row.depth) * 14).padding(.trailing, 12)
+      .contextMenu { projectStatusMenu }
+  }
+
+  /// The DO-95 on-hold ⇄ active toggle, populated only for project rows —
+  /// area rows get an empty menu, so SwiftUI shows no context menu on them at
+  /// all (area lifecycle is out of scope here). The single item's verb flips
+  /// on `row.isOnHold` rather than always showing both, so the menu never
+  /// offers the no-op of "Activate" on an already-active project.
+  @ViewBuilder private var projectStatusMenu: some View {
+    if row.kind == .project, let projectID = row.projectID {
+      if row.isOnHold {
+        Button("Activate", systemImage: "play.circle") { onSetProjectStatus(.active, projectID) }
+      } else {
+        Button("Put On Hold", systemImage: "pause.circle") {
+          onSetProjectStatus(.onHold, projectID)
+        }
+      }
+    }
   }
 }
 

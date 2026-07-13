@@ -233,4 +233,159 @@ struct ListFeatureTests {
       #expect(model.syncSummary == nil)
     }
   }
+
+  // MARK: Engage gating by project status (DO-95)
+
+  @Test("an active project's action shows; an on-hold project's action is hidden")
+  func activeProjectActionShowsOnHoldHides() async throws {
+    let activeProject = Project(title: "Active project", status: .active)
+    let onHoldProject = Project(title: "Held project", status: .onHold)
+    try insert(activeProject)
+    try insert(onHoldProject)
+    try insert(Action(title: "Under active", status: .toDo, parent: .project(activeProject.id)))
+    try insert(Action(title: "Under held", status: .toDo, parent: .project(onHoldProject.id)))
+
+    let model = ListModel()
+    try await model.load()
+
+    let titles = model.engageActions.map(\.title)
+    #expect(titles.contains("Under active"))
+    #expect(!titles.contains("Under held"))
+  }
+
+  @Test("toggling a project's status reveals/hides its actions in engage")
+  func togglingProjectStatusRevealsAndHides() async throws {
+    let project = Project(title: "Held project", status: .onHold)
+    try insert(project)
+    try insert(Action(title: "Filed action", status: .toDo, parent: .project(project.id)))
+
+    let model = ListModel()
+    try await model.load()
+    #expect(model.engageActions.isEmpty)
+
+    try insert(Project(id: project.id, title: project.title, status: .active))
+    try await model.load()
+
+    #expect(model.engageActions.map(\.title) == ["Filed action"])
+  }
+
+  @Test("an active sub-project under an on-hold parent project is gated out (transitive)")
+  func transitiveGateThroughOnHoldAncestorProject() async throws {
+    let area = Area(title: "Health")
+    let parentProject = Project(title: "Held parent", status: .onHold, parent: .area(area.id))
+    let subProject = Project(
+      title: "Active child", status: .active, parent: .project(parentProject.id))
+    try insert(area)
+    try insert(parentProject)
+    try insert(subProject)
+    try insert(Action(title: "Deep action", status: .toDo, parent: .project(subProject.id)))
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(!model.engageActions.map(\.title).contains("Deep action"))
+  }
+
+  @Test("area-parented and Triage actions are always visible") func areaAndTriageActionsVisible()
+    async throws
+  {
+    let area = Area(title: "Health")
+    try insert(area)
+    try insert(Action(title: "Under area", status: .toDo, parent: .area(area.id)))
+    try insert(Action(title: "Bare capture", status: .triage, parent: nil))
+
+    let model = ListModel()
+    try await model.load()
+
+    let titles = model.engageActions.map(\.title)
+    #expect(titles.contains("Under area"))
+    #expect(titles.contains("Bare capture"))
+  }
+
+  @Test("a done project gates its actions out") func doneProjectGatesActionsOut() async throws {
+    let project = Project(title: "Wrapped up", status: .done)
+    try insert(project)
+    try insert(Action(title: "Stragler", status: .toDo, parent: .project(project.id)))
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(!model.engageActions.map(\.title).contains("Stragler"))
+  }
+
+  @Test("a terminal action status still drops out under an active project")
+  func terminalActionStatusStillDropsOut() async throws {
+    let project = Project(title: "Active project", status: .active)
+    try insert(project)
+    try insert(Action(title: "Already done", status: .done, parent: .project(project.id)))
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(!model.engageActions.map(\.title).contains("Already done"))
+  }
+
+  @Test("an action under a tombstoned/unsynced parent project is gated out")
+  func missingParentProjectGatesOut() async throws {
+    // `status: .active` is essential: it's the only thing that could otherwise
+    // admit the action, so this isolates the missing-parent branch (line 271)
+    // from the Active-status gate above it — if that guard were loosened to
+    // `return true`, this is the one test that would catch it.
+    let project = Project(title: "Vanished", status: .active)
+    try insert(project, tombstoned: true)
+    try insert(Action(title: "Orphaned", status: .toDo, parent: .project(project.id)))
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(!model.engageActions.map(\.title).contains("Orphaned"))
+  }
+
+  @Test("a corrupt project cycle gates the action out without hanging the walk")
+  func containmentCycleGatesOutWithoutHanging() async throws {
+    let a = Project(title: "A", status: .active)
+    let b = Project(title: "B", status: .active, parent: .project(a.id))
+    try insert(a)
+    try insert(b)
+    // Re-point A at B to close the cycle. The mutation layer forbids this, but
+    // `insert` bypasses it — this exercises the pure gating walk's defense
+    // against a malformed local state (the DAG invariant is normally enforced
+    // upstream). Insert both projects acyclically first, then upsert A into the
+    // cycle so neither insert ever references a not-yet-existing row.
+    let aCyclic = Project(id: a.id, title: a.title, status: .active, parent: .project(b.id))
+    try insert(aCyclic)
+    try insert(Action(title: "Cycled", status: .toDo, parent: .project(a.id)))
+
+    let model = ListModel()
+    try await model.load()  // must return — the `visited` guard breaks the A→B→A walk
+
+    #expect(!model.engageActions.map(\.title).contains("Cycled"))
+  }
+}
+
+// MARK: - Seed helpers
+
+/// Write straight into the client store, bypassing the sync engine and
+/// mutation validation — this suite is testing ``ListModel/engageActions``'s
+/// gating logic, not mutation plumbing already covered elsewhere. Mirrors
+/// ``AppFeatureTests/SidebarModelTests``'s `insert(_:)` idiom.
+@MainActor private func insert(_ area: Area, tombstoned: Bool = false) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in
+    try AreaRecord.upsert { AreaRecord(area, tombstoned: tombstoned) }.execute(db)
+  }
+}
+
+/// Write a project straight into the client store, bypassing the sync engine.
+@MainActor private func insert(_ project: Project, tombstoned: Bool = false) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in
+    try ProjectRecord.upsert { ProjectRecord(project, tombstoned: tombstoned) }.execute(db)
+  }
+}
+
+/// Write an action straight into the client store, bypassing the sync engine.
+@MainActor private func insert(_ action: Action) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
 }

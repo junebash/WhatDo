@@ -8,11 +8,14 @@
 //
 // ``ListModel`` is an `@Observable` model that reads the materialized store
 // reactively (`@FetchAll` over ``DatabaseClient``'s ``ActionRecord`` /
-// ``CoefficientRecord`` tables) and routes every write through the
-// ``SyncEngine`` as an optimistic mutation. Ranking is delegated to the pure
-// ``UrgencyEngine``, recomputed from the fetched inputs plus `now` — never a
-// stored order (PRD Cornerstone 1). Everything is resolved via
+// ``CoefficientRecord`` / ``ProjectRecord`` tables) and routes every write
+// through the ``SyncEngine`` as an optimistic mutation. Ranking is delegated to
+// the pure ``UrgencyEngine``, recomputed from the fetched inputs plus `now` —
+// never a stored order (PRD Cornerstone 1). Everything is resolved via
 // `swift-dependencies`, so the same model runs live, in tests, and in previews.
+// DO-95 adds a second engage gate alongside urgency ranking: an action is
+// visible only if every project in its containment chain is Active (see
+// ``isEngageEligible(_:projectsByID:)``, below ``ListModel``).
 
 import ApiClient
 import DatabaseClient
@@ -41,6 +44,12 @@ import UrgencyEngine
 
   /// The user-set per-priority urgency multipliers, observed reactively.
   @ObservationIgnored @FetchAll public var coefficientRecords: [CoefficientRecord]
+
+  /// Live (non-tombstoned) projects, observed reactively — consulted by
+  /// ``engageActions`` for the DO-95 on-hold gate (§8.4): an action files
+  /// under a project, not just an area, so admitting it to engage requires
+  /// knowing that project's (and its ancestors') status.
+  @ObservationIgnored @FetchAll(ProjectRecord.live) public var projectRecords: [ProjectRecord]
 
   /// The add-task text field's current contents.
   public var newActionTitle: String = ""
@@ -89,9 +98,13 @@ import UrgencyEngine
 
   /// The engage list: live, still-open actions sorted by descending urgency,
   /// recomputed fresh from `now` and the current coefficients. Completed and
-  /// cancelled actions drop out (they are terminal — PRD §8.4).
+  /// cancelled actions drop out (they are terminal — PRD §8.4), and so does
+  /// any action whose containment chain passes through a non-Active project
+  /// (DO-95 — see ``isEngageEligible(_:projectsByID:)``).
   public var engageActions: [Action] {
-    actionRecords.map(\.action).filter { $0.status != .done && $0.status != .cancelled }
+    let projectsByID = Dictionary(
+      projectRecords.map { ($0.id, $0.project) }, uniquingKeysWith: { first, _ in first })
+    return actionRecords.map(\.action).filter { isEngageEligible($0, projectsByID: projectsByID) }
       .sortedByUrgency(now: date.now, scorer: scorer)
   }
 
@@ -182,6 +195,7 @@ import UrgencyEngine
   public func load() async throws {
     try await $actionRecords.load()
     try await $coefficientRecords.load()
+    try await $projectRecords.load()
   }
 
   /// Apply a locally-minted mutation optimistically through the sync engine,
@@ -227,6 +241,51 @@ import UrgencyEngine
       // bail without clearing what replaced us.
       guard (try? await clock.sleep(for: Self.successBannerDuration)) != nil else { return }
       self?.syncSummary = nil
+    }
+  }
+}
+
+/// Whether `action` is admitted to the engage list given the live project set
+/// (DO-95, PRD §8.4). Two gates: the action's own status must be non-terminal,
+/// and **every `Project` ancestor in its containment chain must be Active** — an
+/// On Hold or terminal (Done/Cancelled) project hides its actions, transitively
+/// through sub-projects. Actions filed directly under an Area, or still in
+/// Triage (no parent), have no project gate and stay visible.
+///
+/// A parent project that is missing from `projectsByID` (tombstoned, or not yet
+/// synced to this device) gates the action **out** — we surface an action only
+/// when its whole project chain is confirmed Active, never on an unverifiable
+/// parent. The `visited` set defends against a malformed containment cycle
+/// (the DAG forbids cycles, but a bad local state must not hang the list).
+private func isEngageEligible(_ action: Action, projectsByID: [UUID: Project]) -> Bool {
+  guard action.status != .done, action.status != .cancelled else { return false }
+
+  var next: ActionParent? = action.parent
+  var visited: Set<UUID> = []
+  while let parent = next {
+    switch parent {
+    case .area: return true  // reached an area; no project above gates
+    case .project(let projectID):
+      let raw = projectID.rawValue
+      guard visited.insert(raw).inserted else { return false }  // cycle guard
+      guard let project = projectsByID[raw] else { return false }  // vanished/held/unsynced
+      guard project.status == .active else { return false }  // On Hold / terminal
+      next = project.parent.map(ActionParent.init)  // ascend one level
+    }
+  }
+  return true  // nil parent (Triage) — visible
+}
+
+/// `ProjectParent` and `ActionParent` are structurally identical
+/// (`project(ID)` / `area(ID)`); this lifts a project's parent into the walk's
+/// `ActionParent` cursor so one loop ascends both action→project and
+/// project→project edges. File-private: a presentation-layer convenience, not a
+/// domain type — `SharedModels` intentionally keeps the two parents distinct.
+extension ActionParent {
+  fileprivate init(_ projectParent: ProjectParent) {
+    switch projectParent {
+    case .project(let id): self = .project(id)
+    case .area(let id): self = .area(id)
     }
   }
 }
