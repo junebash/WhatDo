@@ -490,4 +490,99 @@ struct AppFeatureTests {
       #expect(model.containerCreate?.errorMessage != nil)
     }
   }
+
+  // MARK: DO-94 selection derivation / reset
+
+  @Test("selectedAction is nil when selectedActionID is nil") func selectedActionNilWhenIDNil() {
+    let model = AppModel()
+
+    #expect(model.selectedActionID == nil)
+    #expect(model.selectedAction == nil)
+  }
+
+  @Test(
+    "selectedAction resolves the live snapshot from list.actionRecords, including a just-edited field"
+  ) func selectedActionResolvesLiveSnapshot() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let action = Action(title: "Original title", status: .toDo, parent: nil)
+    try await database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
+
+    let model = AppModel()
+    try await model.list.load()
+    model.selectedActionID = action.id
+
+    #expect(model.selectedAction?.title == "Original title")
+
+    // A field write lands (bypassing the selection model, mirroring a sync
+    // pull or another surface's edit) — selectedAction must re-resolve, not
+    // return a cached snapshot.
+    try await database.write { db in
+      try ActionRecord.where { $0.id.eq(action.id.rawValue) }.update { $0.title = "Edited title" }
+        .execute(db)
+    }
+    try await model.list.load()
+
+    #expect(model.selectedAction?.title == "Edited title")
+  }
+
+  @Test("selectedAction is nil when selectedActionID names a tombstoned action")
+  func selectedActionNilForTombstonedAction() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let action = Action(title: "Gone", status: .toDo)
+    try await database.write { db in
+      try ActionRecord.upsert { ActionRecord(action, tombstoned: true) }.execute(db)
+    }
+
+    let model = AppModel()
+    try await model.list.load()
+    model.selectedActionID = action.id
+
+    #expect(model.selectedAction == nil)
+  }
+
+  @Test("setting selectedActionID to a different id resets actionFields and opens the inspector")
+  func settingDifferentSelectedIDResetsActionFields() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Health")
+    try await database.write { db in try AreaRecord.upsert { AreaRecord(area) }.execute(db) }
+    let first = Action(title: "First", status: .toDo, parent: .area(area.id))
+    let second = Action(title: "Second", status: .triage, parent: nil)
+    try await database.write { db in
+      try ActionRecord.upsert { ActionRecord(first) }.execute(db)
+      try ActionRecord.upsert { ActionRecord(second) }.execute(db)
+    }
+
+    let model = AppModel()
+    try await model.list.load()
+    model.selectedActionID = first.id
+    #expect(model.isInspectorPresented == true)
+
+    model.actionFields.beginCreateContainer(.area)
+    model.actionFields.errorMessage = "stale"
+
+    model.selectedActionID = second.id
+
+    #expect(model.actionFields.containerCreate == nil)
+    #expect(model.actionFields.errorMessage == nil)
+    #expect(model.actionFields.picker.selection == nil)
+    #expect(model.isInspectorPresented == true)
+  }
+
+  @Test("setting selectedActionID to the same id is a no-op for actionFields")
+  func settingSameSelectedIDDoesNotResetActionFields() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let action = Action(title: "Needs filing", status: .triage)
+    try await database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
+
+    let model = AppModel()
+    try await model.list.load()
+    model.selectedActionID = action.id
+    model.actionFields.beginCreateContainer(.area)
+    model.actionFields.containerCreate?.title = "Half-typed"
+
+    // A re-click on the already-selected row must not wipe in-progress state.
+    model.selectedActionID = action.id
+
+    #expect(model.actionFields.containerCreate?.title == "Half-typed")
+  }
 }

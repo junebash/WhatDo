@@ -1,17 +1,32 @@
-// The inspector's placeholder content for this issue. DO-92 is shell
-// scaffolding only: the real urgency ledger, field grid, and breadcrumb that
-// the design mock shows for an open action are out of scope until
-// action-open wiring exists (a later, not-yet-filed issue) — this view
-// renders only the empty-state sentence, regardless of what's selected
-// elsewhere in the shell.
+// The inspector pane's dispatcher: empty state, or the real content for the
+// selected action. DO-94 supplies the first content section
+// (``ActionFieldsView``); P10 adds the urgency ledger as a sibling section
+// here, not a replacement — composing sections here, rather than folding
+// everything into one monolith, is what makes P7/P8/P10 additive instead of
+// rewrites. The type stays named `InspectorView` (the shell's identifier,
+// reserved) but nothing it renders is named `Inspector*`.
+import SharedModels
 import SwiftUI
 
-/// The inspector's empty state: shown whenever the (i) toolbar toggle opens
-/// the pane, since no "open action" concept exists yet for it to describe.
+/// The inspector's dispatcher: an empty-state sentence when nothing is
+/// selected, else the DO-94 field-grid content for ``action``.
 struct InspectorView: View {
+  let action: Action?
+  @Bindable var fieldsModel: ActionFieldsModel
+
   var body: some View {
-    ContentUnavailableView(
-      "No action selected", systemImage: "info.circle",
-      description: Text("Open an action to see its full urgency breakdown here."))
+    if let action {
+      // `.id(action.id)` gives the whole panel per-action identity so that
+      // ActionFieldsView's `_titleDraft` (an @State, seeded only in `init`)
+      // actually re-seeds on every row-to-row selection change. Without it,
+      // ActionFieldsView keeps its identity across any non-nil A->B change
+      // (its position in this dispatcher never changes) and titleDraft goes
+      // stale, showing the previously-selected action's title.
+      ActionFieldsView(action: action, model: fieldsModel).id(action.id)
+    } else {
+      ContentUnavailableView(
+        "No action selected", systemImage: "info.circle",
+        description: Text("Select an action to view and edit it here."))
+    }
   }
 }

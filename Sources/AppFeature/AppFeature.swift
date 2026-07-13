@@ -19,6 +19,7 @@ import InboxFeature
 import ListFeature
 import SharedAPI
 import SharedModels
+import SharedUtilities
 import SwiftUI
 import SyncEngine
 
@@ -66,8 +67,46 @@ extension DependencyValues {
   /// are still stubs.
   public var selectedView: SidebarDestination = .engage
 
-  /// Whether the inspector pane is open, toggled by the toolbar's (i) button.
+  /// Whether the inspector pane is open, toggled by the toolbar's (i) button
+  /// or auto-opened by a fresh selection (see ``selectedActionID``'s `didSet`).
   public var isInspectorPresented: Bool = false
+
+  /// The id of the action currently shown/edited in the inspector pane
+  /// (DO-94). Keyed by id, not a cached snapshot — ``selectedAction`` re-
+  /// resolves it fresh from ``list`` on every read, so a concurrent write (a
+  /// field edit landing, a sync pull, a rollback) can never leave this pointing
+  /// at stale data. `AppModel` is the one place Engage, Inbox, and (P13)
+  /// Planning all already compose, so it is the natural host for state all
+  /// three surfaces — and P10's ledger — must read (design doc §2.1).
+  public var selectedActionID: SharedUtilities.ID<Action>? {
+    didSet {
+      guard selectedActionID != oldValue else { return }
+      // Open the pane on select so the panel is actually visible (the (i)
+      // toggle is the manual open/close; a selection auto-reveals). Never
+      // force-close on deselect — the user may want the pane to stay open.
+      if selectedActionID != nil { isInspectorPresented = true }
+      actionFields.reset(currentParent: selectedAction?.parent)
+    }
+  }
+
+  /// The live snapshot of ``selectedActionID``, re-resolved from
+  /// ``list``'s reactive ``ListFeature/ListModel/actionRecords`` on every
+  /// read — never a cache. `list.actionRecords` is every live action
+  /// (Triage included), a superset of Inbox's Triage-only set, so a Triage
+  /// action selected from Inbox still resolves here. Naturally `nil` once the
+  /// row tombstones or drops out of ``ListFeature/ListModel/actionRecords``
+  /// — no explicit invalidation needed.
+  public var selectedAction: Action? {
+    guard let selectedActionID else { return nil }
+    return list.actionRecords.first { $0.id == selectedActionID.rawValue }?.action
+  }
+
+  /// The long-lived DO-94 inline fields model for ``selectedAction``. One
+  /// instance for the app's lifetime (unlike ``capture``/``clarify``/
+  /// ``containerCreate``, which are minted fresh per presentation) — it writes
+  /// every field immediately, so there is no draft to leak between selections;
+  /// its transient UI state is reset by ``selectedActionID``'s `didSet`.
+  public let actionFields: ActionFieldsModel
 
   /// The in-progress quick-capture sheet's model, or `nil` when not presented
   /// (PRD §8.7, DO-32). Minted fresh by ``presentCapture()`` each time — a
@@ -107,11 +146,12 @@ extension DependencyValues {
 
   public init(
     list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel(),
-    inbox: InboxModel = InboxModel()
+    inbox: InboxModel = InboxModel(), actionFields: ActionFieldsModel = ActionFieldsModel()
   ) {
     self.list = list
     self.sidebar = sidebar
     self.inbox = inbox
+    self.actionFields = actionFields
   }
 
   /// Run one sync pass. Called on launch and whenever the app returns to the
@@ -282,7 +322,8 @@ public struct AppView: View {
             }.help("Toggle inspector")
           }
         }.inspector(isPresented: $model.isInspectorPresented) {
-          InspectorView().inspectorColumnWidth(372)
+          InspectorView(action: model.selectedAction, fieldsModel: model.actionFields)
+            .inspectorColumnWidth(372)
         }
     }.task { await model.syncOnActivate() }.onChange(of: scenePhase) { _, newPhase in
       guard newPhase == .active else { return }
@@ -307,8 +348,10 @@ public struct AppView: View {
   /// not-yet-filed Planning/Review surfaces.
   @ViewBuilder private var content: some View {
     switch model.selectedView {
-    case .engage: ListView(model: model.list)
-    case .inbox: InboxView(model: model.inbox, onClarify: model.beginClarify)
+    case .engage: ListView(model: model.list, selection: $model.selectedActionID)
+    case .inbox:
+      InboxView(
+        model: model.inbox, onClarify: model.beginClarify, selection: $model.selectedActionID)
     case .planning, .review:
       ContentUnavailableView(
         model.selectedView.title, systemImage: model.selectedView.systemImage,

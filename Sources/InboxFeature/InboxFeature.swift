@@ -17,6 +17,7 @@ import Dependencies
 import Foundation
 import SQLiteData
 import SharedModels
+import SharedUtilities
 import SwiftUI
 
 // MARK: - Model
@@ -65,24 +66,31 @@ import SwiftUI
 public struct InboxView: View {
   @State private var model: InboxModel
   var onClarify: (Action) -> Void
+  @Binding private var selection: SharedUtilities.ID<Action>?
 
   /// `onClarify` defaults to a no-op so previews and any future non-clarify
   /// host can construct the view bare; the live composition root passes
-  /// ``AppFeature/AppModel/beginClarify(_:)``.
-  public init(model: InboxModel = InboxModel(), onClarify: @escaping (Action) -> Void = { _ in }) {
+  /// ``AppFeature/AppModel/beginClarify(_:)``. `selection` defaults to
+  /// `.constant(nil)` for the same reason (DO-94): only `AppFeature` passes a
+  /// real binding, to ``AppFeature/AppModel/selectedActionID``.
+  public init(
+    model: InboxModel = InboxModel(), onClarify: @escaping (Action) -> Void = { _ in },
+    selection: Binding<SharedUtilities.ID<Action>?> = .constant(nil)
+  ) {
     _model = State(wrappedValue: model)
     self.onClarify = onClarify
+    _selection = selection
   }
 
   public var body: some View {
-    List {
+    List(selection: $selection) {
       if model.isEmpty {
         ContentUnavailableView(
           "Inbox zero", systemImage: "tray",
           description: Text("Captured items land here until they're clarified."))
       } else {
         ForEach(model.triageActions) { action in
-          InboxRow(action: action, onClarify: { onClarify(action) })
+          InboxRow(action: action, onClarify: { onClarify(action) }).tag(action.id)
         }
       }
     }

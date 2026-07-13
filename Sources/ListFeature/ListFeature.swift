@@ -237,11 +237,22 @@ import UrgencyEngine
 /// per-priority coefficient to reorder, and sync manually.
 public struct ListView: View {
   @State private var model: ListModel
+  @Binding private var selection: SharedUtilities.ID<Action>?
 
-  public init(model: ListModel = ListModel()) { _model = State(wrappedValue: model) }
+  /// `selection` defaults to `.constant(nil)` so previews and any bare-
+  /// construction test keep working unchanged (DO-94): only `AppFeature`'s
+  /// composition root passes a real binding, threading it to
+  /// ``AppFeature/AppModel/selectedActionID`` so a row click drives the
+  /// inline fields panel.
+  public init(
+    model: ListModel = ListModel(), selection: Binding<SharedUtilities.ID<Action>?> = .constant(nil)
+  ) {
+    _model = State(wrappedValue: model)
+    _selection = selection
+  }
 
   public var body: some View {
-    List {
+    List(selection: $selection) {
       Section("Add a task") {
         HStack {
           TextField("New task", text: $model.newActionTitle).textFieldStyle(.roundedBorder).onSubmit
@@ -261,7 +272,8 @@ public struct ListView: View {
           ActionRow(
             action: action, urgency: model.urgency(for: action),
             onSetPriority: { model.setPriority($0, for: action) },
-            onComplete: { model.complete(action) }, onDelete: { model.delete(action) })
+            onComplete: { model.complete(action) }, onDelete: { model.delete(action) }
+          ).tag(action.id)
         }.onDelete { indexSet in for index in indexSet { model.delete(model.engageActions[index]) }
         }
       }
