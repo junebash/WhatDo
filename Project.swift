@@ -38,7 +38,16 @@ let project = Project(
         .package(product: "AppFeature")
       ],
       settings: .settings(base: [
-        "DEVELOPMENT_TEAM": "A9CHM3ED66",
+        // 22X3GA956P is the "June Bash" personal team's real ID (the OU in the
+        // development certs). NOT "A9CHM3ED66" — that string is the *name
+        // suffix* of the development certificates ("Apple Development: June
+        // Bash (A9CHM3ED66)"), which identifies the cert, not the team.
+        // Getting this wrong cost two debugging sessions: Xcode reported the
+        // literally-true "No Account for Team A9CHM3ED66", a manual Team-picker
+        // fix in Xcode patched only the *generated* pbxproj, and the next
+        // `tuist generate` faithfully restored the bad value. See
+        // docs/troubleshooting.md.
+        "DEVELOPMENT_TEAM": "22X3GA956P",
         "CODE_SIGN_STYLE": "Automatic",
         // Tuist's generated project defaults every target to ad-hoc local
         // signing (`CODE_SIGN_IDENTITY = "-"`), which can't carry the
