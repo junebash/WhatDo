@@ -2,8 +2,7 @@ import AppFeature
 import Dependencies
 import SwiftUI
 
-@main
-struct WhatDoApp: App {
+@main struct WhatDoApp: App {
   @State private var model: AppModel
 
   init() {
@@ -37,12 +36,23 @@ struct WhatDoApp: App {
     // whole window-tabbing command set — which owned ⌘N and defeated the
     // `.newItem` replacement below, so ⌘N opened a tab instead of Capture.
     // `Window` contributes no New Window command and no tabbing, freeing ⌘N.
-    Window("WhatDo", id: "main") {
-      AppView(model: model)
-    }.commands {
+    Window("WhatDo", id: "main") { AppView(model: model) }.commands {
       CommandGroup(replacing: .newItem) {
         Button("New Capture") { model.presentCapture() }.keyboardShortcut("n", modifiers: .command)
       }
+    }
+
+    // DO-21: the native macOS Settings scene (⌘, — AppKit/SwiftUI wire this
+    // shortcut up automatically for a `Settings` scene, no explicit
+    // `.keyboardShortcut` needed). Hosts the SAME `AppModel.settings`
+    // instance the sidebar's `SidebarDestination.settings` content-column
+    // swap uses, not a second one, so a knob tuned through either window is
+    // immediately visible in the other. `Settings` is a macOS-only scene
+    // type (no iOS equivalent), matching `Window` above's platform
+    // restriction — see `SidebarDestination.swift`'s doc comment for how iOS
+    // reaches the identical `SettingsView` instead.
+    Settings {
+      SettingsView(model: model.settings).frame(minWidth: 420, idealWidth: 480, minHeight: 480)
     }
   }
 }

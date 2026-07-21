@@ -108,6 +108,15 @@ extension DependencyValues {
   /// selection."
   public let tagManagement: TagManagementModel
 
+  /// The DO-21 Settings surface model, hosted at both
+  /// ``SidebarDestination/settings`` and the macOS ``Settings`` scene (⌘,,
+  /// wired in `App/Sources/WhatDoApp.swift`) — one instance so a knob tuned
+  /// through either host is immediately visible in the other. Composed from
+  /// the same dependency stack as ``list``/``sidebar``/``inbox``/
+  /// ``tagManagement``; no per-selection reset, mirroring ``tagManagement``'s
+  /// rationale exactly.
+  public let settings: SettingsModel
+
   /// Which top-level nav destination is showing in the content region.
   /// ``SidebarDestination/engage`` and ``SidebarDestination/inbox`` host real
   /// content; ``SidebarDestination/planning``/``SidebarDestination/review``
@@ -302,7 +311,8 @@ extension DependencyValues {
     list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel(),
     inbox: InboxModel = InboxModel(), actionFields: ActionFieldsModel = ActionFieldsModel(),
     containerDetail: ContainerDetailModel = ContainerDetailModel(),
-    tagManagement: TagManagementModel = TagManagementModel()
+    tagManagement: TagManagementModel = TagManagementModel(),
+    settings: SettingsModel = SettingsModel()
   ) {
     self.list = list
     self.sidebar = sidebar
@@ -310,6 +320,7 @@ extension DependencyValues {
     self.actionFields = actionFields
     self.containerDetail = containerDetail
     self.tagManagement = tagManagement
+    self.settings = settings
   }
 
   /// Run one sync pass. Called on launch and whenever the app returns to the
@@ -548,8 +559,9 @@ public struct AppView: View {
 
   /// The main content region: the real ``ListFeature`` engage list for
   /// ``SidebarDestination/engage``, the real ``InboxFeature`` Inbox list for
-  /// ``SidebarDestination/inbox``, and the DO-20 tag-management surface for
-  /// ``SidebarDestination/tags``; a bare placeholder for the not-yet-filed
+  /// ``SidebarDestination/inbox``, the DO-20 tag-management surface for
+  /// ``SidebarDestination/tags``, and the DO-21 Settings surface for
+  /// ``SidebarDestination/settings``; a bare placeholder for the not-yet-filed
   /// Planning/Review surfaces.
   @ViewBuilder private var content: some View {
     switch model.selectedView {
@@ -558,6 +570,7 @@ public struct AppView: View {
       InboxView(
         model: model.inbox, onClarify: model.beginClarify, selection: $model.selectedActionID)
     case .tags: TagManagementView(model: model.tagManagement)
+    case .settings: SettingsView(model: model.settings)
     case .planning, .review:
       ContentUnavailableView(
         model.selectedView.title, systemImage: model.selectedView.systemImage,

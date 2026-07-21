@@ -1,0 +1,323 @@
+import Dependencies
+import DependenciesTestSupport
+import Foundation
+import SQLiteData
+import SharedModels
+import SharedMutations
+import SharedUtilities
+import SyncEngine
+import Testing
+import UrgencyEngine
+
+@testable import AppFeature
+@testable import DatabaseClient
+
+/// ``SettingsModel`` tests (DO-21): the priority/term-knob "default vs
+/// override" projection, both write paths (per-priority ``Mutation/setCoefficient``,
+/// term-knob ``Mutation/setCoefficientConfigFields``), `resetKnobToDefault`'s
+/// documented "writes the literal default back" semantics, and the energy-
+/// option create/rename/reorder/delete surface. Mirrors
+/// ``TagManagementModelTests``'s traits and read-back idiom: seed
+/// prerequisite rows by writing straight to the store, then read the model's
+/// own reactive projection or `pendingMutations()` to prove the write's
+/// effect.
+@MainActor
+@Suite(
+  .dependency(\.uuid, .incrementing),
+  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
+  .dependencies { try $0.bootstrapDatabase() }) struct SettingsModelTests
+{
+  // MARK: priorityKnobs
+
+  @Test("priorityKnobs reports the engine default, unoverridden, when no row exists")
+  func priorityKnobsDefaultsWhenUnset() async throws {
+    let model = SettingsModel()
+    try await model.load()
+
+    let row = try #require(model.priorityKnobs.first { $0.kind == .priority(.high) })
+    #expect(row.value == PriorityTerm.defaultCoefficients[.high])
+    #expect(row.isOverridden == false)
+  }
+
+  @Test("priorityKnobs reflects a seeded override and marks it Custom")
+  func priorityKnobsReflectsOverride() async throws {
+    try seedCoefficient(priority: .medium, value: 9)
+    let model = SettingsModel()
+    try await model.load()
+
+    let row = try #require(model.priorityKnobs.first { $0.kind == .priority(.medium) })
+    #expect(row.value == 9)
+    #expect(row.isOverridden == true)
+  }
+
+  @Test("priorityKnobs lists all four levels in Priority's declared order")
+  func priorityKnobsListsAllFourInOrder() async throws {
+    let model = SettingsModel()
+    try await model.load()
+
+    #expect(
+      model.priorityKnobs.map(\.kind) == [
+        .priority(.none), .priority(.low), .priority(.medium), .priority(.high),
+      ])
+  }
+
+  // MARK: termKnobs
+
+  @Test("termKnobs reports every engine default, unoverridden, with no config row")
+  func termKnobsDefaultWhenUnset() async throws {
+    let model = SettingsModel()
+    try await model.load()
+
+    let due = try #require(model.termKnobs.first { $0.kind == .due })
+    #expect(due.value == DueDateTerm.defaultCoefficient)
+    #expect(due.isOverridden == false)
+
+    let plannedCap = try #require(model.termKnobs.first { $0.kind == .plannedCap })
+    #expect(plannedCap.value == PlannedDateTerm.defaultCap)
+    #expect(plannedCap.isOverridden == false)
+  }
+
+  @Test("termKnobs reflects a seeded config-row override") func termKnobsReflectsOverride()
+    async throws
+  {
+    try seedCoefficientConfig(triageModifierCoefficient: 20)
+    let model = SettingsModel()
+    try await model.load()
+
+    let row = try #require(model.termKnobs.first { $0.kind == .triageModifier })
+    #expect(row.value == 20)
+    #expect(row.isOverridden == true)
+  }
+
+  // MARK: setKnob
+
+  @Test("setKnob(.priority) mints exactly one setCoefficient mutation") func setKnobPriorityWrites()
+    async throws
+  {
+    @Dependency(\.databaseClient) var databaseClient
+    let model = SettingsModel()
+
+    #expect(model.setKnob(.priority(.low), to: 4) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields mutation")
+      return
+    }
+    #expect(changes == [.coefficient(.low, 4)])
+    #expect(mutations[0].entityKind == .coefficientConfig)
+  }
+
+  @Test("setKnob(.due) mints a setCoefficientConfigFields mutation targeting dueCoefficient")
+  func setKnobDueWrites() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    let model = SettingsModel()
+
+    #expect(model.setKnob(.due, to: 2.5) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields mutation")
+      return
+    }
+    #expect(changes == [.dueCoefficient(2.5)])
+  }
+
+  @Test("resetKnobToDefault writes the engine's literal default value")
+  func resetKnobToDefaultWritesLiteralDefault() async throws {
+    try seedCoefficientConfig(blockingMagnitudeCoefficient: 99)
+    let model = SettingsModel()
+    try await model.load()
+
+    #expect(model.resetKnobToDefault(.blockingMagnitude) == true)
+    try await model.load()
+
+    let row = try #require(model.termKnobs.first { $0.kind == .blockingMagnitude })
+    #expect(row.value == BlockingTerm.defaultCoefficient)
+    // Documented gap (Settings.swift file header): a "reset" write still sets
+    // a concrete synced value — it looks identical to a user override, it
+    // does not restore the true `nil`/unset state.
+    #expect(row.isOverridden == true)
+  }
+
+  @Test("a knob write failure surfaces errorMessage, returns false")
+  func setKnobWriteFailureSurfacesError() throws {
+    struct SomeError: Error {}
+
+    try withDependencies {
+      $0.syncEngine.write = { _ in throw SomeError() }
+    } operation: {
+      let model = SettingsModel()
+
+      #expect(model.setKnob(.due, to: 1) == false)
+      #expect(model.errorMessage != nil)
+    }
+  }
+
+  // MARK: energyOptions — create / rename / delete
+
+  @Test("createEnergyOption mints exactly one createEnergyOption mutation and the row materializes")
+  func createEnergyOptionWrites() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    let model = SettingsModel()
+
+    #expect(model.createEnergyOption(named: "Deep focus") == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .createEnergyOption(let option) = mutations[0].operation else {
+      Issue.record("expected a createEnergyOption mutation")
+      return
+    }
+    #expect(option.name == "Deep focus")
+    try await model.load()
+    #expect(model.energyOptions.contains { $0.name == "Deep focus" })
+  }
+
+  @Test("createEnergyOption is a no-op for a blank/whitespace-only name")
+  func createEnergyOptionBlankIsNoOp() throws {
+    @Dependency(\.databaseClient) var databaseClient
+    let model = SettingsModel()
+
+    #expect(model.createEnergyOption(named: "   ") == false)
+    #expect(try databaseClient.pendingMutations().isEmpty)
+  }
+
+  @Test("createEnergyOption assigns the next sortIndex after the current max")
+  func createEnergyOptionAssignsNextSortIndex() async throws {
+    _ = try seedEnergyOption(name: "High", sortIndex: 0)
+    _ = try seedEnergyOption(name: "Low", sortIndex: 5)
+    let model = SettingsModel()
+    try await model.load()
+
+    #expect(model.createEnergyOption(named: "Medium") == true)
+
+    @Dependency(\.databaseClient) var databaseClient
+    let mutations = try databaseClient.pendingMutations()
+    guard case .createEnergyOption(let option) = mutations[0].operation else {
+      Issue.record("expected a createEnergyOption mutation")
+      return
+    }
+    #expect(option.sortIndex == 6)
+  }
+
+  @Test("rename writes an energyOptionName field change") func renameEnergyOptionWrites()
+    async throws
+  {
+    let option = try seedEnergyOption(name: "High", sortIndex: 0)
+    let model = SettingsModel()
+
+    #expect(model.rename(option.id, to: "Very High") == true)
+
+    @Dependency(\.databaseClient) var databaseClient
+    let mutations = try databaseClient.pendingMutations()
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields mutation")
+      return
+    }
+    #expect(changes == [.energyOptionName("Very High")])
+  }
+
+  @Test("delete mints a tombstoning mutation targeting the energy option")
+  func deleteEnergyOptionWrites() async throws {
+    let option = try seedEnergyOption(name: "High", sortIndex: 0)
+    let model = SettingsModel()
+
+    #expect(model.delete(option.id) == true)
+
+    @Dependency(\.databaseClient) var databaseClient
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .delete = mutations[0].operation else {
+      Issue.record("expected a delete mutation")
+      return
+    }
+    #expect(mutations[0].entityKind == .energyOption)
+  }
+
+  // MARK: energyOptions — reorder
+
+  @Test("moveDown swaps sortIndex with the immediate successor") func moveDownSwapsWithSuccessor()
+    async throws
+  {
+    let first = try seedEnergyOption(name: "High", sortIndex: 0)
+    _ = try seedEnergyOption(name: "Medium", sortIndex: 1)
+    let model = SettingsModel()
+    try await model.load()
+
+    #expect(model.moveDown(first.id) == true)
+    try await model.load()
+
+    let byName = Dictionary(uniqueKeysWithValues: model.energyOptionRecords.map { ($0.name, $0) })
+    #expect(byName["High"]?.sortIndex == 1)
+    #expect(byName["Medium"]?.sortIndex == 0)
+  }
+
+  @Test("moveUp on the first row is a no-op that writes nothing") func moveUpOnFirstRowIsNoOp()
+    async throws
+  {
+    let first = try seedEnergyOption(name: "High", sortIndex: 0)
+    _ = try seedEnergyOption(name: "Medium", sortIndex: 1)
+    let model = SettingsModel()
+    try await model.load()
+
+    #expect(model.moveUp(first.id) == false)
+
+    @Dependency(\.databaseClient) var databaseClient
+    #expect(try databaseClient.pendingMutations().isEmpty)
+  }
+
+  @Test("moveDown on the last row is a no-op that writes nothing") func moveDownOnLastRowIsNoOp()
+    async throws
+  {
+    _ = try seedEnergyOption(name: "High", sortIndex: 0)
+    let last = try seedEnergyOption(name: "Medium", sortIndex: 1)
+    let model = SettingsModel()
+    try await model.load()
+
+    #expect(model.moveDown(last.id) == false)
+
+    @Dependency(\.databaseClient) var databaseClient
+    #expect(try databaseClient.pendingMutations().isEmpty)
+  }
+}
+
+// MARK: - Seed helpers (direct DB writes, bypassing SyncEngine so
+// pendingMutations() reflects only what SettingsModel itself produces)
+
+@MainActor private func seedCoefficient(priority: Priority, value: Double) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in
+    try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }.execute(db)
+  }
+}
+
+@MainActor private func seedCoefficientConfig(
+  dueCoefficient: Double? = nil, plannedCoefficient: Double? = nil, plannedBaseBoost: Double? = nil,
+  plannedGrowthPerDay: Double? = nil, plannedCap: Double? = nil,
+  triageModifierCoefficient: Double? = nil, blockingMagnitudeCoefficient: Double? = nil
+) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in
+    try CoefficientConfigRecord.upsert {
+      CoefficientConfigRecord(
+        dueCoefficient: dueCoefficient, plannedCoefficient: plannedCoefficient,
+        plannedBaseBoost: plannedBaseBoost, plannedGrowthPerDay: plannedGrowthPerDay,
+        plannedCap: plannedCap, triageModifierCoefficient: triageModifierCoefficient,
+        blockingMagnitudeCoefficient: blockingMagnitudeCoefficient)
+    }.execute(db)
+  }
+}
+
+@MainActor private func seedEnergyOption(name: String, sortIndex: Int, tombstoned: Bool = false)
+  throws -> EnergyOption
+{
+  @Dependency(\.defaultDatabase) var database
+  let option = EnergyOption(name: name, sortIndex: sortIndex)
+  try database.write { db in
+    try EnergyOptionRecord.upsert { EnergyOptionRecord(option, tombstoned: tombstoned) }.execute(db)
+  }
+  return option
+}

@@ -22,12 +22,22 @@
 // the inspector showing," a different axis than "what is the content column
 // showing," and DO-20 was explicitly scoped to stay off that inspector axis
 // so it doesn't collide with concurrent inspector work.
+//
+// ``SidebarDestination/settings`` (DO-21, `Settings.swift`) rides the
+// identical mechanism, for the identical reason plus one more: macOS also
+// gets a native `Settings` scene (⌘,, wired in `App/Sources/WhatDoApp.swift`)
+// hosting the same `SettingsView`/`SettingsModel`, but iOS has no `Settings`
+// scene concept at all (DO-15's iOS nav is still parked) — routing Settings
+// through this same enum is what gives iOS a reachable entry point today
+// without inventing a second, platform-specific navigation concept just for
+// this one screen.
 public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Sendable {
   case engage
   case planning
   case inbox
   case review
   case tags
+  case settings
 
   public var id: Self { self }
 
@@ -40,14 +50,17 @@ public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Se
     case .inbox: return "Inbox"
     case .review: return "Review"
     case .tags: return "Tags"
+    case .settings: return "Settings"
     }
   }
 
   /// The SF Symbol standing in for the design handoff's Lucide glyph
-  /// (`Zap`/`ListTree`/`Inbox`/`CircleCheck` respectively). ``tags`` has no
-  /// handoff glyph to translate (DO-20 predates any tag-management mock), so
-  /// it uses the same "tag" glyph the rest of the app already uses for tag
-  /// chips/pickers (see `DesignSystem/LucideIcon.swift`'s tag mapping).
+  /// (`Zap`/`ListTree`/`Inbox`/`CircleCheck` respectively). ``tags`` and
+  /// ``settings`` have no handoff glyph to translate (both postdate the
+  /// design mock), so they use the conventional system glyph for their
+  /// concept instead (``tags`` already matched the tag chips/pickers
+  /// elsewhere; ``settings`` matches macOS's own gear glyph for its native
+  /// `Settings` scene).
   public var systemImage: String {
     switch self {
     case .engage: return "bolt"
@@ -55,6 +68,7 @@ public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Se
     case .inbox: return "tray"
     case .review: return "checkmark.circle"
     case .tags: return "tag"
+    case .settings: return "gearshape"
     }
   }
 }
