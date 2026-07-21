@@ -219,6 +219,22 @@ extension PlanningModel {
     }
   }
 
+  /// Parent-keyed child indexes, built once per ``buildForest(now:ignoringFilter:)``
+  /// pass so each recursive node builder does a single dictionary lookup per
+  /// parent instead of a full-array `filter` per container. Filtering the whole
+  /// `areaRecords`/`projectRecords`/`planningActions` array at every recursion
+  /// step made forest construction O(containers × entities); grouping once up
+  /// front makes it O(A + P + N) — one pass per table plus one lookup per node.
+  /// Each map's key type matches the corresponding builder's `under:` parameter
+  /// exactly (an area's optional `EntityID<Area>?` parent, a project's optional
+  /// ``ProjectParent?``, an action's non-optional ``ActionParent``), so the
+  /// lookup sites need no Optional-member coercion.
+  private struct ContainmentIndex {
+    let areasByParent: [EntityID<Area>?: [Area]]
+    let projectsByParent: [ProjectParent?: [Project]]
+    let actionsByParent: [ActionParent: [Action]]
+  }
+
   /// Build the containment forest for `now`: root Areas (each with its child
   /// areas, projects, and actions) followed by top-level Projects. When
   /// `ignoringFilter` is false the active ``filter`` prunes it; passing `true`
@@ -227,8 +243,22 @@ extension PlanningModel {
   /// currently-shown ones).
   fileprivate func buildForest(now: Date, ignoringFilter: Bool = false) -> [PlanningTreeNode] {
     let context = ScoringContext(model: self, now: now)
+    // `planningActions` already excludes parent-less actions, so the manual
+    // group by non-optional `ActionParent` never drops a row that would have
+    // appeared in the tree.
+    var actionsByParent: [ActionParent: [Action]] = [:]
+    for action in planningActions {
+      guard let parent = action.parent else { continue }
+      actionsByParent[parent, default: []].append(action)
+    }
+    let index = ContainmentIndex(
+      areasByParent: Dictionary(grouping: areaRecords.map(\.area), by: \.parent),
+      projectsByParent: Dictionary(grouping: projectRecords.map(\.project), by: \.parent),
+      actionsByParent: actionsByParent)
     let prune = ignoringFilter ? PlanningFilter.all : filter
-    let roots = areaNodes(under: nil, context: context) + projectNodes(under: nil, context: context)
+    let roots =
+      areaNodes(under: nil, context: context, index: index)
+      + projectNodes(under: nil, context: context, index: index)
     return roots.compactMap { $0.pruned(by: prune) }
   }
 
@@ -236,14 +266,14 @@ extension PlanningModel {
   /// then its own actions — the same areas-before-projects ordering the sidebar
   /// tree uses, with actions last so containers read as headers over their
   /// leaves.
-  private func areaNodes(under parentID: EntityID<Area>?, context: ScoringContext)
-    -> [PlanningTreeNode]
-  {
-    sortedByTitle(areaRecords.map(\.area).filter { $0.parent == parentID }).map { area in
+  private func areaNodes(
+    under parentID: EntityID<Area>?, context: ScoringContext, index: ContainmentIndex
+  ) -> [PlanningTreeNode] {
+    sortedByTitle(index.areasByParent[parentID, default: []]).map { area in
       let children =
-        areaNodes(under: area.id, context: context)
-        + projectNodes(under: .area(area.id), context: context)
-        + actionLeaves(under: .area(area.id), context: context)
+        areaNodes(under: area.id, context: context, index: index)
+        + projectNodes(under: .area(area.id), context: context, index: index)
+        + actionLeaves(under: .area(area.id), context: context, index: index)
       return .container(id: .area(area.id), content: .area(area), children: children)
     }
   }
@@ -251,23 +281,23 @@ extension PlanningModel {
   /// One container's child projects, each with its own sub-projects and
   /// actions. `parent` is `nil` for the top-level projects that open the forest
   /// after the areas.
-  private func projectNodes(under parent: ProjectParent?, context: ScoringContext)
-    -> [PlanningTreeNode]
-  {
-    sortedByTitle(projectRecords.map(\.project).filter { $0.parent == parent }).map { project in
+  private func projectNodes(
+    under parent: ProjectParent?, context: ScoringContext, index: ContainmentIndex
+  ) -> [PlanningTreeNode] {
+    sortedByTitle(index.projectsByParent[parent, default: []]).map { project in
       let children =
-        projectNodes(under: .project(project.id), context: context)
-        + actionLeaves(under: .project(project.id), context: context)
+        projectNodes(under: .project(project.id), context: context, index: index)
+        + actionLeaves(under: .project(project.id), context: context, index: index)
       return .container(id: .project(project.id), content: .project(project), children: children)
     }
   }
 
   /// The action leaves directly filed under one container, each carrying its
   /// engage-visibility verdict.
-  private func actionLeaves(under parent: ActionParent, context: ScoringContext)
-    -> [PlanningTreeNode]
-  {
-    sortedByTitle(planningActions.filter { $0.parent == parent }).map { action in
+  private func actionLeaves(
+    under parent: ActionParent, context: ScoringContext, index: ContainmentIndex
+  ) -> [PlanningTreeNode] {
+    sortedByTitle(index.actionsByParent[parent, default: []]).map { action in
       .leaf(id: .action(action.id), action: action, engagement: context.engagement(for: action))
     }
   }
