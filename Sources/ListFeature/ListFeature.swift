@@ -270,28 +270,37 @@ import ViewSpec
     let now = date.now
     rearmBoundaryTick(after: now)
 
+    // Resolve every keyed map (ancestors/blocking/tags) exactly once, then
+    // build one ``UrgencyContext`` per action from them — scoring, the
+    // visibility gate, and the candidate's own fields then all read the
+    // identical resolved data without re-deriving those dictionaries per call
+    // site. Carrying the context alongside its candidate avoids the three
+    // separate `context(for:)` rebuilds an earlier version did per action.
     let liveBlocksLinks = blocksLinkRecords.map(\.link)
+    let areasByID = self.areasByID
+    let projectsByID = self.projectsByID
     let actionsByID = self.actionsByID
+    let tagsByID = self.tagsByID
+    let tagMemberships = tagMembershipRecords.map(\.membership)
     let membershipsByAction = self.tagMembershipsByAction
 
-    // Build each candidate once with its resolved context, so scoring, the
-    // visibility gate, and the candidate's own fields all read identical data.
-    let candidates =
-      actionRecords
-      .map { record -> EngageCandidate in
-        let context = self.context(for: record.action)
-        let available = UrgencyEngine.Availability.isAvailable(
-          for: context, now: now, actionsByID: actionsByID, blocksLinks: liveBlocksLinks)
-        return EngageCandidate(
-          action: record.action,
-          tagIDs: membershipsByAction[record.action.id] ?? [],
-          availability: EngageCandidate.availability(
-            for: record.action, isAvailable: available, now: now))
-      }
-      .sorted { $0.id < $1.id }
+    let scored = actionRecords.map {
+      record -> (candidate: EngageCandidate, context: UrgencyContext) in
+      let context = UrgencyContext(
+        action: record.action, areasByID: areasByID, projectsByID: projectsByID,
+        actionsByID: actionsByID, blocksLinks: liveBlocksLinks, tagsByID: tagsByID,
+        tagMemberships: tagMemberships)
+      let available = UrgencyEngine.Availability.isAvailable(
+        for: context, now: now, actionsByID: actionsByID, blocksLinks: liveBlocksLinks)
+      let candidate = EngageCandidate(
+        action: record.action, tagIDs: membershipsByAction[record.action.id] ?? [],
+        availability: EngageCandidate.availability(
+          for: record.action, isAvailable: available, now: now))
+      return (candidate, context)
+    }.sorted { $0.candidate.id < $1.candidate.id }
 
     let scores = Dictionary(
-      candidates.map { ($0.id, scorer.score(for: self.context(for: $0.action), now: now)) },
+      scored.map { ($0.candidate.id, scorer.score(for: $0.context, now: now)) },
       uniquingKeysWith: { first, _ in first })
 
     // The engage-visibility gate, with NO Triage escape: `evaluate` owns
@@ -299,14 +308,14 @@ import ViewSpec
     // Precomputed into an id set so the `@Sendable` visibility closure
     // captures a value, never `self` (a `@MainActor` reference).
     let visibleIDs = Set(
-      candidates.lazy.filter {
+      scored.lazy.filter {
         EngageVisibility.isVisible(
-          for: self.context(for: $0.action), now: now, includeInbox: false,
-          actionsByID: actionsByID, blocksLinks: liveBlocksLinks)
-      }.map(\.id))
+          for: $0.context, now: now, includeInbox: false, actionsByID: actionsByID,
+          blocksLinks: liveBlocksLinks)
+      }.map(\.candidate.id))
 
     let result = evaluate(
-      view: activeView, candidates: candidates, scores: scores, now: now,
+      view: activeView, candidates: scored.map(\.candidate), scores: scores, now: now,
       visibility: { candidate, _ in visibleIDs.contains(candidate.id) })
     return result.flattened.map(\.action)
   }
@@ -523,20 +532,25 @@ import ViewSpec
     do {
       let outcome = try await syncEngine.sync()
       lastSyncedAt = date.now
+      // A completed round-trip — whether clean or server-rejected — is the
+      // event that resets the transient non-respawn guard: the transport
+      // reached the server, so a later offline/other failure is a genuinely
+      // new condition worth surfacing again.
+      surfacedFailure = nil
       if let rejection = outcome.rejectionMessage {
-        surface(.rejected, message: rejection, autoDismiss: false)
+        // Always surfaced (never suppressed): a rejection is discrete and
+        // content-bearing (§8.10), and rollback keeps it from recurring.
+        setSyncSummary(rejection, autoDismiss: false)
       } else {
-        // A clean sync is the one event that resets the non-respawn guard.
-        surfacedFailure = nil
         setSyncSummary(
           "Synced — \(outcome.accepted) pushed, \(outcome.pulled) pulled.", autoDismiss: true)
       }
     } catch {
       switch Self.classify(error) {
       case .offline: surface(.offline, message: offlineMessage(), autoDismiss: true)
-      case .rejected, .otherError:
-        surface(.otherError, message: "Sync failed: \(error.localizedDescription)",
-          autoDismiss: false)
+      case .otherError:
+        surface(
+          .otherError, message: "Sync failed: \(error.localizedDescription)", autoDismiss: false)
       }
     }
   }
@@ -714,17 +728,20 @@ import ViewSpec
   }
 }
 
-/// How a ``ListModel/syncNow()`` failure is bucketed for banner handling
-/// (DO-119). The class — not the exact message — is what the non-respawn
-/// guard compares, so a retry storm of the same underlying condition surfaces
-/// once until a clean sync resets it.
+/// How a *thrown* ``ListModel/syncNow()`` failure is bucketed for banner
+/// handling (DO-119). The class — not the exact message — is what the
+/// non-respawn guard compares, so a retry storm of the same underlying
+/// condition surfaces once until a completed round-trip resets it.
+///
+/// Only the throw-classified conditions live here; a *server rejection* is not
+/// a member because it never goes through the suppression guard — a rejection
+/// is a discrete, content-bearing event that PRD §8.10 says is never silently
+/// dropped, and it cannot spam (a rejected mutation is rolled back, so the
+/// next sync has nothing to re-reject).
 private enum SyncFailureClass: Equatable {
-  /// A URLError connectivity failure: the server is unreachable / we're
-  /// offline. Quiet, auto-dismissing "Offline — last synced …" notice.
+  /// A transport failure: the server is unreachable / we're offline. Quiet,
+  /// auto-dismissing "Offline — last synced …" notice.
   case offline
-  /// The transport succeeded but the server rejected mutations. Persistent
-  /// banner (PRD §8.10: a reject is surfaced, never silently dropped).
-  case rejected
   /// Any other (non-transient) thrown error. Persistent banner.
   case otherError
 }

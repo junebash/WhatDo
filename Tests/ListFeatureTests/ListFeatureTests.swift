@@ -283,6 +283,29 @@ struct ListFeatureTests {
     }
   }
 
+  @Test("consecutive distinct rejections both surface — a reject is never suppressed (§8.10)")
+  func rejectionsAreNeverSuppressed() async throws {
+    let reason = LockIsolated<SyncRejectionReason>(.unknownEntity)
+    try await withDependencies {
+      $0.continuousClock = TestClock()
+      $0.syncEngine.sync = {
+        SyncOutcome(rejections: [RejectedMutation(id: .generate(), reason: reason.value)])
+      }
+    } operation: {
+      let model = ListModel()
+      await model.syncNow()
+      let first = try #require(model.syncSummary)
+
+      // A different rejection on the very next sync (no clean sync between)
+      // must still surface — the non-respawn guard covers transient offline /
+      // error spam, never a discrete server reject.
+      reason.setValue(.cycle)
+      await model.syncNow()
+      let second = try #require(model.syncSummary)
+      #expect(second != first)
+    }
+  }
+
   @Test("a non-transient server error keeps the persistent 'Sync failed' banner")
   func serverErrorStaysPersistent() async throws {
     try await withDependencies {
