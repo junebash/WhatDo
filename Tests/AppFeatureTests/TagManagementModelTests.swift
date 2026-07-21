@@ -256,29 +256,30 @@ import Testing
   }
 
   @Test(
-    "Characterization (DO-113 owns real semantics): deleting a tag with live memberships leaves those TagMembership rows untouched — see the file header on TagManagement.swift"
-  ) func deleteLeavesLiveMembershipsInPlace() async throws {
+    "DO-113: deleting a tag with live memberships tombstones those TagMembership rows ahead of the tag — the ReferenceCascade batch, not a bare delete"
+  ) func deleteCascadesLiveMemberships() async throws {
     @Dependency(\.defaultDatabase) var database
+    @Dependency(\.databaseClient) var databaseClient
     let tag = try seedTag(name: "@errands")
     let action = try seedAction(title: "Buy milk")
     let membership = try seedTagMembership(action: action, tag: tag)
     let model = TagManagementModel()
+    try await model.load()
 
     #expect(model.delete(tag.id) == true)
 
-    // The tag itself is tombstoned (the SQL fold marks a flag rather than
-    // deleting the row, mirroring `WorldState.applyDelete`'s "tags[id] = nil"
-    // at the reference-materializer layer)...
+    // Both rows are tombstoned: the membership by the cascade's cleanup
+    // mutation, the tag by its own delete (minted last, per ReferenceCascade's
+    // ordering contract).
     let tagRow = try #require(
       try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) })
     #expect(tagRow.tombstoned == true)
-    // ...but the membership row survives, still live, still naming the now-
-    // dead tag: the write-side fact is unchanged even though the tag row
-    // that once justified it is gone.
     let membershipRow = try #require(
       try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) })
-    #expect(membershipRow.tombstoned == false)
-    #expect(membershipRow.tagID == tag.id.rawValue)
+    #expect(membershipRow.tombstoned == true)
+    // The outbox carries cleanup-then-delete, in that order.
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.map(\.entityKind) == [.tagMembership, .tag])
   }
 
   @Test("a delete write failure surfaces errorMessage, returns false")

@@ -120,6 +120,13 @@ import ViewSpec
   @ObservationIgnored @FetchAll(BlocksLinkRecord.live) public var blocksLinkRecords:
     [BlocksLinkRecord]
 
+  /// Live (non-tombstoned) relates-to links — fetched solely so
+  /// ``delete(_:)``'s DO-113 ``SharedMutations/ReferenceCascade`` batch can
+  /// tombstone the ones naming the deleted action (nothing scores or renders
+  /// them here).
+  @ObservationIgnored @FetchAll(RelatesToLinkRecord.live) public var relatesToLinkRecords:
+    [RelatesToLinkRecord]
+
   /// Live (non-tombstoned) tags, observed reactively — DO-47's per-tag
   /// coefficient source (``UrgencyEngine/TagCoefficientTerm``).
   @ObservationIgnored @FetchAll(TagRecord.live) public var tagRecords: [TagRecord]
@@ -516,10 +523,28 @@ import ViewSpec
   /// Mark an action done so it drops out of the engage list.
   public func complete(_ action: Action) { write(.setActionFields(action.id, [.status(.done)])) }
 
-  /// Tombstone an action so it drops out of the engage list for good. Routed
-  /// through the same optimistic-write path as every other change, so the
-  /// delete syncs (and rolls back on a server reject) like any mutation.
-  public func delete(_ action: Action) { write(.deleteAction(action.id)) }
+  /// Delete `action` with DO-113 reference cleanup: its live tag memberships
+  /// and blocks/relates-to links are tombstoned ahead of the action itself —
+  /// the ``SharedMutations/ReferenceCascade`` batch, minted against a
+  /// throwaway ``SharedMutations/WorldState`` holding just the three
+  /// reference tables this model already observes. Each mutation rides the
+  /// same optimistic-write path as everything else; a failure mid-batch
+  /// stops and surfaces (remaining rows stay live, retryable).
+  public func delete(_ action: Action) {
+    var state = WorldState()
+    state.tagMemberships = Dictionary(
+      tagMembershipRecords.lazy.map { ($0.membership.id, $0.membership) },
+      uniquingKeysWith: { first, _ in first })
+    state.blocksLinks = Dictionary(
+      blocksLinkRecords.lazy.map { ($0.link.id, $0.link) }, uniquingKeysWith: { first, _ in first })
+    state.relatesToLinks = Dictionary(
+      relatesToLinkRecords.lazy.map { ($0.link.id, $0.link) },
+      uniquingKeysWith: { first, _ in first })
+    for mutation in ReferenceCascade.mutations(deletingAction: action.id, in: state) {
+      write(mutation)
+      guard lastErrorMessage == nil else { return }
+    }
+  }
 
   /// Set the urgency multiplier the user assigns to a priority level — the knob
   /// that makes reordering visible.
@@ -638,6 +663,7 @@ import ViewSpec
     try await $projectRecords.load()
     try await $areaRecords.load()
     try await $blocksLinkRecords.load()
+    try await $relatesToLinkRecords.load()
     try await $tagRecords.load()
     try await $tagMembershipRecords.load()
     try await $presetRecords.load()

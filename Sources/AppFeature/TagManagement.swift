@@ -35,22 +35,14 @@
 // other. A plain create row (name field + Add) is what is left once the
 // attach-specific half of `TagPickerButton` is subtracted.
 //
-// ## Delete semantics (DO-113 seam)
+// ## Delete semantics (DO-113, decided)
 //
-// Deleting a tag here only tombstones the `Tag` row
-// (`SharedMutations/Mutation/deleteTag(_:)`). It does **not** touch any live
-// `TagMembership` row naming it — `WorldState.applyDelete`'s doc comment (and
-// the client/server SQL folds it mirrors) pin this as *today's actual,
-// unintentional* behavior, not an endorsed design; deciding what *should*
-// happen (cascade the tombstone, reject the delete while live references
-// exist, or something else) is explicitly DO-113's call. The practical
-// upshot surfaced in the delete-confirmation copy below: an action that
-// carried the deleted tag keeps its `TagMembership` row (the write-side
-// fact), but `ActionFieldsView`'s Tags chips read off `TagRecord.live` (an
-// inner join against live tags), so the chip simply stops rendering — the
-// membership silently survives in the data model while disappearing from
-// the UI, rather than either cascading or erroring. That is the truth this
-// file's copy states, not a guess.
+// Deleting a tag mints the `SharedMutations/ReferenceCascade` batch: every
+// live `TagMembership` row naming it is tombstoned first, then the tag
+// itself. The bare-delete fold deliberately stays narrow (a delete mutation
+// tombstones only its own row — see `WorldState.applyDelete`); reference
+// cleanup is the *minting* side's job, and this model is that minting side
+// for tags. The delete-confirmation copy below states the cascade plainly.
 
 import DatabaseClient
 import Dependencies
@@ -199,10 +191,22 @@ public struct TagManagementRow: Identifiable, Equatable, Sendable {
 
   // MARK: Delete
 
-  /// Tombstone `tagID`. See the file header for exactly what this does (and
-  /// does not do) to live `TagMembership` rows naming it.
+  /// Delete `tagID` with DO-113 reference cleanup: every live membership row
+  /// naming it is tombstoned first, then the tag itself — the
+  /// ``SharedMutations/ReferenceCascade`` batch, minted against a throwaway
+  /// ``SharedMutations/WorldState`` holding just the membership table this
+  /// model already fetches. Writes go through the same optimistic per-mutation
+  /// path as everything else; a failure mid-batch stops and surfaces (the
+  /// remaining rows simply stay live, retryable).
   @discardableResult public func delete(_ tagID: SharedUtilities.EntityID<Tag>) -> Bool {
-    write(.deleteTag(tagID))
+    var state = WorldState()
+    state.tagMemberships = Dictionary(
+      tagMembershipRecords.lazy.map { ($0.membership.id, $0.membership) },
+      uniquingKeysWith: { first, _ in first })
+    for mutation in ReferenceCascade.mutations(deletingTag: tagID, in: state) {
+      guard write(mutation) else { return false }
+    }
+    return true
   }
 
   @discardableResult private func write(_ mutation: Mutation) -> Bool {
@@ -348,15 +352,14 @@ private struct TagManagementRowView: View {
     }.padding(.vertical, DesignTokens.Spacing.space1)
   }
 
-  /// States the DO-113 truth the file header documents: a live membership
-  /// row survives a tag delete untouched, but `ActionFieldsView`'s Tags
-  /// chips join against live tags only, so the tag simply stops rendering on
-  /// those actions rather than either cascading or blocking the delete.
+  /// States the DO-113 decision: deleting a tag untags every action carrying
+  /// it (``SharedMutations/ReferenceCascade`` tombstones the membership rows
+  /// ahead of the tag itself).
   private var deleteWarning: String {
     guard row.usageCount > 0 else { return "This can't be undone." }
     let actionWord = row.usageCount == 1 ? "action" : "actions"
     return
-      "This tag is on \(row.usageCount) \(actionWord). Deleting it won't untag them — they'll just stop showing this tag (cleanup semantics are DO-113's open call). This can't be undone."
+      "This tag is on \(row.usageCount) \(actionWord); deleting it will untag them. This can't be undone."
   }
 
   private func commitName() {
