@@ -138,7 +138,7 @@ public struct ContainerTreeRow: Identifiable, Equatable, Sendable {
 
 /// The bottom-left sync indicator's tri-state status (DO-106), derived from
 /// ``ListFeature/ListModel``'s two *persistent* sync fields
-/// (``ListFeature/ListModel/lastErrorMessage``,
+/// (``ListFeature/ListModel/lastWriteErrorMessage``,
 /// ``ListFeature/ListModel/lastSyncedAt``) — never the transient
 /// ``ListFeature/ListModel/syncSummary`` banner; see `SidebarView.SyncIndicator`'s
 /// doc comment for why that field is the wrong source.
@@ -151,21 +151,30 @@ public struct ContainerTreeRow: Identifiable, Equatable, Sendable {
 /// properties of the *same* case, makes that class of bug unrepresentable:
 /// there is only one place status is decided, and the view reads `text` and
 /// `dotColor` off the identical value.
+///
+/// **DO-111 — `.writeError`, not `.syncError`.** ``lastWriteErrorMessage``
+/// only ever records a *local* database-write failure (see that field's doc);
+/// a transport/server sync failure surfaces exclusively through the
+/// transient ``ListFeature/ListModel/syncSummary`` banner and never reaches
+/// this indicator at all. The case (and its "Write error" copy) is named for
+/// what actually failed — a local write — so the fix doesn't just correct
+/// today's mislabeled "Sync error" but keeps this indicator from claiming a
+/// transport problem it has no way to observe.
 public enum SyncIndicatorStatus: Equatable, Sendable {
   /// No sync attempt has completed this session.
   case notYetSynced
   /// The most recent sync pass completed with no transport error.
   case synced
-  /// A local write or sync pass failed and no later success has superseded
-  /// it.
-  case error
+  /// A local database write failed and no later successful write has
+  /// superseded it.
+  case writeError
 
   /// An outstanding error outranks a stale `lastSyncedAt` from an earlier,
   /// since-superseded success: the indicator reports the *current* status,
   /// not "has this ever worked."
-  public init(lastErrorMessage: String?, lastSyncedAt: Date?) {
-    if lastErrorMessage != nil {
-      self = .error
+  public init(lastWriteErrorMessage: String?, lastSyncedAt: Date?) {
+    if lastWriteErrorMessage != nil {
+      self = .writeError
     } else if lastSyncedAt != nil {
       self = .synced
     } else {
@@ -178,7 +187,7 @@ public enum SyncIndicatorStatus: Equatable, Sendable {
     switch self {
     case .notYetSynced: "Not yet synced"
     case .synced: "Synced"
-    case .error: "Sync error"
+    case .writeError: "Write error"
     }
   }
 
@@ -189,7 +198,7 @@ public enum SyncIndicatorStatus: Equatable, Sendable {
     switch self {
     case .notYetSynced: .gray
     case .synced: .green
-    case .error: .red
+    case .writeError: .red
     }
   }
 }

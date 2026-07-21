@@ -200,33 +200,33 @@ import Testing
 /// than reusing the `SidebarModelTests` fixture machinery above.
 @Suite struct SyncIndicatorStatusTests {
   @Test("no sync yet is gray with \"Not yet synced\"") func notYetSynced() {
-    let status = SyncIndicatorStatus(lastErrorMessage: nil, lastSyncedAt: nil)
+    let status = SyncIndicatorStatus(lastWriteErrorMessage: nil, lastSyncedAt: nil)
     #expect(status == .notYetSynced)
     #expect(status.text == "Not yet synced")
     #expect(status.dotColor == .gray)
   }
 
   @Test("a completed sync with no error is green with \"Synced\"") func synced() {
-    let status = SyncIndicatorStatus(lastErrorMessage: nil, lastSyncedAt: Date())
+    let status = SyncIndicatorStatus(lastWriteErrorMessage: nil, lastSyncedAt: Date())
     #expect(status == .synced)
     #expect(status.text == "Synced")
     #expect(status.dotColor == .green)
   }
 
-  @Test("an outstanding error is red with \"Sync error\", even with no prior sync")
+  @Test("an outstanding write error is red with \"Write error\", even with no prior sync")
   func errorWithNoPriorSync() {
-    let status = SyncIndicatorStatus(lastErrorMessage: "boom", lastSyncedAt: nil)
-    #expect(status == .error)
-    #expect(status.text == "Sync error")
+    let status = SyncIndicatorStatus(lastWriteErrorMessage: "boom", lastSyncedAt: nil)
+    #expect(status == .writeError)
+    #expect(status.text == "Write error")
     #expect(status.dotColor == .red)
   }
 
   @Test(
-    "an outstanding error outranks a prior successful sync — the dot reflects current status, not history"
+    "an outstanding write error outranks a prior successful sync — the dot reflects current status, not history"
   ) func errorOutranksPriorSuccess() {
-    let status = SyncIndicatorStatus(lastErrorMessage: "boom", lastSyncedAt: Date())
-    #expect(status == .error)
-    #expect(status.text == "Sync error")
+    let status = SyncIndicatorStatus(lastWriteErrorMessage: "boom", lastSyncedAt: Date())
+    #expect(status == .writeError)
+    #expect(status.text == "Write error")
     #expect(status.dotColor == .red)
   }
 }

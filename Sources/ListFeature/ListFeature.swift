@@ -163,8 +163,21 @@ import ViewSpec
   /// rejects are surfaced, never silent), or `nil` before the first sync.
   public var syncSummary: String?
 
-  /// The last local-write failure, if any, surfaced non-blockingly.
-  public var lastErrorMessage: String?
+  /// The last *local database write* failure, if any, surfaced
+  /// non-blockingly — set by ``write(_:)`` when ``syncEngine``'s optimistic
+  /// apply throws (a local validation/DB error), and cleared on the next
+  /// successful write. Never set by ``syncNow()``: a transport/server sync
+  /// failure is a fundamentally different condition (the write already
+  /// landed locally) and is surfaced exclusively through the transient
+  /// ``syncSummary`` banner, classified per DO-119.
+  ///
+  /// **DO-111 — do not read this as sync status.** It was originally named
+  /// `lastErrorMessage` and the DO-106 sidebar indicator labeled any
+  /// non-nil value "Sync error," which was actively misleading: a local
+  /// disk-full or constraint-violation failure would show as a transport
+  /// problem. The name and ``AppFeature/SidebarModel/SyncIndicatorStatus``'s
+  /// `.writeError` case (née `.error`) now say what actually failed.
+  public var lastWriteErrorMessage: String?
 
   /// The time of the last ``syncNow()`` pass that completed without a
   /// transport error (a server-side rejection still counts as "completed" —
@@ -542,7 +555,7 @@ import ViewSpec
       uniquingKeysWith: { first, _ in first })
     for mutation in ReferenceCascade.mutations(deletingAction: action.id, in: state) {
       write(mutation)
-      guard lastErrorMessage == nil else { return }
+      guard lastWriteErrorMessage == nil else { return }
     }
   }
 
@@ -676,9 +689,9 @@ import ViewSpec
   private func write(_ mutation: Mutation) {
     do {
       try syncEngine.write(mutation)
-      lastErrorMessage = nil
+      lastWriteErrorMessage = nil
       scheduleAutoSync()
-    } catch { lastErrorMessage = error.localizedDescription }
+    } catch { lastWriteErrorMessage = error.localizedDescription }
   }
 
   /// Cancel any pending auto-sync and schedule a fresh one one debounce interval
@@ -852,7 +865,7 @@ struct EngageCandidate: ViewCandidate {
 /// region above the urgency-sorted action list. DO-107 turned the earlier dev
 /// scratch view into this real Engage — it drops the inline sync-summary /
 /// error Sections (``AppFeature``'s bottom banner already surfaces the exact
-/// same ``ListModel/syncSummary``/``ListModel/lastErrorMessage``, so rendering
+/// same ``ListModel/syncSummary``/``ListModel/lastWriteErrorMessage``, so rendering
 /// them here too was a literal duplicate) and the inline priority-coefficient
 /// steppers (coefficient tuning belongs to the Settings surface, DO-21; until
 /// that lands there is no in-app tuning UI — the ``ListModel/setCoefficient``

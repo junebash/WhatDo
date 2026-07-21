@@ -179,7 +179,7 @@ struct ListFeatureTests {
 
     // The capture completed and dropped out of engage; nothing was rejected.
     #expect(model.engageActions.isEmpty)
-    #expect(model.lastErrorMessage == nil)
+    #expect(model.lastWriteErrorMessage == nil)
   }
 
   @Test("deleting an action drops it out of the engage list") func deleteRemovesFromList()

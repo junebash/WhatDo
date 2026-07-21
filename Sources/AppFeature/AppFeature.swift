@@ -328,10 +328,14 @@ extension DependencyValues {
     @ObservationIgnored var hotKeyCenter: GlobalHotKeyCenter?
   #endif
 
-  /// The last sync pass's non-blocking summary, mirrored from ``list`` for the
-  /// root banner (PRD §8.10: a reject is surfaced, never silent, but also
-  /// never blocks the user).
-  public var bannerMessage: String? { list.syncSummary ?? list.lastErrorMessage }
+  /// The root banner's message, mirrored from ``list`` (PRD §8.10: a failure
+  /// is surfaced, never silent, but also never blocks the user) — the last
+  /// sync pass's summary if one is showing, else the last local write
+  /// failure. Two different failure kinds share one banner slot because both
+  /// are transient, dismissible, non-blocking notices; only the persistent
+  /// DO-106 sidebar indicator needs to (and, per DO-111, now does) tell them
+  /// apart.
+  public var bannerMessage: String? { list.syncSummary ?? list.lastWriteErrorMessage }
 
   public init(
     list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel(),
@@ -587,7 +591,7 @@ public struct AppView: View {
     }.overlay(alignment: .bottom) {
       if let message = model.bannerMessage {
         SyncBanner(message: message) {
-          model.list.lastErrorMessage = nil
+          model.list.lastWriteErrorMessage = nil
           model.list.dismissSyncSummary()
         }
       }

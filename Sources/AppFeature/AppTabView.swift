@@ -100,7 +100,7 @@
             Text(message).font(.callout)
             Spacer()
             Button("Dismiss") {
-              model.list.lastErrorMessage = nil
+              model.list.lastWriteErrorMessage = nil
               model.list.dismissSyncSummary()
             }.buttonStyle(.borderless)
           }.padding(8).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8)).padding()

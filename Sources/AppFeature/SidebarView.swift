@@ -224,18 +224,22 @@ private struct ContainerTreeRowView: View {
 /// filled dot) plus a short status word, both driven by the single
 /// ``SyncIndicatorStatus`` computed below (DO-106) so they can never disagree
 /// — see that type's doc comment for the bug this replaced. Reads
-/// ``ListModel/lastSyncedAt``/``ListModel/lastErrorMessage`` rather than
+/// ``ListModel/lastSyncedAt``/``ListModel/lastWriteErrorMessage`` rather than
 /// ``ListModel/syncSummary`` — the summary is a *transient* banner message
 /// that auto-clears a few seconds after a successful sync (and clears
 /// immediately if the user dismisses the root banner), so deriving a
 /// persistent indicator from it would regress to "Not yet synced" moments
-/// after every real sync. `lastSyncedAt`/`lastErrorMessage` are the model's
-/// actual persistent sync-status fields and never auto-clear.
+/// after every real sync. `lastSyncedAt`/`lastWriteErrorMessage` are the
+/// model's actual persistent status fields and never auto-clear — see
+/// ``ListModel/lastWriteErrorMessage``'s doc for why "sync indicator" and
+/// "sync-status field" is imprecise: that field tracks local write failures,
+/// not sync failures (DO-111).
 private struct SyncIndicator: View {
   var list: ListModel
 
   private var status: SyncIndicatorStatus {
-    SyncIndicatorStatus(lastErrorMessage: list.lastErrorMessage, lastSyncedAt: list.lastSyncedAt)
+    SyncIndicatorStatus(
+      lastWriteErrorMessage: list.lastWriteErrorMessage, lastSyncedAt: list.lastSyncedAt)
   }
 
   var body: some View {
