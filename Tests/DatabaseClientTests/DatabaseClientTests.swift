@@ -61,6 +61,37 @@ import Testing
     #expect(try databaseClient.pendingMutations().count == 2)
   }
 
+  // MARK: Scalar dates (DO-84)
+
+  // The date fields (dueDate/deferDate/plannedDate) round-trip through the
+  // reference `WorldState` fold already (`SharedMutationsTests`); these two
+  // tests close the one layer that wasn't separately covered — the real
+  // SQLite fold (`ActionRecord`/`ProjectRecord` columns, `#bind`-ed date
+  // writes) — so a GRDB column-mapping regression on these fields would be
+  // caught here rather than only surfacing against a live server.
+
+  @Test("setFields writes all three action dates through the SQLite fold")
+  func setFieldsUpdatesMaterializedActionDates() async throws {
+    let action = Action(title: "Ship it")
+    let due = Date(timeIntervalSince1970: 1_700_100_000)
+    let defer_ = Date(timeIntervalSince1970: 1_700_000_000)
+    let planned = Date(timeIntervalSince1970: 1_700_050_000)
+    try databaseClient.enqueue(.create(action))
+    try databaseClient.enqueue(
+      .setActionFields(action.id, [.dueDate(due), .deferDate(defer_), .plannedDate(planned)]))
+
+    let materialized = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(materialized.first?.dueDate == due)
+    #expect(materialized.first?.deferDate == defer_)
+    #expect(materialized.first?.plannedDate == planned)
+
+    // Clearing a date back to nil round-trips too, not just setting one.
+    try databaseClient.enqueue(.setActionFields(action.id, [.deferDate(nil)]))
+    let cleared = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(cleared.first?.deferDate == nil)
+    #expect(cleared.first?.dueDate == due)
+  }
+
   @Test("delete tombstones the action so it drops out of the live projection")
   func deleteTombstonesAction() async throws {
     let action = Action(title: "Temporary")
@@ -493,6 +524,23 @@ import Testing
     #expect(materialized.first?.status == .active)
     #expect(materialized.first?.parent == .area(area.id))
     #expect(try databaseClient.pendingMutations().count == 2)
+  }
+
+  @Test("setFields writes all three project dates through the SQLite fold")
+  func setFieldsUpdatesMaterializedProjectDates() async throws {
+    let project = Project(title: "Renovate kitchen")
+    let due = Date(timeIntervalSince1970: 1_700_100_000)
+    let defer_ = Date(timeIntervalSince1970: 1_700_000_000)
+    let planned = Date(timeIntervalSince1970: 1_700_050_000)
+    try databaseClient.enqueue(.create(project))
+    try databaseClient.enqueue(
+      .setProjectFields(
+        project.id, [.projectDueDate(due), .projectDeferDate(defer_), .projectPlannedDate(planned)]))
+
+    let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(materialized.first?.dueDate == due)
+    #expect(materialized.first?.deferDate == defer_)
+    #expect(materialized.first?.plannedDate == planned)
   }
 
   @Test("delete tombstones the project so it drops out of the live projection")
