@@ -307,7 +307,19 @@ public enum MutationValidation {
         case .setFields, .delete, .convertToProject, .convertToAction: return .unknownEntity
         case .createTagMembership, .createBlocksLink, .createRelatesToLink: return .unknownEntity
         }
-      case .live: return nil
+      case .live:
+        // A create at an already-*live* id is *accepted*, not rejected — and
+        // this is deliberate (DO-114). The only way a keyed create reaches a
+        // live id is a well-known-id seeding race; the create-fold folds it as
+        // a no-op (first-create-wins, see
+        // ``WorldState/applyCreate(_:entityID:)-(Preset,_)``). Rejecting it
+        // here instead would roll back the offline seeder's optimistic write
+        // and surface a spurious error, even though the converged state is
+        // identical. Accept-and-no-op lets the seeder converge silently. (A
+        // *foreign*-kind live occupant is a different matter — that is
+        // ``kindConflict``, caught by ``kindOccupancyReason(_:foreignStatus:)``
+        // in the next pass.)
+        return nil
       }
 
     case .tagMembership, .blocksLink, .relatesToLink:

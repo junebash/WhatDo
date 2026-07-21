@@ -416,6 +416,36 @@ import ViewSpec
     }
   }
 
+  @Test(
+    """
+    DO-114: a duplicate default create for a live preset id is accepted (not rejected) and \
+    folds as a no-op, so an offline seeder never clobbers a server-side rename
+    """) func inMemoryCreateOnLivePresetIsNoOp() async throws
+  {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let shippedDefault = Self.preset(name: "Today", isSeeded: true)
+
+      // The account already has a seeded Today, since renamed by the user.
+      let created = try await store.append(.create(shippedDefault))
+      _ = try await store.append(.setPresetFields(shippedDefault.id, [.presetName("My Today")]))
+
+      // An offline device that seeded its own default Today before ever syncing
+      // now pushes a *second* create at the same well-known id. It must be
+      // accepted and sequenced (a reject would roll back that device's
+      // optimistic seed and surface a spurious error — see MutationValidation's
+      // `.live` create arm), yet fold as a no-op against the live row.
+      let duplicateDefault = Mutation.create(shippedDefault)
+      let accepted = try await store.append(duplicateDefault)
+      #expect(accepted.sequence != nil)
+
+      let tail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      let state = WorldState.materialize(tail)
+      #expect(state.presets[shippedDefault.id]?.name == "My Today")
+    }
+  }
+
   // MARK: In-memory store — relationship links (DO-51)
 
   @Test("blocks-link mutations push, order, materialize, and pull round-trip; delete is terminal")
@@ -1443,6 +1473,61 @@ struct ServerDatabasePostgresTests {
         var deletedTombstoned = false
         for try await row in afterDelete { deletedTombstoned = try row.decode(Bool.self) }
         #expect(deletedTombstoned)
+      }
+    }
+  }
+
+  /// The fold-parity regression for the DO-114 offline-seed clobber, at the
+  /// Postgres layer: unlike the OR-set kinds above (which overwrite a live
+  /// duplicate id), a **keyed** kind's duplicate create at a live id must
+  /// *no-op* under `ON CONFLICT (id) DO NOTHING` — first-create-wins — so a
+  /// user rename applied between the two creates is never reset to the shipped
+  /// default. Preset stands in for all six keyed kinds; they share the clause.
+  @Test(
+    "Postgres: a duplicate default create for a live preset id no-ops, keeping a rename (DO-114)")
+  func postgresCreateOnLivePresetIsNoOp() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // Fresh random id — see the comment in
+        // ``postgresTagFieldContentRoundTrips()``.
+        let id = EntityID<Preset>(rawValue: UUID())
+        let shippedDefault = Preset(
+          id: id, name: "Today \(UUID())", view: .today, sortIndex: 0, isSeeded: true)
+        let renamed = "My Today \(UUID())"
+
+        // The account's seeded Today, since renamed by the user.
+        _ = try await store.append(
+          .create(shippedDefault, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(
+          .setPresetFields(id, [.presetName(renamed)], id: EntityID<Mutation>(rawValue: UUID())))
+
+        // An offline device's duplicate default create at the same well-known
+        // id, later in the total order. Validation accepts a create at a live
+        // id (it never rejected one — a reject would roll back the seeder), and
+        // `DO NOTHING` folds it as a no-op. The old `DO UPDATE … WHERE
+        // tombstoned = false` would have reset `name` to the shipped default
+        // here — that is the clobber this fixes.
+        let duplicate = Preset(
+          id: id, name: shippedDefault.name, view: .today, sortIndex: 0, isSeeded: true)
+        _ = try await store.append(.create(duplicate, id: EntityID<Mutation>(rawValue: UUID())))
+
+        let rows = try await client.query(
+          "SELECT name FROM presets WHERE id = \(id.rawValue)", logger: Self.logger)
+        var name: String?
+        for try await row in rows { name = try row.decode(String.self) }
+        #expect(name == renamed)
+
+        // The reference fold agrees: first create at a live id wins, rename survives.
+        let reference = WorldState.materialize([
+          .create(shippedDefault), .setPresetFields(id, [.presetName(renamed)]), .create(duplicate),
+        ])
+        #expect(reference.presets[id]?.name == renamed)
       }
     }
   }

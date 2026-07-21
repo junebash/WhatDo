@@ -1192,6 +1192,64 @@ import ViewSpec
         targetStatus: .live) == nil)
   }
 
+  // MARK: First-create-wins for keyed kinds (DO-114 offline-seed clobber)
+
+  @Test(
+    """
+    DO-114: a duplicate default create for an already-live keyed id folds as a no-op — \
+    a later rename is never clobbered, in any order
+    """) func createOnLiveKeyedIdIsNoOp()
+  {
+    // The offline-seed clobber scenario. An account's seeded Today is renamed;
+    // an offline device that seeded its own default Today before ever syncing
+    // pushes a second `create(Today-default)` at the *same* well-known id. That
+    // duplicate must fold away, leaving the rename intact — and it must do so
+    // regardless of where the duplicate lands in the total order.
+    let renamed = Self.preset(1, name: "My Today", sortIndex: 0, isSeeded: true)
+    let shippedDefault = Self.preset(1, name: "Today", sortIndex: 0, isSeeded: true)
+
+    let create = Mutation.create(
+      shippedDefault, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1)
+    let rename = Mutation.setPresetFields(
+      Self.presetID(1), [.presetName("My Today")], id: Self.mutationID(2), timestamp: Self.t0,
+      sequence: 2)
+    let duplicateDefaultCreate = Mutation.create(
+      shippedDefault, id: Self.mutationID(3), timestamp: Self.t0, sequence: 3)
+
+    // Duplicate arrives last: the rename survives (the old unconditional upsert
+    // would have clobbered it back to "Today" here).
+    #expect(
+      WorldState.materialize([create, rename, duplicateDefaultCreate]).presets[Self.presetID(1)]
+        == renamed)
+
+    // Order-independence: whatever order the log is folded in — even with the
+    // duplicate create sequenced *between* the original create and the rename —
+    // the result is identical, because first-create-wins and later-setFields-wins.
+    let interleaved = Mutation.create(
+      shippedDefault, id: Self.mutationID(3), timestamp: Self.t0, sequence: 2)
+    let renameAfter = Mutation.setPresetFields(
+      Self.presetID(1), [.presetName("My Today")], id: Self.mutationID(2), timestamp: Self.t0,
+      sequence: 3)
+    #expect(
+      WorldState.materialize([create, interleaved, renameAfter]).presets[Self.presetID(1)]
+        == renamed)
+  }
+
+  @Test("DO-114: first-create-wins extends to every keyed kind, e.g. an action")
+  func createOnLiveActionIdIsNoOp() {
+    // The rule is uniform across the id-keyed, non-OR-set kinds — not special-
+    // cased to the two seeded kinds — so a stray duplicate create at a live
+    // action id (only reachable via a client bug or a well-known id) likewise
+    // keeps the live row rather than overwriting it.
+    let original = Self.action(1, title: "original", createdAt: Self.t0)
+    let duplicate = Self.action(1, title: "overwrite attempt", createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(original, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(duplicate, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+    #expect(WorldState.materialize(log).actions[Self.actionID(1)]?.title == "original")
+  }
+
   // MARK: Relationship links: blocks & relates-to (DO-51)
 
   @Test("BlocksLink create → delete round-trips through WorldState; no setFields exists for it")

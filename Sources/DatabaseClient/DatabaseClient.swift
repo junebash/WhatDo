@@ -709,11 +709,14 @@ extension DatabaseClient {
 
   // MARK: - Action projection
 
-  /// Insert a freshly-created action. A tombstone is terminal: a re-create of an
-  /// already-deleted action is ignored, matching `WorldState`.
+  /// Insert a freshly-created action. First-create-wins, matching
+  /// ``SharedMutations/WorldState/applyCreate(_:entityID:)-(Preset,_)``: a
+  /// create is applied only when nothing already occupies the id — a live row
+  /// is kept untouched (create-on-live is a no-op) and a tombstone is terminal.
+  /// For a normally-created action (a fresh UUID) the id is always absent here;
+  /// the live-duplicate branch guards the well-known-id seeding race.
   private static func createAction(_ action: Action, into db: Database) throws {
-    let existing = try ActionRecord.find(action.id.rawValue).fetchOne(db)
-    if existing?.tombstoned == true { return }
+    guard try ActionRecord.find(action.id.rawValue).fetchOne(db) == nil else { return }
     try ActionRecord.upsert { ActionRecord(action) }.execute(db)
   }
 
@@ -738,11 +741,11 @@ extension DatabaseClient {
 
   // MARK: - Project projection
 
-  /// Insert a freshly-created project. A tombstone is terminal: a re-create of
-  /// an already-deleted project is ignored, matching `WorldState`.
+  /// Insert a freshly-created project. First-create-wins: applied only when the
+  /// id is absent — a live row is kept, a tombstone is terminal — mirroring
+  /// ``createAction(_:into:)``.
   private static func createProject(_ project: Project, into db: Database) throws {
-    let existing = try ProjectRecord.find(project.id.rawValue).fetchOne(db)
-    if existing?.tombstoned == true { return }
+    guard try ProjectRecord.find(project.id.rawValue).fetchOne(db) == nil else { return }
     try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
   }
 
@@ -767,11 +770,11 @@ extension DatabaseClient {
 
   // MARK: - Area projection
 
-  /// Insert a freshly-created area. A tombstone is terminal: a re-create of an
-  /// already-deleted area is ignored, matching `WorldState`.
+  /// Insert a freshly-created area. First-create-wins: applied only when the id
+  /// is absent — a live row is kept, a tombstone is terminal — mirroring
+  /// ``createAction(_:into:)``.
   private static func createArea(_ area: Area, into db: Database) throws {
-    let existing = try AreaRecord.find(area.id.rawValue).fetchOne(db)
-    if existing?.tombstoned == true { return }
+    guard try AreaRecord.find(area.id.rawValue).fetchOne(db) == nil else { return }
     try AreaRecord.upsert { AreaRecord(area) }.execute(db)
   }
 
@@ -793,11 +796,11 @@ extension DatabaseClient {
 
   // MARK: - Tag projection (DO-53)
 
-  /// Insert a freshly-created tag. A tombstone is terminal: a re-create of an
-  /// already-deleted tag is ignored, matching `WorldState`.
+  /// Insert a freshly-created tag. First-create-wins: applied only when the id
+  /// is absent — a live row is kept, a tombstone is terminal — mirroring
+  /// ``createAction(_:into:)``.
   private static func createTag(_ tag: Tag, into db: Database) throws {
-    let existing = try TagRecord.find(tag.id.rawValue).fetchOne(db)
-    if existing?.tombstoned == true { return }
+    guard try TagRecord.find(tag.id.rawValue).fetchOne(db) == nil else { return }
     try TagRecord.upsert { TagRecord(tag) }.execute(db)
   }
 
@@ -821,6 +824,11 @@ extension DatabaseClient {
   /// Re-tagging the same `(actionID, tagID)` pair after untagging mints a
   /// *new* membership id rather than reaching this "already tombstoned"
   /// branch — see ``SharedModels/TagMembership``.
+  ///
+  /// **OR-set kind: a create on a *live* id overwrites** (W2), unlike the
+  /// keyed kinds above — see
+  /// ``SharedMutations/WorldState/applyCreate(_:entityID:)-(Preset,_)`` for
+  /// why the two families differ.
   private static func createTagMembership(_ membership: TagMembership, into db: Database) throws {
     let existing = try TagMembershipRecord.find(membership.id.rawValue).fetchOne(db)
     if existing?.tombstoned == true { return }
@@ -829,11 +837,13 @@ extension DatabaseClient {
 
   // MARK: - Energy-option projection (DO-52)
 
-  /// Insert a freshly-created energy option. A tombstone is terminal: a
-  /// re-create of an already-deleted option is ignored, matching `WorldState`.
+  /// Insert a freshly-created energy option. First-create-wins: applied only
+  /// when the id is absent — a live row is kept, a tombstone is terminal —
+  /// mirroring ``createAction(_:into:)``. One of the two shipped-default seeded
+  /// kinds (with ``ViewSpec/Preset``), so its live-duplicate branch is the
+  /// DO-114 offline-seeding race.
   private static func createEnergyOption(_ option: EnergyOption, into db: Database) throws {
-    let existing = try EnergyOptionRecord.find(option.id.rawValue).fetchOne(db)
-    if existing?.tombstoned == true { return }
+    guard try EnergyOptionRecord.find(option.id.rawValue).fetchOne(db) == nil else { return }
     try EnergyOptionRecord.upsert { EnergyOptionRecord(option) }.execute(db)
   }
 
@@ -855,6 +865,10 @@ extension DatabaseClient {
   /// Insert a freshly-created blocks link. A tombstone is terminal: a
   /// re-create at the same link id is ignored, matching `WorldState`. No
   /// field appliers exist for this kind — see ``SharedModels/BlocksLink``.
+  ///
+  /// **OR-set kind: a create on a *live* id overwrites** (W2), unlike the
+  /// keyed kinds — see
+  /// ``SharedMutations/WorldState/applyCreate(_:entityID:)-(Preset,_)``.
   private static func createBlocksLink(_ link: BlocksLink, into db: Database) throws {
     let existing = try BlocksLinkRecord.find(link.id.rawValue).fetchOne(db)
     if existing?.tombstoned == true { return }
@@ -865,7 +879,8 @@ extension DatabaseClient {
 
   /// Insert a freshly-created relates-to link. A tombstone is terminal: a
   /// re-create at the same link id is ignored, matching `WorldState` —
-  /// mirroring the blocks-link creator above.
+  /// mirroring the blocks-link creator above, including its OR-set live-
+  /// duplicate overwrite (W2).
   private static func createRelatesToLink(_ link: RelatesToLink, into db: Database) throws {
     let existing = try RelatesToLinkRecord.find(link.id.rawValue).fetchOne(db)
     if existing?.tombstoned == true { return }
@@ -874,14 +889,16 @@ extension DatabaseClient {
 
   // MARK: - Preset projection (DO-35)
 
-  /// Insert a freshly-created preset. A tombstone is terminal: a re-create of
-  /// an already-deleted preset is ignored, matching `WorldState`. Applies
-  /// equally to seeding the built-in Today preset — see
-  /// ``SharedMutations/Mutation/create(_:id:author:timestamp:sequence:)-(Preset,_,_,_,_)``'s
-  /// doc for why this sweep leaves the *decision* to seed to a future caller.
+  /// Insert a freshly-created preset. First-create-wins: applied only when the
+  /// id is absent — a live row is kept untouched (create-on-live is a no-op)
+  /// and a tombstone is terminal — matching
+  /// ``SharedMutations/WorldState/applyCreate(_:entityID:)-(Preset,_)`` (see
+  /// there for the full DO-114 rationale). This is exactly what makes an
+  /// offline-seeded default `create(Today)` fold as a no-op against the
+  /// account's already-materialized (possibly renamed) Today rather than
+  /// clobbering it.
   private static func createPreset(_ preset: Preset, into db: Database) throws {
-    let existing = try PresetRecord.find(preset.id.rawValue).fetchOne(db)
-    if existing?.tombstoned == true { return }
+    guard try PresetRecord.find(preset.id.rawValue).fetchOne(db) == nil else { return }
     try PresetRecord.upsert { PresetRecord(preset) }.execute(db)
   }
 

@@ -50,25 +50,31 @@ public enum SeedDefaults {
   /// launch without guarding it with a separate "have I ever seeded"
   /// UserDefaults flag, which couldn't express either case above.
   ///
-  /// **What this does NOT fully solve: two devices seeding independently
-  /// before their first sync.** Both start from an empty store, both pass the
-  /// local "absent" check, and both mint a `create` at the same well-known
-  /// id. The server (and every fold — see the `applyCreate` methods in
-  /// ``SharedMutations/WorldState``, `DatabaseClient`, and
-  /// `PostgresMutationStore`) upserts a *live* duplicate-id create
-  /// unconditionally rather than rejecting it, so whichever create lands
-  /// later in the total order — even if it's the older, no-op-content one —
-  /// silently overwrites whatever the other device (or a user edit made in
-  /// between) had written. Calling this only *after* the launch sync pull
-  /// (see ``AppFeature/AppModel/seedDefaultsIfNeeded()``'s call site) closes
-  /// the far more common case — joining an *existing* account, where the pull
-  /// materializes the account's real Today before the local-absence check
-  /// ever runs — but it cannot close the fully-offline-both-fresh-devices
-  /// race. That residual window is DO-113-style follow-up: closing it for
-  /// real needs either a create-only-if-absent server upsert (reject a
-  /// duplicate create at a live id instead of overwriting) or a genuine merge
-  /// policy for this entity family, neither of which this client-side guard
-  /// can provide alone.
+  /// **The two-devices-seed-independently race is closed at the fold (DO-114).**
+  /// Two fresh devices can both start empty, both pass the local "absent"
+  /// check, and both mint a `create` at the same well-known id before ever
+  /// syncing — this local guard alone cannot prevent that. What makes it
+  /// harmless is the create-fold: every fold now applies a create at an
+  /// already-live keyed id as a **no-op** (first-create-wins; see
+  /// ``SharedMutations/WorldState/applyCreate(_:entityID:)-(Preset,_)``), and
+  /// a later `setFields` still wins. So whichever default create sorts first
+  /// in the total order materializes the row, every duplicate default create
+  /// folds away, and any rename applied in between survives — the merge is
+  /// order-independent and no user edit is overwritten. The old fold upserted
+  /// the duplicate unconditionally, which is exactly what could clobber a
+  /// rename; that is fixed.
+  ///
+  /// Calling this only *after* the launch sync pull (see
+  /// ``AppFeature/AppModel/syncThenSeedOnActivate()``) remains as a latency
+  /// optimization — it skips minting a redundant default create at all in the
+  /// common online case — but it is no longer the correctness boundary.
+  ///
+  /// One narrow residual remains, and it is cosmetic, not data loss: the
+  /// shipped-default *content* of the losing duplicate create is discarded
+  /// rather than merged field-by-field. Since both duplicates carry the
+  /// identical shipped default, this is observable only if the two devices
+  /// ship *different* defaults (a version skew) — a genuine merge policy for
+  /// that is DO-113-style follow-up, not something this guard needs.
   public static func seedIfNeeded() throws {
     @Dependency(\.databaseClient) var databaseClient
     @Dependency(\.defaultDatabase) var database

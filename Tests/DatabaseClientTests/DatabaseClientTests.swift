@@ -411,6 +411,29 @@ import ViewSpec
     #expect(afterDelete.isEmpty)
   }
 
+  @Test(
+    """
+    DO-114: a duplicate default create for a live preset id no-ops through the SQLite fold, \
+    keeping a rename
+    """) func createOnLivePresetIsNoOpThroughSQLite() async throws
+  {
+    let shippedDefault = Preset(name: "Today", view: .today, sortIndex: 0, isSeeded: true)
+    try databaseClient.enqueue(.create(shippedDefault))
+    try databaseClient.enqueue(.setPresetFields(shippedDefault.id, [.presetName("My Today")]))
+
+    // A second create at the same well-known id — the offline-seed race — must
+    // fold as a no-op (first-create-wins), leaving the rename intact rather
+    // than resetting the row to the shipped default. This is the client-fold
+    // half of the DO-114 fix, mirroring WorldState and the Postgres store.
+    let duplicate = Preset(
+      id: shippedDefault.id, name: "Today", view: .today, sortIndex: 0, isSeeded: true)
+    try databaseClient.enqueue(.create(duplicate))
+
+    let live = try await database.read { try PresetRecord.live.fetchAll($0) }
+    #expect(live.count == 1)
+    #expect(live.first?.name == "My Today")
+  }
+
   @Test("delete of a not-yet-created preset is terminal: a later create is ignored")
   func deleteBeforeCreatePresetIsTerminal() async throws {
     let preset = Preset(name: "Never was", view: ViewSpec(), sortIndex: 0)

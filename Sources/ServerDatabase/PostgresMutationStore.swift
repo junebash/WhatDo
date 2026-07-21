@@ -860,7 +860,18 @@ extension PostgresMutationStore {
     _ action: Action, on connection: PostgresConnection, logger: Logger
   ) async throws {
     let parent = try encodeJSONB(action.parent)
-    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    // First-create-wins, matching
+    // ``SharedMutations/WorldState/applyCreate(_:entityID:)-(Preset,_)``:
+    // `DO NOTHING` keeps any existing row — live *or* tombstoned — so a
+    // create-on-live is a no-op and a tombstone stays terminal, in one clause.
+    // (The prior `DO UPDATE … WHERE tombstoned = false` overwrote a live row;
+    // that unconditional upsert was the DO-114 offline-seed clobber.)
+    //
+    // Shared with the convert path (``convertActionToProject``/
+    // ``convertProjectToAction`` call this): safe there because a convert's
+    // destination is always *absent* when this folds — `kindConflict` rejects a
+    // live destination and ``convertOutcome`` skips a tombstoned one — so the
+    // insert always fires and `DO NOTHING` never suppresses a convert write.
     try await connection.query(
       """
       INSERT INTO actions
@@ -871,12 +882,7 @@ extension PostgresMutationStore {
          \(action.priority.rawValue), \(parent)::jsonb, \(action.dueDate), \(action.deferDate),
          \(action.plannedDate), \(action.createdAt), \(action.timeAvailable),
          \(action.energy?.rawValue), false)
-      ON CONFLICT (id) DO UPDATE SET
-        title = EXCLUDED.title, status = EXCLUDED.status, priority = EXCLUDED.priority,
-        parent = EXCLUDED.parent, due_date = EXCLUDED.due_date, defer_date = EXCLUDED.defer_date,
-        planned_date = EXCLUDED.planned_date, created_at = EXCLUDED.created_at,
-        time_available = EXCLUDED.time_available, energy = EXCLUDED.energy
-      WHERE actions.tombstoned = false
+      ON CONFLICT (id) DO NOTHING
       """, logger: logger)
   }
 
@@ -934,7 +940,9 @@ extension PostgresMutationStore {
     _ project: Project, on connection: PostgresConnection, logger: Logger
   ) async throws {
     let parent = try encodeJSONB(project.parent)
-    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    // First-create-wins (`DO NOTHING` keeps any existing row, live or
+    // tombstoned) — mirroring ``upsertAction(_:on:logger:)``, including why the
+    // clause is safe for the shared convert path.
     try await connection.query(
       """
       INSERT INTO projects
@@ -944,12 +952,7 @@ extension PostgresMutationStore {
         (\(project.id.rawValue), \(project.title), \(project.status.rawValue), \(parent)::jsonb,
          \(project.dueDate), \(project.deferDate), \(project.plannedDate), \(project.createdAt),
          \(project.urgencyCoefficient), false)
-      ON CONFLICT (id) DO UPDATE SET
-        title = EXCLUDED.title, status = EXCLUDED.status, parent = EXCLUDED.parent,
-        due_date = EXCLUDED.due_date, defer_date = EXCLUDED.defer_date,
-        planned_date = EXCLUDED.planned_date, created_at = EXCLUDED.created_at,
-        urgency_coefficient = EXCLUDED.urgency_coefficient
-      WHERE projects.tombstoned = false
+      ON CONFLICT (id) DO NOTHING
       """, logger: logger)
   }
 
@@ -1006,17 +1009,15 @@ extension PostgresMutationStore {
     async throws
   {
     let parent = try encodeJSONB(area.parent)
-    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    // First-create-wins (`DO NOTHING` keeps any existing row, live or
+    // tombstoned) — mirroring ``upsertAction(_:on:logger:)``.
     try await connection.query(
       """
       INSERT INTO areas
         (id, title, status, parent, created_at, urgency_coefficient, tombstoned)
       VALUES (\(area.id.rawValue), \(area.title), \(area.status.rawValue), \(parent)::jsonb,
         \(area.createdAt), \(area.urgencyCoefficient), false)
-      ON CONFLICT (id) DO UPDATE SET
-        title = EXCLUDED.title, status = EXCLUDED.status, parent = EXCLUDED.parent,
-        created_at = EXCLUDED.created_at, urgency_coefficient = EXCLUDED.urgency_coefficient
-      WHERE areas.tombstoned = false
+      ON CONFLICT (id) DO NOTHING
       """, logger: logger)
   }
 
@@ -1057,14 +1058,13 @@ extension PostgresMutationStore {
   private static func upsertTag(_ tag: Tag, on connection: PostgresConnection, logger: Logger)
     async throws
   {
-    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    // First-create-wins (`DO NOTHING` keeps any existing row, live or
+    // tombstoned) — mirroring ``upsertAction(_:on:logger:)``.
     try await connection.query(
       """
       INSERT INTO tags (id, name, coefficient, created_at, tombstoned)
       VALUES (\(tag.id.rawValue), \(tag.name), \(tag.coefficient), \(tag.createdAt), false)
-      ON CONFLICT (id) DO UPDATE SET
-        name = EXCLUDED.name, coefficient = EXCLUDED.coefficient, created_at = EXCLUDED.created_at
-      WHERE tags.tombstoned = false
+      ON CONFLICT (id) DO NOTHING
       """, logger: logger)
   }
 
@@ -1096,11 +1096,13 @@ extension PostgresMutationStore {
     // A tombstone is terminal: an already-deleted row ignores a re-create (this
     // is distinct from re-tagging the same action/tag pair, which always mints
     // a fresh membership id and so never hits this branch). A *live* duplicate
-    // id overwrites, mirroring `upsertTag`/`upsertEnergyOption` and the
-    // WorldState/DatabaseClient reference folds (last write at the same id
-    // wins) — this can't arise from re-tagging (that always mints a fresh id),
-    // only from a genuine id collision, but the three folds must still agree
-    // on what happens if one ever does.
+    // id overwrites (`DO UPDATE`) — this is an **OR-set kind**, which
+    // deliberately keeps the last-write-wins overwrite the keyed kinds gave up
+    // in DO-114 (see
+    // ``SharedMutations/WorldState/applyCreate(_:entityID:)-(Preset,_)`` for
+    // why the two families differ). It can't arise from re-tagging (that always
+    // mints a fresh id), only from a genuine id collision, but the three folds
+    // must still agree on what happens if one ever does.
     try await connection.query(
       """
       INSERT INTO tag_memberships (id, action_id, tag_id, created_at, tombstoned)
@@ -1118,15 +1120,16 @@ extension PostgresMutationStore {
   private static func upsertEnergyOption(
     _ option: EnergyOption, on connection: PostgresConnection, logger: Logger
   ) async throws {
-    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    // First-create-wins (`DO NOTHING` keeps any existing row, live or
+    // tombstoned) — mirroring ``upsertAction(_:on:logger:)``. One of the two
+    // shipped-default seeded kinds (with presets), so this is the fold that
+    // makes an offline-seeded default option no-op against the account's own.
     try await connection.query(
       """
       INSERT INTO energy_options (id, name, sort_index, created_at, tombstoned)
       VALUES (\(option.id.rawValue), \(option.name), \(Int64(option.sortIndex)),
         \(option.createdAt), false)
-      ON CONFLICT (id) DO UPDATE SET
-        name = EXCLUDED.name, sort_index = EXCLUDED.sort_index, created_at = EXCLUDED.created_at
-      WHERE energy_options.tombstoned = false
+      ON CONFLICT (id) DO NOTHING
       """, logger: logger)
   }
 
@@ -1163,9 +1166,11 @@ extension PostgresMutationStore {
     let from = try encodeJSONB(link.from)
     let to = try encodeJSONB(link.to)
     // A tombstone is terminal: an already-deleted row ignores a re-create. A
-    // *live* duplicate id overwrites instead — mirroring `upsertTag` and the
-    // WorldState/DatabaseClient reference folds' last-write-wins — so all
-    // three folds agree on a genuine id collision.
+    // *live* duplicate id overwrites instead (`DO UPDATE`) — this is an
+    // **OR-set kind**, which keeps last-write-wins where the keyed kinds moved
+    // to first-create-wins in DO-114 (see
+    // ``SharedMutations/WorldState/applyCreate(_:entityID:)-(Preset,_)``). All
+    // three folds still agree on a genuine id collision.
     try await connection.query(
       """
       INSERT INTO blocks_links (id, from_endpoint, to_endpoint, created_at, tombstoned)
@@ -1204,16 +1209,17 @@ extension PostgresMutationStore {
     _ preset: Preset, on connection: PostgresConnection, logger: Logger
   ) async throws {
     let view = try encodeJSONB(preset.view)
-    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    // First-create-wins (`DO NOTHING` keeps any existing row, live or
+    // tombstoned) — mirroring ``upsertAction(_:on:logger:)``. This is the
+    // server-side fold that makes an offline-seeded default `create(Today)`
+    // no-op against the account's already-materialized (possibly renamed)
+    // Today rather than clobbering it (DO-114).
     try await connection.query(
       """
       INSERT INTO presets (id, name, view, sort_index, is_seeded, tombstoned)
       VALUES (\(preset.id.rawValue), \(preset.name), \(view)::jsonb, \(Int64(preset.sortIndex)),
         \(preset.isSeeded), false)
-      ON CONFLICT (id) DO UPDATE SET
-        name = EXCLUDED.name, view = EXCLUDED.view, sort_index = EXCLUDED.sort_index,
-        is_seeded = EXCLUDED.is_seeded
-      WHERE presets.tombstoned = false
+      ON CONFLICT (id) DO NOTHING
       """, logger: logger)
   }
 

@@ -111,6 +111,38 @@ struct AppFeatureTests {
     }
   }
 
+  @Test(
+    """
+    DO-114: an offline first launch still seeds — the pull fails, but seedDefaultsIfNeeded \
+    runs anyway and queues the default create, the exact state the create-fold's no-op makes safe
+    """) func offlineFirstLaunchStillSeeds() async throws
+  {
+    try await withDependencies {
+      // A fully-offline first launch: the launch pull throws, so
+      // ``syncOnActivate()`` surfaces a failure and materializes nothing.
+      $0.apiClient = .mock(pullResponses: [.failure(.transport("offline"))])
+    } operation: {
+      let model = AppModel()
+
+      await model.syncThenSeedOnActivate()
+
+      // Seeding is *not* gated on sync success — ``ListModel/syncNow()`` swallows
+      // the transport error rather than rethrowing — so the default entities are
+      // seeded into the outbox despite the failed sync. This is the precise
+      // offline state that, pre-DO-114, could later clobber an existing account's
+      // renamed Today once it synced. The safety net is no longer this ordering
+      // (which is defeated here) but the create-fold's first-create-wins no-op,
+      // proven at the fold level in the SharedMutations / ServerDatabase /
+      // DatabaseClient suites.
+      @Dependency(\.databaseClient) var databaseClient
+      let pending = try databaseClient.pendingMutations()
+      #expect(
+        pending.contains {
+          if case .createPreset = $0.operation { return true } else { return false }
+        })
+    }
+  }
+
   @Test("a rejected sync surfaces non-blockingly through the banner, never thrown")
   func rejectionSurfacesThroughBanner() async throws {
     try await withDependencies {

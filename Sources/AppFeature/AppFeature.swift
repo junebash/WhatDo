@@ -310,25 +310,32 @@ extension DependencyValues {
   /// **Not a standalone call site.** Nothing calls this directly except
   /// ``syncThenSeedOnActivate()`` below — kept `public` only so it stays
   /// independently unit-testable, not as an invitation to call it out of
-  /// order. See that method's doc for why the order is load-bearing.
+  /// order. See that method's doc for why the sync-then-seed order is kept as
+  /// defense-in-depth (the create-fold, not the order, is what now guarantees
+  /// correctness).
   public func seedDefaultsIfNeeded() { try? SeedDefaults.seedIfNeeded() }
 
   /// Run one sync pass, then seed — in that order, always together. This is
   /// the one call site ``AppView``'s launch `.task` and foreground
-  /// `onChange(of: scenePhase)` both use, so the ordering constraint below
-  /// lives in exactly one place instead of being copy-pasted (and
-  /// potentially drifted) across both.
+  /// `onChange(of: scenePhase)` both use, so the ordering lives in exactly one
+  /// place instead of being copy-pasted (and potentially drifted) across both.
   ///
-  /// **The order is load-bearing, not incidental.** Seeding *before* sync
-  /// would let a device joining an *existing* account push its own default
-  /// `create(Today)` ahead of ever learning the account already has a real
-  /// (possibly renamed) Today — and per ``SeedDefaults/seedIfNeeded()``'s
-  /// doc, every fold upserts a live duplicate-id create unconditionally, so
-  /// that default would land on the server and silently clobber the
-  /// account's actual preset. Running the pull first means the local
-  /// "have I already got this id" check that guards seeding sees the
-  /// account's real row and skips re-seeding entirely. See
-  /// ``AppFeatureTests`` for the regression test pinning this ordering.
+  /// **The order is defense-in-depth, no longer load-bearing (DO-114).** Sync
+  /// first means the local "have I already got this id" check that guards
+  /// seeding usually sees the account's real Today (pulled a moment earlier)
+  /// and skips re-seeding entirely — so in the common online case no duplicate
+  /// default create is ever minted. But that ordering is now a latency
+  /// optimization, not the correctness boundary: even when it is *defeated* —
+  /// a first launch that is fully offline, so ``syncOnActivate()`` pulls
+  /// nothing and seeding queues a default `create(Today)` into the outbox —
+  /// the create-fold itself is safe. Every fold now applies a create at an
+  /// already-live keyed id as a **no-op** (first-create-wins; see
+  /// ``SharedMutations/WorldState/applyCreate(_:entityID:)-(Preset,_)``), so
+  /// when that offline default later syncs into an account whose seeded Today
+  /// was renamed, it folds away without touching the rename. The account's
+  /// real preset can no longer be clobbered whichever order these two run in.
+  /// See ``AppFeatureTests`` for both the online-skip and offline-still-seeds
+  /// regression tests.
   public func syncThenSeedOnActivate() async {
     await syncOnActivate()
     seedDefaultsIfNeeded()
@@ -486,8 +493,9 @@ public struct AppView: View {
     }.task {
       // DO-114: one shared method, not two inline copies of "sync then
       // seed" — see ``AppFeature/AppModel/syncThenSeedOnActivate()``'s doc
-      // for why the ordering is load-bearing and must not drift between
-      // this launch call site and the foreground one below.
+      // for why the ordering is defense-in-depth (the create-fold guarantees
+      // correctness on its own) and why it still lives in one place so the
+      // launch and foreground call sites can't drift.
       await model.syncThenSeedOnActivate()
     }.onChange(of: scenePhase) { _, newPhase in
       guard newPhase == .active else { return }

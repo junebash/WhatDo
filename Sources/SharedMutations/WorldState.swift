@@ -555,11 +555,21 @@ extension WorldState {
 
   // MARK: - Action projection
 
-  /// Insert a freshly-created action. A tombstone is terminal, so a re-create of
-  /// an already-deleted action is ignored.
+  /// Insert a freshly-created action. First-create-wins for a keyed entity: a
+  /// create for an id that already holds a **live** row is a no-op (the
+  /// existing row and all its fields are kept), and a create for a
+  /// **tombstoned** id is likewise ignored — a tombstone is terminal.
+  ///
+  /// See ``applyCreate(_:entityID:)-(Preset,_)`` for why every id-keyed,
+  /// non-OR-set kind (action/project/area/tag/energy-option/preset) folds a
+  /// create this way and why the OR-set kinds (tag memberships, blocks/relates
+  /// links) deliberately do not. For a normally-created action — a
+  /// freshly-minted UUID — the live-duplicate branch is unreachable; it exists
+  /// so a well-known-id seeding race (or a client bug reusing an id) converges
+  /// on first-create-wins rather than clobbering the live row.
   private mutating func applyCreate(_ action: Action, entityID: UUID) {
     let id = EntityID<Action>(rawValue: entityID)
-    guard !tombstonedActions.contains(id) else { return }
+    guard !tombstonedActions.contains(id), actions[id] == nil else { return }
     actions[id] = action
   }
 
@@ -584,11 +594,11 @@ extension WorldState {
 
   // MARK: - Project projection
 
-  /// Insert a freshly-created project. A tombstone is terminal, so a re-create
-  /// of an already-deleted project is ignored.
+  /// Insert a freshly-created project. First-create-wins: a create on a live or
+  /// tombstoned id is a no-op — mirroring ``applyCreate(_:entityID:)-(Action,_)``.
   private mutating func applyCreate(_ project: Project, entityID: UUID) {
     let id = EntityID<Project>(rawValue: entityID)
-    guard !tombstonedProjects.contains(id) else { return }
+    guard !tombstonedProjects.contains(id), projects[id] == nil else { return }
     projects[id] = project
   }
 
@@ -658,11 +668,11 @@ extension WorldState {
 
   // MARK: - Area projection
 
-  /// Insert a freshly-created area. A tombstone is terminal, so a re-create of
-  /// an already-deleted area is ignored.
+  /// Insert a freshly-created area. First-create-wins: a create on a live or
+  /// tombstoned id is a no-op — mirroring ``applyCreate(_:entityID:)-(Action,_)``.
   private mutating func applyCreate(_ area: Area, entityID: UUID) {
     let id = EntityID<Area>(rawValue: entityID)
-    guard !tombstonedAreas.contains(id) else { return }
+    guard !tombstonedAreas.contains(id), areas[id] == nil else { return }
     areas[id] = area
   }
 
@@ -681,11 +691,11 @@ extension WorldState {
 
   // MARK: - Tag projection (DO-53)
 
-  /// Insert a freshly-created tag. A tombstone is terminal, so a re-create of
-  /// an already-deleted tag is ignored.
+  /// Insert a freshly-created tag. First-create-wins: a create on a live or
+  /// tombstoned id is a no-op — mirroring ``applyCreate(_:entityID:)-(Action,_)``.
   private mutating func applyCreate(_ tag: Tag, entityID: UUID) {
     let id = EntityID<Tag>(rawValue: entityID)
-    guard !tombstonedTags.contains(id) else { return }
+    guard !tombstonedTags.contains(id), tags[id] == nil else { return }
     tags[id] = tag
   }
 
@@ -707,6 +717,12 @@ extension WorldState {
   /// distinct from re-tagging the same `(actionID, tagID)` pair, which mints a
   /// *new* membership id and is therefore always live (see
   /// ``SharedModels/TagMembership``).
+  ///
+  /// **OR-set kind: a create on a *live* id overwrites** (W2), unlike the
+  /// keyed kinds above — see ``applyCreate(_:entityID:)-(Preset,_)`` for why
+  /// the two families differ. There is no `setFields` for a membership, so a
+  /// live-duplicate id can only arise from a genuine id collision; the three
+  /// folds still agree on last-write-wins for it.
   private mutating func applyCreate(_ membership: TagMembership, entityID: UUID) {
     let id = EntityID<TagMembership>(rawValue: entityID)
     guard !tombstonedTagMemberships.contains(id) else { return }
@@ -715,11 +731,15 @@ extension WorldState {
 
   // MARK: - Energy-option projection (DO-52)
 
-  /// Insert a freshly-created energy option. A tombstone is terminal, so a
-  /// re-create of an already-deleted option is ignored.
+  /// Insert a freshly-created energy option. First-create-wins: a create on a
+  /// live or tombstoned id is a no-op — mirroring
+  /// ``applyCreate(_:entityID:)-(Action,_)``. This is one of the two shipped-
+  /// default seeded kinds (with ``ViewSpec/Preset``, see
+  /// ``applyCreate(_:entityID:)-(Preset,_)``), so the live-duplicate branch is
+  /// exactly the DO-114 offline-seeding race this rule closes.
   private mutating func applyCreate(_ option: EnergyOption, entityID: UUID) {
     let id = EntityID<EnergyOption>(rawValue: entityID)
-    guard !tombstonedEnergyOptions.contains(id) else { return }
+    guard !tombstonedEnergyOptions.contains(id), energyOptions[id] == nil else { return }
     energyOptions[id] = option
   }
 
@@ -742,6 +762,9 @@ extension WorldState {
   /// Insert a freshly-created blocks link. A tombstone is terminal, so a
   /// re-create at the same link id is ignored. No field appliers exist for
   /// this kind — see ``SharedModels/BlocksLink``.
+  ///
+  /// **OR-set kind: a create on a *live* id overwrites** (W2), unlike the
+  /// keyed kinds — see ``applyCreate(_:entityID:)-(Preset,_)`` for why.
   private mutating func applyCreate(_ link: BlocksLink, entityID: UUID) {
     let id = EntityID<BlocksLink>(rawValue: entityID)
     guard !tombstonedBlocksLinks.contains(id) else { return }
@@ -752,7 +775,7 @@ extension WorldState {
 
   /// Insert a freshly-created relates-to link. A tombstone is terminal, so a
   /// re-create at the same link id is ignored — mirroring the blocks-link
-  /// applier above.
+  /// applier above, including its OR-set live-duplicate overwrite (W2).
   private mutating func applyCreate(_ link: RelatesToLink, entityID: UUID) {
     let id = EntityID<RelatesToLink>(rawValue: entityID)
     guard !tombstonedRelatesToLinks.contains(id) else { return }
@@ -761,16 +784,37 @@ extension WorldState {
 
   // MARK: - Preset projection (DO-35)
 
-  /// Insert a freshly-created preset. A tombstone is terminal, so a re-create
-  /// of an already-deleted preset is ignored — mirroring
-  /// ``applyCreate(_:entityID:)-(Tag,_)``. Applies equally to a seeded
-  /// preset (``ViewSpec/Preset/today``): seeding is itself just this create,
-  /// minted by whatever caller does the seed-on-first-run check (see
-  /// ``Mutation/create(_:id:author:timestamp:sequence:)-(Preset,_,_,_,_)``'s
-  /// doc).
+  /// Insert a freshly-created preset — the canonical statement of the
+  /// **first-create-wins** rule every id-keyed, non-OR-set kind
+  /// (action/project/area/tag/energy-option/preset) folds a create by.
+  ///
+  /// A create is applied **only when nothing already occupies the id** — not a
+  /// live row (kept untouched, with all its fields) and not a tombstone (which
+  /// is terminal). Concretely: first-create-wins, and later `setFields` wins.
+  ///
+  /// **Why this shape (DO-114).** For a keyed entity a create-on-live is only
+  /// ever reachable one way: two devices independently seeding the same
+  /// *well-known id* (``ViewSpec/Preset/today``, the default
+  /// ``SharedModels/EnergyOption`` set) before their first sync — an ordinary
+  /// create mints a fresh UUID and can never collide. The old fold upserted
+  /// such a duplicate create *unconditionally*, so a default `create(Today)`
+  /// arriving after the account's real (renamed) row silently clobbered the
+  /// rename. Making create-on-live a no-op fixes that at the fold, and — since
+  /// the create carries no unique content, only the shipped default — it makes
+  /// the merge **order-independent**: whichever `create` sorts first in the
+  /// total order materializes the row, every later duplicate no-ops, and the
+  /// rename `setFields` lands on top regardless. The sync-then-seed ordering in
+  /// ``AppFeature`` is thereby demoted from load-bearing to defense-in-depth.
+  ///
+  /// **Why the OR-set kinds differ.** Tag memberships and blocks/relates links
+  /// (``applyCreate(_:entityID:)-(TagMembership,_)`` and the two link appliers)
+  /// deliberately keep the create-on-live *overwrite* (a W2 decision): they
+  /// carry no well-known ids and no `setFields`, so first-vs-last-write is
+  /// unobservable except under a genuine id collision, where last-write-wins is
+  /// the simpler rule the three folds already agree on.
   private mutating func applyCreate(_ preset: Preset, entityID: UUID) {
     let id = EntityID<Preset>(rawValue: entityID)
-    guard !tombstonedPresets.contains(id) else { return }
+    guard !tombstonedPresets.contains(id), presets[id] == nil else { return }
     presets[id] = preset
   }
 
