@@ -74,15 +74,15 @@ import Testing
   func setFieldsUpdatesMaterializedActionDates() async throws {
     let action = Action(title: "Ship it")
     let due = Date(timeIntervalSince1970: 1_700_100_000)
-    let defer_ = Date(timeIntervalSince1970: 1_700_000_000)
+    let deferredAt = Date(timeIntervalSince1970: 1_700_000_000)
     let planned = Date(timeIntervalSince1970: 1_700_050_000)
     try databaseClient.enqueue(.create(action))
     try databaseClient.enqueue(
-      .setActionFields(action.id, [.dueDate(due), .deferDate(defer_), .plannedDate(planned)]))
+      .setActionFields(action.id, [.dueDate(due), .deferDate(deferredAt), .plannedDate(planned)]))
 
     let materialized = try await database.read { try ActionRecord.live.fetchAll($0) }
     #expect(materialized.first?.dueDate == due)
-    #expect(materialized.first?.deferDate == defer_)
+    #expect(materialized.first?.deferDate == deferredAt)
     #expect(materialized.first?.plannedDate == planned)
 
     // Clearing a date back to nil round-trips too, not just setting one.
@@ -220,7 +220,8 @@ import Testing
 
     // The same promotion carrying a parent is accepted.
     try databaseClient.enqueue(
-      .setActionFields(action.id, [.status(.toDo), .parent(.area(EntityID<Area>(rawValue: UUID())))]))
+      .setActionFields(
+        action.id, [.status(.toDo), .parent(.area(EntityID<Area>(rawValue: UUID())))]))
     let promoted = try await database.read { try ActionRecord.live.fetchAll($0) }
     #expect(promoted.first?.status == .toDo)
     #expect(try databaseClient.pendingMutations().count == 2)
@@ -546,16 +547,17 @@ import Testing
   func setFieldsUpdatesMaterializedProjectDates() async throws {
     let project = Project(title: "Renovate kitchen")
     let due = Date(timeIntervalSince1970: 1_700_100_000)
-    let defer_ = Date(timeIntervalSince1970: 1_700_000_000)
+    let deferredAt = Date(timeIntervalSince1970: 1_700_000_000)
     let planned = Date(timeIntervalSince1970: 1_700_050_000)
     try databaseClient.enqueue(.create(project))
     try databaseClient.enqueue(
       .setProjectFields(
-        project.id, [.projectDueDate(due), .projectDeferDate(defer_), .projectPlannedDate(planned)]))
+        project.id,
+        [.projectDueDate(due), .projectDeferDate(deferredAt), .projectPlannedDate(planned)]))
 
     let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
     #expect(materialized.first?.dueDate == due)
-    #expect(materialized.first?.deferDate == defer_)
+    #expect(materialized.first?.deferDate == deferredAt)
     #expect(materialized.first?.plannedDate == planned)
   }
 

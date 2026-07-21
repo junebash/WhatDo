@@ -205,14 +205,13 @@ import Testing
     #expect(action?.timeAvailable == 1_800)
     #expect(action?.title == "t")
 
-    let cleared =
-      WorldState.materialize(
-        log + [
-          .setActionFields(
-            Self.actionID(1), [.timeAvailable(nil)], id: Self.mutationID(3), timestamp: Self.t0,
-            sequence: 3)
-        ]
-      ).actions[Self.actionID(1)]
+    let cleared = WorldState.materialize(
+      log + [
+        .setActionFields(
+          Self.actionID(1), [.timeAvailable(nil)], id: Self.mutationID(3), timestamp: Self.t0,
+          sequence: 3)
+      ]
+    ).actions[Self.actionID(1)]
     #expect(cleared?.timeAvailable == nil)
   }
 

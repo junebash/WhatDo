@@ -231,7 +231,8 @@ import Testing
     let area = Area(
       id: EntityID(rawValue: UUID(uuidString: "CCCCCCCC-CCCC-CCCC-CCCC-CCCCCCCCCCCC") ?? UUID()),
       title: "Sub-area", status: .onHold,
-      parent: EntityID(rawValue: UUID(uuidString: "DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD") ?? UUID()),
+      parent: EntityID(
+        rawValue: UUID(uuidString: "DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD") ?? UUID()),
       createdAt: Self.fixedDate, urgencyCoefficient: 1.75)
 
     let data = try JSONEncoder.whatDo.encode(area)
