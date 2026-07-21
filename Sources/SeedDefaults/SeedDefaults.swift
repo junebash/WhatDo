@@ -1,18 +1,25 @@
 // SeedDefaults
 //
-// DO-114: seed-on-first-run for the synced "seeded entity" config — the
-// Today preset (DO-35/DO-99) and the default High/Medium/Low energy options
-// (DO-52). A fresh store (first launch, or any store that hasn't yet folded
-// these well-known ids in) needs both to exist before the app is genuinely
-// usable: without a Today preset there is no default Engage view, and
-// without energy options ``AppFeature/ActionFieldsModel``'s energy picker
-// shows its explicit "No energy levels configured yet" empty state.
+// DO-114/DO-110: the shipped-default lifecycle for synced "seeded entity"
+// config — today the Today preset (DO-35/DO-99) and the default High/Medium/
+// Low energy options (DO-52), and whatever future seeded config joins them.
+// Two responsibilities live here, deliberately paired in one small module
+// rather than split across two: seed-on-first-run (create a shipped default
+// if this store has never seen its well-known id) and reset-to-default
+// (restore an existing seeded row's fields back to shipped values via
+// `setFields`, never delete+recreate). Both are the same "read local state,
+// decide, write through the normal optimistic path" shape, just applied at
+// opposite ends of a row's life — see each function's doc for why.
 //
-// Seeding runs through the exact same optimistic-write path
-// (``DatabaseClient/enqueue``) any user-initiated create uses, so a seeded
-// row materializes immediately and rides the outbox to sync like any other
-// entity — there is no separate "seed" wire format or server-side notion of
-// a seeded row.
+// This module is deliberately concrete — two named entry points per
+// direction, one per entity kind — not a generic `SeededEntity` protocol
+// spanning both. `SharedMutations/Mutation.Operation`'s own doc comment
+// explains why creates are "one typed case per entity kind, not a single
+// generic": it keeps every payload fully typed end-to-end with no `Any`/
+// force-cast. The same reasoning holds here for only two conformers today —
+// a third seeded kind arriving later copies-and-adapts a function pair,
+// exactly like adding a new `Mutation` case already does (see that type's
+// "mechanical recipe" doc).
 
 import DatabaseClient
 import Dependencies
@@ -77,5 +84,86 @@ public enum SeedDefaults {
       }
       if !optionExists { try databaseClient.enqueue(.create(option)) }
     }
+  }
+
+  // MARK: - DO-110: reset a seeded entity to its shipped default
+
+  /// Restore a preset's name/view/sort-index fields back to its shipped
+  /// default (``ViewSpec/Preset/shippedDefaults``) via `setFields` writes —
+  /// never delete+recreate, which would mint a fresh row identity (breaking
+  /// anything that reasoned about the old one mid-flight) purely to undo an
+  /// edit that `setFields` already undoes directly. A no-op if `id` doesn't
+  /// name a shipped default, isn't live locally (nothing to reset), or
+  /// already matches the shipped default (nothing changed, so no empty
+  /// mutation is written). Cannot un-delete a tombstoned row — a deliberate
+  /// consequence of reset being "just" `setFields`, which every fold already
+  /// drops against a tombstoned entity; resurrecting a deleted seeded row is
+  /// exactly the behavior DO-114's seeding rule refuses, and reset must not
+  /// smuggle it back in through a side door.
+  public static func resetPresetToDefault(_ id: EntityID<Preset>) throws {
+    guard let shipped = Preset.shippedDefaults.first(where: { $0.id == id }) else { return }
+    @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
+
+    let current = try database.read { db -> Preset? in
+      guard let record = try PresetRecord.find(id.rawValue).fetchOne(db), !record.tombstoned else {
+        return nil
+      }
+      return record.preset
+    }
+    guard let current else { return }
+    let changes = presetFieldChanges(from: current, to: shipped)
+    guard !changes.isEmpty else { return }
+    try databaseClient.enqueue(.setPresetFields(id, changes))
+  }
+
+  /// Restore an energy option's name/sort-index fields back to its shipped
+  /// default (``SharedModels/EnergyOption/shippedDefaults``) — mirrors
+  /// ``resetPresetToDefault(_:)`` exactly, including its no-op conditions and
+  /// its refusal to resurrect a tombstoned row.
+  public static func resetEnergyOptionToDefault(_ id: EntityID<EnergyOption>) throws {
+    guard let shipped = EnergyOption.shippedDefaults.first(where: { $0.id == id }) else { return }
+    @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
+
+    let current = try database.read { db -> EnergyOption? in
+      guard let record = try EnergyOptionRecord.find(id.rawValue).fetchOne(db), !record.tombstoned
+      else { return nil }
+      return record.energyOption
+    }
+    guard let current else { return }
+    let changes = energyOptionFieldChanges(from: current, to: shipped)
+    guard !changes.isEmpty else { return }
+    try databaseClient.enqueue(.setEnergyOptionFields(id, changes))
+  }
+
+  /// The field-level diff (DO-110) that turns `current` into `shipped` — only
+  /// the fields that actually differ, so a preset that's already at its
+  /// default produces an empty (and therefore skipped) change set instead of
+  /// a no-op mutation cluttering the log.
+  private static func presetFieldChanges(from current: Preset, to shipped: Preset) -> [FieldChange]
+  {
+    var changes: [FieldChange] = []
+    if current.name != shipped.name { changes.append(.presetName(shipped.name)) }
+    if current.view != shipped.view { changes.append(.presetView(shipped.view)) }
+    if current.sortIndex != shipped.sortIndex {
+      changes.append(.presetSortIndex(shipped.sortIndex))
+    }
+    return changes
+  }
+
+  /// The field-level diff (DO-110) that turns `current` into `shipped` —
+  /// mirrors ``presetFieldChanges(from:to:)``. `createdAt` is never diffed:
+  /// it has no `FieldChange` case (it's create-only), so reset can't touch it
+  /// even if a caller wanted it to.
+  private static func energyOptionFieldChanges(from current: EnergyOption, to shipped: EnergyOption)
+    -> [FieldChange]
+  {
+    var changes: [FieldChange] = []
+    if current.name != shipped.name { changes.append(.energyOptionName(shipped.name)) }
+    if current.sortIndex != shipped.sortIndex {
+      changes.append(.energyOptionSortIndex(shipped.sortIndex))
+    }
+    return changes
   }
 }

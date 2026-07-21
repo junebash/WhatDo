@@ -61,4 +61,12 @@ extension Preset {
   /// (DO-99 §3.5) restores.
   public static let today = Preset(
     id: todayID, name: "Today", view: .today, sortIndex: 0, isSeeded: true)
+
+  /// Every shipped-default preset, at its well-known id (DO-110). Only Today
+  /// exists today; a future seeded preset joins this array the same way it
+  /// joins the `todayID`/`today` pair above — the `SeedDefaults` module (a
+  /// separate, `DatabaseClient`-facing module — this one stays
+  /// storage-agnostic) resets against this list without knowing how many
+  /// entries it holds.
+  public static let shippedDefaults: [Preset] = [.today]
 }
