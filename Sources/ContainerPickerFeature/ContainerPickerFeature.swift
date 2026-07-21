@@ -32,16 +32,32 @@ import SwiftUI
   /// not, since a top-level Project is legal).
   public var selection: ContainerNode?
 
-  public init(selection: ContainerNode? = nil) { self.selection = selection }
+  /// Restrict ``rows``/the "New…" menu to a single kind, or `nil` for no
+  /// restriction (every existing host: DO-28's clarify picker, DO-94's action
+  /// parent field). DO-22's Area reparent affordance is the one caller that
+  /// sets this to ``ContainerKind/area``: an ``SharedModels/Area``'s `parent`
+  /// is type-enforced to be another area (PRD §8.1), so a project row would be
+  /// an always-illegal pick — filtering it out of the tree entirely reads as
+  /// "this container can't go there" without needing a reject round-trip to
+  /// say so. `var`, not an init-only `let`, so a single long-lived
+  /// `ContainerPickerModel` (DO-22's inspector reparent picker) can be
+  /// re-seeded per selection alongside ``selection`` rather than reconstructed.
+  public var kindFilter: ContainerKind?
+
+  public init(selection: ContainerNode? = nil, kindFilter: ContainerKind? = nil) {
+    self.selection = selection
+    self.kindFilter = kindFilter
+  }
 
   /// The Areas + Projects tree, flattened in display order with each row's
   /// nesting depth: root areas first (each followed by its child areas and
   /// directly-filed projects), then top-level projects. Recomputed fresh from
   /// the fetched arrays on every read — no persisted order (matches
   /// SidebarModel.containerTree's rationale; this module owns its own copy of
-  /// that flatten by deliberate choice — see design doc §3).
+  /// that flatten by deliberate choice — see design doc §3). Projects are
+  /// omitted entirely when ``kindFilter`` is ``ContainerKind/area``.
   public var rows: [ContainerPickerRow] {
-    areaRows(under: nil, depth: 0) + projectRows(under: nil, depth: 0)
+    areaRows(under: nil, depth: 0) + (includesProjects ? projectRows(under: nil, depth: 0) : [])
   }
 
   /// Force the reactive queries to reload synchronously — for tests asserting
@@ -51,6 +67,10 @@ import SwiftUI
     try await $projectRecords.load()
   }
 
+  /// Whether project rows belong in ``rows`` at all — `false` only when
+  /// ``kindFilter`` pins the tree to areas.
+  private var includesProjects: Bool { kindFilter != .area }
+
   private func areaRows(under parentID: UUID?, depth: Int) -> [ContainerPickerRow] {
     areaRecords.filter { $0.parent == parentID }.flatMap { area in
       [
@@ -58,7 +78,9 @@ import SwiftUI
           node: .area(SharedUtilities.EntityID(rawValue: area.id)), title: area.title, depth: depth,
           isOnHold: area.status == .onHold)
       ] + areaRows(under: area.id, depth: depth + 1)
-        + projectRows(under: .area(SharedUtilities.EntityID(rawValue: area.id)), depth: depth + 1)
+        + (includesProjects
+          ? projectRows(under: .area(SharedUtilities.EntityID(rawValue: area.id)), depth: depth + 1)
+          : [])
     }
   }
 
@@ -267,7 +289,11 @@ public struct ContainerTreePicker: View {
 
       Menu {
         Button("New Area…") { onCreateNew(.area) }
-        Button("New Project…") { onCreateNew(.project) }
+        // Hidden under an area-only filter (DO-22 Area reparent): offering to
+        // create a Project here would mint an always-illegal pick — an
+        // Area's parent is type-enforced to be another Area (PRD §8.1) — only
+        // to have the write rejected a moment later.
+        if model.kindFilter != .area { Button("New Project…") { onCreateNew(.project) } }
       } label: {
         Label("New…", systemImage: "plus")
       }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()

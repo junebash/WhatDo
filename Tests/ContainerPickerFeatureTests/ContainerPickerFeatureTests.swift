@@ -121,6 +121,37 @@ import Testing
     #expect(model.rows.map(\.title) == ["Health", "Q3 launch"])
   }
 
+  // MARK: - kindFilter (DO-22 Area reparent)
+
+  @Test("kindFilter(.area) omits every project row, including ones nested under a live area")
+  func areaKindFilterOmitsProjects() async throws {
+    let area = Area(title: "Health")
+    let topLevelProject = Project(title: "Q3 launch", status: .active)
+    let nestedProject = Project(title: "Run a 5k", status: .active, parent: .area(area.id))
+    try insert(area)
+    try insert(topLevelProject)
+    try insert(nestedProject)
+
+    let model = ContainerPickerModel(kindFilter: .area)
+    try await model.load()
+
+    #expect(model.rows.map(\.title) == ["Health"])
+    #expect(model.rows.allSatisfy { $0.kind == .area })
+  }
+
+  @Test("with no kindFilter, projects appear alongside areas as usual")
+  func noKindFilterIncludesProjects() async throws {
+    let area = Area(title: "Health")
+    let project = Project(title: "Run a 5k", status: .active, parent: .area(area.id))
+    try insert(area)
+    try insert(project)
+
+    let model = ContainerPickerModel()
+    try await model.load()
+
+    #expect(model.rows.map(\.title) == ["Health", "Run a 5k"])
+  }
+
 }
 
 /// Write one area straight into the client store, bypassing the sync engine —
