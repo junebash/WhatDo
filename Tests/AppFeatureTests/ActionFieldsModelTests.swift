@@ -531,6 +531,7 @@ import Testing
   @Test("addTag mints exactly one createTagMembership and tagIDs(for:) includes it")
   func addTagWritesMembership() async throws {
     @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
     let tag = try seedTag(name: "@errands")
     let action = try seedTriageAction(title: "Needs filing")
     let model = ActionFieldsModel()
@@ -546,6 +547,12 @@ import Testing
     }
     #expect(membership.actionID == action.id)
     #expect(membership.tagID == tag.id)
+
+    let row = try #require(
+      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) })
+    #expect(!row.tombstoned)
+    #expect(row.actionID == action.id.rawValue)
+    #expect(row.tagID == tag.id.rawValue)
   }
 
   @Test(
@@ -567,6 +574,7 @@ import Testing
     "createAndAddTag(named:) on a brand-new name writes createTag then createTagMembership referencing it"
   ) func createAndAddTagMintsNewTag() async throws {
     @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
     let action = try seedTriageAction(title: "Needs filing")
     let model = ActionFieldsModel()
     try await model.load()
@@ -586,12 +594,23 @@ import Testing
     }
     #expect(membership.tagID == tag.id)
     #expect(membership.actionID == action.id)
+
+    let tagRow = try #require(
+      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) })
+    #expect(tagRow.name == "@errands")
+    #expect(!tagRow.tombstoned)
+    let membershipRow = try #require(
+      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) })
+    #expect(!membershipRow.tombstoned)
+    #expect(membershipRow.actionID == action.id.rawValue)
+    #expect(membershipRow.tagID == tag.id.rawValue)
   }
 
   @Test(
     "createAndAddTag(named:) resolves an existing tag by case-insensitive name instead of minting a duplicate"
   ) func createAndAddTagResolvesExistingTag() async throws {
     @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
     let existing = try seedTag(name: "@Errands")
     let action = try seedTriageAction(title: "Needs filing")
     let model = ActionFieldsModel()
@@ -606,6 +625,12 @@ import Testing
       return
     }
     #expect(membership.tagID == existing.id)
+
+    let membershipRow = try #require(
+      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) })
+    #expect(!membershipRow.tombstoned)
+    #expect(membershipRow.actionID == action.id.rawValue)
+    #expect(membershipRow.tagID == existing.id.rawValue)
   }
 
   @Test("createAndAddTag(named:) on a blank/whitespace-only name is a no-op")
@@ -622,9 +647,10 @@ import Testing
   @Test("removeTag deletes the one live membership row for the pair")
   func removeTagDeletesSingleRow() async throws {
     @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
     let tag = try seedTag(name: "@errands")
     let action = try seedTriageAction(title: "Needs filing")
-    _ = try seedTagMembership(action: action, tag: tag)
+    let membership = try seedTagMembership(action: action, tag: tag)
     let model = ActionFieldsModel()
     try await model.load()
 
@@ -633,12 +659,18 @@ import Testing
     let mutations = try databaseClient.pendingMutations()
     #expect(mutations.count == 1)
     #expect(mutations[0].operation == .delete)
+    #expect(mutations[0].entityID == membership.id.rawValue)
+
+    let row = try #require(
+      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) })
+    #expect(row.tombstoned)
   }
 
   @Test(
     "removeTag deletes EVERY live membership row for the pair, not just one — the OR-set discipline that survives two devices independently tagging the same pair"
   ) func removeTagDeletesAllLiveRowsForThePair() async throws {
     @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
     let tag = try seedTag(name: "@errands")
     let action = try seedTriageAction(title: "Needs filing")
     let first = try seedTagMembership(action: action, tag: tag)
@@ -654,6 +686,10 @@ import Testing
     #expect(mutations.allSatisfy { $0.operation == .delete })
     let deletedIDs = Set(mutations.map(\.entityID))
     #expect(deletedIDs == [first.id.rawValue, second.id.rawValue])
+
+    let liveRows = try await database.read { try TagMembershipRecord.live.fetchAll($0) }
+    #expect(
+      liveRows.filter { $0.actionID == action.id.rawValue && $0.tagID == tag.id.rawValue }.isEmpty)
   }
 
   @Test("removeTag on a pair with no live membership is a vacuous no-op, returns true")
