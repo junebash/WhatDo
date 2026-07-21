@@ -73,7 +73,7 @@ import Testing
       .setActionFields(
         Self.actionID(1),
         [
-          .dueDate(Self.t0), .deferDate(nil),
+          .dueDate(Self.t0), .deferDate(nil), .timeAvailable(1_800),
           .parent(
             .area(EntityID(rawValue: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9))))),
         ], id: Self.mutationID(3), timestamp: Self.t0),
@@ -187,6 +187,33 @@ import Testing
     let action = WorldState.materialize(log).actions[Self.actionID(1)]
     #expect(action?.title == "renamed")
     #expect(action?.priority == .high)
+  }
+
+  // MARK: Scalar fields (DO-83)
+
+  @Test("timeAvailable is set, cleared, and folds independently of other fields")
+  func timeAvailableFold() {
+    let log: [Mutation] = [
+      .create(
+        Self.action(1, title: "t", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0,
+        sequence: 1),
+      .setActionFields(
+        Self.actionID(1), [.timeAvailable(1_800)], id: Self.mutationID(2), timestamp: Self.t0,
+        sequence: 2),
+    ]
+    let action = WorldState.materialize(log).actions[Self.actionID(1)]
+    #expect(action?.timeAvailable == 1_800)
+    #expect(action?.title == "t")
+
+    let cleared =
+      WorldState.materialize(
+        log + [
+          .setActionFields(
+            Self.actionID(1), [.timeAvailable(nil)], id: Self.mutationID(3), timestamp: Self.t0,
+            sequence: 3)
+        ]
+      ).actions[Self.actionID(1)]
+    #expect(cleared?.timeAvailable == nil)
   }
 
   // MARK: Tombstones
@@ -315,6 +342,7 @@ import Testing
     #expect(FieldChange.coefficient(.high, 1).fieldKey == "coefficient.high")
     #expect(FieldChange.coefficient(.low, 1).fieldKey == "coefficient.low")
     #expect(FieldChange.title("x").fieldKey == "title")
+    #expect(FieldChange.timeAvailable(nil).fieldKey == "timeAvailable")
   }
 
   // MARK: Pull cursor

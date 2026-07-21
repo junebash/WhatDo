@@ -422,7 +422,7 @@ public enum MutationValidation {
         switch field {
         case .status(let value): status = value
         case .parent(let value): parent = value
-        case .title, .priority, .dueDate, .deferDate, .plannedDate: continue
+        case .title, .priority, .dueDate, .deferDate, .plannedDate, .timeAvailable: continue
         }
       }
       return (status, parent)

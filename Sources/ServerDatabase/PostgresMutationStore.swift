@@ -376,7 +376,8 @@ public struct PostgresMutationStore: MutationStore {
   public func materializedActions() async throws -> [Action] {
     let rows = try await client.query(
       """
-      SELECT id, title, status, priority, parent::text, due_date, defer_date, planned_date, created_at
+      SELECT id, title, status, priority, parent::text, due_date, defer_date, planned_date, created_at,
+        time_available
       FROM actions
       WHERE tombstoned = false
       ORDER BY created_at ASC, id ASC
@@ -390,7 +391,8 @@ public struct PostgresMutationStore: MutationStore {
   public func materializedAction(id: EntityID<Action>) async throws -> Action? {
     let rows = try await client.query(
       """
-      SELECT id, title, status, priority, parent::text, due_date, defer_date, planned_date, created_at
+      SELECT id, title, status, priority, parent::text, due_date, defer_date, planned_date, created_at,
+        time_available
       FROM actions
       WHERE id = \(id.rawValue) AND tombstoned = false
       """, logger: logger)
@@ -530,7 +532,8 @@ extension PostgresMutationStore {
   ) async throws {
     let actionRows = try await connection.query(
       """
-      SELECT id, title, status, priority, parent::text, due_date, defer_date, planned_date, created_at
+      SELECT id, title, status, priority, parent::text, due_date, defer_date, planned_date, created_at,
+        time_available
       FROM actions
       WHERE id = \(entityID) AND tombstoned = false
       """, logger: logger)
@@ -671,15 +674,16 @@ extension PostgresMutationStore {
       """
       INSERT INTO actions
         (id, title, status, priority, parent, due_date, defer_date, planned_date, created_at,
-         tombstoned)
+         time_available, tombstoned)
       VALUES
         (\(action.id.rawValue), \(action.title), \(action.status.rawValue),
          \(action.priority.rawValue), \(parent)::jsonb, \(action.dueDate), \(action.deferDate),
-         \(action.plannedDate), \(action.createdAt), false)
+         \(action.plannedDate), \(action.createdAt), \(action.timeAvailable), false)
       ON CONFLICT (id) DO UPDATE SET
         title = EXCLUDED.title, status = EXCLUDED.status, priority = EXCLUDED.priority,
         parent = EXCLUDED.parent, due_date = EXCLUDED.due_date, defer_date = EXCLUDED.defer_date,
-        planned_date = EXCLUDED.planned_date, created_at = EXCLUDED.created_at
+        planned_date = EXCLUDED.planned_date, created_at = EXCLUDED.created_at,
+        time_available = EXCLUDED.time_available
       WHERE actions.tombstoned = false
       """, logger: logger)
   }
@@ -722,6 +726,10 @@ extension PostgresMutationStore {
     case .plannedDate(let value):
       try await connection.query(
         "UPDATE actions SET planned_date = \(value) WHERE id = \(actionID) AND tombstoned = false",
+        logger: logger)
+    case .timeAvailable(let value):
+      try await connection.query(
+        "UPDATE actions SET time_available = \(value) WHERE id = \(actionID) AND tombstoned = false",
         logger: logger)
     }
   }
@@ -876,8 +884,8 @@ extension PostgresMutationStore {
   }
 
   static func decodeAction(_ row: PostgresRow) throws -> Action {
-    let (id, title, status, priority, parent, dueDate, deferDate, plannedDate, createdAt) =
-      try row.decode((UUID, String, String, String, String?, Date?, Date?, Date?, Date).self)
+    let (id, title, status, priority, parent, dueDate, deferDate, plannedDate, createdAt, timeAvailable) =
+      try row.decode((UUID, String, String, String, String?, Date?, Date?, Date?, Date, Int?).self)
 
     guard let statusCategory = ActionStatusCategory(rawValue: status) else {
       throw MutationStoreError.corruptRow("unknown action status '\(status)'")
@@ -889,7 +897,8 @@ extension PostgresMutationStore {
     return Action(
       id: EntityID<Action>(rawValue: id), title: title, status: statusCategory, priority: priorityLevel,
       parent: try decodeJSONB(parent, context: "action parent"), dueDate: dueDate,
-      deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt)
+      deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt,
+      timeAvailable: timeAvailable)
   }
 
   static func decodeProject(_ row: PostgresRow) throws -> Project {

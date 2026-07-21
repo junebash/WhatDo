@@ -23,6 +23,7 @@ import Testing
       #"{"parent":{"_0":{"project":{"_0":"22222222-2222-2222-2222-222222222222"}}}}"#,
       .parent(.project(projectID))
     ), (#"{"coefficient":{"_0":"high","_1":1.5}}"#, .coefficient(.high, 1.5)),
+    (#"{"timeAvailable":{"_0":1800}}"#, .timeAvailable(1_800)),
     (#"{"projectTitle":{"_0":"Renovate"}}"#, .projectTitle("Renovate")),
     (#"{"projectStatus":{"_0":"onHold"}}"#, .projectStatus(.onHold)),
     (#"{"areaTitle":{"_0":"Home"}}"#, .areaTitle("Home")),
@@ -54,7 +55,7 @@ import Testing
         .action,
         [
           .title(""), .status(.triage), .priority(.low), .parent(nil), .dueDate(nil),
-          .deferDate(nil), .plannedDate(nil),
+          .deferDate(nil), .plannedDate(nil), .timeAvailable(nil),
         ]
       ), (.coefficientConfig, [.coefficient(.none, 0)]),
       (

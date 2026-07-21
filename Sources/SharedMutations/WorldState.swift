@@ -241,6 +241,7 @@ extension WorldState {
     case .dueDate(let value): action.dueDate = value
     case .deferDate(let value): action.deferDate = value
     case .plannedDate(let value): action.plannedDate = value
+    case .timeAvailable(let value): action.timeAvailable = value
     }
     actions[id] = action
   }

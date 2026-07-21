@@ -45,6 +45,8 @@ extension Project {
   /// - `parent`: the project-or-area container carries over case-wise
   ///   (``ActionParent`` and ``ProjectParent`` admit the same two kinds).
   /// - `priority` is dropped — projects carry no priority field.
+  /// - `timeAvailable` (DO-83) is likewise dropped — an effort estimate is an
+  ///   action-scoped scalar with no project-level equivalent.
   public init(converting action: Action) {
     let status: ProjectStatusCategory
     switch action.status {
@@ -83,6 +85,8 @@ extension Action {
   ///   re-filing state the clarify flow already handles.
   /// - `parent`: the project-or-area container carries over case-wise.
   /// - `priority`: ``Priority/none`` — projects carry no priority to inherit.
+  /// - `timeAvailable`: `nil` (DO-83) — projects carry no effort estimate to
+  ///   inherit either.
   public init(converting project: Project) {
     let parent: ActionParent? = project.parent.map { (parent: ProjectParent) -> ActionParent in
       switch parent {

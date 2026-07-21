@@ -49,12 +49,13 @@ extension AreaStatusCategory: QueryBindable {}
   public var deferDate: Date?
   public var plannedDate: Date?
   public var createdAt: Date
+  public var timeAvailable: Int?
   public var tombstoned: Bool
 
   public init(
     id: UUID, title: String, status: ActionStatusCategory, priority: Priority,
     parent: ActionParent?, dueDate: Date?, deferDate: Date?, plannedDate: Date?, createdAt: Date,
-    tombstoned: Bool
+    timeAvailable: Int?, tombstoned: Bool
   ) {
     self.id = id
     self.title = title
@@ -65,6 +66,7 @@ extension AreaStatusCategory: QueryBindable {}
     self.deferDate = deferDate
     self.plannedDate = plannedDate
     self.createdAt = createdAt
+    self.timeAvailable = timeAvailable
     self.tombstoned = tombstoned
   }
 }
@@ -90,7 +92,8 @@ extension ActionRecord {
     self.init(
       id: action.id.rawValue, title: action.title, status: action.status, priority: action.priority,
       parent: action.parent, dueDate: action.dueDate, deferDate: action.deferDate,
-      plannedDate: action.plannedDate, createdAt: action.createdAt, tombstoned: tombstoned)
+      plannedDate: action.plannedDate, createdAt: action.createdAt,
+      timeAvailable: action.timeAvailable, tombstoned: tombstoned)
   }
 
   /// The domain ``SharedModels/Action`` this row materializes.
@@ -98,7 +101,7 @@ extension ActionRecord {
     Action(
       id: SharedUtilities.EntityID<Action>(rawValue: id), title: title, status: status,
       priority: priority, parent: parent, dueDate: dueDate, deferDate: deferDate,
-      plannedDate: plannedDate, createdAt: createdAt)
+      plannedDate: plannedDate, createdAt: createdAt, timeAvailable: timeAvailable)
   }
 }
 
@@ -414,6 +417,11 @@ public enum WhatDoDatabase {
         ) STRICT
         """
       ).execute(db)
+    }
+    // Appended for DO-83; migrations are append-only, so the two migrations
+    // above are never edited.
+    migrator.registerMigration("Add timeAvailable to actions") { db in
+      try #sql(#"ALTER TABLE "actions" ADD COLUMN "timeAvailable" INTEGER"#).execute(db)
     }
     return migrator
   }

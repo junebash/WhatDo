@@ -88,6 +88,13 @@ public enum Migrations {
         )
         """,
       ]),
+    Migration(
+      version: 3, name: "add_time_available_to_actions",
+      statements: [
+        """
+        ALTER TABLE actions ADD COLUMN IF NOT EXISTS time_available BIGINT
+        """
+      ]),
   ]
 }
 

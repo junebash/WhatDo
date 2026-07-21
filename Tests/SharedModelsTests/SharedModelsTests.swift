@@ -25,6 +25,7 @@ import Testing
     #expect(action.deferDate == nil)
     #expect(action.plannedDate == nil)
     #expect(action.createdAt == Self.fixedDate)
+    #expect(action.timeAvailable == nil)
   }
 
   @Test("Action id defaults to a generated, injectable UUID") func generatedID() {
@@ -59,12 +60,13 @@ import Testing
         EntityID(rawValue: UUID(uuidString: "33333333-3333-3333-3333-333333333333") ?? UUID())),
       dueDate: Self.fixedDate.addingTimeInterval(86_400),
       deferDate: Self.fixedDate.addingTimeInterval(-86_400), plannedDate: Self.fixedDate,
-      createdAt: Self.fixedDate)
+      createdAt: Self.fixedDate, timeAvailable: 1_800)
 
     let data = try JSONEncoder.whatDo.encode(action)
     let decoded = try JSONDecoder.whatDo.decode(Action.self, from: data)
 
     #expect(decoded == action)
+    #expect(decoded.timeAvailable == 1_800)
   }
 
   @Test("Area parent round-trips and stays distinct from a project parent")

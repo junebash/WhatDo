@@ -418,7 +418,7 @@ extension DatabaseClient {
           ActionRecord(
             id: entityID, title: "", status: .triage, priority: .none, parent: nil, dueDate: nil,
             deferDate: nil, plannedDate: nil, createdAt: Date(timeIntervalSince1970: 0),
-            tombstoned: true)
+            timeAvailable: nil, tombstoned: true)
         }.execute(db)
       } else {
         try ActionRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
@@ -508,6 +508,7 @@ extension DatabaseClient {
     case .dueDate(let value): try live.update { $0.dueDate = value }.execute(db)
     case .deferDate(let value): try live.update { $0.deferDate = value }.execute(db)
     case .plannedDate(let value): try live.update { $0.plannedDate = value }.execute(db)
+    case .timeAvailable(let value): try live.update { $0.timeAvailable = value }.execute(db)
     }
   }
 

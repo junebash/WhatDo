@@ -47,11 +47,19 @@ public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// (PRD §8.3).
   public var createdAt: Date
 
+  /// Estimated effort, in seconds — a plain `Int` scalar rather than an
+  /// entity (unlike Energy/Tags/Links, DO-52/DO-53/DO-51), because there is
+  /// nothing polymorphic or user-managed about it: one number per action.
+  /// Stored in seconds rather than a bucketed enum so the domain layer keeps
+  /// full precision; human-friendly bucketing ("15 min", "1 hr") is a display
+  /// concern the UI layer owns later (T-TIME), not this type.
+  public var timeAvailable: Int?
+
   public init(
     id: SharedUtilities.EntityID<Action> = .generate(), title: String,
     status: ActionStatusCategory = .triage, priority: Priority = .none, parent: ActionParent? = nil,
     dueDate: Date? = nil, deferDate: Date? = nil, plannedDate: Date? = nil,
-    createdAt: Date = currentDate()
+    createdAt: Date = currentDate(), timeAvailable: Int? = nil
   ) {
     self.id = id
     self.title = title
@@ -62,5 +70,6 @@ public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
     self.deferDate = deferDate
     self.plannedDate = plannedDate
     self.createdAt = createdAt
+    self.timeAvailable = timeAvailable
   }
 }

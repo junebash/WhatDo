@@ -92,6 +92,22 @@ import Testing
     #expect(cleared.first?.dueDate == due)
   }
 
+  // MARK: Scalar timeAvailable (DO-83)
+
+  @Test("setFields writes and clears timeAvailable through the SQLite fold")
+  func setFieldsUpdatesMaterializedTimeAvailable() async throws {
+    let action = Action(title: "Estimate me")
+    try databaseClient.enqueue(.create(action))
+    try databaseClient.enqueue(.setActionFields(action.id, [.timeAvailable(1_800)]))
+
+    let materialized = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(materialized.first?.timeAvailable == 1_800)
+
+    try databaseClient.enqueue(.setActionFields(action.id, [.timeAvailable(nil)]))
+    let cleared = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(cleared.first?.timeAvailable == nil)
+  }
+
   @Test("delete tombstones the action so it drops out of the live projection")
   func deleteTombstonesAction() async throws {
     let action = Action(title: "Temporary")

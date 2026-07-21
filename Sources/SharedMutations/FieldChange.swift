@@ -68,6 +68,9 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set (or clear) an action's soft "do this when" date.
   case plannedDate(Date?)
 
+  /// Set (or clear) an action's estimated effort, in seconds (DO-83).
+  case timeAvailable(Int?)
+
   /// Set the urgency multiplier the user assigned to a priority level. Lives on
   /// the coefficient-config entity, keyed per priority so each level is its own
   /// independently last-written field.
@@ -116,6 +119,7 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     case .dueDate: return "dueDate"
     case .deferDate: return "deferDate"
     case .plannedDate: return "plannedDate"
+    case .timeAvailable: return "timeAvailable"
     case .coefficient(let priority, _): return "coefficient.\(priority.rawValue)"
     case .projectTitle: return "title"
     case .projectStatus: return "status"
@@ -151,6 +155,7 @@ extension FieldChange {
     case dueDate(Date?)
     case deferDate(Date?)
     case plannedDate(Date?)
+    case timeAvailable(Int?)
   }
 
   /// A project-owned field write, unwrapped from its flat wire case.
@@ -206,6 +211,7 @@ extension FieldChange {
     case .dueDate(let value): return .action(.dueDate(value))
     case .deferDate(let value): return .action(.deferDate(value))
     case .plannedDate(let value): return .action(.plannedDate(value))
+    case .timeAvailable(let value): return .action(.timeAvailable(value))
     case .coefficient(let priority, let value): return .coefficient(priority, value)
     case .projectTitle(let value): return .project(.title(value))
     case .projectStatus(let value): return .project(.status(value))

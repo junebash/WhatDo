@@ -103,6 +103,21 @@ import Testing
     }
   }
 
+  /// The scalar analogue of ``materializes()`` for DO-83: `timeAvailable` push,
+  /// order, and materialize through the in-memory store exactly like every
+  /// other action field.
+  @Test("materialized state reflects a timeAvailable set-fields write")
+  func materializesTimeAvailable() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let action = Self.action(title: "estimate me")
+      _ = try await store.append(.create(action))
+      _ = try await store.append(.setActionFields(action.id, [.timeAvailable(1_800)]))
+
+      #expect(try await store.materializedAction(id: action.id)?.timeAvailable == 1_800)
+    }
+  }
+
   // MARK: In-memory store — project/area push → order → materialize → pull (JB-274)
 
   /// The project analogue of ``materializes()``: push a create, a field write,
