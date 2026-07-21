@@ -311,4 +311,183 @@ import Testing
       }
     }
   }
+
+  /// DO-88: proves the P8 domain-batch-B entities (DO-53 tags, DO-52 energy
+  /// options, DO-51 blocks links) round-trip through the real push → order →
+  /// pull loop **as create/delete mutations, never as array overwrites** —
+  /// the specific PRD §8.1 membership-loss trap every one of those tickets
+  /// calls out. Each phase alternates between two live clients so the
+  /// assertion is genuinely "synced to a second device," not just "survived
+  /// a local write":
+  ///
+  /// 1. **Tag assignment**: A creates a tag and an action and tags it (a
+  ///    `createTagMembership`); B pulls and sees the tag applied. A then
+  ///    untags (a `deleteTagMembership`); B pulls again and sees it gone.
+  ///    Round-tripping through two *separate* mutations (not a rewritten
+  ///    `tagIDs` array) is exactly what defeats the membership-loss trap.
+  /// 2. **Energy-option reorder**: A creates three options, then reorders
+  ///    them via `setEnergyOptionFields`' `sortIndex` (a per-row field write,
+  ///    not a rewritten order array); B pulls and reads the new order back.
+  /// 3. **Blocks link**: A creates a `blocksLink` between a project and an
+  ///    action; B pulls and sees the link (with its typed endpoints intact).
+  ///    A then deletes it; B pulls again and sees it gone.
+  ///
+  /// The DO-51 "done when" type-level proof — that an Area `blocks` endpoint
+  /// fails to *compile* — is a compile-time property, not something a live
+  /// integration test can exercise; it lives in
+  /// `SharedModelsTests.blocksEndpointIsRestrictedToProjectAndAction()`
+  /// (a commented illegal construction plus a no-`default:` exhaustive
+  /// switch that would itself stop compiling if `BlocksEndpoint` ever grew
+  /// an `.area` case).
+  @Test(
+    "DO-88: tag assignment, an energy-option reorder, and a blocks link round-trip live as create/delete mutations across two clients",
+    .enabled(if: baseURL != nil)) func linkAndOptionSetEntitiesRoundTrip() async throws
+  {
+    let baseURL = try #require(Self.baseURL)
+    let runToken = String(UUID().uuidString.prefix(8))
+    let dbPathA = "\(NSTemporaryDirectory())whatdo-integration-links-A-\(runToken).db"
+    let dbPathB = "\(NSTemporaryDirectory())whatdo-integration-links-B-\(runToken).db"
+
+    // Minted outside `withClientStack`'s scope (needs to exist before either
+    // client stands up, to be shared across both closures), so `.uuid` needs
+    // its own explicit override here — see `scalarFieldsRoundTrip`'s
+    // identical note. Every `createdAt` is pinned to a whole second for the
+    // same reason `scalarFieldsRoundTrip` pins its dates: the wire format's
+    // ISO-8601 encoding round-trips millisecond precision, but a live
+    // `Date()`'s sub-millisecond precision does not survive the Postgres
+    // `timestamptz` hop byte-for-byte, which would fail this test's
+    // whole-value `#expect(pulled == original)` equalities on a component
+    // this test never means to exercise.
+    let pinnedCreatedAt = Date(timeIntervalSince1970: 1_700_200_000)
+    let (tag, taggedAction, membership, blocker, blocked, link, high, medium, low) =
+      withDependencies {
+        $0.uuid = UUIDGenerator { UUID() }
+      } operation: {
+        () -> (
+          SharedModels.Tag, Action, TagMembership, Project, Action, BlocksLink, EnergyOption,
+          EnergyOption, EnergyOption
+        ) in
+        let tag = SharedModels.Tag(name: "@errands [\(runToken)]", createdAt: pinnedCreatedAt)
+        let taggedAction = Action(title: "Renew passport [\(runToken)]", createdAt: pinnedCreatedAt)
+        let membership = TagMembership(
+          actionID: taggedAction.id, tagID: tag.id, createdAt: pinnedCreatedAt)
+        let blocker = Project(title: "Ship v1 [\(runToken)]", createdAt: pinnedCreatedAt)
+        let blocked = Action(title: "Write launch email [\(runToken)]", createdAt: pinnedCreatedAt)
+        let link = BlocksLink(
+          from: .project(blocker.id), to: .action(blocked.id), createdAt: pinnedCreatedAt)
+        let high = EnergyOption(
+          name: "High [\(runToken)]", sortIndex: 0, createdAt: pinnedCreatedAt)
+        let medium = EnergyOption(
+          name: "Medium [\(runToken)]", sortIndex: 1, createdAt: pinnedCreatedAt)
+        let low = EnergyOption(name: "Low [\(runToken)]", sortIndex: 2, createdAt: pinnedCreatedAt)
+        return (tag, taggedAction, membership, blocker, blocked, link, high, medium, low)
+      }
+
+    // ---------------------------------------------------------------------
+    // Instance A — create everything, tag the action, link the block, and
+    // push. Reordering the energy options happens in a later phase so B's
+    // first pull can assert the *original* order before the reorder lands.
+    // ---------------------------------------------------------------------
+    try await withClientStack(databasePath: dbPathA, baseURL: baseURL) {
+      @Dependency(\.syncEngine) var syncEngine
+      @Dependency(\.databaseClient) var databaseClient
+
+      try databaseClient.enqueue(.create(tag))
+      try databaseClient.enqueue(.create(taggedAction))
+      try databaseClient.enqueue(.create(membership))
+      try databaseClient.enqueue(.create(blocker))
+      try databaseClient.enqueue(.create(blocked))
+      try databaseClient.enqueue(.create(link))
+      try databaseClient.enqueue(.create(high))
+      try databaseClient.enqueue(.create(medium))
+      try databaseClient.enqueue(.create(low))
+
+      let outcome = try await syncEngine.sync()
+      #expect(outcome.accepted == 9)
+      #expect(outcome.rejections.isEmpty)
+      #expect(try databaseClient.pendingMutations().isEmpty)
+    }
+
+    // ---------------------------------------------------------------------
+    // Instance B — a brand-new store pulls the server-ordered log. Asserts
+    // the tag is applied, the blocks link's typed endpoints materialized
+    // correctly, and the energy options read back in their created order.
+    // ---------------------------------------------------------------------
+    try await withClientStack(databasePath: dbPathB, baseURL: baseURL) {
+      @Dependency(\.syncEngine) var syncEngine
+      @Dependency(\.defaultDatabase) var database
+
+      let outcome = try await syncEngine.sync()
+      #expect(outcome.rejections.isEmpty)
+
+      let memberships = try await database.read {
+        try TagMembershipRecord.live.where { $0.actionID.eq(taggedAction.id.rawValue) }.fetchAll($0)
+      }
+      #expect(memberships.map(\.membership) == [membership])
+
+      let pulledLink = try await database.read {
+        try BlocksLinkRecord.where { $0.id.eq(link.id.rawValue) }.fetchOne($0)
+      }
+      #expect(pulledLink?.link == link)
+
+      let options = try await database.read { try EnergyOptionRecord.live.fetchAll($0) }
+      let ourOptions = options.filter { $0.name.contains(runToken) }
+      #expect(ourOptions.map(\.name) == [high.name, medium.name, low.name])
+    }
+
+    // ---------------------------------------------------------------------
+    // Instance A again — untag the action (delete, not an array rewrite),
+    // delete the blocks link, and reorder the energy options by writing each
+    // row's `sortIndex` individually (again: field writes, not a rewritten
+    // order array).
+    // ---------------------------------------------------------------------
+    try await withClientStack(databasePath: dbPathA, baseURL: baseURL) {
+      @Dependency(\.syncEngine) var syncEngine
+      @Dependency(\.databaseClient) var databaseClient
+
+      try databaseClient.enqueue(.deleteTagMembership(membership.id))
+      try databaseClient.enqueue(.deleteBlocksLink(link.id))
+      // Reverse the order: High moves to the back, Low to the front.
+      try databaseClient.enqueue(.setEnergyOptionFields(high.id, [.energyOptionSortIndex(2)]))
+      try databaseClient.enqueue(.setEnergyOptionFields(low.id, [.energyOptionSortIndex(0)]))
+
+      let outcome = try await syncEngine.sync()
+      #expect(outcome.accepted == 4)
+      #expect(outcome.rejections.isEmpty)
+    }
+
+    // ---------------------------------------------------------------------
+    // Instance B, pulling again — the untag and unlink are terminal deletes,
+    // and the reorder shows up as each option's individually-updated
+    // `sortIndex`, not a wholesale order-array replacement.
+    // ---------------------------------------------------------------------
+    try await withClientStack(databasePath: dbPathB, baseURL: baseURL) {
+      @Dependency(\.syncEngine) var syncEngine
+      @Dependency(\.defaultDatabase) var database
+
+      let outcome = try await syncEngine.sync()
+      #expect(outcome.rejections.isEmpty)
+
+      let memberships = try await database.read {
+        try TagMembershipRecord.live.where { $0.actionID.eq(taggedAction.id.rawValue) }.fetchAll($0)
+      }
+      #expect(memberships.isEmpty)
+
+      let pulledLink = try await database.read {
+        try BlocksLinkRecord.live.where { $0.id.eq(link.id.rawValue) }.fetchOne($0)
+      }
+      #expect(pulledLink == nil)
+
+      let options = try await database.read { try EnergyOptionRecord.live.fetchAll($0) }
+      let ourOptions = options.filter { $0.name.contains(runToken) }
+      #expect(ourOptions.map(\.name) == [low.name, medium.name, high.name])
+    }
+
+    // Clean up this run's temporary stores.
+    for path in [dbPathA, dbPathB] {
+      for suffix in ["", "-wal", "-shm"] {
+        try? FileManager.default.removeItem(atPath: path + suffix)
+      }
+    }
+  }
 }
