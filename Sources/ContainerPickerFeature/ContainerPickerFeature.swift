@@ -73,6 +73,115 @@ import SwiftUI
           under: .project(SharedUtilities.EntityID(rawValue: project.id)), depth: depth + 1)
     }
   }
+
+  /// The nearest node — starting at `node` itself and climbing every ancestor
+  /// above it — whose lifecycle status is not Active, or `nil` when `node` and
+  /// its ENTIRE ancestor chain are Active. Backs DO-109 (extending DO-105's
+  /// Clarify caption): PRD §8.5's engage gate requires every node in a filed
+  /// item's containment chain to be Active, so a non-Active link two or three
+  /// levels up hides descendants exactly as effectively as a non-Active
+  /// immediate parent — a caption that only inspected `node` itself (DO-105's
+  /// original scope) missed that, and also missed the terminal statuses
+  /// (a Done/Cancelled project, a Retired area) that are equally blocking but
+  /// aren't "on hold."
+  ///
+  /// This is a second ancestor walk alongside ``ListFeature/isEngageEligible``
+  /// — normally a smell this codebase avoids — but not a redundant one: that
+  /// walk is `private` to another module, is shaped around an `Action` (not a
+  /// `ContainerNode`, which is what the picker selects), and — a real gap,
+  /// flagged separately, not fixed here — stops the instant it reaches an
+  /// Area without checking that Area's own status, so it cannot answer "is
+  /// this Area itself the problem." This walk deliberately covers areas too,
+  /// since a picker selection can land directly under a non-Active area with
+  /// no project in between.
+  ///
+  /// Reads the SAME `areaRecords`/`projectRecords` `rows` is built from — one
+  /// source of truth for "what does the tree look like right now," not a
+  /// second query. Reports only the FIRST offending node (closest to `node`):
+  /// naming every non-Active ancestor in a long chain would be noise, and
+  /// resolving the nearest one is always the user's actionable next step.
+  public func statusIssue(for node: ContainerNode) -> ContainerStatusIssue? {
+    var current: ContainerNode? = node
+    // Cycle guard: the DAG forbids a containment cycle, but a bad local state
+    // (e.g. mid-sync) must not hang the caption in an infinite climb.
+    var visited: Set<UUID> = []
+    while let walking = current {
+      switch walking {
+      case .area(let id):
+        guard visited.insert(id.rawValue).inserted else { return nil }
+        guard let area = areaRecords.first(where: { $0.id == id.rawValue }) else { return nil }
+        if let issue = area.status.statusIssue(title: area.title) { return issue }
+        current = area.parent.map { .area(SharedUtilities.EntityID(rawValue: $0)) }
+      case .project(let id):
+        guard visited.insert(id.rawValue).inserted else { return nil }
+        guard let project = projectRecords.first(where: { $0.id == id.rawValue }) else {
+          return nil
+        }
+        if let issue = project.status.statusIssue(title: project.title) { return issue }
+        current = project.parent.map(ContainerNode.init)
+      }
+    }
+    return nil  // every node in the chain (down to the root) is Active
+  }
+}
+
+/// The nearest non-Active node in a ``ContainerPickerModel/statusIssue(for:)``
+/// walk: names which container has the problem, in human terms, so a caller
+/// can say "which ancestor, and why" rather than a bare boolean.
+public struct ContainerStatusIssue: Equatable, Sendable {
+  public enum Kind: Equatable, Sendable { case area, project }
+
+  public let kind: Kind
+  public let title: String
+
+  /// Human status word ("On Hold", "Retired", "Done", "Cancelled") rather than
+  /// the raw ``SharedModels/AreaStatusCategory``/``SharedModels/ProjectStatusCategory``
+  /// case, so a caller never needs its own status → text mapping.
+  public let statusWord: String
+
+  /// `true` for a terminal status (Done/Cancelled/Retired), `false` for the
+  /// reversible On Hold. Callers use this to phrase the fix differently — "until
+  /// it's Active" reads correctly for On Hold but not for a project that is
+  /// actually finished.
+  public let isTerminal: Bool
+}
+
+extension AreaStatusCategory {
+  /// This status as the ``ContainerStatusIssue`` a caller should caption, or
+  /// `nil` for `.active` (the non-issue case). Presentation-adjacent mapping
+  /// kept local to this module rather than on ``SharedModels/AreaStatusCategory``
+  /// itself, mirroring how `ActionStatusCategory.displayName` lives in
+  /// `AppFeature/ActionFields.swift` rather than in `SharedModels` — the wire
+  /// model stays free of display text.
+  fileprivate func statusIssue(title: String) -> ContainerStatusIssue? {
+    switch self {
+    case .active: return nil
+    case .onHold:
+      return ContainerStatusIssue(
+        kind: .area, title: title, statusWord: "On Hold", isTerminal: false)
+    case .retired:
+      return ContainerStatusIssue(
+        kind: .area, title: title, statusWord: "Retired", isTerminal: true)
+    }
+  }
+}
+
+extension ProjectStatusCategory {
+  /// See ``AreaStatusCategory/statusIssue(title:)``.
+  fileprivate func statusIssue(title: String) -> ContainerStatusIssue? {
+    switch self {
+    case .active: return nil
+    case .onHold:
+      return ContainerStatusIssue(
+        kind: .project, title: title, statusWord: "On Hold", isTerminal: false)
+    case .done:
+      return ContainerStatusIssue(
+        kind: .project, title: title, statusWord: "Done", isTerminal: true)
+    case .cancelled:
+      return ContainerStatusIssue(
+        kind: .project, title: title, statusWord: "Cancelled", isTerminal: true)
+    }
+  }
 }
 
 /// One selectable row: enough to render an indented, dimmed-when-on-hold row and

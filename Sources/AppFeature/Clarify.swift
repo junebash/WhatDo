@@ -62,26 +62,31 @@ import SyncEngine
   /// is a legal entity needing no parent (Project.init defaults parent: nil).
   public var canCommit: Bool { convertToProject || picker.selection != nil }
 
-  /// Whether the picked container is itself On Hold (DO-105, PRD §8.4/§8.5).
-  /// Plain-filing into an On Hold parent graduates the action out of Triage —
-  /// the inbox stops showing it — while the engage gate's ancestor check
-  /// (§8.5: every ancestor project/area must be Active) keeps it out of
-  /// engage too, so the item goes silently invisible on EVERY surface with
-  /// no feedback. Reads `picker.rows` — the same `isOnHold` flag that already
-  /// dims a row in the tree — rather than snapshotting the selection at pick
-  /// time, so a freshly `commitCreateContainer()`-minted Project (which
-  /// defaults to On Hold, same as convertToProject below) is caught the
-  /// instant the picker's live query reflects it, with no special-casing of
-  /// "existing vs. just-created" container. `false` for `nil` selection.
+  /// The nearest reason the picked container's contents would be hidden from
+  /// engage, or `nil` if the pick and its entire ancestor chain are Active
+  /// (DO-105, extended by DO-109, PRD §8.4/§8.5). Plain-filing into a
+  /// non-Active parent graduates the action out of Triage — the inbox stops
+  /// showing it — while the engage gate's ancestor check (§8.5: every
+  /// ancestor project/area must be Active) keeps it out of engage too, so the
+  /// item goes silently invisible on EVERY surface with no feedback, UNLESS
+  /// one of the offenders is itself On Hold/terminal but every node ABOVE it
+  /// happens to be Active — same silent-invisibility outcome either way,
+  /// since one non-Active link anywhere in the chain is sufficient to hide
+  /// everything below it.
   ///
-  /// Deliberately the container's OWN status only, not its full ancestor
-  /// chain — matching the convert-to-project warning's equally simple
-  /// "starts On Hold" scope. A parent that's Active but sits under an On Hold
-  /// grandparent is the identical bug one level up; flagged, not fixed, here
-  /// (see design doc / DO-105 follow-up).
-  public var selectedParentIsOnHold: Bool {
-    guard let selection = picker.selection else { return false }
-    return picker.rows.first { $0.node == selection }?.isOnHold ?? false
+  /// Delegates to ``ContainerPickerFeature/ContainerPickerModel/statusIssue(for:)``,
+  /// which walks `picker`'s own live `areaRecords`/`projectRecords` — the
+  /// identical data `picker.rows`' `isOnHold` flags are drawn from — rather
+  /// than this model snapshotting anything at pick time. That means a freshly
+  /// `commitCreateContainer()`-minted Project (which defaults to On Hold,
+  /// same as `convertToProject` below) is caught the instant the picker's
+  /// live query reflects it, with no special-casing of "existing vs.
+  /// just-created" container, and an ancestor two or three levels up is
+  /// caught exactly as reliably as the immediate parent. `nil` for `nil`
+  /// selection.
+  public var selectedContainerStatusIssue: ContainerStatusIssue? {
+    guard let selection = picker.selection else { return nil }
+    return picker.statusIssue(for: selection)
   }
 
   /// Force the picker's tree to reload synchronously (tests, and the host's
@@ -163,6 +168,27 @@ import SyncEngine
   }
 }
 
+extension ContainerStatusIssue {
+  /// The Clarify caption's exact wording (DO-109) — kept here rather than on
+  /// ``ContainerPickerFeature/ContainerStatusIssue`` itself, mirroring
+  /// `ActionStatusCategory.displayName` living in `ActionFields.swift`: the
+  /// picker module owns the underlying FACT ("which node, what status"),
+  /// this host owns the PHRASING of it. Names both the WHICH (kind + title)
+  /// and the WHY (status word + its practical effect) — a bare "On Hold"
+  /// with no ancestor named would leave the user unable to tell where to go
+  /// fix it, especially for a grandparent well above what's visible in the
+  /// picker's current scroll position. Terminal statuses (Done/Cancelled/
+  /// Retired) drop the "until it's Active" tail: nothing reactivates a
+  /// finished project by flipping a switch, so promising that would mislead.
+  fileprivate var caption: String {
+    let kindWord = kind == .area ? "Area" : "Project"
+    let subject = "\(kindWord) '\(title)' is \(statusWord)"
+    return isTerminal
+      ? "\(subject) — this item won't appear in Engage."
+      : "\(subject) — this item won't appear in Engage until it's Active."
+  }
+}
+
 // MARK: - View
 
 public struct ClarifyView: View {
@@ -206,16 +232,16 @@ public struct ClarifyView: View {
           onDoubleClickCommit: { if model.canCommit { onCommit() } }
         ).frame(height: 260)
 
-        // Non-blocking — informs, never disables Clarify/Convert (DO-105):
-        // an On Hold parent is a legal, common filing target (e.g. staging
-        // items under a not-yet-activated project), so this is a caption, not
-        // a confirmation gate. Independent of the convert caption below: the
-        // two describe different facts (this container's status vs. the
-        // about-to-be-converted project's own status) and are equally true,
-        // and non-contradictory, when both fire at once.
-        if model.selectedParentIsOnHold {
-          Text("On Hold — this item will be hidden everywhere until the container is activated.")
-            .font(.caption).foregroundStyle(.secondary)
+        // Non-blocking — informs, never disables Clarify/Convert (DO-105, DO-109):
+        // a non-Active parent (or ancestor) is a legal, common filing target
+        // (e.g. staging items under a not-yet-activated project), so this is
+        // a caption, not a confirmation gate. Independent of the convert
+        // caption below: the two describe different facts (the picked
+        // container's ancestor chain vs. the about-to-be-converted project's
+        // own status) and are equally true, and non-contradictory, when both
+        // fire at once.
+        if let issue = model.selectedContainerStatusIssue {
+          Text(issue.caption).font(.caption).foregroundStyle(.secondary)
         }
 
         Toggle("Convert to Project", isOn: $model.convertToProject)

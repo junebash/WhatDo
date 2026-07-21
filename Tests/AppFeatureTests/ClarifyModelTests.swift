@@ -336,25 +336,25 @@ import Testing
     #expect(row.parent == .area(areaID))
   }
 
-  // MARK: selectedParentIsOnHold (DO-105)
+  // MARK: selectedContainerStatusIssue (DO-105, extended by DO-109)
 
-  // --- The two cases DO-105 names explicitly: an existing On Hold project
+  // --- DO-105's original direct-parent coverage: an existing On Hold project
   // picked from the tree, and a clarify-created project (defaults On Hold
   // per Project.init, mirroring convertToProject's own "starts On Hold").
-  // Each expect-false counterpart also asserts the row is actually loaded
-  // (not just absent from an empty tree), so a forgotten `load()` can't make
-  // the assertion pass for the wrong reason.
+  // Each expect-nil counterpart also asserts the row is actually loaded (not
+  // just absent from an empty tree), so a forgotten `load()` can't make the
+  // assertion pass for the wrong reason.
 
-  @Test("selectedParentIsOnHold is false before any selection")
-  func selectedParentIsOnHoldFalseWithNoSelection() throws {
+  @Test("selectedContainerStatusIssue is nil before any selection")
+  func selectedContainerStatusIssueNilWithNoSelection() throws {
     let action = try seedTriageAction(title: "Needs filing")
     let model = ClarifyModel(action: action)
 
-    #expect(model.selectedParentIsOnHold == false)
+    #expect(model.selectedContainerStatusIssue == nil)
   }
 
-  @Test("selectedParentIsOnHold is true when the picked EXISTING project is On Hold")
-  func selectedParentIsOnHoldTrueForExistingOnHoldProject() async throws {
+  @Test("selectedContainerStatusIssue names the picked EXISTING project when it is On Hold")
+  func selectedContainerStatusIssueForExistingOnHoldProject() async throws {
     let action = try seedTriageAction(title: "Needs filing")
     // Project.init defaults to .onHold (PRD §8.4) — no explicit status needed.
     let project = try seedProject(title: "Q3 launch")
@@ -362,35 +362,43 @@ import Testing
     try await model.load()
     model.picker.selection = .project(project.id)
 
-    #expect(model.selectedParentIsOnHold == true)
+    let issue = try #require(model.selectedContainerStatusIssue)
+    #expect(issue.kind == .project)
+    #expect(issue.title == "Q3 launch")
+    #expect(issue.statusWord == "On Hold")
+    #expect(issue.isTerminal == false)
   }
 
-  @Test("selectedParentIsOnHold is false when the picked EXISTING project is Active")
-  func selectedParentIsOnHoldFalseForExistingActiveProject() async throws {
+  @Test("selectedContainerStatusIssue is nil when the picked EXISTING project is Active")
+  func selectedContainerStatusIssueNilForExistingActiveProject() async throws {
     let action = try seedTriageAction(title: "Needs filing")
     let project = try seedProject(title: "Q3 launch", status: .active)
     let model = ClarifyModel(action: action)
     try await model.load()
     model.picker.selection = .project(project.id)
 
-    // Guards against a vacuously-passing false (e.g. an unloaded/empty tree).
+    // Guards against a vacuously-passing nil (e.g. an unloaded/empty tree).
     #expect(model.picker.rows.contains { $0.node == .project(project.id) })
-    #expect(model.selectedParentIsOnHold == false)
+    #expect(model.selectedContainerStatusIssue == nil)
   }
 
-  @Test("selectedParentIsOnHold is true when the picked EXISTING area is On Hold")
-  func selectedParentIsOnHoldTrueForExistingOnHoldArea() async throws {
+  @Test("selectedContainerStatusIssue names the picked EXISTING area when it is On Hold")
+  func selectedContainerStatusIssueForExistingOnHoldArea() async throws {
     let action = try seedTriageAction(title: "Needs filing")
     let area = try seedArea(title: "Someday", status: .onHold)
     let model = ClarifyModel(action: action)
     try await model.load()
     model.picker.selection = .area(area.id)
 
-    #expect(model.selectedParentIsOnHold == true)
+    let issue = try #require(model.selectedContainerStatusIssue)
+    #expect(issue.kind == .area)
+    #expect(issue.title == "Someday")
+    #expect(issue.statusWord == "On Hold")
+    #expect(issue.isTerminal == false)
   }
 
-  @Test("selectedParentIsOnHold is false when the picked EXISTING area is Active")
-  func selectedParentIsOnHoldFalseForExistingActiveArea() async throws {
+  @Test("selectedContainerStatusIssue is nil when the picked EXISTING area is Active")
+  func selectedContainerStatusIssueNilForExistingActiveArea() async throws {
     let action = try seedTriageAction(title: "Needs filing")
     // Area.init defaults to .active (PRD §8.4).
     let area = try seedArea(title: "Health")
@@ -399,12 +407,12 @@ import Testing
     model.picker.selection = .area(area.id)
 
     #expect(model.picker.rows.contains { $0.node == .area(area.id) })
-    #expect(model.selectedParentIsOnHold == false)
+    #expect(model.selectedContainerStatusIssue == nil)
   }
 
   @Test(
-    "selectedParentIsOnHold is true after inline-creating a Project — DO-93's create defaults On Hold, same as convertToProject"
-  ) func selectedParentIsOnHoldTrueAfterCreatingProjectInline() async throws {
+    "selectedContainerStatusIssue names the container after inline-creating a Project — DO-93's create defaults On Hold, same as convertToProject"
+  ) func selectedContainerStatusIssueAfterCreatingProjectInline() async throws {
     let action = try seedTriageAction(title: "Needs filing")
     let model = ClarifyModel(action: action)
     model.beginCreateContainer(.project)
@@ -412,11 +420,15 @@ import Testing
     model.commitCreateContainer()
     try await model.picker.load()
 
-    #expect(model.selectedParentIsOnHold == true)
+    let issue = try #require(model.selectedContainerStatusIssue)
+    #expect(issue.kind == .project)
+    #expect(issue.title == "New initiative")
+    #expect(issue.statusWord == "On Hold")
   }
 
-  @Test("selectedParentIsOnHold is false after inline-creating an Area — Area.init defaults Active")
-  func selectedParentIsOnHoldFalseAfterCreatingAreaInline() async throws {
+  @Test(
+    "selectedContainerStatusIssue is nil after inline-creating an Area — Area.init defaults Active")
+  func selectedContainerStatusIssueNilAfterCreatingAreaInline() async throws {
     let action = try seedTriageAction(title: "Needs filing")
     let model = ClarifyModel(action: action)
     model.beginCreateContainer(.area)
@@ -425,21 +437,97 @@ import Testing
     try await model.picker.load()
 
     #expect(model.picker.rows.contains { $0.node == model.picker.selection })
-    #expect(model.selectedParentIsOnHold == false)
+    #expect(model.selectedContainerStatusIssue == nil)
+  }
+
+  // --- DO-109 case 1: an Active project filed directly under an On Hold
+  // grandparent Area. The immediate parent (the project) is fine on its
+  // own — DO-105's original scope would have reported nil here — but §8.5
+  // gates on EVERY ancestor, so the On Hold Area two levels up still hides
+  // everything filed under the project. The issue must name the AREA, not
+  // the project, since the project itself is not the problem.
+  @Test(
+    "selectedContainerStatusIssue names the On Hold GRANDPARENT area when the immediate project parent is Active"
+  ) func selectedContainerStatusIssueForOnHoldGrandparentArea() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    let area = try seedArea(title: "Someday", status: .onHold)
+    let project = try seedProject(title: "Q3 launch", status: .active, parent: .area(area.id))
+    let model = ClarifyModel(action: action)
+    try await model.load()
+    model.picker.selection = .project(project.id)
+
+    let issue = try #require(model.selectedContainerStatusIssue)
+    #expect(issue.kind == .area)
+    #expect(issue.title == "Someday")
+    #expect(issue.statusWord == "On Hold")
+    #expect(issue.isTerminal == false)
+  }
+
+  // --- DO-109 case 2: a terminal (Done) project picked DIRECTLY. Selectable
+  // in the picker (DO-105 never filtered the tree by status), but hides
+  // descendants exactly like On Hold — and DO-105's original `isOnHold`-only
+  // check missed this entirely, since Done/Cancelled aren't On Hold.
+  @Test("selectedContainerStatusIssue names a terminal (Done) project picked directly")
+  func selectedContainerStatusIssueForTerminalProject() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    let project = try seedProject(title: "Wrap up Q2", status: .done)
+    let model = ClarifyModel(action: action)
+    try await model.load()
+    model.picker.selection = .project(project.id)
+
+    let issue = try #require(model.selectedContainerStatusIssue)
+    #expect(issue.kind == .project)
+    #expect(issue.title == "Wrap up Q2")
+    #expect(issue.statusWord == "Done")
+    #expect(issue.isTerminal == true)
+  }
+
+  // --- DO-109 case 3: an Active project filed under a terminal (Retired)
+  // grandparent Area — the terminal-status analogue of the On Hold
+  // grandparent case above.
+  @Test("selectedContainerStatusIssue names a terminal (Retired) GRANDPARENT area")
+  func selectedContainerStatusIssueForTerminalGrandparentArea() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    let area = try seedArea(title: "Old ventures", status: .retired)
+    let project = try seedProject(title: "Side project", status: .active, parent: .area(area.id))
+    let model = ClarifyModel(action: action)
+    try await model.load()
+    model.picker.selection = .project(project.id)
+
+    let issue = try #require(model.selectedContainerStatusIssue)
+    #expect(issue.kind == .area)
+    #expect(issue.title == "Old ventures")
+    #expect(issue.statusWord == "Retired")
+    #expect(issue.isTerminal == true)
+  }
+
+  // --- DO-109 case 4: Active all the way down the chain — the common,
+  // unremarkable case that must produce NO caption.
+  @Test("selectedContainerStatusIssue is nil when every ancestor down to the root is Active")
+  func selectedContainerStatusIssueNilWhenActiveAllTheWayDown() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    let area = try seedArea(title: "Health", status: .active)
+    let project = try seedProject(title: "Run a 5k", status: .active, parent: .area(area.id))
+    let model = ClarifyModel(action: action)
+    try await model.load()
+    model.picker.selection = .project(project.id)
+
+    #expect(model.picker.rows.contains { $0.node == .project(project.id) })
+    #expect(model.selectedContainerStatusIssue == nil)
   }
 
   // --- Non-blocking: the caption informs, it never gates the commit itself
   // (DO-105's explicit "Done when" criterion). Mirrors convertToProject,
   // which starts On Hold unconditionally and has never blocked commit.
-  @Test("an On Hold parent does not block commit — canCommit and commit() both succeed")
-  func onHoldParentDoesNotBlockCommit() async throws {
+  @Test("a non-Active parent does not block commit — canCommit and commit() both succeed")
+  func nonActiveParentDoesNotBlockCommit() async throws {
     let action = try seedTriageAction(title: "Needs filing")
     let project = try seedProject(title: "Q3 launch")
     let model = ClarifyModel(action: action)
     try await model.load()
     model.picker.selection = .project(project.id)
 
-    #expect(model.selectedParentIsOnHold == true)
+    #expect(model.selectedContainerStatusIssue != nil)
     #expect(model.canCommit == true)
     #expect(model.commit() == true)
   }
@@ -455,19 +543,20 @@ import Testing
   return action
 }
 
-@MainActor private func seedArea(title: String, status: AreaStatusCategory = .active) throws -> Area
-{
+@MainActor private func seedArea(
+  title: String, status: AreaStatusCategory = .active, parent: EntityID<Area>? = nil
+) throws -> Area {
   @Dependency(\.defaultDatabase) var database
-  let area = Area(title: title, status: status)
+  let area = Area(title: title, status: status, parent: parent)
   try database.write { db in try AreaRecord.upsert { AreaRecord(area) }.execute(db) }
   return area
 }
 
-@MainActor private func seedProject(title: String, status: ProjectStatusCategory = .onHold) throws
-  -> Project
-{
+@MainActor private func seedProject(
+  title: String, status: ProjectStatusCategory = .onHold, parent: ProjectParent? = nil
+) throws -> Project {
   @Dependency(\.defaultDatabase) var database
-  let project = Project(title: title, status: status)
+  let project = Project(title: title, status: status, parent: parent)
   try database.write { db in try ProjectRecord.upsert { ProjectRecord(project) }.execute(db) }
   return project
 }
