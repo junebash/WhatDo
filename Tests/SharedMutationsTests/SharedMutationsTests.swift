@@ -65,6 +65,24 @@ import Testing
     -> EnergyOption
   { EnergyOption(id: energyOptionID(n), name: name, sortIndex: sortIndex, createdAt: createdAt) }
 
+  private static func blocksLinkID(_ n: Int) -> EntityID<BlocksLink> {
+    EntityID(rawValue: UUID(uuid: (0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  }
+
+  private static func blocksLink(
+    _ n: Int, from: BlocksEndpoint, to: BlocksEndpoint, createdAt: Date
+  ) -> BlocksLink { BlocksLink(id: blocksLinkID(n), from: from, to: to, createdAt: createdAt) }
+
+  private static func relatesToLinkID(_ n: Int) -> EntityID<RelatesToLink> {
+    EntityID(rawValue: UUID(uuid: (0x22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  }
+
+  private static func relatesToLink(
+    _ n: Int, from: RelatesToEndpoint, to: RelatesToEndpoint, createdAt: Date
+  ) -> RelatesToLink {
+    RelatesToLink(id: relatesToLinkID(n), from: from, to: to, createdAt: createdAt)
+  }
+
   // MARK: Offline creation
 
   @Test("A mutation is minted offline: no sequence, local author, injected id/clock")
@@ -908,6 +926,111 @@ import Testing
       MutationValidation.reject(
         .deleteEnergyOption(Self.energyOptionID(1), id: Self.mutationID(2), timestamp: Self.t0),
         targetStatus: .tombstoned) == .tombstonedReference)
+  }
+
+  // MARK: Relationship links: blocks & relates-to (DO-51)
+
+  @Test("BlocksLink create → delete round-trips through WorldState; no setFields exists for it")
+  func blocksLinkLifecycleRoundTrip() {
+    let blocker = Self.projectID(1)
+    let blocked = Self.actionID(1)
+    let link = Self.blocksLink(1, from: .project(blocker), to: .action(blocked), createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(link, id: Self.mutationID(1), timestamp: Self.t0),
+      .deleteBlocksLink(link.id, id: Self.mutationID(2), timestamp: Self.t0),
+    ]
+    let state = WorldState.materialize([log[0]])
+    #expect(state.liveBlocksLinks == [link])
+    #expect(state.liveBlocksLinks.blocking(from: .project(blocker)) == [.action(blocked)])
+    #expect(state.liveBlocksLinks.blockedBy(.action(blocked)) == [.project(blocker)])
+
+    let afterDelete = WorldState.materialize(log)
+    #expect(afterDelete.liveBlocksLinks.isEmpty)
+    #expect(afterDelete.tombstonedBlocksLinks.contains(link.id))
+  }
+
+  @Test("A blocks-link tombstone is terminal: later re-creation is dropped")
+  func blocksLinkTombstoneIsTerminal() {
+    let link = Self.blocksLink(
+      1, from: .project(Self.projectID(1)), to: .action(Self.actionID(1)), createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(link, id: Self.mutationID(1), timestamp: Self.t0),
+      .deleteBlocksLink(link.id, id: Self.mutationID(2), timestamp: Self.t0),
+      .create(link, id: Self.mutationID(3), timestamp: Self.t0),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.liveBlocksLinks.isEmpty)
+    #expect(state.tombstonedBlocksLinks.contains(link.id))
+  }
+
+  @Test(
+    "BlocksLink covers every legal endpoint combination: project-project, project-action, action-project, action-action"
+  ) func blocksLinkEveryLegalEndpointCombination() {
+    let p1 = Self.projectID(1)
+    let p2 = Self.projectID(2)
+    let a1 = Self.actionID(1)
+    let a2 = Self.actionID(2)
+    let combinations: [(BlocksEndpoint, BlocksEndpoint)] = [
+      (.project(p1), .project(p2)), (.project(p1), .action(a1)), (.action(a1), .project(p1)),
+      (.action(a1), .action(a2)),
+    ]
+    for (index, combination) in combinations.enumerated() {
+      let link = Self.blocksLink(index, from: combination.0, to: combination.1, createdAt: Self.t0)
+      let state = WorldState.materialize([
+        .create(link, id: Self.mutationID(index), timestamp: Self.t0)
+      ])
+      #expect(state.blocksLinks[link.id]?.from == combination.0)
+      #expect(state.blocksLinks[link.id]?.to == combination.1)
+    }
+  }
+
+  @Test("RelatesToLink create → delete round-trips through WorldState")
+  func relatesToLinkLifecycleRoundTrip() {
+    let area = Self.areaID(1)
+    let project = Self.projectID(1)
+    let link = Self.relatesToLink(1, from: .area(area), to: .project(project), createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(link, id: Self.mutationID(1), timestamp: Self.t0),
+      .deleteRelatesToLink(link.id, id: Self.mutationID(2), timestamp: Self.t0),
+    ]
+    let state = WorldState.materialize([log[0]])
+    #expect(state.liveRelatesToLinks == [link])
+
+    let afterDelete = WorldState.materialize(log)
+    #expect(afterDelete.liveRelatesToLinks.isEmpty)
+    #expect(afterDelete.tombstonedRelatesToLinks.contains(link.id))
+  }
+
+  @Test("createBlocksLink/createRelatesToLink are malformed against a mismatched entity kind")
+  func linkMalformedOperations() {
+    let blocksLink = Self.blocksLink(
+      1, from: .project(Self.projectID(1)), to: .action(Self.actionID(1)), createdAt: Self.t0)
+    #expect(
+      MutationValidation.malformedReason(
+        Mutation(
+          id: Self.mutationID(1), entityID: blocksLink.id.rawValue, entityKind: .relatesToLink,
+          author: .local, timestamp: Self.t0, operation: .createBlocksLink(blocksLink)))
+        == .malformedOperation)
+
+    let relatesToLink = Self.relatesToLink(
+      1, from: .area(Self.areaID(1)), to: .project(Self.projectID(1)), createdAt: Self.t0)
+    #expect(
+      MutationValidation.malformedReason(
+        Mutation(
+          id: Self.mutationID(2), entityID: relatesToLink.id.rawValue, entityKind: .blocksLink,
+          author: .local, timestamp: Self.t0, operation: .createRelatesToLink(relatesToLink)))
+        == .malformedOperation)
+  }
+
+  @Test("A delete against an unknown or tombstoned link is rejected") func linkExistenceReasons() {
+    #expect(
+      MutationValidation.reject(
+        .deleteBlocksLink(Self.blocksLinkID(1), id: Self.mutationID(1), timestamp: Self.t0),
+        targetStatus: .tombstoned) == .tombstonedReference)
+    #expect(
+      MutationValidation.reject(
+        .deleteRelatesToLink(Self.relatesToLinkID(1), id: Self.mutationID(2), timestamp: Self.t0),
+        targetStatus: .unknown) == .unknownEntity)
   }
 
   // MARK: Project/Area wire round-trip & field keys (JB-273)

@@ -173,6 +173,8 @@ extension DatabaseClient {
         try TagRecord.delete().execute(db)
         try TagMembershipRecord.delete().execute(db)
         try EnergyOptionRecord.delete().execute(db)
+        try BlocksLinkRecord.delete().execute(db)
+        try RelatesToLinkRecord.delete().execute(db)
         // Fold the authoritative log, then re-fold the still-pending outbox on
         // top so un-acknowledged optimistic writes are preserved.
         for mutation in serverLog { try materialize(mutation, into: db) }
@@ -352,6 +354,14 @@ extension DatabaseClient {
       guard mutation.entityKind == .energyOption else { return }
       try createEnergyOption(option, into: db)
 
+    case .createBlocksLink(let link):
+      guard mutation.entityKind == .blocksLink else { return }
+      try createBlocksLink(link, into: db)
+
+    case .createRelatesToLink(let link):
+      guard mutation.entityKind == .relatesToLink else { return }
+      try createRelatesToLink(link, into: db)
+
     case .setFields(let changes):
       for change in changes {
         try apply(change, entityID: mutation.entityID, kind: mutation.entityKind, into: db)
@@ -495,6 +505,32 @@ extension DatabaseClient {
       } else {
         try EnergyOptionRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(
           db)
+      }
+
+    case .blocksLink:
+      if try BlocksLinkRecord.find(entityID).fetchOne(db) == nil {
+        let placeholder = BlocksEndpoint.action(SharedUtilities.EntityID(rawValue: entityID))
+        try BlocksLinkRecord.upsert {
+          BlocksLinkRecord(
+            id: entityID, from: placeholder, to: placeholder,
+            createdAt: Date(timeIntervalSince1970: 0), tombstoned: true)
+        }.execute(db)
+      } else {
+        try BlocksLinkRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(
+          db)
+      }
+
+    case .relatesToLink:
+      if try RelatesToLinkRecord.find(entityID).fetchOne(db) == nil {
+        let placeholder = RelatesToEndpoint.action(SharedUtilities.EntityID(rawValue: entityID))
+        try RelatesToLinkRecord.upsert {
+          RelatesToLinkRecord(
+            id: entityID, from: placeholder, to: placeholder,
+            createdAt: Date(timeIntervalSince1970: 0), tombstoned: true)
+        }.execute(db)
+      } else {
+        try RelatesToLinkRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }
+          .execute(db)
       }
 
     case .coefficientConfig:
@@ -684,6 +720,28 @@ extension DatabaseClient {
     case .name(let value): try live.update { $0.name = value }.execute(db)
     case .sortIndex(let value): try live.update { $0.sortIndex = value }.execute(db)
     }
+  }
+
+  // MARK: - Blocks-link projection (DO-51)
+
+  /// Insert a freshly-created blocks link. A tombstone is terminal: a
+  /// re-create at the same link id is ignored, matching `WorldState`. No
+  /// field appliers exist for this kind — see ``SharedModels/BlocksLink``.
+  private static func createBlocksLink(_ link: BlocksLink, into db: Database) throws {
+    let existing = try BlocksLinkRecord.find(link.id.rawValue).fetchOne(db)
+    if existing?.tombstoned == true { return }
+    try BlocksLinkRecord.upsert { BlocksLinkRecord(link) }.execute(db)
+  }
+
+  // MARK: - Relates-to-link projection (DO-51)
+
+  /// Insert a freshly-created relates-to link. A tombstone is terminal: a
+  /// re-create at the same link id is ignored, matching `WorldState` —
+  /// mirroring the blocks-link creator above.
+  private static func createRelatesToLink(_ link: RelatesToLink, into db: Database) throws {
+    let existing = try RelatesToLinkRecord.find(link.id.rawValue).fetchOne(db)
+    if existing?.tombstoned == true { return }
+    try RelatesToLinkRecord.upsert { RelatesToLinkRecord(link) }.execute(db)
   }
 
   static func readCursor(_ db: Database) throws -> PullCursor {

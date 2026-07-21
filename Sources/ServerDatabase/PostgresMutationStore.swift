@@ -129,6 +129,12 @@ public struct PostgresMutationStore: MutationStore {
     case .energyOption:
       rows = try await connection.query(
         "SELECT tombstoned FROM energy_options WHERE id = \(entityID)", logger: logger)
+    case .blocksLink:
+      rows = try await connection.query(
+        "SELECT tombstoned FROM blocks_links WHERE id = \(entityID)", logger: logger)
+    case .relatesToLink:
+      rows = try await connection.query(
+        "SELECT tombstoned FROM relates_to_links WHERE id = \(entityID)", logger: logger)
     }
     for try await row in rows { return try row.decode(Bool.self) ? .tombstoned : .live }
     return .unknown
@@ -518,6 +524,14 @@ extension PostgresMutationStore {
       guard mutation.entityKind == .energyOption else { return }
       try await upsertEnergyOption(option, on: connection, logger: logger)
 
+    case .createBlocksLink(let link):
+      guard mutation.entityKind == .blocksLink else { return }
+      try await upsertBlocksLink(link, on: connection, logger: logger)
+
+    case .createRelatesToLink(let link):
+      guard mutation.entityKind == .relatesToLink else { return }
+      try await upsertRelatesToLink(link, on: connection, logger: logger)
+
     case .setFields(let changes):
       for change in changes {
         try await apply(
@@ -673,6 +687,24 @@ extension PostgresMutationStore {
         """
         INSERT INTO energy_options (id, name, sort_index, created_at, tombstoned)
         VALUES (\(entityID), '', 0, 'epoch'::timestamptz, true)
+        ON CONFLICT (id) DO UPDATE SET tombstoned = true
+        """, logger: logger)
+
+    case .blocksLink:
+      let placeholder = try encodeJSONB(BlocksEndpoint.action(EntityID(rawValue: entityID)))
+      try await connection.query(
+        """
+        INSERT INTO blocks_links (id, from_endpoint, to_endpoint, created_at, tombstoned)
+        VALUES (\(entityID), \(placeholder)::jsonb, \(placeholder)::jsonb, 'epoch'::timestamptz, true)
+        ON CONFLICT (id) DO UPDATE SET tombstoned = true
+        """, logger: logger)
+
+    case .relatesToLink:
+      let placeholder = try encodeJSONB(RelatesToEndpoint.action(EntityID(rawValue: entityID)))
+      try await connection.query(
+        """
+        INSERT INTO relates_to_links (id, from_endpoint, to_endpoint, created_at, tombstoned)
+        VALUES (\(entityID), \(placeholder)::jsonb, \(placeholder)::jsonb, 'epoch'::timestamptz, true)
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
         """, logger: logger)
 
@@ -1007,6 +1039,42 @@ extension PostgresMutationStore {
         WHERE id = \(optionID) AND tombstoned = false
         """, logger: logger)
     }
+  }
+
+  // MARK: - Blocks-link projection (DO-51)
+
+  /// Insert a freshly-created blocks link. No `setFields` counterpart — a
+  /// link is only ever created or deleted, never edited in place (see
+  /// ``SharedModels/BlocksLink``).
+  private static func upsertBlocksLink(
+    _ link: BlocksLink, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    let from = try encodeJSONB(link.from)
+    let to = try encodeJSONB(link.to)
+    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    try await connection.query(
+      """
+      INSERT INTO blocks_links (id, from_endpoint, to_endpoint, created_at, tombstoned)
+      VALUES (\(link.id.rawValue), \(from)::jsonb, \(to)::jsonb, \(link.createdAt), false)
+      ON CONFLICT (id) DO NOTHING
+      """, logger: logger)
+  }
+
+  // MARK: - Relates-to-link projection (DO-51)
+
+  /// Insert a freshly-created relates-to link — mirroring
+  /// ``upsertBlocksLink(_:on:logger:)``.
+  private static func upsertRelatesToLink(
+    _ link: RelatesToLink, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    let from = try encodeJSONB(link.from)
+    let to = try encodeJSONB(link.to)
+    try await connection.query(
+      """
+      INSERT INTO relates_to_links (id, from_endpoint, to_endpoint, created_at, tombstoned)
+      VALUES (\(link.id.rawValue), \(from)::jsonb, \(to)::jsonb, \(link.createdAt), false)
+      ON CONFLICT (id) DO NOTHING
+      """, logger: logger)
   }
 }
 

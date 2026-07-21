@@ -331,6 +331,56 @@ import Testing
     #expect(cleared.first?.energy == nil)
   }
 
+  // MARK: Relationship links: blocks & relates-to (DO-51)
+
+  @Test(
+    "BlocksLink create/delete round-trips through the SQLite fold as a link row, never an array")
+  func blocksLinkFoldsThroughSQLite() async throws {
+    let blocker = Project(title: "Ship v1")
+    let blocked = Action(title: "Write the launch email")
+    try databaseClient.enqueue(.create(blocker))
+    try databaseClient.enqueue(.create(blocked))
+    let link = BlocksLink(from: .project(blocker.id), to: .action(blocked.id))
+    try databaseClient.enqueue(.create(link))
+
+    let live = try await database.read { try BlocksLinkRecord.live.fetchAll($0) }
+    #expect(live.map(\.link) == [link])
+
+    try databaseClient.enqueue(.deleteBlocksLink(link.id))
+    let afterDelete = try await database.read { try BlocksLinkRecord.live.fetchAll($0) }
+    #expect(afterDelete.isEmpty)
+  }
+
+  @Test("RelatesToLink create/delete round-trips through the SQLite fold")
+  func relatesToLinkFoldsThroughSQLite() async throws {
+    let area = Area(title: "Health")
+    let project = Project(title: "Marathon training")
+    try databaseClient.enqueue(.create(area))
+    try databaseClient.enqueue(.create(project))
+    let link = RelatesToLink(from: .area(area.id), to: .project(project.id))
+    try databaseClient.enqueue(.create(link))
+
+    let live = try await database.read { try RelatesToLinkRecord.live.fetchAll($0) }
+    #expect(live.map(\.link) == [link])
+
+    try databaseClient.enqueue(.deleteRelatesToLink(link.id))
+    let afterDelete = try await database.read { try RelatesToLinkRecord.live.fetchAll($0) }
+    #expect(afterDelete.isEmpty)
+  }
+
+  @Test("delete of a not-yet-created blocks link is terminal: a later create is ignored")
+  func deleteBeforeCreateBlocksLinkIsTerminal() async throws {
+    let link = BlocksLink(
+      from: .project(Project(title: "x").id), to: .action(Action(title: "y").id))
+    try databaseClient.enqueue(.deleteBlocksLink(link.id))
+    try databaseClient.enqueue(.create(link))
+
+    let live = try await database.read { try BlocksLinkRecord.live.fetchAll($0) }
+    #expect(live.isEmpty)
+    let row = try await database.read { try BlocksLinkRecord.find(link.id.rawValue).fetchOne($0) }
+    #expect(row?.tombstoned == true)
+  }
+
   // MARK: Containment (§8.1/§8.4, JB-276)
 
   @Test("enqueue refuses a parentless non-Triage create and applies nothing")

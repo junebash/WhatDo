@@ -121,6 +121,16 @@ public actor InMemoryMutationStore: MutationStore {
       let id = EntityID<EnergyOption>(rawValue: entityID)
       if state.tombstonedEnergyOptions.contains(id) { return .tombstoned }
       return state.energyOptions[id] != nil ? .live : .unknown
+
+    case .blocksLink:
+      let id = EntityID<BlocksLink>(rawValue: entityID)
+      if state.tombstonedBlocksLinks.contains(id) { return .tombstoned }
+      return state.blocksLinks[id] != nil ? .live : .unknown
+
+    case .relatesToLink:
+      let id = EntityID<RelatesToLink>(rawValue: entityID)
+      if state.tombstonedRelatesToLinks.contains(id) { return .tombstoned }
+      return state.relatesToLinks[id] != nil ? .live : .unknown
     }
   }
 

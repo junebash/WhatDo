@@ -42,4 +42,15 @@ public enum EntityKind: String, Codable, Sendable, Equatable, Hashable, CaseIter
   /// A ``SharedModels/EnergyOption`` — one entry in the user-configurable,
   /// reorderable energy option set (DO-52), e.g. the default High/Medium/Low.
   case energyOption
+
+  /// A ``SharedModels/BlocksLink`` — a typed "blocks" relationship between a
+  /// project or action and another project or action (DO-51). Create/delete
+  /// only, like ``tagMembership``; endpoints are type-restricted to
+  /// {project, action} by ``SharedModels/BlocksEndpoint``.
+  case blocksLink
+
+  /// A ``SharedModels/RelatesToLink`` — a typed "relates to" relationship
+  /// spanning any two of {area, project, action} (DO-51). Create/delete
+  /// only, like ``tagMembership``.
+  case relatesToLink
 }

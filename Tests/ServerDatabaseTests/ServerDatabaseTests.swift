@@ -310,6 +310,51 @@ import Testing
     }
   }
 
+  // MARK: In-memory store — relationship links (DO-51)
+
+  @Test("blocks-link mutations push, order, materialize, and pull round-trip; delete is terminal")
+  func materializesBlocksLinks() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let project = Self.project(title: "blocker")
+      let action = Self.action(title: "blocked")
+      _ = try await store.append(.create(project))
+      _ = try await store.append(.create(action))
+
+      let link = Self.blocksLink(from: .project(project.id), to: .action(action.id))
+      let created = try await store.append(.create(link))
+
+      let tail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      let state = WorldState.materialize(tail)
+      #expect(state.liveBlocksLinks == [link])
+      #expect(state.liveBlocksLinks.blocking(from: .project(project.id)) == [.action(action.id)])
+
+      _ = try await store.append(.deleteBlocksLink(link.id))
+      let afterDelete = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      #expect(WorldState.materialize(afterDelete).liveBlocksLinks.isEmpty)
+    }
+  }
+
+  @Test("relates-to-link mutations push, order, materialize, and pull round-trip")
+  func materializesRelatesToLinks() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let area = Self.area(title: "Health")
+      let project = Self.project(title: "Marathon training")
+      _ = try await store.append(.create(area))
+      _ = try await store.append(.create(project))
+
+      let link = Self.relatesToLink(from: .area(area.id), to: .project(project.id))
+      let created = try await store.append(.create(link))
+
+      let tail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      #expect(WorldState.materialize(tail).liveRelatesToLinks == [link])
+    }
+  }
+
   /// JB-260's reject path extended to the new kinds: a write against a
   /// tombstoned project (or area) is refused rather than silently applied —
   /// ``InMemoryMutationStore``'s `targetStatus(of:)` must consult the
@@ -978,6 +1023,14 @@ import Testing
 
   static func energyOption(name: String, sortIndex: Int) -> EnergyOption {
     EnergyOption(id: .generate(), name: name, sortIndex: sortIndex)
+  }
+
+  static func blocksLink(from: BlocksEndpoint, to: BlocksEndpoint) -> BlocksLink {
+    BlocksLink(id: .generate(), from: from, to: to)
+  }
+
+  static func relatesToLink(from: RelatesToEndpoint, to: RelatesToEndpoint) -> RelatesToLink {
+    RelatesToLink(id: .generate(), from: from, to: to)
   }
 
   /// A stable, explicit mutation id so concurrent tests don't depend on the order

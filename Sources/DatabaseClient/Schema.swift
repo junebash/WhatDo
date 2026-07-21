@@ -350,6 +350,89 @@ extension EnergyOptionRecord {
   }
 }
 
+// MARK: - BlocksLinkRecord
+
+/// The materialized state of one ``SharedModels/BlocksLink`` (plus a
+/// `tombstoned` flag), mirroring the server's `blocks_links` projection
+/// (DO-51). No `setFields` counterpart — see the domain type's doc comment.
+@Table("blocksLinks") public struct BlocksLinkRecord: Identifiable, Equatable, Sendable {
+  public let id: UUID
+  @Column(as: BlocksEndpoint.JSONRepresentation.self) public var from: BlocksEndpoint
+  @Column(as: BlocksEndpoint.JSONRepresentation.self) public var to: BlocksEndpoint
+  public var createdAt: Date
+  public var tombstoned: Bool
+
+  public init(id: UUID, from: BlocksEndpoint, to: BlocksEndpoint, createdAt: Date, tombstoned: Bool)
+  {
+    self.id = id
+    self.from = from
+    self.to = to
+    self.createdAt = createdAt
+    self.tombstoned = tombstoned
+  }
+}
+
+extension BlocksLinkRecord {
+  /// The set of live (non-tombstoned) blocks links.
+  public static let live = BlocksLinkRecord.where { !$0.tombstoned }
+
+  /// Build a record from a domain ``SharedModels/BlocksLink``.
+  public init(_ link: BlocksLink, tombstoned: Bool = false) {
+    self.init(
+      id: link.id.rawValue, from: link.from, to: link.to, createdAt: link.createdAt,
+      tombstoned: tombstoned)
+  }
+
+  /// The domain ``SharedModels/BlocksLink`` this row materializes.
+  public var link: BlocksLink {
+    BlocksLink(
+      id: SharedUtilities.EntityID<BlocksLink>(rawValue: id), from: from, to: to,
+      createdAt: createdAt)
+  }
+}
+
+// MARK: - RelatesToLinkRecord
+
+/// The materialized state of one ``SharedModels/RelatesToLink`` (plus a
+/// `tombstoned` flag), mirroring the server's `relates_to_links` projection
+/// (DO-51). No `setFields` counterpart — see the domain type's doc comment.
+@Table("relatesToLinks") public struct RelatesToLinkRecord: Identifiable, Equatable, Sendable {
+  public let id: UUID
+  @Column(as: RelatesToEndpoint.JSONRepresentation.self) public var from: RelatesToEndpoint
+  @Column(as: RelatesToEndpoint.JSONRepresentation.self) public var to: RelatesToEndpoint
+  public var createdAt: Date
+  public var tombstoned: Bool
+
+  public init(
+    id: UUID, from: RelatesToEndpoint, to: RelatesToEndpoint, createdAt: Date, tombstoned: Bool
+  ) {
+    self.id = id
+    self.from = from
+    self.to = to
+    self.createdAt = createdAt
+    self.tombstoned = tombstoned
+  }
+}
+
+extension RelatesToLinkRecord {
+  /// The set of live (non-tombstoned) relates-to links.
+  public static let live = RelatesToLinkRecord.where { !$0.tombstoned }
+
+  /// Build a record from a domain ``SharedModels/RelatesToLink``.
+  public init(_ link: RelatesToLink, tombstoned: Bool = false) {
+    self.init(
+      id: link.id.rawValue, from: link.from, to: link.to, createdAt: link.createdAt,
+      tombstoned: tombstoned)
+  }
+
+  /// The domain ``SharedModels/RelatesToLink`` this row materializes.
+  public var link: RelatesToLink {
+    RelatesToLink(
+      id: SharedUtilities.EntityID<RelatesToLink>(rawValue: id), from: from, to: to,
+      createdAt: createdAt)
+  }
+}
+
 // MARK: - CoefficientRecord
 
 /// The materialized per-priority urgency multiplier the user set (PRD §8.2), the
@@ -609,6 +692,32 @@ public enum WhatDoDatabase {
       ).execute(db)
 
       try #sql(#"ALTER TABLE "actions" ADD COLUMN "energy" TEXT"#).execute(db)
+    }
+    // Appended for DO-51 (blocks & relates-to relationship links).
+    migrator.registerMigration("Create blocksLinks, relatesToLinks") { db in
+      try #sql(
+        """
+        CREATE TABLE "blocksLinks" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "from" TEXT NOT NULL,
+          "to" TEXT NOT NULL,
+          "createdAt" TEXT NOT NULL,
+          "tombstoned" INTEGER NOT NULL DEFAULT 0
+        ) STRICT
+        """
+      ).execute(db)
+
+      try #sql(
+        """
+        CREATE TABLE "relatesToLinks" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "from" TEXT NOT NULL,
+          "to" TEXT NOT NULL,
+          "createdAt" TEXT NOT NULL,
+          "tombstoned" INTEGER NOT NULL DEFAULT 0
+        ) STRICT
+        """
+      ).execute(db)
     }
     return migrator
   }

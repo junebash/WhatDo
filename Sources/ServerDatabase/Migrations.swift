@@ -151,6 +151,28 @@ public enum Migrations {
         ALTER TABLE actions ADD COLUMN IF NOT EXISTS energy UUID
         """,
       ]),
+    Migration(
+      version: 7, name: "create_blocks_and_relates_to_links",
+      statements: [
+        """
+        CREATE TABLE IF NOT EXISTS blocks_links (
+          id           UUID PRIMARY KEY,
+          from_endpoint JSONB NOT NULL,
+          to_endpoint   JSONB NOT NULL,
+          created_at   TIMESTAMPTZ NOT NULL,
+          tombstoned   BOOLEAN NOT NULL DEFAULT false
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS relates_to_links (
+          id           UUID PRIMARY KEY,
+          from_endpoint JSONB NOT NULL,
+          to_endpoint   JSONB NOT NULL,
+          created_at   TIMESTAMPTZ NOT NULL,
+          tombstoned   BOOLEAN NOT NULL DEFAULT false
+        )
+        """,
+      ]),
   ]
 }
 

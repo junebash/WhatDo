@@ -71,6 +71,20 @@ public struct WorldState: Sendable, Equatable {
   /// id never reappears in ``energyOptions``.
   public var tombstonedEnergyOptions: Set<EntityID<EnergyOption>>
 
+  /// Live (non-tombstoned) blocks links, keyed by id (DO-51).
+  public var blocksLinks: [EntityID<BlocksLink>: BlocksLink]
+
+  /// Ids of blocks links that have been tombstoned. Terminal: a tombstoned id
+  /// never reappears in ``blocksLinks``.
+  public var tombstonedBlocksLinks: Set<EntityID<BlocksLink>>
+
+  /// Live (non-tombstoned) relates-to links, keyed by id (DO-51).
+  public var relatesToLinks: [EntityID<RelatesToLink>: RelatesToLink]
+
+  /// Ids of relates-to links that have been tombstoned. Terminal: a
+  /// tombstoned id never reappears in ``relatesToLinks``.
+  public var tombstonedRelatesToLinks: Set<EntityID<RelatesToLink>>
+
   public init(
     actions: [EntityID<Action>: Action] = [:], tombstonedActions: Set<EntityID<Action>> = [],
     coefficients: [Priority: Double] = [:], projects: [EntityID<Project>: Project] = [:],
@@ -80,7 +94,11 @@ public struct WorldState: Sendable, Equatable {
     tagMemberships: [EntityID<TagMembership>: TagMembership] = [:],
     tombstonedTagMemberships: Set<EntityID<TagMembership>> = [],
     energyOptions: [EntityID<EnergyOption>: EnergyOption] = [:],
-    tombstonedEnergyOptions: Set<EntityID<EnergyOption>> = []
+    tombstonedEnergyOptions: Set<EntityID<EnergyOption>> = [],
+    blocksLinks: [EntityID<BlocksLink>: BlocksLink] = [:],
+    tombstonedBlocksLinks: Set<EntityID<BlocksLink>> = [],
+    relatesToLinks: [EntityID<RelatesToLink>: RelatesToLink] = [:],
+    tombstonedRelatesToLinks: Set<EntityID<RelatesToLink>> = []
   ) {
     self.actions = actions
     self.tombstonedActions = tombstonedActions
@@ -95,6 +113,10 @@ public struct WorldState: Sendable, Equatable {
     self.tombstonedTagMemberships = tombstonedTagMemberships
     self.energyOptions = energyOptions
     self.tombstonedEnergyOptions = tombstonedEnergyOptions
+    self.blocksLinks = blocksLinks
+    self.tombstonedBlocksLinks = tombstonedBlocksLinks
+    self.relatesToLinks = relatesToLinks
+    self.tombstonedRelatesToLinks = tombstonedRelatesToLinks
   }
 
   /// Live actions as an array, ordered by creation time (then id) for a stable,
@@ -162,6 +184,16 @@ public struct WorldState: Sendable, Equatable {
       return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
     }
   }
+
+  /// Live blocks links, as an array — the collection
+  /// ``SharedModels/blocking(from:)``/``SharedModels/blockedBy(_:)`` query
+  /// (DO-51). No ordering guarantee beyond dictionary iteration; adjacency
+  /// consumers don't need one.
+  public var liveBlocksLinks: [BlocksLink] { Array(blocksLinks.values) }
+
+  /// Live relates-to links, as an array (DO-51) — mirroring
+  /// ``liveBlocksLinks``.
+  public var liveRelatesToLinks: [RelatesToLink] { Array(relatesToLinks.values) }
 }
 
 extension WorldState {
@@ -240,6 +272,14 @@ extension WorldState {
       guard mutation.entityKind == .energyOption else { return }
       applyCreate(option, entityID: mutation.entityID)
 
+    case .createBlocksLink(let link):
+      guard mutation.entityKind == .blocksLink else { return }
+      applyCreate(link, entityID: mutation.entityID)
+
+    case .createRelatesToLink(let link):
+      guard mutation.entityKind == .relatesToLink else { return }
+      applyCreate(link, entityID: mutation.entityID)
+
     case .setFields(let changes):
       // Drop any field whose owning kind disagrees with the envelope's
       // ``EntityKind``. The client and server SQL folds each guard the same way
@@ -297,6 +337,16 @@ extension WorldState {
       let id = EntityID<EnergyOption>(rawValue: entityID)
       energyOptions[id] = nil
       tombstonedEnergyOptions.insert(id)
+
+    case .blocksLink:
+      let id = EntityID<BlocksLink>(rawValue: entityID)
+      blocksLinks[id] = nil
+      tombstonedBlocksLinks.insert(id)
+
+    case .relatesToLink:
+      let id = EntityID<RelatesToLink>(rawValue: entityID)
+      relatesToLinks[id] = nil
+      tombstonedRelatesToLinks.insert(id)
 
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
@@ -503,5 +553,27 @@ extension WorldState {
     case .sortIndex(let value): option.sortIndex = value
     }
     energyOptions[id] = option
+  }
+
+  // MARK: - Blocks-link projection (DO-51)
+
+  /// Insert a freshly-created blocks link. A tombstone is terminal, so a
+  /// re-create at the same link id is ignored. No field appliers exist for
+  /// this kind — see ``SharedModels/BlocksLink``.
+  private mutating func applyCreate(_ link: BlocksLink, entityID: UUID) {
+    let id = EntityID<BlocksLink>(rawValue: entityID)
+    guard !tombstonedBlocksLinks.contains(id) else { return }
+    blocksLinks[id] = link
+  }
+
+  // MARK: - Relates-to-link projection (DO-51)
+
+  /// Insert a freshly-created relates-to link. A tombstone is terminal, so a
+  /// re-create at the same link id is ignored — mirroring the blocks-link
+  /// applier above.
+  private mutating func applyCreate(_ link: RelatesToLink, entityID: UUID) {
+    let id = EntityID<RelatesToLink>(rawValue: entityID)
+    guard !tombstonedRelatesToLinks.contains(id) else { return }
+    relatesToLinks[id] = link
   }
 }

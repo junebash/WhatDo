@@ -250,4 +250,109 @@ import Testing
 
     #expect(decoded == category)
   }
+
+  // MARK: Relationship links (DO-51)
+
+  @Test("BlocksLink round-trips through JSON") func blocksLinkJSONRoundTrip() throws {
+    let link = withDependencies {
+      $0.uuid = .incrementing
+    } operation: { () -> BlocksLink in
+      let blockerID = EntityID<Project>.generate()
+      let blockedID = EntityID<Action>.generate()
+      return BlocksLink(
+        from: .project(blockerID), to: .action(blockedID), createdAt: Self.fixedDate)
+    }
+
+    let data = try JSONEncoder.whatDo.encode(link)
+    let decoded = try JSONDecoder.whatDo.decode(BlocksLink.self, from: data)
+    #expect(decoded == link)
+  }
+
+  @Test("RelatesToLink round-trips through JSON") func relatesToLinkJSONRoundTrip() throws {
+    let link = withDependencies {
+      $0.uuid = .incrementing
+    } operation: { () -> RelatesToLink in
+      let areaID = EntityID<Area>.generate()
+      let projectID = EntityID<Project>.generate()
+      return RelatesToLink(from: .area(areaID), to: .project(projectID), createdAt: Self.fixedDate)
+    }
+
+    let data = try JSONEncoder.whatDo.encode(link)
+    let decoded = try JSONDecoder.whatDo.decode(RelatesToLink.self, from: data)
+    #expect(decoded == link)
+  }
+
+  /// DO-51's type-level "done when": an Area blocks-edge must fail to
+  /// **compile**, not merely be rejected at runtime. Two proofs:
+  ///
+  /// 1. The commented line below does not compile if uncommented —
+  ///    `BlocksEndpoint` has no `.area` case to construct. (Left commented so
+  ///    this file keeps building; that is the point of the demonstration.)
+  ///
+  ///        let illegal = BlocksEndpoint.area(EntityID<Area>.generate())
+  ///
+  /// 2. `blocksEndpointHasExactlyTwoCases(_:)` below is an exhaustive switch
+  ///    over `BlocksEndpoint` with no `default:` arm. If a future edit ever
+  ///    added a `.area` case to `BlocksEndpoint` (defeating the restriction),
+  ///    this switch would fail to compile until a matching arm were added —
+  ///    a compiler-enforced tripwire on the exact invariant this ticket
+  ///    requires, not just a passing assertion that could silently stop
+  ///    testing anything.
+  @Test("BlocksEndpoint admits only {project, action} — an Area endpoint is unrepresentable")
+  func blocksEndpointIsRestrictedToProjectAndAction() {
+    func blocksEndpointHasExactlyTwoCases(_ endpoint: BlocksEndpoint) -> Bool {
+      switch endpoint {
+      case .project: return true
+      case .action: return true
+      }
+    }
+    let projectEndpoint = BlocksEndpoint.project(EntityID(rawValue: UUID()))
+    let actionEndpoint = BlocksEndpoint.action(EntityID(rawValue: UUID()))
+    #expect(blocksEndpointHasExactlyTwoCases(projectEndpoint))
+    #expect(blocksEndpointHasExactlyTwoCases(actionEndpoint))
+  }
+
+  @Test("RelatesToEndpoint admits {area, project, action}")
+  func relatesToEndpointAdmitsAllThreeContainerKinds() {
+    func relatesToEndpointHasExactlyThreeCases(_ endpoint: RelatesToEndpoint) -> Bool {
+      switch endpoint {
+      case .area: return true
+      case .project: return true
+      case .action: return true
+      }
+    }
+    #expect(relatesToEndpointHasExactlyThreeCases(.area(EntityID(rawValue: UUID()))))
+    #expect(relatesToEndpointHasExactlyThreeCases(.project(EntityID(rawValue: UUID()))))
+    #expect(relatesToEndpointHasExactlyThreeCases(.action(EntityID(rawValue: UUID()))))
+  }
+
+  // MARK: Blocks adjacency (DO-51)
+
+  @Test(
+    "blocking(from:)/blockedBy(_:) read the correct one-hop neighbors, ignoring unrelated links")
+  func blocksAdjacencyReadsOneHopNeighbors() {
+    let a = EntityID<Project>(rawValue: UUID())
+    let b = EntityID<Action>(rawValue: UUID())
+    let c = EntityID<Action>(rawValue: UUID())
+    let unrelated = EntityID<Project>(rawValue: UUID())
+
+    func linkID(_ n: UInt8) -> EntityID<BlocksLink> {
+      EntityID(rawValue: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, n)))
+    }
+
+    // a blocks b; a blocks c; unrelated blocks unrelated (a disjoint edge that
+    // must not leak into either query).
+    let links: [BlocksLink] = [
+      BlocksLink(id: linkID(1), from: .project(a), to: .action(b), createdAt: Self.fixedDate),
+      BlocksLink(id: linkID(2), from: .project(a), to: .action(c), createdAt: Self.fixedDate),
+      BlocksLink(
+        id: linkID(3), from: .project(unrelated), to: .project(unrelated), createdAt: Self.fixedDate
+      ),
+    ]
+
+    #expect(Set(links.blocking(from: .project(a))) == [.action(b), .action(c)])
+    #expect(links.blockedBy(.action(b)) == [.project(a)])
+    #expect(links.blocking(from: .action(b)).isEmpty)
+    #expect(links.blockedBy(.project(a)).isEmpty)
+  }
 }

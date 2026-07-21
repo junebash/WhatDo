@@ -68,6 +68,16 @@ public enum Operation: Codable, Sendable, Equatable {
   /// ``EntityKind/energyOption`` (DO-52).
   case createEnergyOption(EnergyOption)
 
+  /// Create a blocks link with its initial snapshot. Only valid for
+  /// ``EntityKind/blocksLink`` (DO-51). No corresponding `setFields` — see
+  /// ``SharedModels/BlocksLink``.
+  case createBlocksLink(BlocksLink)
+
+  /// Create a relates-to link with its initial snapshot. Only valid for
+  /// ``EntityKind/relatesToLink`` (DO-51). No corresponding `setFields` — see
+  /// ``SharedModels/RelatesToLink``.
+  case createRelatesToLink(RelatesToLink)
+
   /// Write one or more fields (per-field LWW). The entity is created implicitly
   /// on first write for kinds without a `create` op (e.g. the coefficient
   /// config).
@@ -168,6 +178,7 @@ extension Mutation {
     case .createTag(let tag): return tag.name
     case .createTagMembership: return nil
     case .createEnergyOption(let option): return option.name
+    case .createBlocksLink, .createRelatesToLink: return nil
     case .setFields(let changes):
       for change in changes {
         switch change {
@@ -401,6 +412,50 @@ extension Mutation {
   ) -> Mutation {
     Mutation(
       id: id, entityID: optionID.rawValue, entityKind: .energyOption, author: author,
+      timestamp: timestamp, operation: .delete, sequence: sequence)
+  }
+
+  /// Mint a create-blocks-link mutation. `entityID`/`entityKind` are derived
+  /// from the snapshot so the envelope and payload can't disagree.
+  public static func create(
+    _ link: BlocksLink, id: SharedUtilities.EntityID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: link.id.rawValue, entityKind: .blocksLink, author: author,
+      timestamp: timestamp, operation: .createBlocksLink(link), sequence: sequence)
+  }
+
+  /// Mint a delete (tombstone) mutation targeting a blocks link.
+  public static func deleteBlocksLink(
+    _ linkID: SharedUtilities.EntityID<BlocksLink>,
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: linkID.rawValue, entityKind: .blocksLink, author: author,
+      timestamp: timestamp, operation: .delete, sequence: sequence)
+  }
+
+  /// Mint a create-relates-to-link mutation. `entityID`/`entityKind` are
+  /// derived from the snapshot so the envelope and payload can't disagree.
+  public static func create(
+    _ link: RelatesToLink, id: SharedUtilities.EntityID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: link.id.rawValue, entityKind: .relatesToLink, author: author,
+      timestamp: timestamp, operation: .createRelatesToLink(link), sequence: sequence)
+  }
+
+  /// Mint a delete (tombstone) mutation targeting a relates-to link.
+  public static func deleteRelatesToLink(
+    _ linkID: SharedUtilities.EntityID<RelatesToLink>,
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: linkID.rawValue, entityKind: .relatesToLink, author: author,
       timestamp: timestamp, operation: .delete, sequence: sequence)
   }
 
