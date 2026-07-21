@@ -1,11 +1,11 @@
 // ListFeature
 //
-// The bare "engage list" surface of the vertical slice (PRD §8.11) — a plain
-// SwiftUI `List`, still mostly *not* the design-system UI (that full rebuild
-// is DO-107's job). It proves the loop is observable from the top: a
-// locally-minted action shows up immediately, urgency-sorted; a user-set
-// coefficient reorders the list; and "Sync now" drives the ``SyncEngine``
-// round-trip.
+// The Engage surface (PRD §8.11, DO-37/DO-107): a preset pill bar + config-
+// panel host region above an urgency-sorted `List`. The active preset's
+// ``ViewSpec/ViewSpec`` drives the list (DO-37), and the loop is observable
+// from the top: a locally-minted action shows up immediately; a user-set
+// coefficient reorders the list; switching a pill re-evaluates it; and
+// "Sync now" drives the ``SyncEngine`` round-trip.
 //
 // ``ListModel`` is an `@Observable` model that reads the materialized store
 // reactively (`@FetchAll` over ``DatabaseClient``'s ``ActionRecord`` /
@@ -693,11 +693,26 @@ struct EngageCandidate: ViewCandidate {
 
 // MARK: - View
 
-/// The plain SwiftUI engage list: add a task, see titles + live urgency, tune a
-/// per-priority coefficient to reorder, and sync manually.
+/// The engage surface (DO-37/DO-107): a preset pill bar + config-panel host
+/// region above the urgency-sorted action list. DO-107 turned the earlier dev
+/// scratch view into this real Engage — it drops the inline sync-summary /
+/// error Sections (``AppFeature``'s bottom banner already surfaces the exact
+/// same ``ListModel/syncSummary``/``ListModel/lastErrorMessage``, so rendering
+/// them here too was a literal duplicate) and the inline priority-coefficient
+/// steppers (coefficient tuning belongs to the Settings surface, DO-21; until
+/// that lands there is no in-app tuning UI — the ``ListModel/setCoefficient``
+/// intent still exists for tests and a future host). The active preset's
+/// ``ViewSpec/ViewSpec`` drives the list (DO-37), so the pill bar's selection
+/// is the engage list's filter/sort/grouping.
 public struct ListView: View {
   @State private var model: ListModel
   @Binding private var selection: SharedUtilities.EntityID<Action>?
+
+  /// Whether the DO-99 preset-editor host region is open. Transient *view*
+  /// state, not model state: it neither syncs nor survives relaunch, and no
+  /// other surface observes it. This ticket ships only the host seam and its
+  /// open/close state; the editor that mounts into the region is DO-99.
+  @State private var isConfigPanelOpen = false
 
   /// `selection` defaults to `.constant(nil)` so previews and any bare-
   /// construction test keep working unchanged (DO-94): only `AppFeature`'s
@@ -713,6 +728,17 @@ public struct ListView: View {
   }
 
   public var body: some View {
+    VStack(spacing: 0) {
+      PresetPillBar(
+        presets: model.presets, activeID: model.resolvedActivePresetID,
+        isConfigPanelOpen: $isConfigPanelOpen, onSelect: model.selectPreset)
+      if isConfigPanelOpen { PresetConfigPanelHost() }
+      list
+    }.toolbar { Button("Sync now") { Task { await model.syncNow() } } }
+  }
+
+  /// The action list itself, below the pill-bar/config header.
+  private var list: some View {
     List(selection: $selection) {
       Section("Add a task") {
         HStack {
@@ -723,7 +749,7 @@ public struct ListView: View {
         }
       }
 
-      Section("Engage — urgency sorted") {
+      Section("Engage") {
         if model.engageActions.isEmpty {
           ContentUnavailableView(
             "Nothing to engage", systemImage: "checkmark.circle",
@@ -738,49 +764,85 @@ public struct ListView: View {
         }.onDelete { indexSet in for index in indexSet { model.delete(model.engageActions[index]) }
         }
       }
-
-      Section("Priority coefficients") {
-        ForEach(Priority.allCases, id: \.self) { priority in
-          Stepper(
-            value: Binding(
-              get: { model.coefficient(for: priority) },
-              set: { model.setCoefficient(priority, to: $0) }), in: 0...100, step: 1
-          ) {
-            LabeledContent(
-              priority.rawValue.capitalized, value: model.coefficient(for: priority),
-              format: urgencyFormat)
-          }
-        }
-      }
-
-      if let summary = model.syncSummary {
-        Section {
-          HStack {
-            Text(summary).font(.callout).foregroundStyle(.secondary)
-            Spacer()
-            Button("Dismiss") { model.dismissSyncSummary() }.buttonStyle(.borderless)
-          }
-        }
-      }
-
-      // A local write that the store refuses (e.g. completing a parentless
-      // Triage action, §8.1) is surfaced here, never silently dropped
-      // (PRD §8.10). Rendered distinctly from the sync summary and lingering
-      // until dismissed, since a reject is not self-correcting.
-      if let error = model.lastErrorMessage {
-        Section {
-          HStack {
-            Text(error).font(.callout).foregroundStyle(.red)
-            Spacer()
-            Button("Dismiss") { model.lastErrorMessage = nil }.buttonStyle(.borderless)
-          }
-        }
-      }
-    }.toolbar { Button("Sync now") { Task { await model.syncNow() } } }
+    }
   }
 }
 
-/// One engage-list row: title, its live urgency, a priority picker (a coefficient
+/// The engage header's preset pill bar (DO-37): the synced presets in display
+/// order, tap to switch the active View, plus a trailing control that toggles
+/// the DO-99 preset-editor host region. Built on ``DesignSystem`` spacing /
+/// typography tokens so it reads as part of the same system as the rest of the
+/// shell.
+private struct PresetPillBar: View {
+  let presets: [Preset]
+  let activeID: SharedUtilities.EntityID<Preset>?
+  @Binding var isConfigPanelOpen: Bool
+  let onSelect: (SharedUtilities.EntityID<Preset>) -> Void
+
+  var body: some View {
+    HStack(spacing: DesignTokens.Spacing.space2) {
+      ScrollView(.horizontal, showsIndicators: false) {
+        HStack(spacing: DesignTokens.Spacing.space1Point5) {
+          ForEach(presets) { preset in
+            PresetPill(
+              name: preset.name, isActive: preset.id == activeID,
+              action: { onSelect(preset.id) })
+          }
+        }.padding(.vertical, DesignTokens.Spacing.space1)
+      }
+      Spacer(minLength: 0)
+      Button { isConfigPanelOpen.toggle() } label: {
+        Image(systemName: "slider.horizontal.3")
+      }.buttonStyle(.borderless).help("Configure presets").accessibilityLabel("Configure presets")
+    }.padding(.horizontal, DesignTokens.Spacing.space3).padding(
+      .vertical, DesignTokens.Spacing.space1Point5)
+  }
+}
+
+/// One preset pill: a tappable capsule that fills in the accent color while it
+/// is the active View and reads as a quiet outline otherwise, so the current
+/// selection is unmistakable at a glance.
+private struct PresetPill: View {
+  let name: String
+  let isActive: Bool
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      Text(name).font(
+        DesignTokens.Typography.sans(
+          DesignTokens.Typography.textSm, weight: isActive ? .semibold : .regular)
+      ).padding(.horizontal, DesignTokens.Spacing.space2Point5).padding(
+        .vertical, DesignTokens.Spacing.space1
+      ).background(
+        isActive
+          ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.15)),
+        in: Capsule()
+      ).foregroundStyle(isActive ? Color.white : Color.primary)
+    }.buttonStyle(.plain).accessibilityAddTraits(isActive ? [.isSelected] : [])
+  }
+}
+
+/// The host region the DO-99 preset editor mounts into. This ticket ships only
+/// the seam and its open/close state, so until DO-99 lands the region shows a
+/// placeholder — a visible, testable stand-in rather than an empty container
+/// that would make the seam impossible to see or verify.
+private struct PresetConfigPanelHost: View {
+  var body: some View {
+    HStack(spacing: DesignTokens.Spacing.space2) {
+      Image(systemName: "slider.horizontal.3").foregroundStyle(.secondary)
+      Text("Preset editing arrives with DO-99.").font(
+        DesignTokens.Typography.sans(DesignTokens.Typography.textSm)
+      ).foregroundStyle(.secondary)
+      Spacer()
+    }.padding(DesignTokens.Spacing.space3).background(
+      Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8)
+    ).padding(.horizontal, DesignTokens.Spacing.space3).padding(
+      .bottom, DesignTokens.Spacing.space2)
+  }
+}
+
+/// One engage-list row: title, its live urgency, a priority menu (a coefficient
 /// source, so changing it can reorder the list), and a complete button.
 private struct ActionRow: View {
   let action: Action
@@ -788,16 +850,6 @@ private struct ActionRow: View {
   let onSetPriority: (Priority) -> Void
   let onComplete: () -> Void
   let onDelete: () -> Void
-
-  // The picker reads straight from `action.priority` and writes through
-  // `onSetPriority` — no local @State mirror. A cached copy would go stale when
-  // the priority changes externally (sync pull, optimistic-write rollback),
-  // leaving the picker showing a value the model no longer holds. Because the
-  // getter tracks the model directly, SwiftUI only writes the binding on an
-  // actual user selection, so `onSetPriority` fires exactly once per pick.
-  private var priority: Binding<Priority> {
-    Binding(get: { action.priority }, set: { onSetPriority($0) })
-  }
 
   var body: some View {
     HStack {
@@ -810,11 +862,27 @@ private struct ActionRow: View {
       // placeholder thresholds (real, coefficient-aware thresholds are a
       // later ticket); the number itself is still the exact score.
       UrgencyScore(provisionalScore: urgency)
-      Picker("Priority", selection: priority) {
+      // DO-108: a `Menu` of buttons, not a `Picker(selection:)` over a
+      // closure-based `Binding(get:set:)`. The menu reads `action.priority`
+      // straight through (no `@State` mirror to drift on a sync pull /
+      // optimistic-write rollback) and each button calls `onSetPriority`
+      // directly, so a pick fires the intent exactly once with no manual
+      // binding to write.
+      Menu {
         ForEach(Priority.allCases, id: \.self) { priority in
-          Text(priority.rawValue.capitalized).tag(priority)
+          Button {
+            onSetPriority(priority)
+          } label: {
+            if priority == action.priority {
+              Label(priority.rawValue.capitalized, systemImage: "checkmark")
+            } else {
+              Text(priority.rawValue.capitalized)
+            }
+          }
         }
-      }.labelsHidden().fixedSize()
+      } label: {
+        Text(action.priority.rawValue.capitalized)
+      }.fixedSize()
       Button(action: onComplete) { Image(systemName: "checkmark.circle") }.buttonStyle(.borderless)
         .help("Complete")
     }.contextMenu {
@@ -823,13 +891,6 @@ private struct ActionRow: View {
     }
   }
 }
-
-/// The consistent way to show an urgency / coefficient number: one decimal place
-/// and no grouping separators, so a big value reads "urgency 1234.5", never
-/// "1,234.5" (PRD §8.11 shows a plain, compact number). A concrete (not generic)
-/// value so it drops straight into a string interpolation's `format:` slot.
-private let urgencyFormat = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
-  .grouping(.never)
 
 // MARK: - Previews
 

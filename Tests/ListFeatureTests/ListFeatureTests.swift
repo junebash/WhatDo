@@ -653,6 +653,23 @@ struct ListFeatureTests {
     #expect(model.engageActions.map(\.title) == ["Only task"])
   }
 
+  @Test("the active preset defaults to seeded Today, and a stale selection degrades to it")
+  func resolvedActivePresetDefaultsToToday() async throws {
+    try insert(Preset.today)
+    try insert(Preset(name: "Other", view: ViewSpec(), sortIndex: 1))
+
+    let model = ListModel()
+    try await model.load()
+
+    // No explicit selection → Today (the pill highlighted on a fresh launch).
+    #expect(model.resolvedActivePresetID == Preset.todayID)
+
+    // A selection naming a preset that isn't in the store degrades back to
+    // Today rather than blanking the list.
+    model.selectPreset(.generate())
+    #expect(model.resolvedActivePresetID == Preset.todayID)
+  }
+
   @Test("switching to a preset with a narrow filter re-evaluates the engage list")
   func selectingPresetChangesTheView() async throws {
     let area = Area(title: "Some area")
