@@ -325,11 +325,11 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
   /// outcome. Writes go through the same optimistic per-mutation path as
   /// everything else; a failure mid-batch stops and surfaces, leaving the
   /// remaining rows live and retryable.
-  @discardableResult public func delete(_ optionID: SharedUtilities.EntityID<EnergyOption>) -> Bool {
+  @discardableResult public func delete(_ optionID: SharedUtilities.EntityID<EnergyOption>) -> Bool
+  {
     var state = WorldState()
     state.actions = Dictionary(
-      actionRecords.lazy.map { ($0.action.id, $0.action) },
-      uniquingKeysWith: { first, _ in first })
+      actionRecords.lazy.map { ($0.action.id, $0.action) }, uniquingKeysWith: { first, _ in first })
     for mutation in ReferenceCascade.mutations(deletingEnergyOption: optionID, in: state) {
       guard write(mutation) else { return false }
     }
@@ -483,9 +483,7 @@ private struct CoefficientKnobRowView: View {
       // from stomping the value the user is actively typing: while the field
       // has focus the draft is theirs, and the reactive refresh waits until
       // they commit or blur.
-      .onChange(of: row.value) { _, newValue in
-        if !valueFocused { draft = newValue }
-      }
+      .onChange(of: row.value) { _, newValue in if !valueFocused { draft = newValue } }
   }
 
   private func commit() {
