@@ -185,7 +185,8 @@ let package = Package(
 
     // MARK: Tests
     .testTarget(name: "SharedModelsTests", dependencies: ["SharedModels", "SharedUtilities"]),
-    .testTarget(name: "DesignSystemTests", dependencies: ["DesignSystem", "SharedModels"]),
+    .testTarget(
+      name: "DesignSystemTests", dependencies: ["DesignSystem", "SharedModels", "SharedUtilities"]),
     .testTarget(
       name: "SharedMutationsTests",
       dependencies: [

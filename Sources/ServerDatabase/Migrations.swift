@@ -135,6 +135,22 @@ public enum Migrations {
           ON tag_memberships (tag_id) WHERE tombstoned = false
         """,
       ]),
+    Migration(
+      version: 6, name: "create_energy_options_and_add_energy_to_actions",
+      statements: [
+        """
+        CREATE TABLE IF NOT EXISTS energy_options (
+          id         UUID PRIMARY KEY,
+          name       TEXT NOT NULL,
+          sort_index BIGINT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL,
+          tombstoned BOOLEAN NOT NULL DEFAULT false
+        )
+        """,
+        """
+        ALTER TABLE actions ADD COLUMN IF NOT EXISTS energy UUID
+        """,
+      ]),
   ]
 }
 

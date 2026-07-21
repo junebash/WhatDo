@@ -64,6 +64,13 @@ public struct WorldState: Sendable, Equatable {
   /// a tombstoned id never reappears in ``tagMemberships``.
   public var tombstonedTagMemberships: Set<EntityID<TagMembership>>
 
+  /// Live (non-tombstoned) energy options, keyed by id (DO-52).
+  public var energyOptions: [EntityID<EnergyOption>: EnergyOption]
+
+  /// Ids of energy options that have been tombstoned. Terminal: a tombstoned
+  /// id never reappears in ``energyOptions``.
+  public var tombstonedEnergyOptions: Set<EntityID<EnergyOption>>
+
   public init(
     actions: [EntityID<Action>: Action] = [:], tombstonedActions: Set<EntityID<Action>> = [],
     coefficients: [Priority: Double] = [:], projects: [EntityID<Project>: Project] = [:],
@@ -71,7 +78,9 @@ public struct WorldState: Sendable, Equatable {
     tombstonedAreas: Set<EntityID<Area>> = [], tags: [EntityID<Tag>: Tag] = [:],
     tombstonedTags: Set<EntityID<Tag>> = [],
     tagMemberships: [EntityID<TagMembership>: TagMembership] = [:],
-    tombstonedTagMemberships: Set<EntityID<TagMembership>> = []
+    tombstonedTagMemberships: Set<EntityID<TagMembership>> = [],
+    energyOptions: [EntityID<EnergyOption>: EnergyOption] = [:],
+    tombstonedEnergyOptions: Set<EntityID<EnergyOption>> = []
   ) {
     self.actions = actions
     self.tombstonedActions = tombstonedActions
@@ -84,6 +93,8 @@ public struct WorldState: Sendable, Equatable {
     self.tombstonedTags = tombstonedTags
     self.tagMemberships = tagMemberships
     self.tombstonedTagMemberships = tombstonedTagMemberships
+    self.energyOptions = energyOptions
+    self.tombstonedEnergyOptions = tombstonedEnergyOptions
   }
 
   /// Live actions as an array, ordered by creation time (then id) for a stable,
@@ -139,6 +150,18 @@ public struct WorldState: Sendable, Equatable {
   public func tagMembershipIDs(actionID: EntityID<Action>, tagID: EntityID<Tag>) -> Set<
     EntityID<TagMembership>
   > { Set(tagMemberships.values.filter { $0.actionID == actionID && $0.tagID == tagID }.map(\.id)) }
+
+  /// Live energy options in display order (DO-52): ascending `sortIndex`,
+  /// then `createdAt`, then `id` — the tiebreak two concurrently-set equal
+  /// indexes (a reorder racing on two offline devices) need so the order is
+  /// still deterministic and doesn't flap between reads.
+  public var liveEnergyOptions: [EnergyOption] {
+    energyOptions.values.sorted { lhs, rhs in
+      if lhs.sortIndex != rhs.sortIndex { return lhs.sortIndex < rhs.sortIndex }
+      if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
+      return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
+    }
+  }
 }
 
 extension WorldState {
@@ -213,6 +236,10 @@ extension WorldState {
       guard mutation.entityKind == .tagMembership else { return }
       applyCreate(membership, entityID: mutation.entityID)
 
+    case .createEnergyOption(let option):
+      guard mutation.entityKind == .energyOption else { return }
+      applyCreate(option, entityID: mutation.entityID)
+
     case .setFields(let changes):
       // Drop any field whose owning kind disagrees with the envelope's
       // ``EntityKind``. The client and server SQL folds each guard the same way
@@ -266,6 +293,11 @@ extension WorldState {
       tagMemberships[id] = nil
       tombstonedTagMemberships.insert(id)
 
+    case .energyOption:
+      let id = EntityID<EnergyOption>(rawValue: entityID)
+      energyOptions[id] = nil
+      tombstonedEnergyOptions.insert(id)
+
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
       // tombstone. (Validation rejects such a delete as malformed upstream.)
@@ -284,6 +316,8 @@ extension WorldState {
     case .project(let field): applyProjectField(field, id: EntityID<Project>(rawValue: entityID))
     case .area(let field): applyAreaField(field, id: EntityID<Area>(rawValue: entityID))
     case .tag(let field): applyTagField(field, id: EntityID<Tag>(rawValue: entityID))
+    case .energyOption(let field):
+      applyEnergyOptionField(field, id: EntityID<EnergyOption>(rawValue: entityID))
     }
   }
 
@@ -311,6 +345,7 @@ extension WorldState {
     case .deferDate(let value): action.deferDate = value
     case .plannedDate(let value): action.plannedDate = value
     case .timeAvailable(let value): action.timeAvailable = value
+    case .energy(let value): action.energy = value
     }
     actions[id] = action
   }
@@ -444,5 +479,29 @@ extension WorldState {
     let id = EntityID<TagMembership>(rawValue: entityID)
     guard !tombstonedTagMemberships.contains(id) else { return }
     tagMemberships[id] = membership
+  }
+
+  // MARK: - Energy-option projection (DO-52)
+
+  /// Insert a freshly-created energy option. A tombstone is terminal, so a
+  /// re-create of an already-deleted option is ignored.
+  private mutating func applyCreate(_ option: EnergyOption, entityID: UUID) {
+    let id = EntityID<EnergyOption>(rawValue: entityID)
+    guard !tombstonedEnergyOptions.contains(id) else { return }
+    energyOptions[id] = option
+  }
+
+  /// Apply one energy-option field write (rename or reorder). Dropped if the
+  /// option is tombstoned or has not been created yet — mirroring
+  /// ``applyActionField(_:id:)``.
+  private mutating func applyEnergyOptionField(
+    _ field: FieldChange.EnergyOptionField, id: EntityID<EnergyOption>
+  ) {
+    guard !tombstonedEnergyOptions.contains(id), var option = energyOptions[id] else { return }
+    switch field {
+    case .name(let value): option.name = value
+    case .sortIndex(let value): option.sortIndex = value
+    }
+    energyOptions[id] = option
   }
 }

@@ -263,6 +263,74 @@ import Testing
     #expect(afterBothDeletes.isEmpty)
   }
 
+  // MARK: Energy options & the action energy reference (DO-52)
+
+  @Test(
+    "EnergyOption create/setFields (rename + reorder)/delete round-trips through the SQLite fold")
+  func energyOptionLifecycleFoldsThroughSQLite() async throws {
+    let option = EnergyOption(name: "High", sortIndex: 0)
+    try databaseClient.enqueue(.create(option))
+    try databaseClient.enqueue(
+      .setEnergyOptionFields(option.id, [.energyOptionName("Peak"), .energyOptionSortIndex(2)]))
+
+    let live = try await database.read { try EnergyOptionRecord.live.fetchAll($0) }
+    #expect(live.count == 1)
+    #expect(live.first?.name == "Peak")
+    #expect(live.first?.sortIndex == 2)
+
+    try databaseClient.enqueue(.deleteEnergyOption(option.id))
+    let afterDelete = try await database.read { try EnergyOptionRecord.live.fetchAll($0) }
+    #expect(afterDelete.isEmpty)
+  }
+
+  @Test("delete of a not-yet-created energy option is terminal: a later create is ignored")
+  func deleteBeforeCreateEnergyOptionIsTerminal() async throws {
+    let option = EnergyOption(name: "Never was", sortIndex: 0)
+    try databaseClient.enqueue(.deleteEnergyOption(option.id))
+    try databaseClient.enqueue(.create(option))
+
+    let live = try await database.read { try EnergyOptionRecord.live.fetchAll($0) }
+    #expect(live.isEmpty)
+    let row = try await database.read {
+      try EnergyOptionRecord.find(option.id.rawValue).fetchOne($0)
+    }
+    #expect(row?.tombstoned == true)
+  }
+
+  @Test("EnergyOptionRecord.live reads back in sortIndex order after a reorder")
+  func energyOptionLiveOrdersBySortIndex() async throws {
+    let high = EnergyOption(name: "High", sortIndex: 0)
+    let medium = EnergyOption(name: "Medium", sortIndex: 1)
+    let low = EnergyOption(name: "Low", sortIndex: 2)
+    try databaseClient.enqueue(.create(high))
+    try databaseClient.enqueue(.create(medium))
+    try databaseClient.enqueue(.create(low))
+
+    // Swap High and Low to the ends of the order via a reorder — the read
+    // must reflect the new sortIndex values, not creation order.
+    try databaseClient.enqueue(.setEnergyOptionFields(high.id, [.energyOptionSortIndex(2)]))
+    try databaseClient.enqueue(.setEnergyOptionFields(low.id, [.energyOptionSortIndex(0)]))
+
+    let live = try await database.read { try EnergyOptionRecord.live.fetchAll($0) }
+    #expect(live.map(\.name) == ["Low", "Medium", "High"])
+  }
+
+  @Test("setFields writes and clears an action's energy reference through the SQLite fold")
+  func setFieldsUpdatesMaterializedActionEnergy() async throws {
+    let option = EnergyOption(name: "High", sortIndex: 0)
+    let action = Action(title: "Deep work")
+    try databaseClient.enqueue(.create(option))
+    try databaseClient.enqueue(.create(action))
+    try databaseClient.enqueue(.setActionFields(action.id, [.energy(option.id)]))
+
+    let materialized = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(materialized.first?.energy == option.id.rawValue)
+
+    try databaseClient.enqueue(.setActionFields(action.id, [.energy(nil)]))
+    let cleared = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(cleared.first?.energy == nil)
+  }
+
   // MARK: Containment (§8.1/§8.4, JB-276)
 
   @Test("enqueue refuses a parentless non-Triage create and applies nothing")

@@ -50,12 +50,13 @@ extension AreaStatusCategory: QueryBindable {}
   public var plannedDate: Date?
   public var createdAt: Date
   public var timeAvailable: Int?
+  public var energy: UUID?
   public var tombstoned: Bool
 
   public init(
     id: UUID, title: String, status: ActionStatusCategory, priority: Priority,
     parent: ActionParent?, dueDate: Date?, deferDate: Date?, plannedDate: Date?, createdAt: Date,
-    timeAvailable: Int?, tombstoned: Bool
+    timeAvailable: Int?, energy: UUID?, tombstoned: Bool
   ) {
     self.id = id
     self.title = title
@@ -67,6 +68,7 @@ extension AreaStatusCategory: QueryBindable {}
     self.plannedDate = plannedDate
     self.createdAt = createdAt
     self.timeAvailable = timeAvailable
+    self.energy = energy
     self.tombstoned = tombstoned
   }
 }
@@ -93,7 +95,7 @@ extension ActionRecord {
       id: action.id.rawValue, title: action.title, status: action.status, priority: action.priority,
       parent: action.parent, dueDate: action.dueDate, deferDate: action.deferDate,
       plannedDate: action.plannedDate, createdAt: action.createdAt,
-      timeAvailable: action.timeAvailable, tombstoned: tombstoned)
+      timeAvailable: action.timeAvailable, energy: action.energy?.rawValue, tombstoned: tombstoned)
   }
 
   /// The domain ``SharedModels/Action`` this row materializes.
@@ -101,7 +103,8 @@ extension ActionRecord {
     Action(
       id: SharedUtilities.EntityID<Action>(rawValue: id), title: title, status: status,
       priority: priority, parent: parent, dueDate: dueDate, deferDate: deferDate,
-      plannedDate: plannedDate, createdAt: createdAt, timeAvailable: timeAvailable)
+      plannedDate: plannedDate, createdAt: createdAt, timeAvailable: timeAvailable,
+      energy: energy.map(SharedUtilities.EntityID<EnergyOption>.init(rawValue:)))
   }
 }
 
@@ -299,6 +302,51 @@ extension TagMembershipRecord {
       id: SharedUtilities.EntityID<TagMembership>(rawValue: id),
       actionID: SharedUtilities.EntityID<Action>(rawValue: actionID),
       tagID: SharedUtilities.EntityID<Tag>(rawValue: tagID), createdAt: createdAt)
+  }
+}
+
+// MARK: - EnergyOptionRecord
+
+/// The materialized state of one ``SharedModels/EnergyOption`` (plus a
+/// `tombstoned` flag), mirroring the server's `energy_options` projection
+/// (DO-52).
+@Table("energyOptions") public struct EnergyOptionRecord: Identifiable, Equatable, Sendable {
+  public let id: UUID
+  public var name: String
+  public var sortIndex: Int
+  public var createdAt: Date
+  public var tombstoned: Bool
+
+  public init(id: UUID, name: String, sortIndex: Int, createdAt: Date, tombstoned: Bool) {
+    self.id = id
+    self.name = name
+    self.sortIndex = sortIndex
+    self.createdAt = createdAt
+    self.tombstoned = tombstoned
+  }
+}
+
+extension EnergyOptionRecord {
+  /// Live (non-tombstoned) energy options in display order — ascending
+  /// `sortIndex`, then `createdAt`, then `id`, mirroring
+  /// ``SharedMutations/WorldState/liveEnergyOptions`` so a concurrent
+  /// equal-index reorder still sorts stably.
+  public static let live = EnergyOptionRecord.where { !$0.tombstoned }.order {
+    ($0.sortIndex, $0.createdAt, $0.id)
+  }
+
+  /// Build a record from a domain ``SharedModels/EnergyOption``.
+  public init(_ option: EnergyOption, tombstoned: Bool = false) {
+    self.init(
+      id: option.id.rawValue, name: option.name, sortIndex: option.sortIndex,
+      createdAt: option.createdAt, tombstoned: tombstoned)
+  }
+
+  /// The domain ``SharedModels/EnergyOption`` this row materializes.
+  public var energyOption: EnergyOption {
+    EnergyOption(
+      id: SharedUtilities.EntityID<EnergyOption>(rawValue: id), name: name, sortIndex: sortIndex,
+      createdAt: createdAt)
   }
 }
 
@@ -545,6 +593,22 @@ public enum WhatDoDatabase {
         ) STRICT
         """
       ).execute(db)
+    }
+    // Appended for DO-52 (energy option set + `energy` reference on actions).
+    migrator.registerMigration("Create energyOptions, add energy to actions") { db in
+      try #sql(
+        """
+        CREATE TABLE "energyOptions" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "name" TEXT NOT NULL,
+          "sortIndex" INTEGER NOT NULL,
+          "createdAt" TEXT NOT NULL,
+          "tombstoned" INTEGER NOT NULL DEFAULT 0
+        ) STRICT
+        """
+      ).execute(db)
+
+      try #sql(#"ALTER TABLE "actions" ADD COLUMN "energy" TEXT"#).execute(db)
     }
     return migrator
   }

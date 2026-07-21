@@ -64,6 +64,10 @@ public enum Operation: Codable, Sendable, Equatable {
   /// tag/untag discipline every caller must follow.
   case createTagMembership(TagMembership)
 
+  /// Create an energy option with its initial snapshot. Only valid for
+  /// ``EntityKind/energyOption`` (DO-52).
+  case createEnergyOption(EnergyOption)
+
   /// Write one or more fields (per-field LWW). The entity is created implicitly
   /// on first write for kinds without a `create` op (e.g. the coefficient
   /// config).
@@ -163,11 +167,12 @@ extension Mutation {
     case .createArea(let area): return area.title
     case .createTag(let tag): return tag.name
     case .createTagMembership: return nil
+    case .createEnergyOption(let option): return option.name
     case .setFields(let changes):
       for change in changes {
         switch change {
         case .title(let title), .projectTitle(let title), .areaTitle(let title),
-          .tagName(let title):
+          .tagName(let title), .energyOptionName(let title):
           return title
         default: continue
         }
@@ -362,6 +367,40 @@ extension Mutation {
   ) -> Mutation {
     Mutation(
       id: id, entityID: membershipID.rawValue, entityKind: .tagMembership, author: author,
+      timestamp: timestamp, operation: .delete, sequence: sequence)
+  }
+
+  /// Mint a create-energy-option mutation. `entityID`/`entityKind` are derived
+  /// from the snapshot so the envelope and payload can't disagree.
+  public static func create(
+    _ option: EnergyOption, id: SharedUtilities.EntityID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: option.id.rawValue, entityKind: .energyOption, author: author,
+      timestamp: timestamp, operation: .createEnergyOption(option), sequence: sequence)
+  }
+
+  /// Mint a set-fields mutation targeting an energy option (name and/or
+  /// display-order index).
+  public static func setEnergyOptionFields(
+    _ optionID: SharedUtilities.EntityID<EnergyOption>, _ changes: [FieldChange],
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: optionID.rawValue, entityKind: .energyOption, author: author,
+      timestamp: timestamp, operation: .setFields(changes), sequence: sequence)
+  }
+
+  /// Mint a delete (tombstone) mutation targeting an energy option.
+  public static func deleteEnergyOption(
+    _ optionID: SharedUtilities.EntityID<EnergyOption>,
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: optionID.rawValue, entityKind: .energyOption, author: author,
       timestamp: timestamp, operation: .delete, sequence: sequence)
   }
 

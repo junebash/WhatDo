@@ -38,4 +38,8 @@ public enum EntityKind: String, Codable, Sendable, Equatable, Hashable, CaseIter
   /// exists or doesn't, so there is nothing to edit in place. See the type's
   /// doc comment for why this is never an array field on either side.
   case tagMembership
+
+  /// A ``SharedModels/EnergyOption`` — one entry in the user-configurable,
+  /// reorderable energy option set (DO-52), e.g. the default High/Medium/Low.
+  case energyOption
 }

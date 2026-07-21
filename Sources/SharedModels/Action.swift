@@ -55,11 +55,20 @@ public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// concern the UI layer owns later (T-TIME), not this type.
   public var timeAvailable: Int?
 
+  /// The energy option this action is tagged with, if any — a reference into
+  /// the user-configurable ``SharedModels/EnergyOption`` set (DO-52). Unlike
+  /// tags (many-to-many, DO-53) or links (DO-51), an action has at most one
+  /// energy level, so this is a plain nullable reference field rather than a
+  /// link-row entity — there is no array to lose members from. `nil` means no
+  /// energy level has been assigned.
+  public var energy: EntityID<EnergyOption>?
+
   public init(
     id: SharedUtilities.EntityID<Action> = .generate(), title: String,
     status: ActionStatusCategory = .triage, priority: Priority = .none, parent: ActionParent? = nil,
     dueDate: Date? = nil, deferDate: Date? = nil, plannedDate: Date? = nil,
-    createdAt: Date = currentDate(), timeAvailable: Int? = nil
+    createdAt: Date = currentDate(), timeAvailable: Int? = nil,
+    energy: SharedUtilities.EntityID<EnergyOption>? = nil
   ) {
     self.id = id
     self.title = title
@@ -71,5 +80,6 @@ public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
     self.plannedDate = plannedDate
     self.createdAt = createdAt
     self.timeAvailable = timeAvailable
+    self.energy = energy
   }
 }

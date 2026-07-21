@@ -285,6 +285,31 @@ import Testing
     }
   }
 
+  // MARK: In-memory store — energy options (DO-52)
+
+  @Test("energy-option mutations push, order, materialize, and pull round-trip")
+  func materializesEnergyOptions() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let live = Self.energyOption(name: "High", sortIndex: 0)
+      let doomed = Self.energyOption(name: "Deprecated", sortIndex: 1)
+
+      let created = try await store.append(.create(live))
+      _ = try await store.append(.create(doomed))
+      _ = try await store.append(
+        .setEnergyOptionFields(live.id, [.energyOptionName("Peak"), .energyOptionSortIndex(2)]))
+      _ = try await store.append(.deleteEnergyOption(doomed.id))
+
+      let tail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      let state = WorldState.materialize(tail)
+      #expect(state.liveEnergyOptions.count == 1)
+      #expect(state.energyOptions[live.id]?.name == "Peak")
+      #expect(state.energyOptions[live.id]?.sortIndex == 2)
+      #expect(state.energyOptions[doomed.id] == nil)
+    }
+  }
+
   /// JB-260's reject path extended to the new kinds: a write against a
   /// tombstoned project (or area) is refused rather than silently applied —
   /// ``InMemoryMutationStore``'s `targetStatus(of:)` must consult the
@@ -950,6 +975,10 @@ import Testing
   static func membership(actionID: EntityID<Action>, tagID: EntityID<SharedModels.Tag>)
     -> TagMembership
   { TagMembership(id: .generate(), actionID: actionID, tagID: tagID) }
+
+  static func energyOption(name: String, sortIndex: Int) -> EnergyOption {
+    EnergyOption(id: .generate(), name: name, sortIndex: sortIndex)
+  }
 
   /// A stable, explicit mutation id so concurrent tests don't depend on the order
   /// racing tasks mint ids in.

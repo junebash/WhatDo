@@ -126,6 +126,9 @@ public struct PostgresMutationStore: MutationStore {
     case .tagMembership:
       rows = try await connection.query(
         "SELECT tombstoned FROM tag_memberships WHERE id = \(entityID)", logger: logger)
+    case .energyOption:
+      rows = try await connection.query(
+        "SELECT tombstoned FROM energy_options WHERE id = \(entityID)", logger: logger)
     }
     for try await row in rows { return try row.decode(Bool.self) ? .tombstoned : .live }
     return .unknown
@@ -383,7 +386,7 @@ public struct PostgresMutationStore: MutationStore {
     let rows = try await client.query(
       """
       SELECT id, title, status, priority, parent::text, due_date, defer_date, planned_date, created_at,
-        time_available
+        time_available, energy
       FROM actions
       WHERE tombstoned = false
       ORDER BY created_at ASC, id ASC
@@ -398,7 +401,7 @@ public struct PostgresMutationStore: MutationStore {
     let rows = try await client.query(
       """
       SELECT id, title, status, priority, parent::text, due_date, defer_date, planned_date, created_at,
-        time_available
+        time_available, energy
       FROM actions
       WHERE id = \(id.rawValue) AND tombstoned = false
       """, logger: logger)
@@ -511,6 +514,10 @@ extension PostgresMutationStore {
       guard mutation.entityKind == .tagMembership else { return }
       try await upsertTagMembership(membership, on: connection, logger: logger)
 
+    case .createEnergyOption(let option):
+      guard mutation.entityKind == .energyOption else { return }
+      try await upsertEnergyOption(option, on: connection, logger: logger)
+
     case .setFields(let changes):
       for change in changes {
         try await apply(
@@ -549,7 +556,7 @@ extension PostgresMutationStore {
     let actionRows = try await connection.query(
       """
       SELECT id, title, status, priority, parent::text, due_date, defer_date, planned_date, created_at,
-        time_available
+        time_available, energy
       FROM actions
       WHERE id = \(entityID) AND tombstoned = false
       """, logger: logger)
@@ -661,6 +668,14 @@ extension PostgresMutationStore {
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
         """, logger: logger)
 
+    case .energyOption:
+      try await connection.query(
+        """
+        INSERT INTO energy_options (id, name, sort_index, created_at, tombstoned)
+        VALUES (\(entityID), '', 0, 'epoch'::timestamptz, true)
+        ON CONFLICT (id) DO UPDATE SET tombstoned = true
+        """, logger: logger)
+
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
       // tombstone. (Validation rejects such a delete as malformed upstream.)
@@ -699,6 +714,10 @@ extension PostgresMutationStore {
     case .tag(let field):
       guard kind == .tag else { return }
       try await applyTagField(field, tagID: entityID, on: connection, logger: logger)
+
+    case .energyOption(let field):
+      guard kind == .energyOption else { return }
+      try await applyEnergyOptionField(field, optionID: entityID, on: connection, logger: logger)
     }
   }
 
@@ -711,16 +730,17 @@ extension PostgresMutationStore {
       """
       INSERT INTO actions
         (id, title, status, priority, parent, due_date, defer_date, planned_date, created_at,
-         time_available, tombstoned)
+         time_available, energy, tombstoned)
       VALUES
         (\(action.id.rawValue), \(action.title), \(action.status.rawValue),
          \(action.priority.rawValue), \(parent)::jsonb, \(action.dueDate), \(action.deferDate),
-         \(action.plannedDate), \(action.createdAt), \(action.timeAvailable), false)
+         \(action.plannedDate), \(action.createdAt), \(action.timeAvailable),
+         \(action.energy?.rawValue), false)
       ON CONFLICT (id) DO UPDATE SET
         title = EXCLUDED.title, status = EXCLUDED.status, priority = EXCLUDED.priority,
         parent = EXCLUDED.parent, due_date = EXCLUDED.due_date, defer_date = EXCLUDED.defer_date,
         planned_date = EXCLUDED.planned_date, created_at = EXCLUDED.created_at,
-        time_available = EXCLUDED.time_available
+        time_available = EXCLUDED.time_available, energy = EXCLUDED.energy
       WHERE actions.tombstoned = false
       """, logger: logger)
   }
@@ -767,6 +787,10 @@ extension PostgresMutationStore {
     case .timeAvailable(let value):
       try await connection.query(
         "UPDATE actions SET time_available = \(value) WHERE id = \(actionID) AND tombstoned = false",
+        logger: logger)
+    case .energy(let value):
+      try await connection.query(
+        "UPDATE actions SET energy = \(value?.rawValue) WHERE id = \(actionID) AND tombstoned = false",
         logger: logger)
     }
   }
@@ -945,6 +969,45 @@ extension PostgresMutationStore {
       ON CONFLICT (id) DO NOTHING
       """, logger: logger)
   }
+
+  // MARK: - Energy-option projection (DO-52)
+
+  private static func upsertEnergyOption(
+    _ option: EnergyOption, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    try await connection.query(
+      """
+      INSERT INTO energy_options (id, name, sort_index, created_at, tombstoned)
+      VALUES (\(option.id.rawValue), \(option.name), \(Int64(option.sortIndex)),
+        \(option.createdAt), false)
+      ON CONFLICT (id) DO UPDATE SET
+        name = EXCLUDED.name, sort_index = EXCLUDED.sort_index, created_at = EXCLUDED.created_at
+      WHERE energy_options.tombstoned = false
+      """, logger: logger)
+  }
+
+  /// Apply one energy-option field write (rename or reorder). Writes never
+  /// touch a tombstoned row, and a write to an option that has not been
+  /// created yet is a no-op (the `WHERE id` matches nothing) — mirroring
+  /// ``applyActionField(_:actionID:on:logger:)``.
+  private static func applyEnergyOptionField(
+    _ field: FieldChange.EnergyOptionField, optionID: UUID, on connection: PostgresConnection,
+    logger: Logger
+  ) async throws {
+    switch field {
+    case .name(let value):
+      try await connection.query(
+        "UPDATE energy_options SET name = \(value) WHERE id = \(optionID) AND tombstoned = false",
+        logger: logger)
+    case .sortIndex(let value):
+      try await connection.query(
+        """
+        UPDATE energy_options SET sort_index = \(Int64(value))
+        WHERE id = \(optionID) AND tombstoned = false
+        """, logger: logger)
+    }
+  }
 }
 
 // MARK: - Encoding
@@ -990,9 +1053,10 @@ extension PostgresMutationStore {
 
   static func decodeAction(_ row: PostgresRow) throws -> Action {
     let (
-      id, title, status, priority, parent, dueDate, deferDate, plannedDate, createdAt, timeAvailable
+      id, title, status, priority, parent, dueDate, deferDate, plannedDate, createdAt,
+      timeAvailable, energy
     ) = try row.decode(
-      (UUID, String, String, String, String?, Date?, Date?, Date?, Date, Int?).self)
+      (UUID, String, String, String, String?, Date?, Date?, Date?, Date, Int?, UUID?).self)
 
     guard let statusCategory = ActionStatusCategory(rawValue: status) else {
       throw MutationStoreError.corruptRow("unknown action status '\(status)'")
@@ -1005,7 +1069,7 @@ extension PostgresMutationStore {
       id: EntityID<Action>(rawValue: id), title: title, status: statusCategory,
       priority: priorityLevel, parent: try decodeJSONB(parent, context: "action parent"),
       dueDate: dueDate, deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt,
-      timeAvailable: timeAvailable)
+      timeAvailable: timeAvailable, energy: energy.map(EntityID<EnergyOption>.init(rawValue:)))
   }
 
   static func decodeProject(_ row: PostgresRow) throws -> Project {

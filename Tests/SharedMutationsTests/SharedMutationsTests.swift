@@ -57,6 +57,14 @@ import Testing
     TagMembership(id: membershipID(n), actionID: actionID, tagID: tagID, createdAt: createdAt)
   }
 
+  private static func energyOptionID(_ n: Int) -> EntityID<EnergyOption> {
+    EntityID(rawValue: UUID(uuid: (0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  }
+
+  private static func energyOption(_ n: Int, name: String, sortIndex: Int, createdAt: Date)
+    -> EnergyOption
+  { EnergyOption(id: energyOptionID(n), name: name, sortIndex: sortIndex, createdAt: createdAt) }
+
   // MARK: Offline creation
 
   @Test("A mutation is minted offline: no sequence, local author, injected id/clock")
@@ -791,6 +799,115 @@ import Testing
         .create(
           Self.tag(1, name: "x", createdAt: Self.t0), id: Self.mutationID(3), timestamp: Self.t0),
         targetStatus: .unknown) == nil)
+  }
+
+  // MARK: Energy options & the action energy reference (DO-52)
+
+  @Test("EnergyOption create → setFields (name, sortIndex) → delete round-trip through WorldState")
+  func energyOptionLifecycleRoundTrip() {
+    let doomed = Self.energyOption(2, name: "doomed", sortIndex: 1, createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(
+        Self.energyOption(1, name: "keep", sortIndex: 0, createdAt: Self.t0),
+        id: Self.mutationID(1), timestamp: Self.t0),
+      .create(doomed, id: Self.mutationID(2), timestamp: Self.t0),
+      .setEnergyOptionFields(
+        Self.energyOptionID(1), [.energyOptionName("kept"), .energyOptionSortIndex(5)],
+        id: Self.mutationID(3), timestamp: Self.t0),
+      .deleteEnergyOption(doomed.id, id: Self.mutationID(4), timestamp: Self.t0),
+    ]
+
+    let state = WorldState.materialize(log)
+    #expect(state.liveEnergyOptions.count == 1)
+    #expect(state.energyOptions[Self.energyOptionID(1)]?.name == "kept")
+    #expect(state.energyOptions[Self.energyOptionID(1)]?.sortIndex == 5)
+    #expect(state.energyOptions[doomed.id] == nil)
+    #expect(state.tombstonedEnergyOptions.contains(doomed.id))
+  }
+
+  @Test("An energy-option tombstone is terminal: later writes and re-creation are dropped")
+  func energyOptionTombstoneIsTerminal() {
+    let log: [Mutation] = [
+      .create(
+        Self.energyOption(1, name: "doomed", sortIndex: 0, createdAt: Self.t0),
+        id: Self.mutationID(1), timestamp: Self.t0),
+      .deleteEnergyOption(Self.energyOptionID(1), id: Self.mutationID(2), timestamp: Self.t0),
+      .setEnergyOptionFields(
+        Self.energyOptionID(1), [.energyOptionName("zombie")], id: Self.mutationID(3),
+        timestamp: Self.t0),
+      .create(
+        Self.energyOption(1, name: "reborn", sortIndex: 0, createdAt: Self.t0),
+        id: Self.mutationID(4), timestamp: Self.t0),
+    ]
+
+    let state = WorldState.materialize(log)
+    #expect(state.energyOptions[Self.energyOptionID(1)] == nil)
+    #expect(state.tombstonedEnergyOptions.contains(Self.energyOptionID(1)))
+  }
+
+  @Test(
+    "liveEnergyOptions orders by sortIndex, then createdAt, then id — a stable tiebreak for a concurrent equal-index reorder"
+  ) func liveEnergyOptionsOrdersWithStableTiebreak() {
+    // Two options land at the same sortIndex — the shape an offline reorder
+    // race on two devices leaves behind. The order must still be
+    // deterministic, broken by createdAt then id, not left to dictionary
+    // iteration order.
+    let tiedEarlier = Self.energyOption(1, name: "earlier", sortIndex: 1, createdAt: Self.t0)
+    let tiedLater = Self.energyOption(
+      2, name: "later", sortIndex: 1, createdAt: Self.t0.addingTimeInterval(1))
+    let first = Self.energyOption(3, name: "first", sortIndex: 0, createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(tiedLater, id: Self.mutationID(1), timestamp: Self.t0),
+      .create(first, id: Self.mutationID(2), timestamp: Self.t0),
+      .create(tiedEarlier, id: Self.mutationID(3), timestamp: Self.t0),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.liveEnergyOptions.map(\.name) == ["first", "earlier", "later"])
+  }
+
+  @Test("Setting and clearing an action's energy reference folds independently of other fields")
+  func actionEnergyFieldFoldsIndependently() {
+    let action = Self.action(1, title: "Draft", createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(action, id: Self.mutationID(1), timestamp: Self.t0),
+      .setActionFields(
+        action.id, [.energy(Self.energyOptionID(1)), .title("Draft v2")], id: Self.mutationID(2),
+        timestamp: Self.t0),
+    ]
+    let afterSet = WorldState.materialize(log)
+    #expect(afterSet.actions[action.id]?.energy == Self.energyOptionID(1))
+    #expect(afterSet.actions[action.id]?.title == "Draft v2")
+
+    let afterClear = WorldState.materialize(
+      log + [
+        .setActionFields(action.id, [.energy(nil)], id: Self.mutationID(3), timestamp: Self.t0)
+      ])
+    #expect(afterClear.actions[action.id]?.energy == nil)
+  }
+
+  @Test("createEnergyOption is malformed against a mismatched entity kind")
+  func energyOptionMalformedOperation() {
+    #expect(
+      MutationValidation.malformedReason(
+        Mutation(
+          id: Self.mutationID(1), entityID: Self.energyOptionID(1).rawValue, entityKind: .tag,
+          author: .local, timestamp: Self.t0,
+          operation: .createEnergyOption(
+            Self.energyOption(1, name: "x", sortIndex: 0, createdAt: Self.t0))))
+        == .malformedOperation)
+  }
+
+  @Test("A setFields/delete against an unknown or tombstoned energy option is rejected")
+  func energyOptionExistenceReasons() {
+    #expect(
+      MutationValidation.reject(
+        .setEnergyOptionFields(
+          Self.energyOptionID(1), [.energyOptionName("x")], id: Self.mutationID(1),
+          timestamp: Self.t0), targetStatus: .unknown) == .unknownEntity)
+    #expect(
+      MutationValidation.reject(
+        .deleteEnergyOption(Self.energyOptionID(1), id: Self.mutationID(2), timestamp: Self.t0),
+        targetStatus: .tombstoned) == .tombstonedReference)
   }
 
   // MARK: Project/Area wire round-trip & field keys (JB-273)

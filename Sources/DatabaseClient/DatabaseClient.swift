@@ -172,6 +172,7 @@ extension DatabaseClient {
         try CoefficientRecord.delete().execute(db)
         try TagRecord.delete().execute(db)
         try TagMembershipRecord.delete().execute(db)
+        try EnergyOptionRecord.delete().execute(db)
         // Fold the authoritative log, then re-fold the still-pending outbox on
         // top so un-acknowledged optimistic writes are preserved.
         for mutation in serverLog { try materialize(mutation, into: db) }
@@ -347,6 +348,10 @@ extension DatabaseClient {
       guard mutation.entityKind == .tagMembership else { return }
       try createTagMembership(membership, into: db)
 
+    case .createEnergyOption(let option):
+      guard mutation.entityKind == .energyOption else { return }
+      try createEnergyOption(option, into: db)
+
     case .setFields(let changes):
       for change in changes {
         try apply(change, entityID: mutation.entityID, kind: mutation.entityKind, into: db)
@@ -428,7 +433,7 @@ extension DatabaseClient {
           ActionRecord(
             id: entityID, title: "", status: .triage, priority: .none, parent: nil, dueDate: nil,
             deferDate: nil, plannedDate: nil, createdAt: Date(timeIntervalSince1970: 0),
-            timeAvailable: nil, tombstoned: true)
+            timeAvailable: nil, energy: nil, tombstoned: true)
         }.execute(db)
       } else {
         try ActionRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
@@ -480,6 +485,18 @@ extension DatabaseClient {
           .execute(db)
       }
 
+    case .energyOption:
+      if try EnergyOptionRecord.find(entityID).fetchOne(db) == nil {
+        try EnergyOptionRecord.upsert {
+          EnergyOptionRecord(
+            id: entityID, name: "", sortIndex: 0, createdAt: Date(timeIntervalSince1970: 0),
+            tombstoned: true)
+        }.execute(db)
+      } else {
+        try EnergyOptionRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(
+          db)
+      }
+
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
       // tombstone. (Validation rejects such a delete as malformed upstream.)
@@ -519,6 +536,10 @@ extension DatabaseClient {
     case .tag(let field):
       guard kind == .tag else { return }
       try applyTagField(field, tagID: entityID, into: db)
+
+    case .energyOption(let field):
+      guard kind == .energyOption else { return }
+      try applyEnergyOptionField(field, optionID: entityID, into: db)
     }
   }
 
@@ -547,6 +568,7 @@ extension DatabaseClient {
     case .deferDate(let value): try live.update { $0.deferDate = value }.execute(db)
     case .plannedDate(let value): try live.update { $0.plannedDate = value }.execute(db)
     case .timeAvailable(let value): try live.update { $0.timeAvailable = value }.execute(db)
+    case .energy(let value): try live.update { $0.energy = value?.rawValue }.execute(db)
     }
   }
 
@@ -639,6 +661,29 @@ extension DatabaseClient {
     let existing = try TagMembershipRecord.find(membership.id.rawValue).fetchOne(db)
     if existing?.tombstoned == true { return }
     try TagMembershipRecord.upsert { TagMembershipRecord(membership) }.execute(db)
+  }
+
+  // MARK: - Energy-option projection (DO-52)
+
+  /// Insert a freshly-created energy option. A tombstone is terminal: a
+  /// re-create of an already-deleted option is ignored, matching `WorldState`.
+  private static func createEnergyOption(_ option: EnergyOption, into db: Database) throws {
+    let existing = try EnergyOptionRecord.find(option.id.rawValue).fetchOne(db)
+    if existing?.tombstoned == true { return }
+    try EnergyOptionRecord.upsert { EnergyOptionRecord(option) }.execute(db)
+  }
+
+  /// Apply one energy-option field write (rename or reorder). Never touches a
+  /// tombstoned row, and a write to an option not yet created is a no-op (the
+  /// `WHERE` matches nothing) — mirroring ``applyActionField(_:actionID:into:)``.
+  private static func applyEnergyOptionField(
+    _ field: FieldChange.EnergyOptionField, optionID: UUID, into db: Database
+  ) throws {
+    let live = EnergyOptionRecord.where { $0.id.eq(optionID) }.where { !$0.tombstoned }
+    switch field {
+    case .name(let value): try live.update { $0.name = value }.execute(db)
+    case .sortIndex(let value): try live.update { $0.sortIndex = value }.execute(db)
+    }
   }
 
   static func readCursor(_ db: Database) throws -> PullCursor {

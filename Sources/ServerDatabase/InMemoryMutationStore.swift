@@ -116,6 +116,11 @@ public actor InMemoryMutationStore: MutationStore {
       let id = EntityID<TagMembership>(rawValue: entityID)
       if state.tombstonedTagMemberships.contains(id) { return .tombstoned }
       return state.tagMemberships[id] != nil ? .live : .unknown
+
+    case .energyOption:
+      let id = EntityID<EnergyOption>(rawValue: entityID)
+      if state.tombstonedEnergyOptions.contains(id) { return .tombstoned }
+      return state.energyOptions[id] != nil ? .live : .unknown
     }
   }
 

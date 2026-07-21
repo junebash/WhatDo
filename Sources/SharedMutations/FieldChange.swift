@@ -71,6 +71,9 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set (or clear) an action's estimated effort, in seconds (DO-83).
   case timeAvailable(Int?)
 
+  /// Set (or clear) the energy option an action is tagged with (DO-52).
+  case energy(EntityID<EnergyOption>?)
+
   /// Set the urgency multiplier the user assigned to a priority level. Lives on
   /// the coefficient-config entity, keyed per priority so each level is its own
   /// independently last-written field.
@@ -117,6 +120,12 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set a tag's per-tag urgency coefficient (DO-53).
   case tagCoefficient(Double)
 
+  /// Set an energy option's name (DO-52).
+  case energyOptionName(String)
+
+  /// Set an energy option's display-order index (DO-52).
+  case energyOptionSortIndex(Int)
+
   /// A stable string key naming the field this change writes.
   ///
   /// This is the granularity at which last-writer-wins resolves: two mutations
@@ -133,6 +142,7 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     case .deferDate: return "deferDate"
     case .plannedDate: return "plannedDate"
     case .timeAvailable: return "timeAvailable"
+    case .energy: return "energy"
     case .coefficient(let priority, _): return "coefficient.\(priority.rawValue)"
     case .projectTitle: return "title"
     case .projectStatus: return "status"
@@ -147,6 +157,8 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     case .areaUrgencyCoefficient: return "urgencyCoefficient"
     case .tagName: return "name"
     case .tagCoefficient: return "coefficient"
+    case .energyOptionName: return "name"
+    case .energyOptionSortIndex: return "sortIndex"
     }
   }
 }
@@ -173,6 +185,7 @@ extension FieldChange {
     case deferDate(Date?)
     case plannedDate(Date?)
     case timeAvailable(Int?)
+    case energy(EntityID<EnergyOption>?)
   }
 
   /// A project-owned field write, unwrapped from its flat wire case.
@@ -200,12 +213,20 @@ extension FieldChange {
     case coefficient(Double)
   }
 
+  /// An energy-option-owned field write, unwrapped from its flat wire case
+  /// (DO-52).
+  public enum EnergyOptionField: Sendable, Equatable, Hashable {
+    case name(String)
+    case sortIndex(Int)
+  }
+
   /// A field write grouped by the kind that owns it.
   public enum Routed: Sendable {
     case action(ActionField)
     case project(ProjectField)
     case area(AreaField)
     case tag(TagField)
+    case energyOption(EnergyOptionField)
     case coefficient(Priority, Double)
 
     /// The one ``EntityKind`` this field write is meaningful against — derived
@@ -220,6 +241,7 @@ extension FieldChange {
       case .project: return .project
       case .area: return .area
       case .tag: return .tag
+      case .energyOption: return .energyOption
       case .coefficient: return .coefficientConfig
       }
     }
@@ -239,6 +261,7 @@ extension FieldChange {
     case .deferDate(let value): return .action(.deferDate(value))
     case .plannedDate(let value): return .action(.plannedDate(value))
     case .timeAvailable(let value): return .action(.timeAvailable(value))
+    case .energy(let value): return .action(.energy(value))
     case .coefficient(let priority, let value): return .coefficient(priority, value)
     case .projectTitle(let value): return .project(.title(value))
     case .projectStatus(let value): return .project(.status(value))
@@ -253,6 +276,8 @@ extension FieldChange {
     case .areaUrgencyCoefficient(let value): return .area(.urgencyCoefficient(value))
     case .tagName(let value): return .tag(.name(value))
     case .tagCoefficient(let value): return .tag(.coefficient(value))
+    case .energyOptionName(let value): return .energyOption(.name(value))
+    case .energyOptionSortIndex(let value): return .energyOption(.sortIndex(value))
     }
   }
 

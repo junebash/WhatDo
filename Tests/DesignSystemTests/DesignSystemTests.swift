@@ -1,4 +1,6 @@
+import Foundation
 import SharedModels
+import SharedUtilities
 import Testing
 
 @testable import DesignSystem
@@ -68,6 +70,25 @@ import Testing
       level: EnergyLevel, expectedCount: Int
     )
   { #expect(level.filledBarCount == expectedCount) }
+
+  /// DO-52's provisional `EnergyOption` → `EnergyLevel` mapping (see the
+  /// type's doc comment for why it can't be an exhaustive domain switch like
+  /// `StatusStyle`'s): pins the documented name-matching behavior, including
+  /// case-insensitivity/whitespace-tolerance and the fallback for a custom or
+  /// renamed option.
+  @Test(
+    "EnergyLevel(EnergyOption:) matches the well-known default names, case/whitespace-insensitively, falling back to medium",
+    arguments: [
+      ("High", EnergyLevel.high), (" high ", .high), ("HIGH", .high), ("Low", .low), ("low", .low),
+      ("Medium", .medium), ("Deep focus", .medium), ("", .medium),
+    ]) func energyLevelFromOption(name: String, expected: EnergyLevel)
+  {
+    let id = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    let option = EnergyOption(
+      id: SharedUtilities.EntityID(rawValue: id), name: name, sortIndex: 0,
+      createdAt: Date(timeIntervalSince1970: 0))
+    #expect(EnergyLevel(option) == expected)
+  }
 
   // MARK: UrgencyScore formatting
 
