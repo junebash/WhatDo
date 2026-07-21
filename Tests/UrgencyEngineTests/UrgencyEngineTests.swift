@@ -545,6 +545,179 @@ import Testing
         > scorer.score(for: untaggedContext, now: Self.now))
   }
 
+  // MARK: DO-46 — blocking-status coefficient term
+
+  @Test("the blocking term is silent when the action blocks nothing")
+  func blockingTermSilentWhenNotBlocking() {
+    let action = Action(title: "Idle", createdAt: Self.now)
+    let result = BlockingTerm().term(for: UrgencyContext(action: action), now: Self.now)
+    #expect(result.contribution == 0)
+    #expect(result.detail == "not blocking anything")
+  }
+
+  @Test("direct case: an action blocking a live, non-terminal action earns the boost")
+  func blockingTermDirectActionTarget() {
+    let target = Action(title: "Waiting", status: .toDo, createdAt: Self.now)
+    let blocker = Action(title: "Blocker", createdAt: Self.now)
+    let context = UrgencyContext(
+      action: blocker, actionsByID: [target.id: target],
+      blocksLinks: [
+        BlocksLink(from: .action(blocker.id), to: .action(target.id), createdAt: Self.now)
+      ])
+
+    let result = BlockingTerm(coefficient: 5).term(for: context, now: Self.now)
+    #expect(result.contribution == 5)
+    #expect(result.detail == "blocking Action Waiting")
+  }
+
+  @Test("direct case: an action blocking a live project earns the boost")
+  func blockingTermDirectProjectTarget() {
+    let targetProject = Project(title: "Migration", status: .active, createdAt: Self.now)
+    let blocker = Action(title: "Prereq", createdAt: Self.now)
+    let context = UrgencyContext(
+      action: blocker, projectsByID: [targetProject.id: targetProject],
+      blocksLinks: [
+        BlocksLink(from: .action(blocker.id), to: .project(targetProject.id), createdAt: Self.now)
+      ])
+
+    let result = BlockingTerm().term(for: context, now: Self.now)
+    #expect(result.magnitude == 1)
+    #expect(result.detail == "blocking Project Migration")
+  }
+
+  @Test("blocking a terminal (done) action no longer earns the boost")
+  func blockingTermIgnoresTerminalTarget() {
+    let doneTarget = Action(title: "Already done", status: .done, createdAt: Self.now)
+    let blocker = Action(title: "Blocker", createdAt: Self.now)
+    let context = UrgencyContext(
+      action: blocker, actionsByID: [doneTarget.id: doneTarget],
+      blocksLinks: [
+        BlocksLink(from: .action(blocker.id), to: .action(doneTarget.id), createdAt: Self.now)
+      ])
+
+    let result = BlockingTerm().term(for: context, now: Self.now)
+    #expect(result.contribution == 0)
+    #expect(result.detail == "not blocking anything")
+  }
+
+  @Test(
+    "blocking a target missing from actionsByID (tombstoned/unsynced) no longer earns the boost")
+  func blockingTermIgnoresMissingTarget() {
+    let blocker = Action(title: "Blocker", createdAt: Self.now)
+    let context = UrgencyContext(
+      action: blocker,
+      blocksLinks: [
+        BlocksLink(
+          from: .action(blocker.id), to: .action(EntityID<Action>(rawValue: UUID())),
+          createdAt: Self.now)
+      ])
+
+    let result = BlockingTerm().term(for: context, now: Self.now)
+    #expect(result.contribution == 0)
+  }
+
+  @Test("propagated case: a blocking project's available action inherits the boost")
+  func blockingTermPropagatesFromBlockingProject() {
+    let target = Action(title: "Downstream", status: .toDo, createdAt: Self.now)
+    let blockingProject = Project(title: "Migration", status: .active, createdAt: Self.now)
+    let action = Action(
+      title: "Do the work", status: .toDo, parent: .project(blockingProject.id), createdAt: Self.now
+    )
+    let context = UrgencyContext(
+      action: action, projectsByID: [blockingProject.id: blockingProject],
+      actionsByID: [target.id: target],
+      blocksLinks: [
+        BlocksLink(from: .project(blockingProject.id), to: .action(target.id), createdAt: Self.now)
+      ])
+
+    let result = BlockingTerm(coefficient: 5).term(for: context, now: Self.now)
+    #expect(result.contribution == 5)
+    #expect(result.detail == "blocking Project Migration, which blocks Action Downstream (+5.0)")
+  }
+
+  @Test("propagated case: reaches transitively through a nested sub-project")
+  func blockingTermPropagatesThroughSubProject() {
+    let target = Action(title: "Downstream", status: .toDo, createdAt: Self.now)
+    let topProject = Project(title: "Top", status: .active, createdAt: Self.now)
+    let subProject = Project(
+      title: "Sub", status: .active, parent: .project(topProject.id), createdAt: Self.now)
+    let action = Action(
+      title: "Leaf work", status: .toDo, parent: .project(subProject.id), createdAt: Self.now)
+    let context = UrgencyContext(
+      action: action, projectsByID: [topProject.id: topProject, subProject.id: subProject],
+      actionsByID: [target.id: target],
+      blocksLinks: [
+        BlocksLink(from: .project(topProject.id), to: .action(target.id), createdAt: Self.now)
+      ])
+
+    let result = BlockingTerm().term(for: context, now: Self.now)
+    #expect(result.magnitude == 1)
+    #expect(result.detail.contains("blocking Project Top, which blocks Action Downstream"))
+  }
+
+  @Test(
+    "propagated case: gated on the action itself being available — a deferred descendant does not inherit the boost"
+  ) func blockingTermPropagationRequiresAvailability() {
+    let target = Action(title: "Downstream", status: .toDo, createdAt: Self.now)
+    let blockingProject = Project(title: "Migration", status: .active, createdAt: Self.now)
+    let futureDefer = Self.now.addingTimeInterval(5 * 86400)
+    let deferredAction = Action(
+      title: "Not yet", status: .toDo, parent: .project(blockingProject.id), deferDate: futureDefer,
+      createdAt: Self.now)
+    let context = UrgencyContext(
+      action: deferredAction, projectsByID: [blockingProject.id: blockingProject],
+      actionsByID: [target.id: target],
+      blocksLinks: [
+        BlocksLink(from: .project(blockingProject.id), to: .action(target.id), createdAt: Self.now)
+      ])
+
+    let result = BlockingTerm().term(for: context, now: Self.now)
+    #expect(result.contribution == 0)
+    #expect(result.detail == "not blocking anything")
+  }
+
+  @Test("direct wins over propagated when both apply") func blockingTermDirectWinsOverPropagated() {
+    let directTarget = Action(title: "Directly blocked", status: .toDo, createdAt: Self.now)
+    let propagatedTarget = Action(title: "Propagated target", status: .toDo, createdAt: Self.now)
+    let blockingProject = Project(title: "Migration", status: .active, createdAt: Self.now)
+    let action = Action(
+      title: "Do both", status: .toDo, parent: .project(blockingProject.id), createdAt: Self.now)
+    let context = UrgencyContext(
+      action: action, projectsByID: [blockingProject.id: blockingProject],
+      actionsByID: [directTarget.id: directTarget, propagatedTarget.id: propagatedTarget],
+      blocksLinks: [
+        BlocksLink(from: .action(action.id), to: .action(directTarget.id), createdAt: Self.now),
+        BlocksLink(
+          from: .project(blockingProject.id), to: .action(propagatedTarget.id), createdAt: Self.now),
+      ])
+
+    let result = BlockingTerm().term(for: context, now: Self.now)
+    #expect(result.detail == "blocking Action Directly blocked")
+  }
+
+  @Test("a blocking action outranks an otherwise-identical non-blocker")
+  func blockingActionOutranksNonBlocker() {
+    let scorer = UrgencyScorer.standard()
+    let target = Action(title: "Downstream", status: .toDo, createdAt: Self.now)
+    let blocker = Action(title: "blocker", status: .toDo, createdAt: Self.now)
+    let idle = Action(title: "idle", status: .toDo, createdAt: Self.now)
+    let blockerContext = UrgencyContext(
+      action: blocker, actionsByID: [target.id: target],
+      blocksLinks: [
+        BlocksLink(from: .action(blocker.id), to: .action(target.id), createdAt: Self.now)
+      ])
+    let idleContext = UrgencyContext(action: idle)
+
+    #expect(
+      scorer.score(for: blockerContext, now: Self.now)
+        > scorer.score(for: idleContext, now: Self.now))
+  }
+
+  @Test("the blocking coefficient defaults to BlockingTerm.defaultCoefficient")
+  func blockingTermDefaultCoefficient() {
+    #expect(BlockingTerm().coefficient == BlockingTerm.defaultCoefficient)
+  }
+
   @Test("equal scores break ties deterministically by id") func tiesBreakById() {
     let a = Action(
       id: EntityID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000001") ?? UUID()),

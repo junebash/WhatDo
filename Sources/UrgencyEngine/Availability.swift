@@ -109,15 +109,35 @@ public enum Availability {
     _ endpoint: BlocksEndpoint, actionsByID: [EntityID<Action>: Action],
     projectsByID: [EntityID<Project>: Project], blocksLinks: [BlocksLink]
   ) -> Bool {
-    blocksLinks.blockedBy(endpoint).contains { blocker in
-      switch blocker {
-      case .action(let id):
-        guard let blockingAction = actionsByID[id] else { return false }
-        return !blockingAction.status.isTerminal
-      case .project(let id):
-        guard let blockingProject = projectsByID[id] else { return false }
-        return !blockingProject.status.isBlockingTerminal
-      }
+    blocksLinks.blockedBy(endpoint).contains {
+      countsAsActiveBlocker($0, actionsByID: actionsByID, projectsByID: projectsByID)
+    }
+  }
+
+  /// Whether `endpoint` (an action or a project) is currently live and
+  /// non-terminal — the shared "still counts" predicate behind both
+  /// directions of blocking. ``isBlocked(_:actionsByID:projectsByID:blocksLinks:)``
+  /// asks it of an *incoming* blocker (is the thing holding `endpoint` back
+  /// still active?); ``UrgencyEngine/BlockingTerm`` (DO-46) asks the
+  /// identical question of an *outgoing* blocked target (does the thing this
+  /// entity blocks still count as work worth boosting for?) — same rule, two
+  /// directions, so the two can never silently diverge (DO-46: "match
+  /// Availability.swift's semantics exactly, don't fork the rules").
+  ///
+  /// `internal`, not `private`: ``UrgencyEngine/BlockingTerm`` lives in a
+  /// sibling file within this same module and must reuse this exact
+  /// predicate rather than re-deriving it.
+  static func countsAsActiveBlocker(
+    _ endpoint: BlocksEndpoint, actionsByID: [EntityID<Action>: Action],
+    projectsByID: [EntityID<Project>: Project]
+  ) -> Bool {
+    switch endpoint {
+    case .action(let id):
+      guard let action = actionsByID[id] else { return false }
+      return !action.status.isTerminal
+    case .project(let id):
+      guard let project = projectsByID[id] else { return false }
+      return !project.status.isBlockingTerminal
     }
   }
 

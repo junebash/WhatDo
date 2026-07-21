@@ -424,6 +424,37 @@ struct ListFeatureTests {
     #expect(model.urgency(for: tagged) > model.urgency(for: untagged))
   }
 
+  // MARK: BlockingTerm wiring (DO-46)
+
+  @Test("a project's block propagates to its available action — DO-46 is live in the running app")
+  func blockingProjectBoostsAvailableAction() async throws {
+    // A project (which never appears in engage) blocks a third action. The
+    // boost must propagate down to the blocking project's own available
+    // action, outranking an equivalent action under an unrelated,
+    // non-blocking project. Without context wiring (blocksLinks/actionsByID),
+    // BlockingTerm always scores its empty-default 0, so this ordering would
+    // not hold.
+    let blockedTarget = Action(title: "Waiting on the blocker", status: .toDo)
+    try insert(blockedTarget)
+    let blockingProject = Project(title: "Blocking project", status: .active)
+    let plainProject = Project(title: "Plain project", status: .active)
+    try insert(blockingProject)
+    try insert(plainProject)
+    try insert(BlocksLink(from: .project(blockingProject.id), to: .action(blockedTarget.id)))
+    let boosted = Action(
+      title: "Under blocking project", status: .toDo, parent: .project(blockingProject.id))
+    let plain = Action(
+      title: "Under plain project", status: .toDo, parent: .project(plainProject.id))
+    try insert(boosted)
+    try insert(plain)
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(model.engageActions.map(\.title).first == "Under blocking project")
+    #expect(model.urgency(for: boosted) > model.urgency(for: plain))
+  }
+
   // MARK: Engage gating by area status (DO-112) and full availability (DO-41/DO-42)
 
   @Test("DO-112: an active project under an on-hold area is gated out of engage")

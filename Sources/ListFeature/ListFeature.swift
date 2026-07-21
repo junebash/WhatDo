@@ -30,9 +30,11 @@
 // gate and every score, so a container's specific-node urgency coefficient
 // actually reorders the engage list rather than only ever scoring 0 outside
 // unit tests. DO-47's ``UrgencyEngine/TagCoefficientTerm`` (resolved
-// `tagsByID`/tag memberships) is wired the identical way — one
-// `context(for:)` builder feeding every scoring/gating call site, never a
-// second, divergent resolution of the same synced inputs.
+// `tagsByID`/tag memberships) and DO-46's ``UrgencyEngine/BlockingTerm``
+// (the same `blocksLinkRecords` the availability gate already reads, plus
+// `actionsByID`) are wired the identical way — one `context(for:)` builder
+// feeding every scoring/gating call site, never a second, divergent
+// resolution of the same synced inputs.
 //
 // DO-98 adopts exactly one ``DesignSystem`` component here — ``ActionRow``'s
 // urgency readout is a real ``UrgencyScore`` rather than a plain `Text` — as
@@ -93,7 +95,9 @@ import UrgencyEngine
 
   /// Live (non-tombstoned) blocks links, observed reactively — DO-42's "not
   /// blocked" input (``UrgencyEngine/Availability`` consumes the incoming
-  /// direction, i.e. what blocks each action).
+  /// direction, i.e. what blocks each action) and DO-46's "what does this
+  /// entity block" input (``UrgencyEngine/BlockingTerm`` consumes the
+  /// outgoing direction, over the identical rows).
   @ObservationIgnored @FetchAll(BlocksLinkRecord.live) public var blocksLinkRecords:
     [BlocksLinkRecord]
 
@@ -254,8 +258,10 @@ import UrgencyEngine
   }
 
   /// Every live action, keyed by id — DO-42's "is my blocker still live"
-  /// lookup (``UrgencyEngine/Availability``). Built from ``actionRecords``
-  /// itself: a blocking action is, structurally, just another row in the same
+  /// lookup (``UrgencyEngine/Availability``) and DO-46's identical lookup for
+  /// a blocked *action* endpoint's own liveness/title
+  /// (``UrgencyEngine/BlockingTerm``). Built from ``actionRecords`` itself: a
+  /// blocking action is, structurally, just another row in the same
   /// live-action table this model already fetches, so no separate query is
   /// needed to resolve it.
   private var actionsByID: [EntityID<Action>: Action] {
@@ -271,12 +277,13 @@ import UrgencyEngine
     Dictionary(tagRecords.lazy.map { ($0.tag.id, $0.tag) }, uniquingKeysWith: { first, _ in first })
   }
 
-  /// Wraps `action` with the resolved ancestor/tag maps so every
+  /// Wraps `action` with the resolved ancestor/blocking/tag maps so every
   /// urgency-scoring and visibility call site here scores/gates against
   /// identical data — one context builder, not a copy per caller.
   private func context(for action: Action) -> UrgencyContext {
     UrgencyContext(
-      action: action, areasByID: areasByID, projectsByID: projectsByID, tagsByID: tagsByID,
+      action: action, areasByID: areasByID, projectsByID: projectsByID, actionsByID: actionsByID,
+      blocksLinks: blocksLinkRecords.map(\.link), tagsByID: tagsByID,
       tagMemberships: tagMembershipRecords.map(\.membership))
   }
 

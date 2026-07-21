@@ -75,6 +75,21 @@ public struct UrgencyContext: Sendable, Equatable {
   /// ``areasByID``.
   public var projectsByID: [EntityID<Project>: Project]
 
+  /// Every live action, keyed by id — ``BlockingTerm`` (DO-46) needs this to
+  /// resolve a blocked/blocking endpoint's own liveness, terminal status, and
+  /// title, exactly as ``Availability`` already does for its own blocking
+  /// checks. Left empty by an unwired caller, every blocking lookup simply
+  /// finds nothing — the same "unwired caller is a normal state" discipline
+  /// ``areasByID``/``projectsByID`` already document.
+  public var actionsByID: [EntityID<Action>: Action]
+
+  /// Every live ``SharedModels/BlocksLink``, unfiltered by direction —
+  /// ``BlockingTerm`` (DO-46) reads the *outgoing* half
+  /// (``SharedModels/blocking(from:)``) the same way ``Availability`` reads
+  /// the incoming half, over the identical rows. Left empty, `BlockingTerm`
+  /// finds no blocks and contributes nothing.
+  public var blocksLinks: [BlocksLink]
+
   /// Every live tag, keyed by id — the tag analogue of ``areasByID``,
   /// consumed by ``TagCoefficientTerm`` (DO-47) to resolve each tag id in
   /// ``tagMemberships`` to its user-configured ``Tag/coefficient``/name. Left
@@ -92,12 +107,15 @@ public struct UrgencyContext: Sendable, Equatable {
 
   public init(
     action: Action, areasByID: [EntityID<Area>: Area] = [:],
-    projectsByID: [EntityID<Project>: Project] = [:], tagsByID: [EntityID<Tag>: Tag] = [:],
+    projectsByID: [EntityID<Project>: Project] = [:], actionsByID: [EntityID<Action>: Action] = [:],
+    blocksLinks: [BlocksLink] = [], tagsByID: [EntityID<Tag>: Tag] = [:],
     tagMemberships: [TagMembership] = []
   ) {
     self.action = action
     self.areasByID = areasByID
     self.projectsByID = projectsByID
+    self.actionsByID = actionsByID
+    self.blocksLinks = blocksLinks
     self.tagsByID = tagsByID
     self.tagMemberships = tagMemberships
   }
@@ -128,7 +146,7 @@ func dayNoun(_ count: Int) -> String { count == 1 ? "day" : "days" }
 /// Formats a coefficient with an explicit sign, e.g. `"+3.0"` / `"-1.0"` —
 /// shared by every term that surfaces an entity- or user-sourced coefficient
 /// in its trace (``InheritanceTerm``'s "(+3.0)", ``TagCoefficientTerm``'s
-/// per-tag "+1.5"). Locale-pinned to
+/// per-tag "+1.5", ``BlockingTerm``'s "(+5.0)"). Locale-pinned to
 /// `en_US_POSIX`: `FloatingPointFormatStyle` otherwise defaults to
 /// `Locale.autoupdatingCurrent`, which would render a comma decimal separator
 /// ("+3,0") on a comma-locale device — this text is a stable wire-adjacent
@@ -563,10 +581,140 @@ public struct TagCoefficientTerm: UrgencyTermProviding, Sendable, Equatable {
   }
 }
 
+/// The blocking-status coefficient term (PRD §8.3, DO-46).
+///
+/// The **blocking** node gets the boost, not the blocked one — "it is
+/// preventing other work." Two distinct ways an action earns it:
+///
+/// - **Direct**: `context.action` itself has a live, non-terminal outgoing
+///   ``SharedModels/BlocksLink`` (``SharedModels/blocking(from:)``) — it is
+///   the literal blocker.
+/// - **Propagated**: a Project never appears in engage (it is never the
+///   `Action` being scored here), so §8.3 routes a *project's* block onto
+///   "the project's available actions" instead — the work that, once done,
+///   actually resolves the block. This walks `context.action`'s ancestor
+///   **project** chain (areas can never be a ``SharedModels/BlocksEndpoint``
+///   — DO-51 makes that unrepresentable — so the walk stops the instant it
+///   reaches one, exactly like ``InheritanceTerm``'s and ``Availability``'s
+///   own ancestor walks) for the *nearest* project with a live, non-terminal
+///   outgoing block.
+///
+///   Unlike the direct case, propagation additionally requires
+///   `context.action` to itself currently be
+///   ``Availability/isAvailable(for:now:actionsByID:blocksLinks:)`` — a
+///   deliberate reading of the ticket's literal wording, "the project's
+///   **available** actions": boosting a deferred or otherwise-unavailable
+///   descendant would surface a "do this to unblock" trace for something the
+///   user cannot actually act on yet. This does **not** fork
+///   urgency/availability independence (``Availability``'s own doc comment):
+///   every *other* term here still scores in full regardless of this gate, so
+///   the action's total urgency stays well-defined whether or not it is
+///   currently available — only this one propagated *reason* is conditioned
+///   on it. Nor is it circular: availability reads *incoming* blocks on the
+///   scored action itself (``SharedModels/blockedBy(_:)``); this reads
+///   *outgoing* blocks from the ancestor project
+///   (``SharedModels/blocking(from:)``) — the blocking project is never
+///   itself the blocked party in this walk.
+///
+/// Direct wins over propagated when both apply — the nearest, most specific
+/// reason, matching every other tie-break in this file. The boost is
+/// **binary**, "gets *a* configurable boost" (§8.3), not one that stacks per
+/// additional thing blocked: `magnitude` is always 0 or 1, and the entire
+/// configurable weight lives in `coefficient` (T-BLOCK).
+public struct BlockingTerm: UrgencyTermProviding, Sendable, Equatable {
+  public var coefficient: Double
+
+  /// T-BLOCK placeholder: comfortably above ``PriorityTerm/defaultCoefficients``'s
+  /// `.medium` (3), so a blocking action reliably outranks a similar
+  /// non-blocker (PRD §8.3's acceptance) without single-handedly dwarfing
+  /// every other term the way ``TriageModifierTerm``'s much larger default
+  /// deliberately does. Exact value is design-time tuning (DO-104).
+  public static let defaultCoefficient: Double = 5
+
+  public init(coefficient: Double = Self.defaultCoefficient) { self.coefficient = coefficient }
+
+  public func term(for context: UrgencyContext, now: Date) -> UrgencyTerm {
+    if let detail = Self.directBlockDetail(for: context) {
+      return UrgencyTerm(name: "blocking", coefficient: coefficient, magnitude: 1, detail: detail)
+    }
+    if let detail = Self.propagatedBlockDetail(for: context, now: now, coefficient: coefficient) {
+      return UrgencyTerm(name: "blocking", coefficient: coefficient, magnitude: 1, detail: detail)
+    }
+    return UrgencyTerm(
+      name: "blocking", coefficient: coefficient, magnitude: 0, detail: "not blocking anything")
+  }
+
+  /// The direct case: `context.action` blocking ≥1 live, non-terminal other
+  /// entity. `nil` when it blocks nothing live/non-terminal (including
+  /// blocking nothing at all).
+  private static func directBlockDetail(for context: UrgencyContext) -> String? {
+    let targets = context.blocksLinks.blocking(from: .action(context.action.id)).filter {
+      Availability.countsAsActiveBlocker(
+        $0, actionsByID: context.actionsByID, projectsByID: context.projectsByID)
+    }
+    guard !targets.isEmpty else { return nil }
+    let names = targets.map { label(for: $0, context: context) }.joined(separator: ", ")
+    return "blocking \(names)"
+  }
+
+  /// The propagated case: the nearest ancestor project with a live,
+  /// non-terminal outgoing block, gated on `context.action` currently being
+  /// available (see the type doc). `nil` when no qualifying ancestor exists,
+  /// or `context.action` isn't currently available to receive the propagated
+  /// boost.
+  private static func propagatedBlockDetail(
+    for context: UrgencyContext, now: Date, coefficient: Double
+  ) -> String? {
+    guard
+      Availability.isAvailable(
+        for: context, now: now, actionsByID: context.actionsByID, blocksLinks: context.blocksLinks)
+    else { return nil }
+
+    var cursor: EntityID<Project>?
+    if case .project(let id) = context.action.parent { cursor = id }
+
+    var visited: Set<UUID> = []
+    while let id = cursor {
+      guard visited.insert(id.rawValue).inserted, let project = context.projectsByID[id] else {
+        return nil
+      }
+      let targets = context.blocksLinks.blocking(from: .project(id)).filter {
+        Availability.countsAsActiveBlocker(
+          $0, actionsByID: context.actionsByID, projectsByID: context.projectsByID)
+      }
+      if !targets.isEmpty {
+        let names = targets.map { label(for: $0, context: context) }.joined(separator: ", ")
+        return
+          "blocking Project \(project.title), which blocks \(names) (\(formattedSigned(coefficient)))"
+      }
+      switch project.parent {
+      case .project(let parentID): cursor = parentID
+      case .area, nil: cursor = nil
+      }
+    }
+    return nil
+  }
+
+  /// A human-readable, kind-prefixed label for a block endpoint — "Action Y"
+  /// / "Project X" — matching the capitalization PRD §8.3's own worked
+  /// example quotes verbatim ("blocking Project X, which blocks Action Y
+  /// (+N)"), unlike ``InheritanceTerm``'s lowercase "area"/"project" (this
+  /// codebase's own invention, not a PRD quote). The "?" fallback is
+  /// defensive only — every target reaching this point already passed
+  /// ``Availability/countsAsActiveBlocker(_:actionsByID:projectsByID:)``,
+  /// which requires the endpoint to resolve, so it is never actually hit.
+  private static func label(for endpoint: BlocksEndpoint, context: UrgencyContext) -> String {
+    switch endpoint {
+    case .action(let id): return "Action \(context.actionsByID[id]?.title ?? "?")"
+    case .project(let id): return "Project \(context.projectsByID[id]?.title ?? "?")"
+    }
+  }
+}
+
 /// The urgency scorer: an ordered list of term providers, summed into a total
 /// score. The default configuration is
-/// ``standard(priority:age:due:planned:triage:inheritance:tags:)`` — later
-/// issues grow its parameter list rather than replacing the type.
+/// ``standard(priority:age:due:planned:triage:inheritance:tags:blocking:)``
+/// — later issues grow its parameter list rather than replacing the type.
 public struct UrgencyScorer: Sendable {
   public var termProviders: [any UrgencyTermProviding]
 
@@ -574,17 +722,18 @@ public struct UrgencyScorer: Sendable {
 
   /// The full landed term set: priority, age-from-available, due-date
   /// proximity (DO-49), planned-date (DO-48), the inbox/Triage modifier
-  /// (DO-44), specific-node coefficient inheritance (DO-45), and per-tag
-  /// coefficients (DO-47). Each parameter defaults to that term's own
-  /// defaults, so callers only override the coefficients they're tuning.
+  /// (DO-44), specific-node coefficient inheritance (DO-45), per-tag
+  /// coefficients (DO-47), and the blocking-status boost (DO-46). Each
+  /// parameter defaults to that term's own defaults, so callers only
+  /// override the coefficients they're tuning.
   public static func standard(
     priority: PriorityTerm = PriorityTerm(), age: AgeTerm = AgeTerm(),
     due: DueDateTerm = DueDateTerm(), planned: PlannedDateTerm = PlannedDateTerm(),
     triage: TriageModifierTerm = TriageModifierTerm(),
     inheritance: InheritanceTerm = InheritanceTerm(),
-    tags: TagCoefficientTerm = TagCoefficientTerm()
+    tags: TagCoefficientTerm = TagCoefficientTerm(), blocking: BlockingTerm = BlockingTerm()
   ) -> UrgencyScorer {
-    UrgencyScorer(termProviders: [priority, age, due, planned, triage, inheritance, tags])
+    UrgencyScorer(termProviders: [priority, age, due, planned, triage, inheritance, tags, blocking])
   }
 
   /// The full, per-term breakdown for `context` at `now` — the trace the
