@@ -59,9 +59,22 @@ extension DependencyValues {
   /// ignored against the shared store. That's an acceptable, narrow cost
   /// (reset a throwaway local store to iterate on unshipped migration SQL)
   /// against "never destroy June's real data by accident."
+  ///
+  /// On iOS, also applies the DO-100 spike's Data Protection policy
+  /// (``DatabaseClient/WhatDoDatabase/protectAppGroupStore(at:)``) to the
+  /// just-opened store right after the migrator runs — this is the one choke
+  /// point every process that opens the App-Group store passes through
+  /// today (the macOS and iOS apps) and will pass through tomorrow (a P15
+  /// Share Extension, per DO-13), so landing the policy here rather than at
+  /// some one-time "install" moment keeps it correct regardless of which
+  /// process bootstraps the store first. A no-op on macOS, which has no
+  /// per-file Data Protection classes to set.
   public mutating func bootstrapLiveApp(baseURL: URL = ApiClient.defaultBaseURL) throws {
-    try bootstrapDatabase(
-      path: WhatDoDatabase.appGroupDatabasePath(), eraseDatabaseOnSchemaChangeInDebug: false)
+    let path = try WhatDoDatabase.appGroupDatabasePath()
+    try bootstrapDatabase(path: path, eraseDatabaseOnSchemaChangeInDebug: false)
+    #if os(iOS)
+      try WhatDoDatabase.protectAppGroupStore(at: path)
+    #endif
     apiClient = .live(baseURL: baseURL)
   }
 }
@@ -274,7 +287,11 @@ extension DependencyValues {
   /// accessors fail to compile. `internal` still keeps it out of `AppModel`'s
   /// public API; the only public consumer (`WhatDoApp`) touches only
   /// `startGlobalHotKey()`.
-  @ObservationIgnored var hotKeyCenter: GlobalHotKeyCenter?
+  // DO-16: macOS-only, matching `GlobalHotKey.swift`'s own `#if os(macOS)` —
+  // see that file's header for why the concept doesn't exist on iOS.
+  #if os(macOS)
+    @ObservationIgnored var hotKeyCenter: GlobalHotKeyCenter?
+  #endif
 
   /// The last sync pass's non-blocking summary, mirrored from ``list`` for the
   /// root banner (PRD §8.10: a reject is surfaced, never silent, but also

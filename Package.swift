@@ -17,7 +17,12 @@ import PackageDescription
 // the dependency graph resolves and builds on both macOS and Linux.
 
 let package = Package(
-  name: "WhatDo", platforms: [.macOS("26.0")],
+  // DO-16: the client-side targets (everything except the server/`multiwriterspike`
+  // executables, which stay macOS/Linux-only in practice) now also build for
+  // iOS, so the iOS app target Tuist generates (`Project.swift`) can depend on
+  // the same `AppFeature`/`ListFeature`/etc. products the macOS app uses — no
+  // forked "iOS-flavored" copies of the shared modules.
+  name: "WhatDo", platforms: [.macOS("26.0"), .iOS("26.0")],
   products: [
     .library(name: "SharedModels", targets: ["SharedModels"]),
     .library(name: "SharedMutations", targets: ["SharedMutations"]),
