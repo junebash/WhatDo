@@ -1,18 +1,23 @@
 import ProjectDescription
 
-// The WhatDo Tuist project generates two schemes into one workspace so app and
-// server open together:
+// The WhatDo Tuist project generates three schemes into one workspace:
 //
 //   • `WhatDo` — the macOS app: a thin SwiftUI shell that will host `AppFeature`
 //     from the local SPM package once that module lands. For now it renders an
 //     empty window so the workspace has something runnable.
+//   • `WhatDo-iOS` (DO-16, roadmap P14) — the iOS app: an equally thin shell
+//     over the SAME `AppFeature`/`AppView` the macOS app uses (see
+//     `App/iOS/Sources/WhatDoApp.swift`'s header for what's shared vs. what
+//     differs). Its own bundle id and entitlements file, but the identical
+//     App Group, so it opens the identical on-disk store DO-90/DO-100/DO-13
+//     already made safe for multi-process, iOS-locked-device access.
 //   • `server` — a macOS command-line tool that reuses the package's
 //     `Sources/server` entry point and links `ServerCore`. This gives Xcode a
 //     first-class, shared `server` scheme for local dev/run. The SPM package
 //     remains the single source of truth for the server: `swift build` / `swift
 //     run server` build the same code on Linux for deploy.
 //
-// Both targets depend on products from the local SPM package (declared at the
+// Every target depends on products from the local SPM package (declared at the
 // repo root in Package.swift), which pulls the whole package into the generated
 // workspace.
 let project = Project(
@@ -54,6 +59,37 @@ let project = Project(
         // App-Group entitlement (DO-90) — override it here so automatic
         // signing actually picks a Development certificate + profile.
         "CODE_SIGN_IDENTITY": "Apple Development",
+      ])
+    ),
+    .target(
+      name: "WhatDo-iOS",
+      destinations: .iOS,
+      product: .app,
+      // Suffixed, not shared with the macOS target's `com.junebash.WhatDo`:
+      // these are two separate Tuist targets/products, and giving them
+      // identical bundle ids risks Xcode/App-Store-Connect ambiguity for no
+      // benefit at this stage (no universal-purchase App Store listing
+      // exists yet). App Group membership — the thing that actually matters
+      // for shared-store access — comes from the entitlement below, not the
+      // bundle id.
+      bundleId: "com.junebash.WhatDo.iOS",
+      deploymentTargets: .iOS("26.0"),
+      infoPlist: .extendingDefault(with: [
+        "CFBundleDisplayName": "WhatDo",
+        "UILaunchScreen": [:]
+      ]),
+      sources: ["App/iOS/Sources/**"],
+      entitlements: .file(path: "App/iOS/Resources/WhatDo.entitlements"),
+      dependencies: [
+        .package(product: "AppFeature")
+      ],
+      settings: .settings(base: [
+        // Mirrors the macOS target's settings block — see its comment for
+        // why each of these three lines is required (the same team/signing
+        // pitfall applies to every target in this project, not just `WhatDo`).
+        "DEVELOPMENT_TEAM": "22X3GA956P",
+        "CODE_SIGN_STYLE": "Automatic",
+        "CODE_SIGN_IDENTITY": "Apple Development"
       ])
     ),
     .target(

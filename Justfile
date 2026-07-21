@@ -164,6 +164,13 @@ run-server:
 run-app:
     tuist run WhatDo
 
+# Build and run the iOS app on a simulator (DO-16). Tuist picks a
+# booted/available destination automatically, matching `run-app`'s macOS
+# recipe; pass an explicit simulator via `tuist run WhatDo-iOS --device
+# "<name>"` directly if a specific one is needed.
+run-app-ios:
+    tuist run WhatDo-iOS
+
 # Start local Postgres via Docker Compose and wait until it's reachable.
 db-up:
     docker compose up -d --wait

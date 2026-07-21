@@ -131,3 +131,17 @@ acceptance walk — flagged here rather than silently assumed. The simulator
 smoke test added under DO-16 (store opens and one write succeeds inside an
 iOS process) proves the plumbing compiles and runs on iOS; it does not and
 cannot prove the lock-state semantics above.
+
+**DO-16 simulator smoke test, done:** `WhatDo-iOS` built and ran on an iOS 26
+simulator (`iPhone 17`) via `tuist build`/`tuist run` and XcodeBuildMCP.
+`bootstrapLiveApp()` — including the `#if os(iOS)` `protectAppGroupStore(at:)`
+call this doc specifies — ran without throwing: the app reached a live,
+seeded UI (Views list, Areas & Projects empty state) rather than falling
+back to the in-memory stack `try?` would silently leave it on, and a
+non-blocking "Sync failed" banner appeared exactly as designed (no server was
+running for this smoke test). Confirmed the resolved store path is the
+simulator's own isolated App-Group container
+(`~/Library/Developer/CoreSimulator/Devices/<UDID>/data/Containers/Shared/AppGroup/...`),
+never the Mac's real `~/Library/Group Containers/group.com.junebash.WhatDo/`
+(its `SQLiteData.db` mtime was unchanged before/after this session). See the
+DO-16 commit for build/run detail.
