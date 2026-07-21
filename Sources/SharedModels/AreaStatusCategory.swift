@@ -24,4 +24,29 @@ public enum AreaStatusCategory: String, Codable, Sendable, Equatable, Hashable, 
 
   /// Terminal: the area is no longer maintained.
   case retired
+
+  /// Whether the area has left the active lifecycle — mirrors
+  /// ``SharedModels/ActionStatusCategory/isTerminal``/``SharedModels/ProjectStatusCategory/isTerminal``.
+  /// An area has only one terminal category (`retired`; areas never
+  /// "complete"), unlike Action/Project's Done/Cancelled pair. Consulted by
+  /// ``SharedMutations/MutationValidation/terminalDescendantsReason(_:hasNonTerminalDescendant:)``
+  /// (PRD §8.4, DO-39) and ``SharedMutations/ContainmentDescendant``.
+  public var isTerminal: Bool {
+    switch self {
+    case .active, .onHold: false
+    case .retired: true
+    }
+  }
+
+  /// The statuses a single explicit status-change gesture may offer from this
+  /// one (DO-40) — mirrors ``SharedModels/ActionStatusCategory/nextStatuses``;
+  /// see that doc for why this is gesture-surface guidance, not a
+  /// `MutationValidation`-enforced invariant.
+  public var nextStatuses: Set<AreaStatusCategory> {
+    switch self {
+    case .active: [.onHold, .retired]
+    case .onHold: [.active, .retired]
+    case .retired: []
+    }
+  }
 }

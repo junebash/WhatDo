@@ -37,4 +37,28 @@ public enum ActionStatusCategory: String, Codable, Sendable, Equatable, Hashable
     case .done, .cancelled: true
     }
   }
+
+  /// The statuses a single explicit status-change gesture may offer from this
+  /// one (DO-40) — the per-type workflow PRD §8.4 describes as "Triage ↔
+  /// Backlog ↔ To Do → Done/Cancelled": the three active categories are
+  /// mutually reachable (clarifying a Triage capture may graduate it straight
+  /// to To Do, not only via Backlog — PRD §8.7 "clarify = assign a parent"
+  /// names both as direct destinations), and any of the three may complete or
+  /// cancel directly. Empty for `done`/`cancelled`: this is a *gesture-surface*
+  /// model (what a one-tap UI control should offer), not a hard invariant —
+  /// ``SharedMutations/MutationValidation`` does not reject a manual reopen via
+  /// `setFields`, since PRD §8.10's enumerated server-reject invariants don't
+  /// name transition-legality at all (unlike ``SharedMutations/MutationValidation/terminalDescendantsReason(_:hasNonTerminalDescendant:)``,
+  /// which *is* PRD-mandated, §8.4 "terminal requires descendants resolved
+  /// first"). Whether a terminal action should ever be reopenable through the
+  /// full field editor is an open product question — flagged for June, not
+  /// decided here.
+  public var nextStatuses: Set<ActionStatusCategory> {
+    switch self {
+    case .triage: [.backlog, .toDo, .done, .cancelled]
+    case .backlog: [.triage, .toDo, .done, .cancelled]
+    case .toDo: [.triage, .backlog, .done, .cancelled]
+    case .done, .cancelled: []
+    }
+  }
 }

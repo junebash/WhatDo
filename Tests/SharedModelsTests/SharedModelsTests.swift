@@ -355,4 +355,56 @@ import Testing
     #expect(links.blocking(from: .action(b)).isEmpty)
     #expect(links.blockedBy(.project(a)).isEmpty)
   }
+
+  // MARK: Status lifecycle (DO-40)
+
+  @Test("ActionStatusCategory.isTerminal is true only for Done/Cancelled")
+  func actionStatusIsTerminal() {
+    #expect(!ActionStatusCategory.triage.isTerminal)
+    #expect(!ActionStatusCategory.backlog.isTerminal)
+    #expect(!ActionStatusCategory.toDo.isTerminal)
+    #expect(ActionStatusCategory.done.isTerminal)
+    #expect(ActionStatusCategory.cancelled.isTerminal)
+  }
+
+  @Test("ProjectStatusCategory.isTerminal is true only for Done/Cancelled")
+  func projectStatusIsTerminal() {
+    #expect(!ProjectStatusCategory.active.isTerminal)
+    #expect(!ProjectStatusCategory.onHold.isTerminal)
+    #expect(ProjectStatusCategory.done.isTerminal)
+    #expect(ProjectStatusCategory.cancelled.isTerminal)
+  }
+
+  @Test("AreaStatusCategory.isTerminal is true only for Retired") func areaStatusIsTerminal() {
+    #expect(!AreaStatusCategory.active.isTerminal)
+    #expect(!AreaStatusCategory.onHold.isTerminal)
+    #expect(AreaStatusCategory.retired.isTerminal)
+  }
+
+  @Test(
+    "ActionStatusCategory.nextStatuses: Triage/Backlog/To Do form a mesh, each reaching Done/Cancelled directly; terminal states have none"
+  ) func actionNextStatuses() {
+    #expect(ActionStatusCategory.triage.nextStatuses == [.backlog, .toDo, .done, .cancelled])
+    #expect(ActionStatusCategory.backlog.nextStatuses == [.triage, .toDo, .done, .cancelled])
+    #expect(ActionStatusCategory.toDo.nextStatuses == [.triage, .backlog, .done, .cancelled])
+    #expect(ActionStatusCategory.done.nextStatuses.isEmpty)
+    #expect(ActionStatusCategory.cancelled.nextStatuses.isEmpty)
+  }
+
+  @Test(
+    "ProjectStatusCategory.nextStatuses: Active/On Hold mesh, each reaching Done/Cancelled directly; terminal states have none"
+  ) func projectNextStatuses() {
+    #expect(ProjectStatusCategory.active.nextStatuses == [.onHold, .done, .cancelled])
+    #expect(ProjectStatusCategory.onHold.nextStatuses == [.active, .done, .cancelled])
+    #expect(ProjectStatusCategory.done.nextStatuses.isEmpty)
+    #expect(ProjectStatusCategory.cancelled.nextStatuses.isEmpty)
+  }
+
+  @Test(
+    "AreaStatusCategory.nextStatuses: Active/On Hold mesh, each reaching Retired directly; Retired has none"
+  ) func areaNextStatuses() {
+    #expect(AreaStatusCategory.active.nextStatuses == [.onHold, .retired])
+    #expect(AreaStatusCategory.onHold.nextStatuses == [.active, .retired])
+    #expect(AreaStatusCategory.retired.nextStatuses.isEmpty)
+  }
 }
