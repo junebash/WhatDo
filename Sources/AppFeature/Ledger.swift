@@ -74,10 +74,25 @@ public struct LedgerRow: Sendable, Equatable, Identifiable {
 
   public var contribution: Double { term.contribution }
 
-  /// Whether this row contributes nothing to the total right now. Still
-  /// shown (dimmed, never hidden) — PRD §8.3/§10's trust mechanism is "show
-  /// ALL the work," including the terms that currently have nothing to say.
-  public var isZero: Bool { contribution == 0 }
+  /// Whether this row should render as contributing nothing — dimmed, never
+  /// hidden (PRD §8.3/§10's trust mechanism is "show ALL the work," including
+  /// terms that currently have nothing to say). Deliberately keyed off the
+  /// same one-decimal-rounded value the row's contribution text renders
+  /// (``LedgerRowContent/contributionFormat`` rounds to the same precision),
+  /// not the raw `contribution` double: a row whose true contribution is,
+  /// say, 0.0375 displays "+0.0" either way, so it must dim like a genuinely
+  /// -zero row too — otherwise the same visible text renders two different
+  /// opacities depending on an invisible sub-decimal remainder, which is
+  /// exactly the kind of thing this ledger exists to never do. Contributions
+  /// under 0.05 in magnitude are therefore display-dimmed even though the
+  /// un-rounded value is still summed into ``UrgencyLedger/total`` in full —
+  /// this only governs what a row looks like, never the math.
+  public var isZero: Bool { roundedContribution == 0 }
+
+  /// `contribution`, rounded to the single decimal place actually shown in
+  /// the UI. Private: this is an implementation detail of `isZero`, not a
+  /// second public number callers should reach for instead of `contribution`.
+  private var roundedContribution: Double { (contribution * 10).rounded() / 10 }
 }
 
 /// The full per-action urgency breakdown: every term (in scorer order) plus

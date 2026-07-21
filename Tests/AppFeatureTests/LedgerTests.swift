@@ -99,4 +99,17 @@ import UrgencyEngine
     // proves the label isn't hand-maintained per term name.
     #expect(triage.label == "Triage")
   }
+
+  @Test(
+    "a sub-0.05 contribution — invisible at the ledger's one-decimal display precision — is still flagged isZero, so it dims like a genuinely-zero row instead of rendering full-opacity text indistinguishable from one"
+  ) func subDisplayThresholdContributionIsFlaggedZero() {
+    let row = LedgerRow(
+      term: UrgencyTerm(name: "due", coefficient: 0.5, magnitude: 0.075, detail: "due in 13.9 days")
+    )
+    // 0.5 * 0.075 == 0.0375, which rounds to "0.0" at the display's one
+    // decimal place but is not the exact-zero `contribution == 0` the old
+    // check required.
+    #expect(row.contribution == 0.0375)
+    #expect(row.isZero)
+  }
 }
