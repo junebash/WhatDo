@@ -36,6 +36,14 @@
 // this ticket's required "at least one real surface," kept deliberately
 // narrow so DO-107's later full rebuild has a clean surface to work from
 // rather than a partially-restyled one.
+//
+// A defer date crossing `now` is a *time-tick*, not a data change — nothing
+// else in the app would otherwise drive a fresh render when that happens.
+// ``ListModel/rearmBoundaryTick(after:)`` closes that gap: it schedules a
+// single sleep timed to the next live defer-date boundary and bumps an
+// Observation-tracked token when it fires, so an already-rendered engage list
+// picks up a newly-available deferred action on its own (PRD §8.5's
+// "invalidated on input-change or time-tick").
 
 import ApiClient
 import DatabaseClient
@@ -127,6 +135,30 @@ import UrgencyEngine
   /// enough to read, short enough not to nag.
   private static let successBannerDuration: Duration = .seconds(4)
 
+  /// Read (never meaningfully) only so ``engageActions`` registers it as an
+  /// Observation dependency, then written by ``rearmBoundaryTick(after:)``
+  /// the instant a defer-date boundary passes. That mutation is the entire
+  /// mechanism: it turns "wall-clock time crossed a threshold" into an
+  /// ordinary Observation invalidation, the same kind a local write already
+  /// drives, so a view that's already rendered ``engageActions`` gets told to
+  /// re-read it with no data change at all — see the type's module doc and
+  /// ``rearmBoundaryTick(after:)`` for why this exists (DO-42 review: defer
+  /// gates engage *membership* now, but nothing was driving that gate purely
+  /// from time passing).
+  private var boundaryTickToken = 0
+
+  /// The defer-date boundary ``pendingBoundaryTick`` is currently sleeping
+  /// toward, or `nil` if no live action has a future defer date. Lets
+  /// ``rearmBoundaryTick(after:)`` tell "the earliest boundary hasn't moved"
+  /// apart from "reschedule" without inspecting the (possibly still-asleep)
+  /// task itself.
+  @ObservationIgnored private var scheduledBoundary: Date?
+
+  /// The in-flight sleep toward the next defer-date boundary, if any.
+  /// `internal` (not `private`), like ``pendingAutoSync``, only so tests can
+  /// await it deterministically.
+  @ObservationIgnored var pendingBoundaryTick: Task<Void, Never>?
+
   public init() {}
 
   // MARK: Derived state
@@ -149,9 +181,15 @@ import UrgencyEngine
   /// each action's real ancestor chain here, not an empty one — see
   /// ``context(for:)``.
   public var engageActions: [Action] {
+    // Read, not written: registers `boundaryTickToken` as an Observation
+    // dependency of this property so a future bump (see
+    // `rearmBoundaryTick(after:)`) invalidates a view that already rendered
+    // this list — see the property's doc comment.
+    _ = boundaryTickToken
     let liveBlocksLinks = blocksLinkRecords.map(\.link)
     let actionsByID = self.actionsByID
     let now = date.now
+    rearmBoundaryTick(after: now)
     return actionRecords.lazy.map { self.context(for: $0.action) }.filter {
       EngageVisibility.isVisible(
         for: $0, now: now, includeInbox: true, actionsByID: actionsByID,
@@ -316,6 +354,59 @@ import UrgencyEngine
       // in-flight network request with cooperative cancellation.
       self?.pendingAutoSync = nil
       await self?.syncNow()
+    }
+  }
+
+  /// (Re)schedule ``pendingBoundaryTick`` to wake at the earliest live defer
+  /// date still in the future, so a defer-gated action becomes visible in
+  /// ``engageActions`` purely from wall-clock time passing — no write, no
+  /// sync, no other observed state change needed (PRD §8.5: availability is
+  /// "invalidated on input-change or time-tick"; only the time-tick half was
+  /// previously unimplemented). Only defer dates matter here: it's the one
+  /// time-based conjunct `Availability`/`EngageVisibility` gate *membership*
+  /// on — due/planned dates shift score/ordering, which a stale render
+  /// already tolerates the same way it always has (no ticket asks for that;
+  /// tracked as a known limitation, not fixed here).
+  ///
+  /// Called from every ``engageActions`` read, which is how this stays armed
+  /// with no external driver:
+  /// - the *first* read (a view appearing, or a test's `load()`) arms it
+  ///   fresh from whatever is currently loaded;
+  /// - a *data* change (a new/edited defer date) already re-triggers a read
+  ///   via `actionRecords`'s own `@FetchAll` observation, which re-derives
+  ///   the earliest boundary and reschedules if it moved;
+  /// - the sleep firing bumps ``boundaryTickToken``, which is itself read by
+  ///   `engageActions`, forcing exactly the next read that rearms the
+  ///   *next* boundary.
+  ///
+  /// A no-op when the earliest boundary hasn't changed, so an unrelated
+  /// re-render (typing in the capture field, tuning a coefficient) doesn't
+  /// cancel and re-sleep the same timer over and over.
+  ///
+  /// **Design considered and rejected: a periodic (e.g. once-a-minute) timer**
+  /// that just re-touches an observed token on every tick, no boundary
+  /// computation at all. Simpler to write, but wrong on two axes: it wakes
+  /// even when nothing could have changed (most minutes, for most users), and
+  /// it is only *probabilistically* prompt — a boundary landing between two
+  /// ticks is caught late by up to the tick interval, when the PRD's own
+  /// worked framing is a task resurfacing "the instant" its defer date
+  /// passes. Scheduling one sleep timed exactly to the next boundary, and
+  /// only ever recomputing that boundary when it's read anyway, is both
+  /// cheaper (zero wakeups with no upcoming defer date) and exact.
+  private func rearmBoundaryTick(after now: Date) {
+    let nextBoundary = actionRecords.lazy.compactMap(\.action.deferDate).filter { $0 > now }.min()
+    guard nextBoundary != scheduledBoundary else { return }
+    pendingBoundaryTick?.cancel()
+    scheduledBoundary = nextBoundary
+    guard let nextBoundary else { return }
+    let interval = max(0, nextBoundary.timeIntervalSince(now))
+    pendingBoundaryTick = Task { [weak self, clock] in
+      // A newer reschedule (this same method, called again before this
+      // fires — e.g. a data change moved the boundary earlier) cancels this
+      // sleep before it elapses; a cancelled sleep throws, so we simply bail
+      // rather than firing a now-stale boundary.
+      guard (try? await clock.sleep(for: .seconds(interval))) != nil else { return }
+      self?.boundaryTickToken += 1
     }
   }
 

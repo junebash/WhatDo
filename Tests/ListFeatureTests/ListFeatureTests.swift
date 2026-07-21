@@ -2,6 +2,7 @@ import Clocks
 import Dependencies
 import DependenciesTestSupport
 import Foundation
+import Observation
 import SharedAPI
 import SharedModels
 import SharedMutations
@@ -468,12 +469,63 @@ struct ListFeatureTests {
 
     // A day later — the exact same synced state, just `now` ticking forward —
     // it becomes available with no write at all, per DO-42's "recomputed on
-    // input-change or time-tick" contract.
+    // input-change or time-tick" contract. This much only proves the pure
+    // predicate recomputes correctly given a fresh read on a fresh model; see
+    // `deferredActionBecomesVisibleFromTimeTickAlone` below for the live,
+    // already-rendered case this test doesn't touch.
     try await withDependencies {
       $0.date = .constant(base.addingTimeInterval(86400))
     } operation: {
       let model = ListModel()
       try await model.load()
+      #expect(model.engageActions.map(\.title).contains("Deferred"))
+    }
+  }
+
+  @Test(
+    "an idle, already-rendered engage list surfaces a newly-available deferred action from wall-clock time alone, with no write and no other observed state change"
+  ) func deferredActionBecomesVisibleFromTimeTickAlone() async throws {
+    let base = Date(timeIntervalSince1970: 1_000_000)
+    let now = LockIsolated(base)
+    let clock = TestClock()
+    let area = Area(title: "Some area")
+    try insert(area)
+    try insert(
+      Action(
+        title: "Deferred", status: .toDo, parent: .area(area.id),
+        deferDate: base.addingTimeInterval(86_400)))
+
+    try await withDependencies {
+      $0.date = DateGenerator { now.value }
+      $0.continuousClock = clock
+    } operation: {
+      let model = ListModel()
+      try await model.load()
+      #expect(!model.engageActions.map(\.title).contains("Deferred"))
+
+      // Register an Observation dependency on `engageActions` the way a
+      // SwiftUI `body` would, then assert that dependency actually
+      // invalidates from the tick firing — not merely that re-reading the
+      // property after moving `now` by hand happens to return a different
+      // answer. That weaker check is exactly what the original version of
+      // this test did (two separate `ListModel`s, each under its own fixed
+      // clock): it proves the pure predicate recomputes on a fresh read, not
+      // that a live model tells anything to re-read it.
+      let invalidated = LockIsolated(false)
+      withObservationTracking {
+        _ = model.engageActions
+      } onChange: {
+        invalidated.setValue(true)
+      }
+
+      // Move the wall date and the scheduling clock together, matching the
+      // scheduled boundary — no write, no sync, nothing else touched.
+      now.setValue(base.addingTimeInterval(86_400))
+      let tick = model.pendingBoundaryTick
+      await clock.advance(by: .seconds(86_400))
+      await tick?.value
+
+      #expect(invalidated.value)
       #expect(model.engageActions.map(\.title).contains("Deferred"))
     }
   }
