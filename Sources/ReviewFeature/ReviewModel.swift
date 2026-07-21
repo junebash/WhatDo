@@ -18,6 +18,7 @@ import SQLiteData
 import SharedModels
 import SharedMutations
 import SharedUtilities
+import SyncEngine
 
 /// The observable model behind the Review surfaces. Projects the live area and
 /// project records into ``ReviewNode``s, exposes the due set and its count (the
@@ -32,6 +33,18 @@ import SharedUtilities
   @ObservationIgnored @FetchAll(ProjectRecord.live) public var projectRecords: [ProjectRecord]
 
   @ObservationIgnored @Dependency(\.date) private var date
+  @ObservationIgnored @Dependency(\.syncEngine) private var syncEngine
+
+  /// The active review session (DO-26), or `nil` when the user is on the list.
+  /// Holds a snapshot of the due set captured when the session began plus a
+  /// cursor, so marking a node reviewed (which drops it out of ``dueNodes``)
+  /// still advances predictably through the rest — see ``ReviewSession``.
+  public var session: ReviewSession?
+
+  /// The last local-write failure, surfaced inline rather than thrown (PRD
+  /// §8.10: never silent, never blocks the user) — mirrors
+  /// ``PlanningFeature/PlanningModel/errorMessage``.
+  public var errorMessage: String?
 
   public init() {}
 
@@ -82,4 +95,138 @@ import SharedUtilities
     case .orderedSame: return lhs.node.id.uuidString < rhs.node.id.uuidString
     }
   }
+
+  /// Re-resolve a node fresh from the live records — never a cached snapshot, so
+  /// a concurrent edit/sync can't leave a session or an editor pointing at stale
+  /// data (mirrors ``AppFeature/AppModel/selectedContainer``).
+  public func node(for id: ContainerNode) -> ReviewNode? { allNodes.first { $0.node == id } }
+
+  // MARK: - Session (DO-26)
+
+  /// Begin a review session over the current due set (PRD §8.8's "step through
+  /// the due set"), starting at `node` if given (a tapped row) or the first due
+  /// node otherwise. A no-op when nothing is due.
+  public func beginSession(startingAt node: ReviewNode? = nil) {
+    let queue = dueNodes.map(\.node)
+    guard !queue.isEmpty else { return }
+    let index = node.flatMap { queue.firstIndex(of: $0.node) } ?? 0
+    session = ReviewSession(queue: queue, index: index)
+  }
+
+  /// The node the session is currently presenting, re-resolved live. `nil` once
+  /// the session has stepped past the end (``ReviewSession/isComplete``) or when
+  /// no session is active.
+  public var currentSessionNode: ReviewNode? {
+    guard let current = session?.currentNode else { return nil }
+    return node(for: current)
+  }
+
+  /// Mark the session's current node reviewed and step to the next. Advancing
+  /// its ``SharedModels/Reviewable/reviewDate`` (by frequency, or clearing it
+  /// for a one-off) drops it out of ``dueNodes`` — the session steps over its
+  /// own frozen queue, so the rest still advance regardless.
+  public func markCurrentReviewed() {
+    if let current = currentSessionNode { markReviewed(current) }
+    advanceSession()
+  }
+
+  /// Step past the current node without marking it reviewed (leaves it due).
+  public func skipCurrent() { advanceSession() }
+
+  /// End the session, returning to the needs-review list.
+  public func endSession() { session = nil }
+
+  private func advanceSession() {
+    guard session != nil else { return }
+    session?.index += 1
+  }
+
+  // MARK: - Review intents (DO-26 / DO-27)
+
+  /// Mark a node reviewed: advance its next-review date by its frequency, or
+  /// clear it for a one-off node with no cadence (PRD §8.8, DO-27). One
+  /// optimistic write through the sync engine, surfacing (not throwing) any
+  /// failure — mirrors ``PlanningFeature/PlanningModel/complete(_:)``.
+  public func markReviewed(_ node: ReviewNode) {
+    let next = node.nextReviewDate(reviewedAt: date.now)
+    write(node, project: { .projectReviewDate(next) }, area: { .areaReviewDate(next) })
+  }
+
+  /// Set (or clear) a node's review frequency (DO-27). When a cadence is set on
+  /// a node that has no scheduled review yet, this also seeds ``reviewDate`` to
+  /// now so the node becomes due for its first review immediately — otherwise a
+  /// freshly-configured node would silently never surface until manually dated.
+  public func setFrequency(_ frequency: ReviewFrequency?, for node: ReviewNode) {
+    let seedDate = frequency != nil && node.reviewDate == nil ? date.now : nil
+    write(
+      node,
+      project: {
+        var changes: [FieldChange] = [.projectReviewFrequency(frequency)]
+        if let seedDate { changes.append(.projectReviewDate(seedDate)) }
+        return changes
+      },
+      area: {
+        var changes: [FieldChange] = [.areaReviewFrequency(frequency)]
+        if let seedDate { changes.append(.areaReviewDate(seedDate)) }
+        return changes
+      })
+  }
+
+  /// Replace a node's flat review checklist (DO-27).
+  public func setChecklist(_ items: [String], for node: ReviewNode) {
+    write(node, project: { .projectReviewChecklist(items) }, area: { .areaReviewChecklist(items) })
+  }
+
+  /// Mint the correct per-kind `setFields` for `node` from a single field
+  /// change, so an intent names the field once instead of duplicating the
+  /// project/area routing at every call site.
+  private func write(_ node: ReviewNode, project: () -> FieldChange, area: () -> FieldChange) {
+    write(node, project: { [project()] }, area: { [area()] })
+  }
+
+  /// The multi-field variant: some intents (setting a frequency that also seeds
+  /// a date) write more than one field in one mutation.
+  private func write(_ node: ReviewNode, project: () -> [FieldChange], area: () -> [FieldChange]) {
+    let mutation: Mutation
+    switch node.node {
+    case .project(let id): mutation = .setProjectFields(id, project())
+    case .area(let id): mutation = .setAreaFields(id, area())
+    }
+    do {
+      try syncEngine.write(mutation)
+      errorMessage = nil
+    } catch { errorMessage = error.localizedDescription }
+  }
+}
+
+/// A step-through pass over a snapshot of the due set (PRD §8.8, DO-26).
+///
+/// The queue is frozen when the session begins rather than re-read live: marking
+/// a node reviewed advances its date and drops it out of ``ReviewModel/dueNodes``,
+/// so a live-driven "current = first due" would skip unpredictably. A fixed
+/// queue plus a cursor steps through exactly the set the user opened, in order,
+/// whether they mark each reviewed or skip it.
+public struct ReviewSession: Equatable, Sendable {
+  /// The due nodes captured at session start, in list order.
+  public var queue: [ContainerNode]
+  /// The cursor into ``queue``; equals `queue.count` once the pass is complete.
+  public var index: Int
+
+  public init(queue: [ContainerNode], index: Int = 0) {
+    self.queue = queue
+    self.index = index
+  }
+
+  /// The node id currently under review, or `nil` once complete.
+  public var currentNode: ContainerNode? {
+    guard index >= 0, index < queue.count else { return nil }
+    return queue[index]
+  }
+
+  /// Whether the pass has stepped past the last node.
+  public var isComplete: Bool { index >= queue.count }
+
+  /// One-based position and total, for a "3 of 7" progress caption.
+  public var position: Int { min(index + 1, queue.count) }
+  public var total: Int { queue.count }
 }
