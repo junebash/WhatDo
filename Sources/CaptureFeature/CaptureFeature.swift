@@ -156,15 +156,27 @@ public struct CaptureSheet: View {
 /// modifier so the `#if` lives in a plain function body rather than inline in a
 /// view's modifier chain (swift-format mangles a mid-chain `#if`). macOS pins a
 /// fixed 540pt column — a window has the room, and a fixed width keeps the
-/// sheet from resizing as the disclosure expands. iOS fills the sheet's width
-/// instead: a phone sheet spans the screen, and a hard 540pt would clip on a
-/// narrower device.
+/// sheet from resizing as the disclosure expands. iOS adapts to the horizontal
+/// size class: a compact-width sheet (iPhone, iPad Slide Over) fills the
+/// screen, since a hard 540pt would clip on a narrow device; a regular-width
+/// sheet (a large iPad's system card is meaningfully wider than a phone) caps
+/// at the same 540pt macOS uses, so the fields and button row don't stretch to
+/// the full card width. `maxWidth` rather than a hard `width` on iPad so a
+/// smaller regular-width sheet still shrinks gracefully instead of clipping.
 private struct AdaptiveSheetWidth: ViewModifier {
+  #if !os(macOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+  #endif
+
   func body(content: Content) -> some View {
     #if os(macOS)
       content.frame(width: 540)
     #else
-      content.frame(maxWidth: .infinity, alignment: .leading)
+      if horizontalSizeClass == .regular {
+        content.frame(maxWidth: 540, alignment: .leading)
+      } else {
+        content.frame(maxWidth: .infinity, alignment: .leading)
+      }
     #endif
   }
 }
