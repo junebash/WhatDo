@@ -35,10 +35,22 @@ public struct ViewFilter: Codable, Equatable, Sendable, Hashable {
   ) -> Bool {
     switch match {
     case .all:
-      return conditions.allSatisfy {
+      // An `.unknown` condition is "skipped in evaluation" (DO-99 §3.7), not
+      // a veto: partitioned out before the combinator runs, so `allSatisfy`
+      // only ever judges conditions this build actually understands. If that
+      // leaves nothing (every condition present is unknown), the result
+      // falls back to the same "admits everything" the doc's empty-filter
+      // semantics already specify — never to "admits nothing," which is what
+      // running `allSatisfy` over the raw list (where `.unknown` always
+      // fails) used to produce.
+      let known = conditions.filter { if case .unknown = $0 { return false } else { return true } }
+      return known.allSatisfy {
         Self.matches($0, candidate: candidate, rankSets: rankSets, now: now, calendar: calendar)
       }
     case .any:
+      // No partition needed here: `.unknown` already evaluates to `false`
+      // (never matches), so leaving it in the union costs nothing — an
+      // OR that would otherwise be satisfied by a known sibling still is.
       guard !conditions.isEmpty else { return false }
       return conditions.contains {
         Self.matches($0, candidate: candidate, rankSets: rankSets, now: now, calendar: calendar)

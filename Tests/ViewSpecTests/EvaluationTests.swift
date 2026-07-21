@@ -167,17 +167,48 @@ import Testing
     #expect(result.flattened.isEmpty)
   }
 
-  // MARK: - The `unknown` carrier never participates in matching
+  // MARK: - The `unknown` carrier is skipped in evaluation, never a veto
 
-  @Test("an unknown condition never matches, in either match-all or match-any")
-  func unknownConditionNeverMatches() {
+  @Test(
+    "an unknown condition alone is skipped, not failed: match-all with only an unknown condition admits everything"
+  ) func matchAllAllUnknownAdmitsEverything() {
     let candidate = TestCandidate(id: "a")
     let raw = Condition.unknown(RawCondition(field: "somethingNewer", payload: .bool(true)))
 
+    // Every condition present is unknown, so there is nothing left to
+    // `allSatisfy` after partitioning — the documented empty-filter fallback
+    // ("admits everything") applies, not "admits nothing." Before the fix,
+    // `.unknown`'s own always-`false` verdict fed straight into `allSatisfy`
+    // and forced this to empty.
     let matchAll = evaluate(
       view: ViewSpec(filter: ViewFilter(match: .all, conditions: [raw])), candidates: [candidate],
       scores: [:], now: .now)
-    #expect(matchAll.flattened.isEmpty)
+    #expect(matchAll.flattened.map(\.id) == ["a"])
+  }
+
+  @Test(
+    "a mixed known+unknown match-all filter is skipped, not vetoed: a candidate satisfying the known condition still matches, one that doesn't is still excluded"
+  ) func matchAllMixedKnownAndUnknownSkipsUnknown() {
+    let matching = TestCandidate(id: "matches", status: .toDo)
+    let nonMatching = TestCandidate(id: "doesNotMatch", status: .triage)
+    let raw = Condition.unknown(RawCondition(field: "somethingNewer", payload: .bool(true)))
+    let filter = ViewFilter(
+      match: .all, conditions: [.status(SetMatch(op: .anyOf, values: [.toDo])), raw])
+
+    // Before the fix, the unknown condition's always-`false` verdict vetoed
+    // `allSatisfy` for every candidate, including `matching` — a synced
+    // preset with one AND-ed condition this build doesn't recognize would
+    // silently render empty even for rows that satisfy every condition it
+    // does understand.
+    let result = evaluate(
+      view: ViewSpec(filter: filter), candidates: [matching, nonMatching], scores: [:], now: .now)
+    #expect(result.flattened.map(\.id) == ["matches"])
+  }
+
+  @Test("an unknown condition never matches on its own, but doesn't poison a match-any union")
+  func matchAnyUnknownStaysInert() {
+    let candidate = TestCandidate(id: "a")
+    let raw = Condition.unknown(RawCondition(field: "somethingNewer", payload: .bool(true)))
 
     let matchAny = evaluate(
       view: ViewSpec(
