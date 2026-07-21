@@ -51,8 +51,7 @@ public struct CoefficientConfigSnapshot: Sendable, Equatable {
   /// The ``UrgencyEngine/TriageModifierTerm`` coefficient override.
   public var triageModifierCoefficient: Double?
 
-  /// The blocking-magnitude coefficient override. Reserved for DO-46 — no
-  /// ``UrgencyEngine`` term reads this yet.
+  /// The ``UrgencyEngine/BlockingTerm`` coefficient override.
   public var blockingMagnitudeCoefficient: Double?
 
   public init(
@@ -125,8 +124,8 @@ public struct WorldState: Sendable, Equatable {
   /// if unset.
   public var triageModifierCoefficient: Double?
 
-  /// The blocking-magnitude coefficient override, or `nil` if unset. Reserved
-  /// for DO-46 — see ``FieldChange/blockingMagnitudeCoefficient(_:)``.
+  /// The ``UrgencyEngine/BlockingTerm`` coefficient override, or `nil` if
+  /// unset — see ``FieldChange/blockingMagnitudeCoefficient(_:)``.
   public var blockingMagnitudeCoefficient: Double?
 
   /// Live (non-tombstoned) projects, keyed by id.

@@ -105,12 +105,11 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// an unprocessed Triage capture carries (DO-43).
   case triageModifierCoefficient(Double)
 
-  /// Set the blocking-magnitude coefficient: how strongly being the blocker in
-  /// a live ``SharedModels/BlocksLink`` raises the blocked entity's urgency.
-  /// Reserved for DO-46, which defines and consumes the term this coefficient
-  /// feeds — stored and synced now so the settings surface (P12) has a single
-  /// consolidated coefficient config to build against, but no
-  /// ``UrgencyEngine`` term reads it yet (DO-43).
+  /// Set the ``UrgencyEngine/BlockingTerm`` coefficient: how strongly being
+  /// the blocker in a live ``SharedModels/BlocksLink`` raises the blocking
+  /// entity's urgency (DO-43, wired to the term by the DO-43 UrgencyEngine-
+  /// wiring follow-up — see ``ListFeature/ListModel``/
+  /// ``AppFeature/ActionFieldsModel``'s `scorer`).
   case blockingMagnitudeCoefficient(Double)
 
   /// Set a project's title.
@@ -290,7 +289,7 @@ extension FieldChange {
     case plannedGrowthPerDay(Double)
     case plannedCap(Double)
     case triageModifier(Double)
-    /// Reserved for DO-46 (see ``FieldChange/blockingMagnitudeCoefficient(_:)``).
+    /// See ``FieldChange/blockingMagnitudeCoefficient(_:)``.
     case blockingMagnitude(Double)
   }
 
