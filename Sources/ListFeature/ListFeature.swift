@@ -328,21 +328,30 @@ import ViewSpec
 
   /// The id treated as active for pill highlighting and ``activeView``:
   /// ``activePresetID`` when it names a live preset, else Today's seeded id if
-  /// present, else the first preset, else `nil` (pre-seed only). Keeping the
-  /// stored selection and this resolution separate means a stale/tombstoned
-  /// selected id degrades gracefully to the default instead of blanking the
+  /// present, else `nil` — which drives ``activeView`` to the shipped
+  /// ``ViewSpec/ViewSpec/today`` built-in. Deliberately NOT "else the first
+  /// preset": which row sorts first depends on whatever presets have synced in
+  /// at that instant (a fresh device mid-pull can hold another device's
+  /// presets before Today's seed arrives), so that fallback made the engage
+  /// list's contents timing-dependent on foreign data. The built-in is the
+  /// stable, predictable default; user presets remain one explicit pill-tap
+  /// away. Keeping the stored selection and this resolution separate means a
+  /// stale/tombstoned selected id degrades gracefully instead of blanking the
   /// list.
   public var resolvedActivePresetID: SharedUtilities.EntityID<Preset>? {
     if let activePresetID, presetRecords.contains(where: { $0.id == activePresetID.rawValue }) {
       return activePresetID
     }
     if presetRecords.contains(where: { $0.id == Preset.todayID.rawValue }) { return Preset.todayID }
-    return presetRecords.first.map { SharedUtilities.EntityID<Preset>(rawValue: $0.id) }
+    return nil
   }
 
   /// The ``ViewSpec/ViewSpec`` currently driving ``engageActions``: the
-  /// resolved active preset's view, falling back to ``ViewSpec/ViewSpec/today``
-  /// only in the pre-seed instant when no preset row exists yet.
+  /// resolved active preset's view, falling back to the built-in
+  /// ``ViewSpec/ViewSpec/today`` whenever no preset is explicitly selected and
+  /// the seeded Today row is absent (pre-seed instant, or a store where it was
+  /// deleted) — see ``resolvedActivePresetID`` for why the fallback is the
+  /// built-in rather than an arbitrary first preset.
   public var activeView: ViewSpec {
     guard let id = resolvedActivePresetID,
       let record = presetRecords.first(where: { $0.id == id.rawValue })
