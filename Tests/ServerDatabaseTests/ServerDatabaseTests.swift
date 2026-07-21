@@ -388,6 +388,66 @@ import Testing
     }
   }
 
+  // MARK: Combined containment + blocks cycle at server reconcile (DO-87/DO-50)
+
+  @Test("append rejects a blocks edge that closes a combined containment+blocks cycle")
+  func appendRejectsBlocksCycle() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      // Project P contains action A; a separate top-level action B.
+      let project = Self.project(title: "P")
+      let a = Action(id: .generate(), title: "A", status: .toDo, parent: .project(project.id))
+      let b = Self.action(title: "B")
+      _ = try await store.append(.create(project, id: Self.mutationID(1)))
+      _ = try await store.append(.create(a, id: Self.mutationID(2)))
+      _ = try await store.append(.create(b, id: Self.mutationID(3)))
+
+      // Benign: P blocks the unrelated top-level B — accepted.
+      let benign = Self.blocksLink(from: .project(project.id), to: .action(b.id))
+      _ = try await store.append(.create(benign, id: Self.mutationID(4)))
+
+      // Deadlock: A blocks the very project P it lives under — rejected at
+      // reconcile with `.cycle`, never ordered into the log.
+      let deadlock = Self.blocksLink(from: .action(a.id), to: .project(project.id))
+      await #expect(throws: MutationStoreError.rejected(.cycle)) {
+        _ = try await store.append(.create(deadlock, id: Self.mutationID(5)))
+      }
+
+      // Only the benign link survives.
+      let tail = try await store.mutations(since: PullCursor(lastSequence: nil))
+      #expect(WorldState.materialize(tail).liveBlocksLinks == [benign])
+    }
+  }
+
+  @Test("append rejects a re-parent that closes a cycle only through an existing blocks edge")
+  func appendRejectsReparentThroughBlocks() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      // Action X blocks project P; both top-level. No cycle yet.
+      let project = Self.project(title: "P")
+      let x = Self.action(title: "X")
+      _ = try await store.append(.create(project, id: Self.mutationID(1)))
+      _ = try await store.append(.create(x, id: Self.mutationID(2)))
+      _ = try await store.append(
+        .create(
+          Self.blocksLink(from: .action(x.id), to: .project(project.id)), id: Self.mutationID(3)))
+
+      // Re-filing X *under* P closes the loop (P waits on X, X now blocked by P).
+      await #expect(throws: MutationStoreError.rejected(.cycle)) {
+        _ = try await store.append(
+          .setActionFields(
+            x.id, [.status(.toDo), .parent(.project(project.id))], id: Self.mutationID(4)))
+      }
+
+      // Re-filing X under an unrelated new area is accepted — no cycle.
+      let area = Self.area(title: "Elsewhere")
+      _ = try await store.append(.create(area, id: Self.mutationID(5)))
+      _ = try await store.append(
+        .setActionFields(x.id, [.status(.toDo), .parent(.area(area.id))], id: Self.mutationID(6)))
+      #expect(try await store.materializedAction(id: x.id)?.parent == .area(area.id))
+    }
+  }
+
   /// JB-260's reject path extended to the new kinds: a write against a
   /// tombstoned project (or area) is refused rather than silently applied —
   /// ``InMemoryMutationStore``'s `targetStatus(of:)` must consult the
@@ -1554,6 +1614,57 @@ struct ServerDatabasePostgresTests {
           ])
         // The sibling keeps its original parent; the doomed create never landed.
         #expect(try await store.materializedAction(id: sibling.id)?.parent == .area(area.id))
+      }
+    }
+  }
+
+  /// DO-87/DO-50 against real Postgres: a `blocks` edge that closes a combined
+  /// containment + `blocks` cycle is rejected as `.cycle` at reconcile, as is a
+  /// re-parent that closes a cycle only *through* an existing `blocks` edge —
+  /// exercising the store's `liveBlocksLinks`/`containmentParentByID` prefetch
+  /// against real JSONB. Fresh random ids so this re-runs against a dirty DB.
+  @Test("Postgres: appendBatch rejects a combined containment + blocks cycle")
+  func rejectsBlocksCycle() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // Project P contains action A. A blocking P is a permanent deadlock — A
+        // lives under the very project it blocks.
+        let project = Project(id: EntityID<Project>(rawValue: UUID()), title: "P \(UUID())")
+        let a = Action(
+          id: EntityID<Action>(rawValue: UUID()), title: "A \(UUID())", status: .toDo,
+          parent: .project(project.id))
+        _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(a, id: EntityID<Mutation>(rawValue: UUID())))
+
+        let deadlock = Mutation.create(
+          BlocksLink(
+            id: EntityID<BlocksLink>(rawValue: UUID()), from: .action(a.id),
+            to: .project(project.id)), id: EntityID<Mutation>(rawValue: UUID()))
+        let result = try await store.appendBatch([deadlock])
+        #expect(result.accepted.isEmpty)
+        #expect(result.rejected == [RejectedAppend(id: deadlock.id, reason: .cycle)])
+
+        // A re-parent that closes a cycle only through an existing blocks edge:
+        // X blocks P (both top-level), then X is re-filed under P.
+        let x = Action(id: EntityID<Action>(rawValue: UUID()), title: "X \(UUID())")
+        _ = try await store.append(.create(x, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(
+          .create(
+            BlocksLink(
+              id: EntityID<BlocksLink>(rawValue: UUID()), from: .action(x.id),
+              to: .project(project.id)), id: EntityID<Mutation>(rawValue: UUID())))
+        let reparent = Mutation.setActionFields(
+          x.id, [.status(.toDo), .parent(.project(project.id))],
+          id: EntityID<Mutation>(rawValue: UUID()))
+        let reparentResult = try await store.appendBatch([reparent])
+        #expect(reparentResult.rejected == [RejectedAppend(id: reparent.id, reason: .cycle)])
+        #expect(try await store.materializedAction(id: x.id)?.parent == nil)
       }
     }
   }

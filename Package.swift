@@ -211,7 +211,7 @@ let package = Package(
     .testTarget(
       name: "DatabaseClientTests",
       dependencies: [
-        "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
+        "DatabaseClient", "ServerDatabase", "SharedModels", "SharedMutations", "SharedUtilities",
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),

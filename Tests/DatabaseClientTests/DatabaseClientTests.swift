@@ -2,6 +2,7 @@ import Dependencies
 import DependenciesTestSupport
 import Foundation
 import SQLiteData
+import ServerDatabase
 import SharedModels
 import SharedMutations
 import SharedUtilities
@@ -481,6 +482,173 @@ import Testing
     try databaseClient.enqueue(.setProjectFields(projectA.id, [.projectParent(.area(area.id))]))
     let reparented = try await database.read { try ProjectRecord.live.fetchAll($0) }
     #expect(reparented.first { $0.id == projectA.id.rawValue }?.parent == .area(area.id))
+  }
+
+  // MARK: Combined containment + blocks cycles at optimistic write (DO-87/DO-50)
+
+  @Test("enqueue refuses a blocks edge that closes a combined containment+blocks cycle")
+  func enqueueRejectsBlocksCycle() async throws {
+    // Project P contains action A. A blocking P is a permanent deadlock: A lives
+    // under the very project it blocks.
+    let project = Project(title: "P")
+    let action = Action(title: "A", status: .toDo, parent: .project(project.id))
+    try databaseClient.enqueue(.create(project))
+    try databaseClient.enqueue(.create(action))
+
+    let deadlock = BlocksLink(from: .action(action.id), to: .project(project.id))
+    #expect(throws: DatabaseClientError.rejected(.cycle)) {
+      try databaseClient.enqueue(.create(deadlock))
+    }
+    // The refused link never materialized, and only the two valid writes remain
+    // queued.
+    let links = try await database.read { try BlocksLinkRecord.live.fetchAll($0) }
+    #expect(links.isEmpty)
+    #expect(try databaseClient.pendingMutations().count == 2)
+
+    // A benign blocks edge to an unrelated *top-level* action is accepted.
+    let other = Action(title: "B")
+    try databaseClient.enqueue(.create(other))
+    try databaseClient.enqueue(
+      .create(BlocksLink(from: .project(project.id), to: .action(other.id))))
+    let after = try await database.read { try BlocksLinkRecord.live.fetchAll($0) }
+    #expect(after.count == 1)
+  }
+
+  @Test("enqueue refuses a re-parent that closes a cycle only through an existing blocks edge")
+  func enqueueRejectsReparentThroughBlocks() async throws {
+    // Action X blocks project P; both top-level, no cycle yet.
+    let project = Project(title: "P")
+    let x = Action(title: "X")
+    try databaseClient.enqueue(.create(project))
+    try databaseClient.enqueue(.create(x))
+    try databaseClient.enqueue(.create(BlocksLink(from: .action(x.id), to: .project(project.id))))
+
+    // Re-filing X under P closes the loop through the pre-existing blocks edge.
+    #expect(throws: DatabaseClientError.rejected(.cycle)) {
+      try databaseClient.enqueue(
+        .setActionFields(x.id, [.status(.toDo), .parent(.project(project.id))]))
+    }
+    #expect(
+      try await database.read { try ActionRecord.live.fetchAll($0) }.first {
+        $0.id == x.id.rawValue
+      }?.parent == nil)
+
+    // Re-filing X under an unrelated new area is accepted.
+    let area = Area(title: "Elsewhere")
+    try databaseClient.enqueue(.create(area))
+    try databaseClient.enqueue(.setActionFields(x.id, [.status(.toDo), .parent(.area(area.id))]))
+    #expect(
+      try await database.read { try ActionRecord.live.fetchAll($0) }.first {
+        $0.id == x.id.rawValue
+      }?.parent == .area(area.id))
+  }
+
+  // MARK: Client/server parity — identical world, identical verdict (DO-87/DO-50)
+
+  /// One node of a parity scenario: a valid `setup` log, the `candidate`
+  /// mutation whose verdict is under test, and the single verdict *both* layers
+  /// must reach.
+  private struct CycleScenario {
+    let name: String
+    let setup: [Mutation]
+    let candidate: Mutation
+    let expected: MutationRejectionReason?
+  }
+
+  /// Fold `setup` then apply `candidate` through **both** the server reconcile
+  /// path (a fresh ``InMemoryMutationStore``) and the client optimistic path (a
+  /// fresh in-memory SQLite fold), returning each layer's verdict. Both see the
+  /// identical materialized world, so any disagreement is a real parity break —
+  /// not the expected optimistic/rollback asymmetry (which arises only when the
+  /// two layers see *different* state).
+  private func bothLayerVerdicts(setup: [Mutation], candidate: Mutation) async throws -> (
+    client: MutationRejectionReason?, server: MutationRejectionReason?
+  ) {
+    let store = InMemoryMutationStore()
+    for mutation in setup { _ = try await store.append(mutation) }
+    let server: MutationRejectionReason?
+    do {
+      _ = try await store.append(candidate)
+      server = nil
+    } catch MutationStoreError.rejected(let reason) { server = reason }
+
+    let client: MutationRejectionReason? = try withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Date(timeIntervalSince1970: 1_000_000))
+      try $0.bootstrapDatabase()
+    } operation: {
+      @Dependency(\.databaseClient) var databaseClient
+      for mutation in setup { try databaseClient.enqueue(mutation) }
+      do {
+        try databaseClient.enqueue(candidate)
+        return nil
+      } catch DatabaseClientError.rejected(let reason) { return reason }
+    }
+
+    return (client, server)
+  }
+
+  @Test("Client and server reach the identical combined-cycle verdict on every scenario")
+  func clientServerCycleParity() async throws {
+    var scenarios: [CycleScenario] = []
+
+    // A self-block.
+    let solo = Action(title: "solo")
+    scenarios.append(
+      CycleScenario(
+        name: "self-block", setup: [.create(solo)],
+        candidate: .create(BlocksLink(from: .action(solo.id), to: .action(solo.id))),
+        expected: .cycle))
+
+    // A cycle through two blocks edges.
+    let a2 = Action(title: "a")
+    let b2 = Action(title: "b")
+    scenarios.append(
+      CycleScenario(
+        name: "two-blocks",
+        setup: [
+          .create(a2), .create(b2), .create(BlocksLink(from: .action(a2.id), to: .action(b2.id))),
+        ], candidate: .create(BlocksLink(from: .action(b2.id), to: .action(a2.id))),
+        expected: .cycle))
+
+    // A cross-edge cycle: action A under project P now blocks P.
+    let p3 = Project(title: "P")
+    let a3 = Action(title: "A", status: .toDo, parent: .project(p3.id))
+    scenarios.append(
+      CycleScenario(
+        name: "block-own-ancestor", setup: [.create(p3), .create(a3)],
+        candidate: .create(BlocksLink(from: .action(a3.id), to: .project(p3.id))), expected: .cycle)
+    )
+
+    // A re-parent that closes a cycle only through an existing blocks edge.
+    let p4 = Project(title: "P")
+    let x4 = Action(title: "X")
+    scenarios.append(
+      CycleScenario(
+        name: "reparent-through-blocks",
+        setup: [
+          .create(p4), .create(x4), .create(BlocksLink(from: .action(x4.id), to: .project(p4.id))),
+        ], candidate: .setActionFields(x4.id, [.status(.toDo), .parent(.project(p4.id))]),
+        expected: .cycle))
+
+    // A benign fan-out (shared blocker) — accepted by both.
+    let a5 = Action(title: "a")
+    let b5 = Action(title: "b")
+    let c5 = Action(title: "c")
+    scenarios.append(
+      CycleScenario(
+        name: "shared-blocker",
+        setup: [
+          .create(a5), .create(b5), .create(c5),
+          .create(BlocksLink(from: .action(a5.id), to: .action(b5.id))),
+        ], candidate: .create(BlocksLink(from: .action(a5.id), to: .action(c5.id))), expected: nil))
+
+    for scenario in scenarios {
+      let (client, server) = try await bothLayerVerdicts(
+        setup: scenario.setup, candidate: scenario.candidate)
+      #expect(client == server, "layers disagree on \(scenario.name)")
+      #expect(client == scenario.expected, "unexpected verdict on \(scenario.name)")
+    }
   }
 
   // MARK: Convert hardening (§8.4, FU-03)
