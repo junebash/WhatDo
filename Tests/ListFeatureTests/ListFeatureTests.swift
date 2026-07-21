@@ -242,6 +242,90 @@ struct ListFeatureTests {
     }
   }
 
+  // MARK: Offline sync banner (DO-119)
+
+  @Test("a connectivity failure is a quiet, auto-dismissing offline notice, not 'Sync failed'")
+  func connectivityFailureIsQuietOffline() async throws {
+    let clock = TestClock()
+    try await withDependencies {
+      $0.continuousClock = clock
+      $0.syncEngine.sync = { throw URLError(.notConnectedToInternet) }
+    } operation: {
+      let model = ListModel()
+      await model.syncNow()
+
+      // Offline phrasing (never synced yet), NOT the persistent "Sync failed"
+      // alarm — and it auto-dismisses like a success, so a pending-dismiss
+      // task is armed.
+      #expect(model.syncSummary == "Offline — not synced yet.")
+      #expect(model.pendingSummaryDismiss != nil)
+      await clock.advance(by: .seconds(4))
+      await model.pendingSummaryDismiss?.value
+      #expect(model.syncSummary == nil)
+    }
+  }
+
+  @Test("the offline notice reports staleness from the last successful sync")
+  func offlineNoticeReportsStaleness() async throws {
+    let base = Date(timeIntervalSince1970: 1_000_000)
+    let now = LockIsolated(base)
+    let shouldFail = LockIsolated(false)
+    try await withDependencies {
+      $0.continuousClock = TestClock()
+      $0.date = DateGenerator { now.value }
+      $0.syncEngine.sync = {
+        if shouldFail.value { throw URLError(.cannotConnectToHost) }
+        return SyncOutcome(accepted: 1, pulled: 0)
+      }
+    } operation: {
+      let model = ListModel()
+      await model.syncNow()  // clean success sets lastSyncedAt = base
+
+      // Ten minutes later the server is unreachable.
+      now.setValue(base.addingTimeInterval(600))
+      shouldFail.setValue(true)
+      await model.syncNow()
+
+      #expect(model.syncSummary == "Offline — last synced 10 minutes ago.")
+    }
+  }
+
+  @Test("the same offline failure is not re-surfaced until a clean sync clears it")
+  func offlineFailureDoesNotRespawn() async throws {
+    let clock = TestClock()
+    let outcome = LockIsolated<Result<SyncOutcome, any Error>>(
+      .failure(URLError(.notConnectedToInternet)))
+    try await withDependencies {
+      $0.continuousClock = clock
+      $0.syncEngine.sync = { try outcome.value.get() }
+    } operation: {
+      let model = ListModel()
+
+      // First offline sync surfaces the notice.
+      await model.syncNow()
+      #expect(model.syncSummary?.hasPrefix("Offline") == true)
+
+      // User dismisses it. A dismiss must NOT reset the suppression, or the
+      // next background auto-sync would immediately re-pop the same notice.
+      model.dismissSyncSummary()
+      #expect(model.syncSummary == nil)
+
+      // A second offline sync (same failure class) stays silent.
+      await model.syncNow()
+      #expect(model.syncSummary == nil)
+
+      // A clean sync clears the guard...
+      outcome.setValue(.success(SyncOutcome(accepted: 0, pulled: 0)))
+      await model.syncNow()
+      #expect(model.syncSummary?.hasPrefix("Synced") == true)
+
+      // ...so a fresh offline failure is allowed to surface again.
+      outcome.setValue(.failure(URLError(.timedOut)))
+      await model.syncNow()
+      #expect(model.syncSummary?.hasPrefix("Offline") == true)
+    }
+  }
+
   // MARK: Engage gating by project status (DO-95)
 
   @Test("an active project's action shows; an on-hold project's action is hidden")

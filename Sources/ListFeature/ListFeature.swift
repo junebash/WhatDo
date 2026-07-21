@@ -166,6 +166,16 @@ import ViewSpec
   /// indicator (as opposed to a transient banner) should read.
   public private(set) var lastSyncedAt: Date?
 
+  /// How the last surfaced ``syncNow()`` *failure* was classified (DO-119), or
+  /// `nil` once a clean sync clears it. The engage list auto-syncs 2s after
+  /// every write and on activate, so an unreachable server would otherwise
+  /// re-pop a "Sync failed" banner on every launch and every edit. This field
+  /// is the non-respawn guard: ``surface(_:message:autoDismiss:)`` refuses to
+  /// re-show a failure whose class already matches this, and only a clean sync
+  /// (never a user dismiss) resets it — so dismissing an offline notice does
+  /// not re-open the door to it popping straight back.
+  private var surfacedFailure: SyncFailureClass?
+
   @ObservationIgnored @Dependency(\.syncEngine) private var syncEngine
   @ObservationIgnored @Dependency(\.date) private var date
   @ObservationIgnored @Dependency(\.continuousClock) private var clock
@@ -496,18 +506,79 @@ import ViewSpec
   /// Manually drive one ``SyncEngine`` round-trip (push, pull, roll back any
   /// rejects) and record a short summary. Never throws to the caller. Also
   /// cancels any pending debounced auto-sync, since this pass subsumes it.
+  ///
+  /// **DO-119 — failure is classified, not blanket "Sync failed."** A clean
+  /// round-trip clears any suppressed failure class (so the next real failure
+  /// surfaces) and shows an auto-dismissing success. A URLError connectivity
+  /// failure (server unreachable / offline) is a *quiet, auto-dismissing*
+  /// "Offline — last synced …" notice, not the persistent alarm the old
+  /// catch-all raised for every error alike. Server rejections and any other
+  /// (non-transient) error keep the persistent banner. Every failure path
+  /// routes through ``surface(_:message:autoDismiss:)``, which will not
+  /// re-show a failure of a class already showing — so background auto-syncs
+  /// against a down server don't spam the banner.
   public func syncNow() async {
     pendingAutoSync?.cancel()
     do {
       let outcome = try await syncEngine.sync()
       lastSyncedAt = date.now
       if let rejection = outcome.rejectionMessage {
-        setSyncSummary(rejection, autoDismiss: false)
+        surface(.rejected, message: rejection, autoDismiss: false)
       } else {
+        // A clean sync is the one event that resets the non-respawn guard.
+        surfacedFailure = nil
         setSyncSummary(
           "Synced — \(outcome.accepted) pushed, \(outcome.pulled) pulled.", autoDismiss: true)
       }
-    } catch { setSyncSummary("Sync failed: \(error.localizedDescription)", autoDismiss: false) }
+    } catch {
+      switch Self.classify(error) {
+      case .offline: surface(.offline, message: offlineMessage(), autoDismiss: true)
+      case .rejected, .otherError:
+        surface(.otherError, message: "Sync failed: \(error.localizedDescription)",
+          autoDismiss: false)
+      }
+    }
+  }
+
+  /// Surface a sync *failure* of `failureClass` — unless a failure of that
+  /// same class is already the one showing, in which case this is a no-op (the
+  /// DO-119 non-respawn guard). Only a clean sync resets ``surfacedFailure``,
+  /// so a background retry storm against an unreachable server shows the
+  /// offline notice once, not once per retry.
+  private func surface(_ failureClass: SyncFailureClass, message: String, autoDismiss: Bool) {
+    guard surfacedFailure != failureClass else { return }
+    surfacedFailure = failureClass
+    setSyncSummary(message, autoDismiss: autoDismiss)
+  }
+
+  /// The quiet-offline notice (DO-119), phrased off ``lastSyncedAt`` so the
+  /// user sees how stale their data is rather than an alarming failure. UTC-
+  /// agnostic minute arithmetic on the injected clock; before any successful
+  /// sync there is no "last synced" instant to report.
+  private func offlineMessage() -> String {
+    guard let lastSyncedAt else { return "Offline — not synced yet." }
+    let minutes = max(0, Int(date.now.timeIntervalSince(lastSyncedAt) / 60))
+    let unit = minutes == 1 ? "minute" : "minutes"
+    return "Offline — last synced \(minutes) \(unit) ago."
+  }
+
+  /// The URLError codes that read as "the server is unreachable / we're
+  /// offline" rather than "the server said no" — a transient transport
+  /// condition that clears itself when connectivity returns, so it warrants
+  /// the quiet offline notice, not the persistent failure banner (DO-119).
+  private static let offlineURLErrorCodes: Set<URLError.Code> = [
+    .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .networkConnectionLost,
+    .timedOut, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff,
+  ]
+
+  /// Classify a thrown sync error. A thrown error is never a server rejection
+  /// (those come back in the ``SyncOutcome``, not as a throw), so this yields
+  /// only ``SyncFailureClass/offline`` or ``SyncFailureClass/otherError``.
+  private static func classify(_ error: Error) -> SyncFailureClass {
+    if let urlError = error as? URLError, offlineURLErrorCodes.contains(urlError.code) {
+      return .offline
+    }
+    return .otherError
   }
 
   /// Clear any surfaced sync summary and cancel a pending auto-dismiss — the
@@ -630,6 +701,21 @@ import ViewSpec
       self?.syncSummary = nil
     }
   }
+}
+
+/// How a ``ListModel/syncNow()`` failure is bucketed for banner handling
+/// (DO-119). The class — not the exact message — is what the non-respawn
+/// guard compares, so a retry storm of the same underlying condition surfaces
+/// once until a clean sync resets it.
+private enum SyncFailureClass: Equatable {
+  /// A URLError connectivity failure: the server is unreachable / we're
+  /// offline. Quiet, auto-dismissing "Offline — last synced …" notice.
+  case offline
+  /// The transport succeeded but the server rejected mutations. Persistent
+  /// banner (PRD §8.10: a reject is surfaced, never silently dropped).
+  case rejected
+  /// Any other (non-transient) thrown error. Persistent banner.
+  case otherError
 }
 
 // MARK: - Candidate adapter (DO-37)
