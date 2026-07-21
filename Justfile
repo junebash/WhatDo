@@ -23,10 +23,14 @@ test:
 # Drive the §8.11 acceptance loop end-to-end: reset Postgres, boot the server,
 # and run the live-server integration suite (create → sync → persist/reload →
 # urgency-sorted). Self-contained — starts and stops its own server.
-verify-slice:
+#
+# `reset` selects which recipe provisions a clean Postgres. Defaults to the
+# Docker-based `db-reset` for local dev. CI (DO-103) passes `db-reset-remote`
+# instead, since GitHub's macOS runners have no Docker — see that recipe.
+verify-slice reset="db-reset":
     #!/usr/bin/env bash
     set -euo pipefail
-    just db-reset
+    just {{reset}}
     swift build --product server
     # Fail fast if port 8080 is already held (e.g. a server left running from a
     # prior `verify-slice`/`run-server` whose shutdown didn't fire). Without
@@ -177,6 +181,25 @@ db-migrate:
 db-reset:
     docker compose down --volumes
     just db-up
+    just db-migrate
+
+# Drop and recreate the database named in DATABASE_URL against an
+# already-reachable Postgres server, then re-apply migrations — the same end
+# state as `db-reset`, without Docker's container lifecycle. For
+# environments where Postgres is already running some other way (a Homebrew
+# service, a managed instance, ...) — notably GitHub Actions' macOS runners,
+# which have no Docker at all (see .github/workflows/ci.yml). Connects to
+# the sibling `postgres` maintenance database to do the drop/create, since a
+# database can't drop itself; assumes DATABASE_URL has no trailing slash or
+# query string, which holds for every DATABASE_URL this repo produces (see
+# the `export` above).
+db-reset-remote:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    admin_url="${DATABASE_URL%/*}/postgres"
+    db_name="${DATABASE_URL##*/}"
+    psql "${admin_url}" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS \"${db_name}\";"
+    psql "${admin_url}" -v ON_ERROR_STOP=1 -c "CREATE DATABASE \"${db_name}\";"
     just db-migrate
 
 # Check formatting without modifying files.
