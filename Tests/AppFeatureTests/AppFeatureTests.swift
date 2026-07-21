@@ -586,4 +586,181 @@ struct AppFeatureTests {
 
     #expect(model.actionFields.containerCreate?.title == "Half-typed")
   }
+
+  // MARK: DO-22 container selection / mutual exclusion
+
+  @Test("selectedContainer is nil when selectedContainerNode is nil")
+  func selectedContainerNilWhenNodeNil() {
+    let model = AppModel()
+
+    #expect(model.selectedContainerNode == nil)
+    #expect(model.selectedContainer == nil)
+  }
+
+  @Test("selecting a Project resolves selectedContainer and opens the inspector")
+  func selectingProjectResolvesContainerAndOpensInspector() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let project = Project(title: "Q3 launch", status: .active)
+    try await database.write { db in try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
+    }
+
+    let model = AppModel()
+    try await model.sidebar.load()
+    model.selectedContainerNode = .project(project.id)
+
+    #expect(model.isInspectorPresented == true)
+    if case .project(let resolved) = model.selectedContainer {
+      #expect(resolved.title == "Q3 launch")
+    } else {
+      Issue.record("expected a resolved project")
+    }
+  }
+
+  @Test("selecting a container clears any selected action — the inspector shows exactly one")
+  func selectingContainerClearsSelectedAction() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let action = Action(title: "Needs filing", status: .triage)
+    let area = Area(title: "Health")
+    try await database.write { db in
+      try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+      try AreaRecord.upsert { AreaRecord(area) }.execute(db)
+    }
+
+    let model = AppModel()
+    try await model.list.load()
+    try await model.sidebar.load()
+    model.selectedActionID = action.id
+    #expect(model.selectedActionID != nil)
+
+    model.selectedContainerNode = .area(area.id)
+
+    #expect(model.selectedActionID == nil)
+    #expect(model.selectedContainerNode == .area(area.id))
+  }
+
+  @Test("selecting an action clears any selected container — the inspector shows exactly one")
+  func selectingActionClearsSelectedContainer() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let action = Action(title: "Needs filing", status: .triage)
+    let area = Area(title: "Health")
+    try await database.write { db in
+      try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+      try AreaRecord.upsert { AreaRecord(area) }.execute(db)
+    }
+
+    let model = AppModel()
+    try await model.list.load()
+    try await model.sidebar.load()
+    model.selectedContainerNode = .area(area.id)
+    #expect(model.selectedContainerNode != nil)
+
+    model.selectedActionID = action.id
+
+    #expect(model.selectedContainerNode == nil)
+    #expect(model.selectedActionID == action.id)
+  }
+
+  @Test("setting selectedContainerNode to a different node resets containerDetail")
+  func settingDifferentContainerNodeResetsContainerDetail() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let firstArea = Area(title: "Health")
+    let secondArea = Area(title: "Finances")
+    try await database.write { db in
+      try AreaRecord.upsert { AreaRecord(firstArea) }.execute(db)
+      try AreaRecord.upsert { AreaRecord(secondArea) }.execute(db)
+    }
+
+    let model = AppModel()
+    try await model.sidebar.load()
+    model.selectedContainerNode = .area(firstArea.id)
+    model.containerDetail.beginCreateContainer(.area)
+    model.containerDetail.errorMessage = "stale"
+
+    model.selectedContainerNode = .area(secondArea.id)
+
+    #expect(model.containerDetail.containerCreate == nil)
+    #expect(model.containerDetail.errorMessage == nil)
+  }
+
+  @Test("setting selectedContainerNode to the same node is a no-op for containerDetail")
+  func settingSameContainerNodeDoesNotResetContainerDetail() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Health")
+    try await database.write { db in try AreaRecord.upsert { AreaRecord(area) }.execute(db) }
+
+    let model = AppModel()
+    try await model.sidebar.load()
+    model.selectedContainerNode = .area(area.id)
+    model.containerDetail.beginCreateContainer(.area)
+    model.containerDetail.containerCreate?.title = "Half-typed"
+
+    // A re-click on the already-selected row must not wipe in-progress state.
+    model.selectedContainerNode = .area(area.id)
+
+    #expect(model.containerDetail.containerCreate?.title == "Half-typed")
+  }
+
+  // MARK: DO-22 child counts
+
+  @Test(
+    "selectedContainerChildCounts counts direct sub-areas, sub-projects, and actions under an Area")
+  func selectedContainerChildCountsForArea() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Health")
+    let subArea = Area(title: "Fitness", parent: area.id)
+    let project = Project(title: "Run a 5k", parent: .area(area.id))
+    let action = Action(title: "Buy shoes", status: .toDo, parent: .area(area.id))
+    // A grandchild and an unrelated sibling must NOT be counted — only direct
+    // children of `area` itself.
+    let grandchildAction = Action(title: "Lace up", status: .toDo, parent: .project(project.id))
+    let unrelatedArea = Area(title: "Finances")
+    try await database.write { db in
+      try AreaRecord.upsert { AreaRecord(area) }.execute(db)
+      try AreaRecord.upsert { AreaRecord(subArea) }.execute(db)
+      try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
+      try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+      try ActionRecord.upsert { ActionRecord(grandchildAction) }.execute(db)
+      try AreaRecord.upsert { AreaRecord(unrelatedArea) }.execute(db)
+    }
+
+    let model = AppModel()
+    try await model.sidebar.load()
+    try await model.list.load()
+    model.selectedContainerNode = .area(area.id)
+
+    let counts = try #require(model.selectedContainerChildCounts)
+    #expect(counts.areas == 1)
+    #expect(counts.projects == 1)
+    #expect(counts.actions == 1)
+  }
+
+  @Test(
+    "selectedContainerChildCounts counts direct sub-projects and actions under a Project; areas is always 0"
+  ) func selectedContainerChildCountsForProject() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let project = Project(title: "Q3 launch")
+    let subProject = Project(title: "Sub-project", parent: .project(project.id))
+    let action = Action(title: "Draft the plan", status: .toDo, parent: .project(project.id))
+    try await database.write { db in
+      try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
+      try ProjectRecord.upsert { ProjectRecord(subProject) }.execute(db)
+      try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+    }
+
+    let model = AppModel()
+    try await model.sidebar.load()
+    try await model.list.load()
+    model.selectedContainerNode = .project(project.id)
+
+    let counts = try #require(model.selectedContainerChildCounts)
+    #expect(counts.areas == 0)
+    #expect(counts.projects == 1)
+    #expect(counts.actions == 1)
+  }
+
+  @Test("selectedContainerChildCounts is nil when nothing is selected")
+  func selectedContainerChildCountsNilWhenNoSelection() {
+    let model = AppModel()
+    #expect(model.selectedContainerChildCounts == nil)
+  }
 }

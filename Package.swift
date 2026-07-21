@@ -140,8 +140,8 @@ let package = Package(
     .target(
       name: "AppFeature",
       dependencies: [
-        "ApiClient", "CaptureFeature", "ContainerPickerFeature", "DatabaseClient", "InboxFeature",
-        "ListFeature", "SharedAPI", "SharedModels", "SharedMutations", "SyncEngine",
+        "ApiClient", "CaptureFeature", "ContainerPickerFeature", "DatabaseClient", "DesignSystem",
+        "InboxFeature", "ListFeature", "SharedAPI", "SharedModels", "SharedMutations", "SyncEngine",
         "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]),

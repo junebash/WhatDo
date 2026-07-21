@@ -19,6 +19,7 @@ import InboxFeature
 import ListFeature
 import SharedAPI
 import SharedModels
+import SharedMutations
 import SharedUtilities
 import SwiftUI
 import SyncEngine
@@ -84,7 +85,15 @@ extension DependencyValues {
       // Open the pane on select so the panel is actually visible (the (i)
       // toggle is the manual open/close; a selection auto-reveals). Never
       // force-close on deselect — the user may want the pane to stay open.
-      if selectedActionID != nil { isInspectorPresented = true }
+      if selectedActionID != nil {
+        isInspectorPresented = true
+        // DO-22: an action selection and a container selection are mutually
+        // exclusive inspector content (``InspectorView`` shows at most one).
+        // Routes through this same property's own didSet below, which is a
+        // structural no-op when it's already nil (the `oldValue != new` guard
+        // there breaks what would otherwise be a two-property setter cycle).
+        selectedContainerNode = nil
+      }
       actionFields.reset(currentParent: selectedAction?.parent)
     }
   }
@@ -100,6 +109,73 @@ extension DependencyValues {
     guard let selectedActionID else { return nil }
     return list.actionRecords.first { $0.id == selectedActionID.rawValue }?.action
   }
+
+  /// The id of the container (Area or Project) currently shown/edited in the
+  /// inspector pane (DO-22) — the sidebar-tap analogue of ``selectedActionID``.
+  /// Mutually exclusive with it (see that property's didSet): selecting a
+  /// container clears any selected action, so ``InspectorView`` never has to
+  /// arbitrate between two live selections.
+  public var selectedContainerNode: SharedMutations.ContainerNode? {
+    didSet {
+      guard selectedContainerNode != oldValue else { return }
+      if selectedContainerNode != nil {
+        isInspectorPresented = true
+        selectedActionID = nil
+      }
+      containerDetail.reset(for: selectedContainer)
+    }
+  }
+
+  /// The live snapshot of ``selectedContainerNode``, re-resolved from
+  /// ``sidebar``'s reactive ``SidebarModel/areaRecords``/
+  /// ``SidebarModel/projectRecords`` on every read — never a cache, mirroring
+  /// ``selectedAction``'s rationale exactly (a concurrent rename/status write/
+  /// sync pull must never leave this pointing at stale data).
+  public var selectedContainer: ContainerDetailTarget? {
+    guard let selectedContainerNode else { return nil }
+    switch selectedContainerNode {
+    case .project(let id):
+      return sidebar.projectRecords.first { $0.id == id.rawValue }.map { .project($0.project) }
+    case .area(let id):
+      return sidebar.areaRecords.first { $0.id == id.rawValue }.map { .area($0.area) }
+    }
+  }
+
+  /// The direct-child counts DO-22's browsing requirement asks the inspector
+  /// to show for ``selectedContainer`` — `nil` when nothing is selected.
+  /// Computed off ``sidebar``'s already-fetched area/project arrays and
+  /// ``list``'s already-fetched action array (see ``ContainerChildCounts``'s
+  /// doc for why this is a fresh derivation rather than a query
+  /// ``SidebarModel`` itself would carry per row).
+  public var selectedContainerChildCounts: ContainerChildCounts? {
+    guard let node = selectedContainerNode else { return nil }
+    let areaCount: Int
+    if case .area(let id) = node {
+      areaCount = sidebar.areaRecords.filter { $0.parent == id.rawValue }.count
+    } else {
+      // A project can never parent an area (PRD §8.1) — no query needed.
+      areaCount = 0
+    }
+    let projectParent: ProjectParent
+    let actionParent: ActionParent
+    switch node {
+    case .project(let id):
+      projectParent = .project(id)
+      actionParent = .project(id)
+    case .area(let id):
+      projectParent = .area(id)
+      actionParent = .area(id)
+    }
+    let projectCount = sidebar.projectRecords.filter { $0.parent == projectParent }.count
+    let actionCount = list.actionRecords.filter { $0.parent == actionParent }.count
+    return ContainerChildCounts(areas: areaCount, projects: projectCount, actions: actionCount)
+  }
+
+  /// The long-lived DO-22 container-detail model for ``selectedContainer`` —
+  /// the container analogue of ``actionFields``. One instance for the app's
+  /// lifetime; its transient UI state is reset by ``selectedContainerNode``'s
+  /// didSet.
+  public let containerDetail: ContainerDetailModel
 
   /// The long-lived DO-94 inline fields model for ``selectedAction``. One
   /// instance for the app's lifetime (unlike ``capture``/``clarify``/
@@ -174,12 +250,14 @@ extension DependencyValues {
 
   public init(
     list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel(),
-    inbox: InboxModel = InboxModel(), actionFields: ActionFieldsModel = ActionFieldsModel()
+    inbox: InboxModel = InboxModel(), actionFields: ActionFieldsModel = ActionFieldsModel(),
+    containerDetail: ContainerDetailModel = ContainerDetailModel()
   ) {
     self.list = list
     self.sidebar = sidebar
     self.inbox = inbox
     self.actionFields = actionFields
+    self.containerDetail = containerDetail
   }
 
   /// Run one sync pass. Called on launch and whenever the app returns to the
@@ -300,7 +378,9 @@ public struct AppView: View {
     NavigationSplitView(columnVisibility: $columnVisibility) {
       SidebarView(
         selectedView: $model.selectedView, sidebar: model.sidebar, list: model.list,
-        onCapture: model.presentCapture, onCreateContainer: model.presentContainerCreate
+        selectedContainerNode: model.selectedContainerNode, onCapture: model.presentCapture,
+        onCreateContainer: model.presentContainerCreate,
+        onSelectContainer: { model.selectedContainerNode = $0 }
       ).navigationSplitViewColumnWidth(248)
     } detail: {
       content.toolbar {
@@ -328,8 +408,11 @@ public struct AppView: View {
           }.help("Toggle inspector")
         }
       }.inspector(isPresented: $model.isInspectorPresented) {
-        InspectorView(action: model.selectedAction, fieldsModel: model.actionFields)
-          .inspectorColumnWidth(372)
+        InspectorView(
+          action: model.selectedAction, container: model.selectedContainer,
+          childCounts: model.selectedContainerChildCounts, fieldsModel: model.actionFields,
+          containerDetailModel: model.containerDetail
+        ).inspectorColumnWidth(372)
       }
     }.task { await model.syncOnActivate() }.onChange(of: scenePhase) { _, newPhase in
       guard newPhase == .active else { return }
