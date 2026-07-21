@@ -200,16 +200,22 @@ import Testing
     // Whole-second dates: `JSONEncoder.whatDo`'s ISO-8601 wire format round-trips
     // millisecond precision, but this test's oracle is equality after a real
     // Postgres `timestamptz` hop — pinning to whole seconds keeps every layer
-    // (wire, SQLite `TEXT`, Postgres `timestamptz`) agreeing exactly.
+    // (wire, SQLite `TEXT`, Postgres `timestamptz`) agreeing exactly. This
+    // includes `createdAt`: left at its live `Date()` default it would carry
+    // sub-second precision into the full-entity `#expect` below and fail on
+    // the millisecond truncation alone, unrelated to anything this test
+    // actually means to prove (see `SharedModelsTests`'s identical note).
+    let createdAt = Date(timeIntervalSince1970: 1_699_000_000)
     let due = Date(timeIntervalSince1970: 1_700_100_000)
     let pastDefer = Date(timeIntervalSince1970: 1_600_000_000)
     let planned = Date(timeIntervalSince1970: 1_700_050_000)
     let timeAvailable = 1_800
     let coefficient = 2.5
 
-    let project = Project(title: "P7 scalars container [\(runToken)]")
+    let project = Project(title: "P7 scalars container [\(runToken)]", createdAt: createdAt)
     let action = Action(
-      title: "P7 scalars action [\(runToken)]", status: .toDo, parent: .project(project.id))
+      title: "P7 scalars action [\(runToken)]", status: .toDo, parent: .project(project.id),
+      createdAt: createdAt)
 
     // ---------------------------------------------------------------------
     // Instance A — create a project and an action, set every P7 scalar field,
