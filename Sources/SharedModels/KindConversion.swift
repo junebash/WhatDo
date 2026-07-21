@@ -34,7 +34,7 @@ extension Project {
   /// multi-step outcome (PRD §8.4), keeping the same raw UUID.
   ///
   /// Field mapping:
-  /// - `id`: the identical UUID, re-typed `ID<Action>` → `ID<Project>`, so
+  /// - `id`: the identical UUID, re-typed `EntityID<Action>` → `EntityID<Project>`, so
   ///   every link and log entry naming this entity keeps resolving.
   /// - `title`, `dueDate`, `deferDate`, `plannedDate`, `createdAt`: carried
   ///   over unchanged (`createdAt` keeps age accrual and stable ordering
@@ -60,7 +60,7 @@ extension Project {
       }
     }
     self.init(
-      id: ID(rawValue: action.id.rawValue), title: action.title, status: status, parent: parent,
+      id: EntityID(rawValue: action.id.rawValue), title: action.title, status: status, parent: parent,
       dueDate: action.dueDate, deferDate: action.deferDate, plannedDate: action.plannedDate,
       createdAt: action.createdAt)
   }
@@ -72,7 +72,7 @@ extension Action {
   /// keeping the same raw UUID.
   ///
   /// Field mapping:
-  /// - `id`: the identical UUID, re-typed `ID<Project>` → `ID<Action>`.
+  /// - `id`: the identical UUID, re-typed `EntityID<Project>` → `EntityID<Action>`.
   /// - `title`, `dueDate`, `deferDate`, `plannedDate`, `createdAt`: carried
   ///   over unchanged.
   /// - `status`: mapped to the action workflow per the table in this file's
@@ -102,7 +102,7 @@ extension Action {
       }
     }
     self.init(
-      id: ID(rawValue: project.id.rawValue), title: project.title, status: status, priority: .none,
+      id: EntityID(rawValue: project.id.rawValue), title: project.title, status: status, priority: .none,
       parent: parent, dueDate: project.dueDate, deferDate: project.deferDate,
       plannedDate: project.plannedDate, createdAt: project.createdAt)
   }

@@ -20,7 +20,7 @@ import Testing
   private static let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
   private static func sampleAction(_ n: UInt8, title: String) -> Action {
-    Action(id: ID<Action>(rawValue: uuid(n)), title: title, priority: .high, createdAt: fixedDate)
+    Action(id: EntityID<Action>(rawValue: uuid(n)), title: title, priority: .high, createdAt: fixedDate)
   }
 
   /// Print `route` through the shared `syncRouter` into the (uri, method, body)
@@ -58,7 +58,7 @@ import Testing
 
     let action = Self.sampleAction(1, title: "Buy milk")
     let mutation = Mutation.create(
-      action, id: ID<Mutation>(rawValue: Self.uuid(11)), timestamp: Self.fixedDate)
+      action, id: EntityID<Mutation>(rawValue: Self.uuid(11)), timestamp: Self.fixedDate)
     let request = try Self.httpRequest(for: .push(PushRequest(mutations: [mutation])))
 
     try await app.test(.router) { client in
@@ -85,8 +85,8 @@ import Testing
     let first = Self.sampleAction(3, title: "First")
     let second = Self.sampleAction(4, title: "Second")
     let mutations = [
-      Mutation.create(first, id: ID<Mutation>(rawValue: Self.uuid(13)), timestamp: Self.fixedDate),
-      Mutation.create(second, id: ID<Mutation>(rawValue: Self.uuid(14)), timestamp: Self.fixedDate),
+      Mutation.create(first, id: EntityID<Mutation>(rawValue: Self.uuid(13)), timestamp: Self.fixedDate),
+      Mutation.create(second, id: EntityID<Mutation>(rawValue: Self.uuid(14)), timestamp: Self.fixedDate),
     ]
     let request = try Self.httpRequest(for: .push(PushRequest(mutations: mutations)))
 
@@ -118,13 +118,13 @@ import Testing
 
     let known = Self.sampleAction(5, title: "Known action")
     let create = Mutation.create(
-      known, id: ID<Mutation>(rawValue: Self.uuid(15)), timestamp: Self.fixedDate)
+      known, id: EntityID<Mutation>(rawValue: Self.uuid(15)), timestamp: Self.fixedDate)
     let validRename = Mutation.setActionFields(
-      known.id, [.title("Known action, renamed")], id: ID<Mutation>(rawValue: Self.uuid(16)),
+      known.id, [.title("Known action, renamed")], id: EntityID<Mutation>(rawValue: Self.uuid(16)),
       timestamp: Self.fixedDate)
-    let ghostID = ID<Action>(rawValue: Self.uuid(99))
+    let ghostID = EntityID<Action>(rawValue: Self.uuid(99))
     let ghostRename = Mutation.setActionFields(
-      ghostID, [.title("A ghost")], id: ID<Mutation>(rawValue: Self.uuid(17)),
+      ghostID, [.title("A ghost")], id: EntityID<Mutation>(rawValue: Self.uuid(17)),
       timestamp: Self.fixedDate)
     let request = try Self.httpRequest(
       for: .push(PushRequest(mutations: [create, validRename, ghostRename])))
@@ -159,7 +159,7 @@ import Testing
     let store = InMemoryMutationStore()
     let action = Self.sampleAction(2, title: "Walk the dog")
     let appended = try await store.append(
-      .create(action, id: ID<Mutation>(rawValue: Self.uuid(12)), timestamp: Self.fixedDate))
+      .create(action, id: EntityID<Mutation>(rawValue: Self.uuid(12)), timestamp: Self.fixedDate))
     let app = buildApplication(mutationStore: store)
 
     let request = try Self.httpRequest(for: .pull(PullRequest(cursor: .initial)))
@@ -191,7 +191,7 @@ import Testing
     let mutationCount = mutationPullPageSize + 37
     let mutations = (0..<mutationCount).map { n in
       Mutation.create(
-        Self.sampleAction(1, title: "action \(n)"), id: ID<Mutation>(rawValue: UUID()),
+        Self.sampleAction(1, title: "action \(n)"), id: EntityID<Mutation>(rawValue: UUID()),
         timestamp: Self.fixedDate)
     }
     let pushRequest = try Self.httpRequest(for: .push(PushRequest(mutations: mutations)))

@@ -25,7 +25,7 @@ public struct PushRequest: Codable, Sendable, Equatable {
 /// why (PRD §8.10 — rejects are never silent).
 public struct PushResponse: Codable, Sendable, Equatable {
   /// Ids of mutations the server accepted and totally-ordered.
-  public var accepted: [ID<Mutation>]
+  public var accepted: [EntityID<Mutation>]
 
   /// Mutations the server refused, each with its reason.
   public var rejected: [RejectedMutation]
@@ -38,7 +38,7 @@ public struct PushResponse: Codable, Sendable, Equatable {
   /// existing cursor.
   public var cursor: PullCursor
 
-  public init(accepted: [ID<Mutation>], rejected: [RejectedMutation], cursor: PullCursor) {
+  public init(accepted: [EntityID<Mutation>], rejected: [RejectedMutation], cursor: PullCursor) {
     self.accepted = accepted
     self.rejected = rejected
     self.cursor = cursor

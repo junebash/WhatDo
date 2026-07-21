@@ -78,7 +78,7 @@ extension DependencyValues {
   /// at stale data. `AppModel` is the one place Engage, Inbox, and (P13)
   /// Planning all already compose, so it is the natural host for state all
   /// three surfaces — and P10's ledger — must read (design doc §2.1).
-  public var selectedActionID: SharedUtilities.ID<Action>? {
+  public var selectedActionID: SharedUtilities.EntityID<Action>? {
     didSet {
       guard selectedActionID != oldValue else { return }
       // Open the pane on select so the panel is actually visible (the (i)
@@ -108,23 +108,51 @@ extension DependencyValues {
   /// its transient UI state is reset by ``selectedActionID``'s `didSet`.
   public let actionFields: ActionFieldsModel
 
-  /// The in-progress quick-capture sheet's model, or `nil` when not presented
-  /// (PRD §8.7, DO-32). Minted fresh by ``presentCapture()`` each time — a
-  /// long-lived draft would leak stale text into the next presentation, and
-  /// capture is meant to be a single fire-once gesture.
-  public var capture: CaptureModel?
+  /// The one modal sheet currently presented over the app shell, or `nil` when
+  /// none is. Capture (PRD §8.7, DO-32), clarify (DO-28), and container-create
+  /// (DO-93) are mutually exclusive — the window hosts one sheet at a time — so
+  /// they share a single enum driving a single ``.sheet(item:)`` at the
+  /// ``AppView`` root, rather than three optional properties fanned across three
+  /// view nodes. That earlier trio raced: SwiftUI reliably drives only one sheet
+  /// per view hierarchy, and capture's (the outermost, stacked past `.overlay`)
+  /// silently lost, so its button did nothing. Each case is minted fresh on
+  /// present so a stale draft/selection never leaks into the next presentation.
+  public var destination: Destination?
 
-  /// The in-progress clarify session, or `nil` when not presented (DO-28).
-  /// Minted fresh by `beginClarify(_:)` each time, mirroring `capture`/
-  /// `containerCreate` — a stale picker selection must never leak into the
-  /// next item being clarified.
-  public var clarify: ClarifyModel?
+  /// The mutually-exclusive modal sheets the shell can present. One enum, one
+  /// ``.sheet(item:)`` — see ``destination``.
+  public enum Destination: Identifiable {
+    case capture(CaptureModel)
+    case clarify(ClarifyModel)
+    case containerCreate(ContainerCreateModel)
 
-  /// The in-progress "New Area"/"New Project" sheet's model, or `nil` when not
-  /// presented (DO-93). Minted fresh by ``presentContainerCreate(_:)`` each
-  /// time, for the same reason ``capture`` is — a stale title must never leak
-  /// into the next presentation.
-  public var containerCreate: ContainerCreateModel?
+    /// Keys the ``.sheet(item:)`` off the presented model's stable per-instance
+    /// id, so a fresh present (new model, new id) re-presents the sheet.
+    public var id: UUID {
+      switch self {
+      case .capture(let model): return model.id
+      case .clarify(let model): return model.id
+      case .containerCreate(let model): return model.id
+      }
+    }
+  }
+
+  /// The presented capture draft, if ``destination`` is currently a capture — a
+  /// typed convenience for the commit path (and tests) that only care about the
+  /// capture case. Get-only: presenting/dismissing goes through ``destination``.
+  public var capture: CaptureModel? {
+    if case .capture(let model) = destination { return model } else { return nil }
+  }
+
+  /// The presented clarify session, if ``destination`` is currently a clarify.
+  public var clarify: ClarifyModel? {
+    if case .clarify(let model) = destination { return model } else { return nil }
+  }
+
+  /// The presented container-create draft, if ``destination`` is currently one.
+  public var containerCreate: ContainerCreateModel? {
+    if case .containerCreate(let model) = destination { return model } else { return nil }
+  }
 
   /// This app's one `GlobalHotKeyCenter`, or `nil` until `startGlobalHotKey()`
   /// runs (DO-30). `@ObservationIgnored`: not UI-observable state.
@@ -160,19 +188,17 @@ extension DependencyValues {
   public func syncOnActivate() async { await list.syncNow() }
 
   /// Open the DO-28 clarify session for `action` — the
-  /// ``InboxFeature/InboxView`` `onClarify` target. A no-op while capture,
-  /// container-create, or another clarify is up: `content` and the outer
-  /// `NavigationSplitView` are the same macOS window, which can host only one
-  /// `.sheet` at a time, so staging a clarify over an already-open sheet
-  /// would silently fail to present — see ``presentCapture()``'s and
-  /// ``presentContainerCreate(_:)``'s matching guards.
+  /// ``InboxFeature/InboxView`` `onClarify` target. A no-op while any sheet is
+  /// already up (``destination`` non-nil): the window hosts one sheet at a time,
+  /// so staging a clarify over an open one would silently replace it — see
+  /// ``presentCapture()``'s and ``presentContainerCreate(_:)``'s matching guards.
   public func beginClarify(_ action: Action) {
-    guard capture == nil, containerCreate == nil, clarify == nil else { return }
-    clarify = ClarifyModel(action: action)
+    guard destination == nil else { return }
+    destination = .clarify(ClarifyModel(action: action))
   }
 
   /// Dismiss the clarify sheet without writing anything.
-  public func cancelClarify() { clarify = nil }
+  public func cancelClarify() { if case .clarify = destination { destination = nil } }
 
   /// Commit the clarify decision: write it, and on success dismiss the sheet
   /// and nudge a sync (best-effort, same rationale as ``commitCapture()``). One
@@ -182,29 +208,25 @@ extension DependencyValues {
   /// stray double-commit a structural no-op, exactly like ``commitCapture()``.
   public func commitClarify() async {
     guard let clarify, clarify.commit() else { return }
-    self.clarify = nil
+    destination = nil
     await list.syncNow()
   }
 
   /// Open the quick-capture sheet (PRD §8.7) with a blank draft. The single
   /// entry point ⌘N, the sidebar's Capture button, the app-chrome toolbar
   /// button (DO-31), and DO-30's global shortcut (via ``summonCapture()``)
-  /// all call. A no-op while a draft is already up: the ⌘N menu command
-  /// stays enabled behind the window-modal sheet on macOS, and re-minting
-  /// the model there would swap the sheet out under the user and silently
-  /// drop whatever they had typed. Also a no-op while the DO-28 clarify
-  /// session or the DO-93 container-create sheet is up — the window can
-  /// host only one `.sheet` at a time (three now compete: capture, clarify,
-  /// containerCreate), so without this guard ⌘N would silently do nothing
-  /// while capture actually lost the race to whichever sheet is already
-  /// presented.
+  /// all call. A no-op while any sheet is already up (``destination`` non-nil):
+  /// the ⌘N menu command stays enabled behind the window-modal sheet on macOS,
+  /// and re-minting the model would swap the sheet out under the user and
+  /// silently drop whatever they had typed — clarify and container-create are
+  /// guarded the same way, since the window hosts one sheet at a time.
   public func presentCapture() {
-    guard capture == nil, clarify == nil, containerCreate == nil else { return }
-    capture = CaptureModel()
+    guard destination == nil else { return }
+    destination = .capture(CaptureModel())
   }
 
   /// Dismiss the sheet without capturing.
-  public func cancelCapture() { capture = nil }
+  public func cancelCapture() { if case .capture = destination { destination = nil } }
 
   /// Commit the draft: write it, and on success dismiss the sheet and nudge a
   /// sync so it reaches the server promptly. The nudge is best-effort, not a
@@ -218,7 +240,7 @@ extension DependencyValues {
   /// suspension, so the second's guard fails.
   public func commitCapture() async {
     guard let capture, capture.capture() else { return }
-    self.capture = nil
+    destination = nil
     await list.syncNow()
   }
 
@@ -226,15 +248,17 @@ extension DependencyValues {
   /// sidebar's "+" menu is today's one call site; DO-28's clarify flow
   /// reuses ``ContainerCreateModel``/``ContainerCreateForm`` directly rather
   /// than this entry point (it embeds the form in its own sheet). A no-op
-  /// while capture or clarify is up, mirroring ``presentCapture()``'s guard —
-  /// the window can host only one `.sheet` at a time.
+  /// while any sheet is up, mirroring ``presentCapture()``'s guard — the window
+  /// can host only one `.sheet` at a time.
   public func presentContainerCreate(_ kind: ContainerCreateModel.Kind) {
-    guard capture == nil, clarify == nil, containerCreate == nil else { return }
-    containerCreate = ContainerCreateModel(kind: kind)
+    guard destination == nil else { return }
+    destination = .containerCreate(ContainerCreateModel(kind: kind))
   }
 
   /// Dismiss the sheet without creating anything.
-  public func cancelContainerCreate() { containerCreate = nil }
+  public func cancelContainerCreate() {
+    if case .containerCreate = destination { destination = nil }
+  }
 
   /// Commit the draft: write it, dismiss on success, and nudge a sync
   /// (best-effort, same rationale as ``commitCapture()``). On a blank title or
@@ -252,7 +276,7 @@ extension DependencyValues {
   /// it.
   public func commitContainerCreate() async {
     guard let containerCreate, containerCreate.create() != nil else { return }
-    self.containerCreate = nil
+    destination = nil
     await list.syncNow()
   }
 }
@@ -278,26 +302,9 @@ public struct AppView: View {
         selectedView: $model.selectedView, sidebar: model.sidebar, list: model.list,
         onCapture: model.presentCapture, onCreateContainer: model.presentContainerCreate
       ).navigationSplitViewColumnWidth(248)
-        // DO-93: the third `.sheet(item:)`, attached to a third distinct view
-        // node (the sidebar) for the same reason the clarify placeholder below
-        // is attached to `content` rather than here — two `.sheet(item:)`
-        // modifiers on the *same* view is a known SwiftUI flake.
-        .sheet(item: $model.containerCreate) { containerModel in
-          ContainerCreateSheet(
-            model: containerModel, onCommit: { Task { await model.commitContainerCreate() } },
-            onCancel: { model.cancelContainerCreate() })
-        }
     } detail: {
       content
-        // DO-28: the real clarify sheet. Attached to `content` — a different
-        // node from the outer `.sheet(item: $model.capture)` below — because
-        // two `.sheet(item:)` modifiers on the *same* view is a known SwiftUI
-        // flake where only one reliably presents.
-        .sheet(item: $model.clarify) { clarifyModel in
-          ClarifyView(
-            model: clarifyModel, onCommit: { Task { await model.commitClarify() } },
-            onCancel: { model.cancelClarify() })
-        }.toolbar {
+        .toolbar {
           // DO-31: the app-chrome capture affordance (PRD §8.7). Attached to
           // `content` — outside the `selectedView` switch — so it renders on
           // every top-level surface (engage/planning/inbox/review) through one
@@ -335,10 +342,25 @@ public struct AppView: View {
           model.list.dismissSyncSummary()
         }
       }
-    }.sheet(item: $model.capture) { captureModel in
-      CaptureSheet(
-        model: captureModel, onCommit: { Task { await model.commitCapture() } },
-        onCancel: { model.cancelCapture() })
+    }.sheet(item: $model.destination) { destination in
+      // One sheet, one owner: capture / clarify / container-create are mutually
+      // exclusive (``AppModel/Destination``), so a single `.sheet(item:)` at the
+      // root presents whichever is active — replacing the earlier trio of
+      // per-node sheets whose cross-hierarchy race silently dropped capture.
+      switch destination {
+      case .capture(let captureModel):
+        CaptureSheet(
+          model: captureModel, onCommit: { Task { await model.commitCapture() } },
+          onCancel: { model.cancelCapture() })
+      case .clarify(let clarifyModel):
+        ClarifyView(
+          model: clarifyModel, onCommit: { Task { await model.commitClarify() } },
+          onCancel: { model.cancelClarify() })
+      case .containerCreate(let containerModel):
+        ContainerCreateSheet(
+          model: containerModel, onCommit: { Task { await model.commitContainerCreate() } },
+          onCancel: { model.cancelContainerCreate() })
+      }
     }
   }
 

@@ -11,9 +11,9 @@ import Testing
 /// suite turns that invariant into a failing test if a future edit ever
 /// respells a flat case.
 @Suite("FieldChange wire format") struct FieldChangeWireTests {
-  private static let areaID = ID<Area>(
+  private static let areaID = EntityID<Area>(
     rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID())
-  private static let projectID = ID<Project>(
+  private static let projectID = EntityID<Project>(
     rawValue: UUID(uuidString: "22222222-2222-2222-2222-222222222222") ?? UUID())
 
   private static let pinned: [(json: String, expected: FieldChange)] = [

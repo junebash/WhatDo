@@ -35,7 +35,7 @@ public enum EntityStatus: Sendable, Equatable {
 /// snapshot is authoritative on its own), an unknown/tombstoned target, or a
 /// non-action kind. Projects and areas need no snapshot — both may sit at the
 /// top level (a `nil` parent is legal), and an area's parent is type-enforced to
-/// be an area (`ID<Area>?`).
+/// be an area (`EntityID<Area>?`).
 public struct ActionContainment: Sendable, Equatable {
   /// The action's current lifecycle category.
   public var status: ActionStatusCategory
@@ -119,8 +119,8 @@ public enum MutationRejectionReason: Sendable, Equatable, Hashable {
 /// represent these two kinds, unlike ``ActionParent``/``ProjectParent`` (which
 /// also admit an action or a project as the *child* side of an edge).
 public enum ContainerNode: Sendable, Equatable, Hashable {
-  case project(ID<Project>)
-  case area(ID<Area>)
+  case project(EntityID<Project>)
+  case area(EntityID<Area>)
 }
 
 extension ContainerNode {
@@ -353,7 +353,7 @@ public enum MutationValidation {
   /// resulting state of a `setFields` that touches only one of the two fields.
   /// It is ignored for a `createAction` (whose snapshot is authoritative) and is
   /// `nil` for any non-action target: projects and areas may sit at the top
-  /// level, and an area's parent is type-enforced to be an area (`ID<Area>?`), so
+  /// level, and an area's parent is type-enforced to be an area (`EntityID<Area>?`), so
   /// neither kind needs a runtime containment check here.
   ///
   /// `parentStatus` is the caller's materialized "is this container live" lookup
@@ -514,11 +514,11 @@ public enum MutationValidation {
     switch mutation.operation {
     case .createProject(let project):
       guard mutation.entityKind == .project else { return nil }
-      return (.project(ID(rawValue: mutation.entityID)), project.parent.map(ContainerNode.init))
+      return (.project(EntityID(rawValue: mutation.entityID)), project.parent.map(ContainerNode.init))
 
     case .createArea(let area):
       guard mutation.entityKind == .area else { return nil }
-      return (.area(ID(rawValue: mutation.entityID)), area.parent.map(ContainerNode.area))
+      return (.area(EntityID(rawValue: mutation.entityID)), area.parent.map(ContainerNode.area))
 
     case .setFields(let changes):
       // The first parent write is the *only* parent write in any batch that
@@ -529,14 +529,14 @@ public enum MutationValidation {
       case .project:
         for change in changes {
           guard case .projectParent(let value) = change else { continue }
-          return (.project(ID(rawValue: mutation.entityID)), value.map(ContainerNode.init))
+          return (.project(EntityID(rawValue: mutation.entityID)), value.map(ContainerNode.init))
         }
         return nil
 
       case .area:
         for change in changes {
           guard case .areaParent(let value) = change else { continue }
-          return (.area(ID(rawValue: mutation.entityID)), value.map(ContainerNode.area))
+          return (.area(EntityID(rawValue: mutation.entityID)), value.map(ContainerNode.area))
         }
         return nil
 
@@ -559,7 +559,7 @@ public enum MutationValidation {
       // will carry (mirroring ``SharedModels/Project/init(converting:)``).
       guard mutation.entityKind == .action else { return nil }
       return (
-        .project(ID(rawValue: mutation.entityID)), currentAction?.parent.map(ContainerNode.init)
+        .project(EntityID(rawValue: mutation.entityID)), currentAction?.parent.map(ContainerNode.init)
       )
 
     case .convertToAction:
@@ -594,7 +594,7 @@ public enum MutationValidation {
     guard case .convertToAction = mutation.operation, mutation.entityKind == .project else {
       return nil
     }
-    return hasLiveChildren(.project(ID(rawValue: mutation.entityID))) ? .wouldOrphanChildren : nil
+    return hasLiveChildren(.project(EntityID(rawValue: mutation.entityID))) ? .wouldOrphanChildren : nil
   }
 
   /// The well-formedness verdict: `nil` unless the operation is structurally

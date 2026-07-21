@@ -30,3 +30,4 @@ postgres_data/
 # Misc
 *.log
 *.swiftdeps
+.swiftpm/

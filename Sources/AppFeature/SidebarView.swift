@@ -120,7 +120,7 @@ private struct SidebarNavRow: View {
 private struct ContainerTreeSection: View {
   let rows: [ContainerTreeRow]
   let onCreateContainer: (ContainerCreateModel.Kind) -> Void
-  let onSetProjectStatus: (ProjectStatusCategory, SharedUtilities.ID<Project>) -> Void
+  let onSetProjectStatus: (ProjectStatusCategory, SharedUtilities.EntityID<Project>) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -152,7 +152,7 @@ private struct ContainerTreeSection: View {
 
 private struct ContainerTreeRowView: View {
   let row: ContainerTreeRow
-  let onSetProjectStatus: (ProjectStatusCategory, SharedUtilities.ID<Project>) -> Void
+  let onSetProjectStatus: (ProjectStatusCategory, SharedUtilities.EntityID<Project>) -> Void
 
   var body: some View {
     HStack(spacing: 8) {

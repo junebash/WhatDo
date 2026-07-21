@@ -25,9 +25,9 @@ public actor InMemoryMutationStore: MutationStore {
     }
   }
 
-  @discardableResult public func appendBatch(_ mutations: [Mutation]) async throws
-    -> BatchAppendResult
-  {
+  @discardableResult public func appendBatch(
+    _ mutations: [Mutation]
+  ) async throws -> BatchAppendResult {
     // No `await` inside the loop, so the actor runs the whole batch without
     // interleaving another task's append — the in-memory analogue of the
     // server's single ordered transaction.
@@ -93,17 +93,17 @@ public actor InMemoryMutationStore: MutationStore {
     case .coefficientConfig: return .live
 
     case .action:
-      let id = ID<Action>(rawValue: entityID)
+      let id = EntityID<Action>(rawValue: entityID)
       if state.tombstonedActions.contains(id) { return .tombstoned }
       return state.actions[id] != nil ? .live : .unknown
 
     case .project:
-      let id = ID<Project>(rawValue: entityID)
+      let id = EntityID<Project>(rawValue: entityID)
       if state.tombstonedProjects.contains(id) { return .tombstoned }
       return state.projects[id] != nil ? .live : .unknown
 
     case .area:
-      let id = ID<Area>(rawValue: entityID)
+      let id = EntityID<Area>(rawValue: entityID)
       if state.tombstonedAreas.contains(id) { return .tombstoned }
       return state.areas[id] != nil ? .live : .unknown
     }
@@ -116,7 +116,7 @@ public actor InMemoryMutationStore: MutationStore {
   /// an unknown/tombstoned target is caught by the existence pass first.
   private func currentActionContainment(of mutation: Mutation) -> ActionContainment? {
     guard mutation.entityKind == .action,
-      let action = state.actions[ID<Action>(rawValue: mutation.entityID)]
+      let action = state.actions[EntityID<Action>(rawValue: mutation.entityID)]
     else { return nil }
     return ActionContainment(status: action.status, parent: action.parent)
   }
@@ -177,13 +177,13 @@ public actor InMemoryMutationStore: MutationStore {
 
   public func materializedActions() async throws -> [Action] { state.liveActions }
 
-  public func materializedAction(id: ID<Action>) async throws -> Action? { state.actions[id] }
+  public func materializedAction(id: EntityID<Action>) async throws -> Action? { state.actions[id] }
 
   public func materializedProjects() async throws -> [Project] { state.liveProjects }
 
-  public func materializedProject(id: ID<Project>) async throws -> Project? { state.projects[id] }
+  public func materializedProject(id: EntityID<Project>) async throws -> Project? { state.projects[id] }
 
   public func materializedAreas() async throws -> [Area] { state.liveAreas }
 
-  public func materializedArea(id: ID<Area>) async throws -> Area? { state.areas[id] }
+  public func materializedArea(id: EntityID<Area>) async throws -> Area? { state.areas[id] }
 }

@@ -5,10 +5,10 @@ import Tagged
 /// A stable, client-generated entity identifier.
 ///
 /// Every synced entity (actions, projects, areas, tags, links, ...) carries a
-/// UUID assigned at creation, offline, per PRD §8.10. `ID<Tag>` phantom-types
+/// UUID assigned at creation, offline, per PRD §8.10. `EntityID<Tag>` phantom-types
 /// that UUID so identifiers for different entities can't be mixed up at
-/// compile time, e.g. `ID<Action>` vs. `ID<Tag>`.
-public typealias ID<Entity> = Tagged<Entity, UUID>
+/// compile time, e.g. `EntityID<Action>` vs. `EntityID<Tag>`.
+public typealias EntityID<Entity> = Tagged<Entity, UUID>
 
 extension Tagged where RawValue == UUID {
   /// Generates a new identifier using the current ``DependencyValues/uuid``
@@ -23,7 +23,7 @@ extension Tagged where RawValue == UUID {
   /// withDependencies {
   ///   $0.uuid = .incrementing
   /// } operation: {
-  ///   ID<Action>.generate() // ID<Action>(00000000-0000-0000-0000-000000000000)
+  ///   EntityID<Action>.generate() // EntityID<Action>(00000000-0000-0000-0000-000000000000)
   /// }
   /// ```
   public static func generate() -> Self {

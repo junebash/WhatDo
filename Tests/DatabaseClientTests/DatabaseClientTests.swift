@@ -173,7 +173,7 @@ import Testing
 
     // The same promotion carrying a parent is accepted.
     try databaseClient.enqueue(
-      .setActionFields(action.id, [.status(.toDo), .parent(.area(ID<Area>(rawValue: UUID())))]))
+      .setActionFields(action.id, [.status(.toDo), .parent(.area(EntityID<Area>(rawValue: UUID())))]))
     let promoted = try await database.read { try ActionRecord.live.fetchAll($0) }
     #expect(promoted.first?.status == .toDo)
     #expect(try databaseClient.pendingMutations().count == 2)
@@ -248,8 +248,8 @@ import Testing
   func enqueueRejectsConvertCycle() async throws {
     // A, addressed as either kind by the same raw UUID, and a separate project B.
     let sharedID = UUID()
-    let aProject = ID<Project>(rawValue: sharedID)
-    let aAction = ID<Action>(rawValue: sharedID)
+    let aProject = EntityID<Project>(rawValue: sharedID)
+    let aAction = EntityID<Action>(rawValue: sharedID)
 
     // Create A (top-level project); convert it to an action while it is still
     // childless; create B filed under A's project id; file A under B. Now
@@ -346,8 +346,8 @@ import Testing
     // destination-kind tombstone is terminal (DatabaseClient.swift:362), so the
     // convert is dropped and the entity stays a live action.
     let sharedID = UUID()
-    let projectID = ID<Project>(rawValue: sharedID)
-    let actionID = ID<Action>(rawValue: sharedID)
+    let projectID = EntityID<Project>(rawValue: sharedID)
+    let actionID = EntityID<Action>(rawValue: sharedID)
     try await expectClientFoldMatchesWorldState([
       .create(Project(id: projectID, title: "old life")), .deleteProject(projectID),
       .create(Action(id: actionID, title: "still an action")), .convertToProject(actionID),
@@ -360,8 +360,8 @@ import Testing
     // died at the UUID a live project now occupies, so converting the project
     // back into an action is dropped and it stays a live project.
     let sharedID = UUID()
-    let actionID = ID<Action>(rawValue: sharedID)
-    let projectID = ID<Project>(rawValue: sharedID)
+    let actionID = EntityID<Action>(rawValue: sharedID)
+    let projectID = EntityID<Project>(rawValue: sharedID)
     try await expectClientFoldMatchesWorldState([
       .create(Action(id: actionID, title: "old life")), .deleteAction(actionID),
       .create(Project(id: projectID, title: "still a project")), .convertToAction(projectID),
@@ -373,7 +373,7 @@ import Testing
     let action = Action(title: "Round trip")
     try await expectClientFoldMatchesWorldState([
       .create(action), .convertToProject(action.id),
-      .convertToAction(ID<Project>(rawValue: action.id.rawValue)),
+      .convertToAction(EntityID<Project>(rawValue: action.id.rawValue)),
     ])
   }
 
@@ -452,7 +452,7 @@ import Testing
     try await database.write { db in try db.execute(sql: #"DROP TABLE "projects""#) }
 
     let orphan = Action(
-      title: "child", status: .toDo, parent: .project(ID<Project>(rawValue: UUID())))
+      title: "child", status: .toDo, parent: .project(EntityID<Project>(rawValue: UUID())))
     do {
       try databaseClient.enqueue(.create(orphan))
       Issue.record("expected enqueue to throw the parent-lookup read error")

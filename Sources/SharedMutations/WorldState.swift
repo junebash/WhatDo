@@ -24,34 +24,34 @@ public enum CoefficientConfig {
 /// UrgencyEngine's job).
 public struct WorldState: Sendable, Equatable {
   /// Live (non-tombstoned) actions, keyed by id.
-  public var actions: [ID<Action>: Action]
+  public var actions: [EntityID<Action>: Action]
 
   /// Ids of actions that have been tombstoned. Terminal: a tombstoned id never
   /// reappears in ``actions`` no matter what later writes arrive.
-  public var tombstonedActions: Set<ID<Action>>
+  public var tombstonedActions: Set<EntityID<Action>>
 
   /// The user's per-priority urgency multipliers, as last written.
   public var coefficients: [Priority: Double]
 
   /// Live (non-tombstoned) projects, keyed by id.
-  public var projects: [ID<Project>: Project]
+  public var projects: [EntityID<Project>: Project]
 
   /// Ids of projects that have been tombstoned. Terminal: a tombstoned id never
   /// reappears in ``projects`` no matter what later writes arrive.
-  public var tombstonedProjects: Set<ID<Project>>
+  public var tombstonedProjects: Set<EntityID<Project>>
 
   /// Live (non-tombstoned) areas, keyed by id.
-  public var areas: [ID<Area>: Area]
+  public var areas: [EntityID<Area>: Area]
 
   /// Ids of areas that have been tombstoned. Terminal: a tombstoned id never
   /// reappears in ``areas`` no matter what later writes arrive.
-  public var tombstonedAreas: Set<ID<Area>>
+  public var tombstonedAreas: Set<EntityID<Area>>
 
   public init(
-    actions: [ID<Action>: Action] = [:], tombstonedActions: Set<ID<Action>> = [],
-    coefficients: [Priority: Double] = [:], projects: [ID<Project>: Project] = [:],
-    tombstonedProjects: Set<ID<Project>> = [], areas: [ID<Area>: Area] = [:],
-    tombstonedAreas: Set<ID<Area>> = []
+    actions: [EntityID<Action>: Action] = [:], tombstonedActions: Set<EntityID<Action>> = [],
+    coefficients: [Priority: Double] = [:], projects: [EntityID<Project>: Project] = [:],
+    tombstonedProjects: Set<EntityID<Project>> = [], areas: [EntityID<Area>: Area] = [:],
+    tombstonedAreas: Set<EntityID<Area>> = []
   ) {
     self.actions = actions
     self.tombstonedActions = tombstonedActions
@@ -184,17 +184,17 @@ extension WorldState {
   private mutating func applyDelete(entityID: UUID, kind: EntityKind) {
     switch kind {
     case .action:
-      let id = ID<Action>(rawValue: entityID)
+      let id = EntityID<Action>(rawValue: entityID)
       actions[id] = nil
       tombstonedActions.insert(id)
 
     case .project:
-      let id = ID<Project>(rawValue: entityID)
+      let id = EntityID<Project>(rawValue: entityID)
       projects[id] = nil
       tombstonedProjects.insert(id)
 
     case .area:
-      let id = ID<Area>(rawValue: entityID)
+      let id = EntityID<Area>(rawValue: entityID)
       areas[id] = nil
       tombstonedAreas.insert(id)
 
@@ -212,9 +212,9 @@ extension WorldState {
   private mutating func apply(_ change: FieldChange, entityID: UUID) {
     switch change.routed {
     case .coefficient(let priority, let value): coefficients[priority] = value
-    case .action(let field): applyActionField(field, id: ID<Action>(rawValue: entityID))
-    case .project(let field): applyProjectField(field, id: ID<Project>(rawValue: entityID))
-    case .area(let field): applyAreaField(field, id: ID<Area>(rawValue: entityID))
+    case .action(let field): applyActionField(field, id: EntityID<Action>(rawValue: entityID))
+    case .project(let field): applyProjectField(field, id: EntityID<Project>(rawValue: entityID))
+    case .area(let field): applyAreaField(field, id: EntityID<Area>(rawValue: entityID))
     }
   }
 
@@ -223,7 +223,7 @@ extension WorldState {
   /// Insert a freshly-created action. A tombstone is terminal, so a re-create of
   /// an already-deleted action is ignored.
   private mutating func applyCreate(_ action: Action, entityID: UUID) {
-    let id = ID<Action>(rawValue: entityID)
+    let id = EntityID<Action>(rawValue: entityID)
     guard !tombstonedActions.contains(id) else { return }
     actions[id] = action
   }
@@ -231,7 +231,7 @@ extension WorldState {
   /// Apply one action-field write. Dropped if the action is tombstoned or has
   /// not been created yet (a write can only lose to a tombstone or arrive before
   /// its create under a broken log).
-  private mutating func applyActionField(_ field: FieldChange.ActionField, id: ID<Action>) {
+  private mutating func applyActionField(_ field: FieldChange.ActionField, id: EntityID<Action>) {
     guard !tombstonedActions.contains(id), var action = actions[id] else { return }
     switch field {
     case .title(let value): action.title = value
@@ -250,14 +250,14 @@ extension WorldState {
   /// Insert a freshly-created project. A tombstone is terminal, so a re-create
   /// of an already-deleted project is ignored.
   private mutating func applyCreate(_ project: Project, entityID: UUID) {
-    let id = ID<Project>(rawValue: entityID)
+    let id = EntityID<Project>(rawValue: entityID)
     guard !tombstonedProjects.contains(id) else { return }
     projects[id] = project
   }
 
   /// Apply one project-field write. Dropped if the project is tombstoned or has
   /// not been created yet — mirroring ``applyActionField(_:id:)``.
-  private mutating func applyProjectField(_ field: FieldChange.ProjectField, id: ID<Project>) {
+  private mutating func applyProjectField(_ field: FieldChange.ProjectField, id: EntityID<Project>) {
     guard !tombstonedProjects.contains(id), var project = projects[id] else { return }
     switch field {
     case .title(let value): project.title = value
@@ -287,8 +287,8 @@ extension WorldState {
   /// ``MutationValidation`` rejects it as `unknownEntity` before it is ever
   /// ordered, so a server-ordered log never carries one).
   private mutating func applyConvertToProject(entityID: UUID) {
-    let actionID = ID<Action>(rawValue: entityID)
-    let projectID = ID<Project>(rawValue: entityID)
+    let actionID = EntityID<Action>(rawValue: entityID)
+    let projectID = EntityID<Project>(rawValue: entityID)
     switch convertOutcome(
       source: actions[actionID], destinationTombstoned: tombstonedProjects.contains(projectID),
       mapping: { Project(converting: $0) })
@@ -304,8 +304,8 @@ extension WorldState {
   /// ``applyConvertToProject(entityID:)``, with the identical semantics and the
   /// shared mapping on ``SharedModels/Action/init(converting:)``.
   private mutating func applyConvertToAction(entityID: UUID) {
-    let actionID = ID<Action>(rawValue: entityID)
-    let projectID = ID<Project>(rawValue: entityID)
+    let actionID = EntityID<Action>(rawValue: entityID)
+    let projectID = EntityID<Project>(rawValue: entityID)
     switch convertOutcome(
       source: projects[projectID], destinationTombstoned: tombstonedActions.contains(actionID),
       mapping: { Action(converting: $0) })
@@ -322,14 +322,14 @@ extension WorldState {
   /// Insert a freshly-created area. A tombstone is terminal, so a re-create of
   /// an already-deleted area is ignored.
   private mutating func applyCreate(_ area: Area, entityID: UUID) {
-    let id = ID<Area>(rawValue: entityID)
+    let id = EntityID<Area>(rawValue: entityID)
     guard !tombstonedAreas.contains(id) else { return }
     areas[id] = area
   }
 
   /// Apply one area-field write. Dropped if the area is tombstoned or has not
   /// been created yet — mirroring ``applyActionField(_:id:)``.
-  private mutating func applyAreaField(_ field: FieldChange.AreaField, id: ID<Area>) {
+  private mutating func applyAreaField(_ field: FieldChange.AreaField, id: EntityID<Area>) {
     guard !tombstonedAreas.contains(id), var area = areas[id] else { return }
     switch field {
     case .title(let value): area.title = value

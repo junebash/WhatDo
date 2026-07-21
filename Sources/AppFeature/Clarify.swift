@@ -22,7 +22,7 @@ import SyncEngine
 @MainActor @Observable public final class ClarifyModel: Identifiable {
   /// Stable per-instance id so `.sheet(item:)` keys on it (mirrors
   /// CaptureModel/ContainerCreateModel).
-  public let id = UUID()
+  public nonisolated let id = UUID()
 
   /// The Triage action this session clarifies. `let` — the *target* never
   /// changes mid-session; a different target is a different session (see

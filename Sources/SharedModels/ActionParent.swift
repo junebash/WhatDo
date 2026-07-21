@@ -12,6 +12,6 @@ import Tagged
 /// Triage** (PRD §8.4); that invariant is enforced by the mutation/validation
 /// layer, not by this type.
 public enum ActionParent: Codable, Sendable, Equatable, Hashable {
-  case project(ID<Project>)
-  case area(ID<Area>)
+  case project(EntityID<Project>)
+  case area(EntityID<Area>)
 }

@@ -15,9 +15,9 @@ import Tagged
 /// the Postgres server.
 public struct Project: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// Client-generated, stable identifier, assigned at creation offline
-  /// (PRD §8.10). Phantom-typed so an `ID<Project>` can't be confused with any
+  /// (PRD §8.10). Phantom-typed so an `EntityID<Project>` can't be confused with any
   /// other entity's id.
-  public var id: ID<Project>
+  public var id: EntityID<Project>
 
   /// The project's human-readable title.
   public var title: String
@@ -47,7 +47,7 @@ public struct Project: Codable, Sendable, Equatable, Hashable, Identifiable {
   public var createdAt: Date
 
   public init(
-    id: SharedUtilities.ID<Project> = .generate(), title: String,
+    id: SharedUtilities.EntityID<Project> = .generate(), title: String,
     status: ProjectStatusCategory = .onHold, parent: ProjectParent? = nil, dueDate: Date? = nil,
     deferDate: Date? = nil, plannedDate: Date? = nil, createdAt: Date = currentDate()
   ) {

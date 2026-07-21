@@ -66,7 +66,7 @@ import SwiftUI
 public struct InboxView: View {
   @State private var model: InboxModel
   var onClarify: (Action) -> Void
-  @Binding private var selection: SharedUtilities.ID<Action>?
+  @Binding private var selection: SharedUtilities.EntityID<Action>?
 
   /// `onClarify` defaults to a no-op so previews and any future non-clarify
   /// host can construct the view bare; the live composition root passes
@@ -75,7 +75,7 @@ public struct InboxView: View {
   /// real binding, to ``AppFeature/AppModel/selectedActionID``.
   public init(
     model: InboxModel = InboxModel(), onClarify: @escaping (Action) -> Void = { _ in },
-    selection: Binding<SharedUtilities.ID<Action>?> = .constant(nil)
+    selection: Binding<SharedUtilities.EntityID<Action>?> = .constant(nil)
   ) {
     _model = State(wrappedValue: model)
     self.onClarify = onClarify

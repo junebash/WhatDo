@@ -13,10 +13,10 @@ private enum Project {}
       withDependencies {
         $0.uuid = .incrementing
       } operation: {
-        let first = ID<Action>.generate()
-        let second = ID<Action>.generate()
-        #expect(first == ID<Action>(rawValue: UUID(0)))
-        #expect(second == ID<Action>(rawValue: UUID(1)))
+        let first = EntityID<Action>.generate()
+        let second = EntityID<Action>.generate()
+        #expect(first == EntityID<Action>(rawValue: UUID(0)))
+        #expect(second == EntityID<Action>(rawValue: UUID(1)))
         #expect(first != second)
       }
     }
@@ -27,16 +27,16 @@ private enum Project {}
       withDependencies {
         $0.uuid = .constant(fixed)
       } operation: {
-        #expect(ID<Action>.generate() == ID<Action>(rawValue: fixed))
+        #expect(EntityID<Action>.generate() == EntityID<Action>(rawValue: fixed))
       }
     }
 
     @Test("IDs for different entity tags are distinct types") func idsArePhantomTyped() {
-      let actionID = ID<Action>(rawValue: UUID(0))
-      let projectID = ID<Project>(rawValue: UUID(0))
+      let actionID = EntityID<Action>(rawValue: UUID(0))
+      let projectID = EntityID<Project>(rawValue: UUID(0))
       // Same underlying UUID, but the compiler keeps the two types apart —
       // this line wouldn't type-check if it didn't:
-      // let _: ID<Action> = projectID
+      // let _: EntityID<Action> = projectID
       #expect(actionID.rawValue == projectID.rawValue)
     }
   }

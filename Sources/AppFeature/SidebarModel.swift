@@ -64,7 +64,7 @@ import SyncEngine
   /// *general* (sets any category, not a hard-coded flip): the view decides the
   /// toggle direction from the row's current state, so this same intent serves a
   /// fuller status control in P16 (DO-40) without change.
-  public func setProjectStatus(_ status: ProjectStatusCategory, for id: SharedUtilities.ID<Project>)
+  public func setProjectStatus(_ status: ProjectStatusCategory, for id: SharedUtilities.EntityID<Project>)
   {
     do {
       try syncEngine.write(.setProjectFields(id, [.projectStatus(status)]))
@@ -81,7 +81,7 @@ import SyncEngine
           id: "area-\(area.id.uuidString)", title: area.title, kind: .area, depth: depth,
           isOnHold: area.status == .onHold, projectID: nil)
       ] + areaRows(under: area.id, depth: depth + 1)
-        + projectRows(under: .area(SharedUtilities.ID(rawValue: area.id)), depth: depth + 1)
+        + projectRows(under: .area(SharedUtilities.EntityID(rawValue: area.id)), depth: depth + 1)
     }
   }
 
@@ -93,8 +93,8 @@ import SyncEngine
         ContainerTreeRow(
           id: "project-\(project.id.uuidString)", title: project.title, kind: .project,
           depth: depth, isOnHold: project.status == .onHold,
-          projectID: SharedUtilities.ID(rawValue: project.id))
-      ] + projectRows(under: .project(SharedUtilities.ID(rawValue: project.id)), depth: depth + 1)
+          projectID: SharedUtilities.EntityID(rawValue: project.id))
+      ] + projectRows(under: .project(SharedUtilities.EntityID(rawValue: project.id)), depth: depth + 1)
     }
   }
 }
@@ -114,6 +114,6 @@ public struct ContainerTreeRow: Identifiable, Equatable, Sendable {
   /// The typed project id for a `.project` row — the toggle target (DO-95).
   /// `nil` for `.area` rows (areas have no on-hold toggle in DO-95; area
   /// lifecycle is out of scope — see Half B non-goal). Carried rather than
-  /// re-parsed from `id` so the context menu writes a real `ID<Project>`.
-  public let projectID: SharedUtilities.ID<Project>?
+  /// re-parsed from `id` so the context menu writes a real `EntityID<Project>`.
+  public let projectID: SharedUtilities.EntityID<Project>?
 }

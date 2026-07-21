@@ -94,11 +94,11 @@ public struct Mutation: Codable, Sendable, Equatable, Identifiable {
   /// Distinct from the *entity* it targets (``entityID``): one entity accretes
   /// many mutations, each with its own id. Also the idempotency key — the server
   /// can dedupe a re-sent mutation by id.
-  public var id: SharedUtilities.ID<Mutation>
+  public var id: SharedUtilities.EntityID<Mutation>
 
   /// The raw UUID of the entity this mutation targets, scoped by ``entityKind``.
   /// Stored untyped because the log is heterogeneous; helpers reconstruct the
-  /// phantom-typed id (e.g. `ID<Action>`) when materializing.
+  /// phantom-typed id (e.g. `EntityID<Action>`) when materializing.
   public var entityID: UUID
 
   /// Which kind of entity ``entityID`` names.
@@ -122,7 +122,7 @@ public struct Mutation: Codable, Sendable, Equatable, Identifiable {
   public var sequence: Int?
 
   public init(
-    id: SharedUtilities.ID<Mutation> = .generate(), entityID: UUID, entityKind: EntityKind,
+    id: SharedUtilities.EntityID<Mutation> = .generate(), entityID: UUID, entityKind: EntityKind,
     author: DeviceID = .local, timestamp: Date = currentDate(), operation: Operation,
     sequence: Int? = nil
   ) {
@@ -167,7 +167,7 @@ extension Mutation {
   /// Mint a create-action mutation. `entityID`/`entityKind` are derived from the
   /// snapshot so the envelope and payload can't disagree.
   public static func create(
-    _ action: Action, id: SharedUtilities.ID<Mutation> = .generate(), author: DeviceID = .local,
+    _ action: Action, id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
     timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
@@ -177,8 +177,8 @@ extension Mutation {
 
   /// Mint a set-fields mutation targeting an action.
   public static func setActionFields(
-    _ actionID: SharedUtilities.ID<Action>, _ changes: [FieldChange],
-    id: SharedUtilities.ID<Mutation> = .generate(), author: DeviceID = .local,
+    _ actionID: SharedUtilities.EntityID<Action>, _ changes: [FieldChange],
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
     timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
@@ -188,7 +188,7 @@ extension Mutation {
 
   /// Mint a delete (tombstone) mutation targeting an action.
   public static func deleteAction(
-    _ actionID: SharedUtilities.ID<Action>, id: SharedUtilities.ID<Mutation> = .generate(),
+    _ actionID: SharedUtilities.EntityID<Action>, id: SharedUtilities.EntityID<Mutation> = .generate(),
     author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
@@ -199,7 +199,7 @@ extension Mutation {
   /// Mint a create-project mutation. `entityID`/`entityKind` are derived from
   /// the snapshot so the envelope and payload can't disagree.
   public static func create(
-    _ project: Project, id: SharedUtilities.ID<Mutation> = .generate(), author: DeviceID = .local,
+    _ project: Project, id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
     timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
@@ -209,8 +209,8 @@ extension Mutation {
 
   /// Mint a set-fields mutation targeting a project.
   public static func setProjectFields(
-    _ projectID: SharedUtilities.ID<Project>, _ changes: [FieldChange],
-    id: SharedUtilities.ID<Mutation> = .generate(), author: DeviceID = .local,
+    _ projectID: SharedUtilities.EntityID<Project>, _ changes: [FieldChange],
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
     timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
@@ -220,7 +220,7 @@ extension Mutation {
 
   /// Mint a delete (tombstone) mutation targeting a project.
   public static func deleteProject(
-    _ projectID: SharedUtilities.ID<Project>, id: SharedUtilities.ID<Mutation> = .generate(),
+    _ projectID: SharedUtilities.EntityID<Project>, id: SharedUtilities.EntityID<Mutation> = .generate(),
     author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
@@ -231,7 +231,7 @@ extension Mutation {
   /// Mint a create-area mutation. `entityID`/`entityKind` are derived from the
   /// snapshot so the envelope and payload can't disagree.
   public static func create(
-    _ area: Area, id: SharedUtilities.ID<Mutation> = .generate(), author: DeviceID = .local,
+    _ area: Area, id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
     timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
@@ -241,8 +241,8 @@ extension Mutation {
 
   /// Mint a set-fields mutation targeting an area.
   public static func setAreaFields(
-    _ areaID: SharedUtilities.ID<Area>, _ changes: [FieldChange],
-    id: SharedUtilities.ID<Mutation> = .generate(), author: DeviceID = .local,
+    _ areaID: SharedUtilities.EntityID<Area>, _ changes: [FieldChange],
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
     timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
@@ -252,7 +252,7 @@ extension Mutation {
 
   /// Mint a delete (tombstone) mutation targeting an area.
   public static func deleteArea(
-    _ areaID: SharedUtilities.ID<Area>, id: SharedUtilities.ID<Mutation> = .generate(),
+    _ areaID: SharedUtilities.EntityID<Area>, id: SharedUtilities.EntityID<Mutation> = .generate(),
     author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
@@ -264,7 +264,7 @@ extension Mutation {
   /// keeps its UUID and re-materializes as a project. The envelope names the
   /// *source* kind, `.action` — the entity as it currently exists.
   public static func convertToProject(
-    _ actionID: SharedUtilities.ID<Action>, id: SharedUtilities.ID<Mutation> = .generate(),
+    _ actionID: SharedUtilities.EntityID<Action>, id: SharedUtilities.EntityID<Mutation> = .generate(),
     author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
@@ -276,7 +276,7 @@ extension Mutation {
   /// keeps its UUID and re-materializes as an action. The envelope names the
   /// *source* kind, `.project` — the entity as it currently exists.
   public static func convertToAction(
-    _ projectID: SharedUtilities.ID<Project>, id: SharedUtilities.ID<Mutation> = .generate(),
+    _ projectID: SharedUtilities.EntityID<Project>, id: SharedUtilities.EntityID<Mutation> = .generate(),
     author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
@@ -287,7 +287,7 @@ extension Mutation {
   /// Mint a set-coefficient mutation targeting the single coefficient-config
   /// entity (``CoefficientConfig/entityID``).
   public static func setCoefficient(
-    _ priority: Priority, to value: Double, id: SharedUtilities.ID<Mutation> = .generate(),
+    _ priority: Priority, to value: Double, id: SharedUtilities.EntityID<Mutation> = .generate(),
     author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(

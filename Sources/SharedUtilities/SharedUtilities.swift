@@ -5,4 +5,4 @@
 // controllable "now" dependency, and a JSON encode/decode configuration that
 // client and server both use so mutation payloads agree byte-for-byte.
 //
-// See ID.swift, Clock.swift, and JSON.swift for the implementations.
+// See EntityID.swift, Clock.swift, and JSON.swift for the implementations.

@@ -164,12 +164,12 @@ extension SyncRejectionReason {
 /// ``SharedMutations/Mutation/id``).
 public struct RejectedMutation: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// The id of the pushed ``SharedMutations/Mutation`` that was rejected.
-  public var id: ID<Mutation>
+  public var id: EntityID<Mutation>
 
   /// Why it was rejected.
   public var reason: SyncRejectionReason
 
-  public init(id: ID<Mutation>, reason: SyncRejectionReason) {
+  public init(id: EntityID<Mutation>, reason: SyncRejectionReason) {
     self.id = id
     self.reason = reason
   }

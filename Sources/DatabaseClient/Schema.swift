@@ -96,7 +96,7 @@ extension ActionRecord {
   /// The domain ``SharedModels/Action`` this row materializes.
   public var action: Action {
     Action(
-      id: SharedUtilities.ID<Action>(rawValue: id), title: title, status: status,
+      id: SharedUtilities.EntityID<Action>(rawValue: id), title: title, status: status,
       priority: priority, parent: parent, dueDate: dueDate, deferDate: deferDate,
       plannedDate: plannedDate, createdAt: createdAt)
   }
@@ -151,7 +151,7 @@ extension ProjectRecord {
   /// The domain ``SharedModels/Project`` this row materializes.
   public var project: Project {
     Project(
-      id: SharedUtilities.ID<Project>(rawValue: id), title: title, status: status, parent: parent,
+      id: SharedUtilities.EntityID<Project>(rawValue: id), title: title, status: status, parent: parent,
       dueDate: dueDate, deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt)
   }
 }
@@ -163,7 +163,7 @@ extension ProjectRecord {
 /// so a soft-delete is terminal — a later write or re-create is ignored — exactly
 /// as ``SharedMutations/WorldState`` models it.
 ///
-/// An area's parent is a plain `ID<Area>?` (areas nest only under areas, PRD
+/// An area's parent is a plain `EntityID<Area>?` (areas nest only under areas, PRD
 /// §8.1), so unlike ``ActionRecord``/``ProjectRecord`` the column is a bare
 /// optional UUID rather than a JSON-encoded parent enum.
 @Table("areas") public struct AreaRecord: Identifiable, Equatable, Sendable {
@@ -202,8 +202,8 @@ extension AreaRecord {
   /// The domain ``SharedModels/Area`` this row materializes.
   public var area: Area {
     Area(
-      id: SharedUtilities.ID<Area>(rawValue: id), title: title, status: status,
-      parent: parent.map(SharedUtilities.ID<Area>.init(rawValue:)), createdAt: createdAt)
+      id: SharedUtilities.EntityID<Area>(rawValue: id), title: title, status: status,
+      parent: parent.map(SharedUtilities.EntityID<Area>.init(rawValue:)), createdAt: createdAt)
   }
 }
 

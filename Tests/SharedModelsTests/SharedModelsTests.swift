@@ -40,7 +40,7 @@ import Testing
   @Test("Minimal Action round-trips through the shared JSON coders") func roundTripMinimal() throws
   {
     let action = Action(
-      id: ID(rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID()),
+      id: EntityID(rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID()),
       title: "Triage me", createdAt: Self.fixedDate)
 
     let data = try JSONEncoder.whatDo.encode(action)
@@ -53,10 +53,10 @@ import Testing
     throws
   {
     let action = Action(
-      id: ID(rawValue: UUID(uuidString: "22222222-2222-2222-2222-222222222222") ?? UUID()),
+      id: EntityID(rawValue: UUID(uuidString: "22222222-2222-2222-2222-222222222222") ?? UUID()),
       title: "Ship the slice", status: .toDo, priority: .high,
       parent: .project(
-        ID(rawValue: UUID(uuidString: "33333333-3333-3333-3333-333333333333") ?? UUID())),
+        EntityID(rawValue: UUID(uuidString: "33333333-3333-3333-3333-333333333333") ?? UUID())),
       dueDate: Self.fixedDate.addingTimeInterval(86_400),
       deferDate: Self.fixedDate.addingTimeInterval(-86_400), plannedDate: Self.fixedDate,
       createdAt: Self.fixedDate)
@@ -70,10 +70,10 @@ import Testing
   @Test("Area parent round-trips and stays distinct from a project parent")
   func roundTripAreaParent() throws {
     let action = Action(
-      id: ID(rawValue: UUID(uuidString: "44444444-4444-4444-4444-444444444444") ?? UUID()),
+      id: EntityID(rawValue: UUID(uuidString: "44444444-4444-4444-4444-444444444444") ?? UUID()),
       title: "Filed in an area", status: .backlog,
       parent: .area(
-        ID(rawValue: UUID(uuidString: "55555555-5555-5555-5555-555555555555") ?? UUID())),
+        EntityID(rawValue: UUID(uuidString: "55555555-5555-5555-5555-555555555555") ?? UUID())),
       createdAt: Self.fixedDate)
 
     let data = try JSONEncoder.whatDo.encode(action)
@@ -130,7 +130,7 @@ import Testing
     throws
   {
     let project = Project(
-      id: ID(rawValue: UUID(uuidString: "66666666-6666-6666-6666-666666666666") ?? UUID()),
+      id: EntityID(rawValue: UUID(uuidString: "66666666-6666-6666-6666-666666666666") ?? UUID()),
       title: "Someday/maybe", createdAt: Self.fixedDate)
 
     let data = try JSONEncoder.whatDo.encode(project)
@@ -142,10 +142,10 @@ import Testing
   @Test("Fully-populated Project round-trips through the shared JSON coders")
   func projectRoundTripFull() throws {
     let project = Project(
-      id: ID(rawValue: UUID(uuidString: "77777777-7777-7777-7777-777777777777") ?? UUID()),
+      id: EntityID(rawValue: UUID(uuidString: "77777777-7777-7777-7777-777777777777") ?? UUID()),
       title: "Ship the expansion", status: .active,
       parent: .area(
-        ID(rawValue: UUID(uuidString: "88888888-8888-8888-8888-888888888888") ?? UUID())),
+        EntityID(rawValue: UUID(uuidString: "88888888-8888-8888-8888-888888888888") ?? UUID())),
       dueDate: Self.fixedDate.addingTimeInterval(86_400),
       deferDate: Self.fixedDate.addingTimeInterval(-86_400), plannedDate: Self.fixedDate,
       createdAt: Self.fixedDate)
@@ -159,10 +159,10 @@ import Testing
   @Test("Sub-project parent round-trips and stays distinct from an area parent")
   func projectRoundTripProjectParent() throws {
     let project = Project(
-      id: ID(rawValue: UUID(uuidString: "99999999-9999-9999-9999-999999999999") ?? UUID()),
+      id: EntityID(rawValue: UUID(uuidString: "99999999-9999-9999-9999-999999999999") ?? UUID()),
       title: "Nested under a project",
       parent: .project(
-        ID(rawValue: UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA") ?? UUID())),
+        EntityID(rawValue: UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA") ?? UUID())),
       createdAt: Self.fixedDate)
 
     let data = try JSONEncoder.whatDo.encode(project)
@@ -211,7 +211,7 @@ import Testing
     throws
   {
     let area = Area(
-      id: ID(rawValue: UUID(uuidString: "BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB") ?? UUID()),
+      id: EntityID(rawValue: UUID(uuidString: "BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB") ?? UUID()),
       title: "Someday/maybe", createdAt: Self.fixedDate)
 
     let data = try JSONEncoder.whatDo.encode(area)
@@ -224,9 +224,9 @@ import Testing
     throws
   {
     let area = Area(
-      id: ID(rawValue: UUID(uuidString: "CCCCCCCC-CCCC-CCCC-CCCC-CCCCCCCCCCCC") ?? UUID()),
+      id: EntityID(rawValue: UUID(uuidString: "CCCCCCCC-CCCC-CCCC-CCCC-CCCCCCCCCCCC") ?? UUID()),
       title: "Sub-area", status: .onHold,
-      parent: ID(rawValue: UUID(uuidString: "DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD") ?? UUID()),
+      parent: EntityID(rawValue: UUID(uuidString: "DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD") ?? UUID()),
       createdAt: Self.fixedDate)
 
     let data = try JSONEncoder.whatDo.encode(area)

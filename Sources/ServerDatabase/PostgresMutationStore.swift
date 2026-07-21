@@ -198,7 +198,7 @@ public struct PostgresMutationStore: MutationStore {
     for try await row in projectRows {
       let (id, parent) = try row.decode((UUID, String?).self)
       if let parent: ProjectParent = try decodeJSONB(parent, context: "project parent") {
-        map[.project(ID(rawValue: id))] = ContainerNode(parent)
+        map[.project(EntityID(rawValue: id))] = ContainerNode(parent)
       }
     }
 
@@ -206,8 +206,8 @@ public struct PostgresMutationStore: MutationStore {
       "SELECT id, parent::text FROM areas WHERE tombstoned = false", logger: logger)
     for try await row in areaRows {
       let (id, parent) = try row.decode((UUID, String?).self)
-      if let parent: ID<Area> = try decodeJSONB(parent, context: "area parent") {
-        map[.area(ID(rawValue: id))] = .area(parent)
+      if let parent: EntityID<Area> = try decodeJSONB(parent, context: "area parent") {
+        map[.area(EntityID(rawValue: id))] = .area(parent)
       }
     }
 
@@ -264,7 +264,7 @@ public struct PostgresMutationStore: MutationStore {
     guard case .convertToAction = mutation.operation, mutation.entityKind == .project else {
       return [:]
     }
-    let node = ContainerNode.project(ID(rawValue: mutation.entityID))
+    let node = ContainerNode.project(EntityID(rawValue: mutation.entityID))
     return [
       node: try await projectHasLiveChildren(id: mutation.entityID, on: connection, logger: logger)
     ]
@@ -276,8 +276,8 @@ public struct PostgresMutationStore: MutationStore {
   private static func projectHasLiveChildren(
     id: UUID, on connection: PostgresConnection, logger: Logger
   ) async throws -> Bool {
-    guard let actionParent = try encodeJSONB(ActionParent.project(ID(rawValue: id))),
-      let projectParent = try encodeJSONB(ProjectParent.project(ID(rawValue: id)))
+    guard let actionParent = try encodeJSONB(ActionParent.project(EntityID(rawValue: id))),
+      let projectParent = try encodeJSONB(ProjectParent.project(EntityID(rawValue: id)))
     else { return false }
     let rows = try await connection.query(
       """
@@ -387,7 +387,7 @@ public struct PostgresMutationStore: MutationStore {
     return result
   }
 
-  public func materializedAction(id: ID<Action>) async throws -> Action? {
+  public func materializedAction(id: EntityID<Action>) async throws -> Action? {
     let rows = try await client.query(
       """
       SELECT id, title, status, priority, parent::text, due_date, defer_date, planned_date, created_at
@@ -413,7 +413,7 @@ public struct PostgresMutationStore: MutationStore {
     return result
   }
 
-  public func materializedProject(id: ID<Project>) async throws -> Project? {
+  public func materializedProject(id: EntityID<Project>) async throws -> Project? {
     let rows = try await client.query(
       """
       SELECT id, title, status, parent::text, due_date, defer_date, planned_date, created_at
@@ -439,7 +439,7 @@ public struct PostgresMutationStore: MutationStore {
     return result
   }
 
-  public func materializedArea(id: ID<Area>) async throws -> Area? {
+  public func materializedArea(id: EntityID<Area>) async throws -> Area? {
     let rows = try await client.query(
       """
       SELECT id, title, status, parent::text, created_at
@@ -859,7 +859,7 @@ extension PostgresMutationStore {
   /// out, and `JSONEncoder.whatDo` bytes otherwise — so stored values compare
   /// as `jsonb` against freshly encoded ones (``projectHasLiveChildren``). The
   /// value type varies per column (`ActionParent`, `ProjectParent`, a bare
-  /// `ID<Area>`), so the pair is generic over any `Codable` value.
+  /// `EntityID<Area>`), so the pair is generic over any `Codable` value.
   static func encodeJSONB<Value: Encodable>(_ value: Value?) throws -> String? {
     guard let value else { return nil }
     let data = try JSONEncoder.whatDo.encode(value)
@@ -887,7 +887,7 @@ extension PostgresMutationStore {
     }
 
     return Action(
-      id: ID<Action>(rawValue: id), title: title, status: statusCategory, priority: priorityLevel,
+      id: EntityID<Action>(rawValue: id), title: title, status: statusCategory, priority: priorityLevel,
       parent: try decodeJSONB(parent, context: "action parent"), dueDate: dueDate,
       deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt)
   }
@@ -901,7 +901,7 @@ extension PostgresMutationStore {
     }
 
     return Project(
-      id: ID<Project>(rawValue: id), title: title, status: statusCategory,
+      id: EntityID<Project>(rawValue: id), title: title, status: statusCategory,
       parent: try decodeJSONB(parent, context: "project parent"), dueDate: dueDate,
       deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt)
   }
@@ -915,7 +915,7 @@ extension PostgresMutationStore {
     }
 
     return Area(
-      id: ID<Area>(rawValue: id), title: title, status: statusCategory,
+      id: EntityID<Area>(rawValue: id), title: title, status: statusCategory,
       parent: try decodeJSONB(parent, context: "area parent"), createdAt: createdAt)
   }
 }

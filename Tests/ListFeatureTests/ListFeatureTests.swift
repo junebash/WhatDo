@@ -137,7 +137,7 @@ struct ListFeatureTests {
     // requires to have a parent; a bare capture lands in Triage (parentless), so
     // seed a parented, actionable action to legally exercise completion.
     let action = Action(
-      title: "Ephemeral", status: .toDo, parent: .area(ID<Area>(rawValue: UUID())))
+      title: "Ephemeral", status: .toDo, parent: .area(EntityID<Area>(rawValue: UUID())))
     try databaseClient.enqueue(.create(action))
 
     let model = ListModel()

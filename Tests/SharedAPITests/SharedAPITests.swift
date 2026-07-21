@@ -20,17 +20,17 @@ import URLRouting
   private static let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
   private static func sampleMutations() -> [Mutation] {
-    let actionID = ID<Action>(rawValue: uuid(10))
+    let actionID = EntityID<Action>(rawValue: uuid(10))
     let action = Action(
       id: actionID, title: "Buy milk", status: .triage, priority: .high, createdAt: fixedDate)
     return [
-      .create(action, id: ID<Mutation>(rawValue: uuid(1)), timestamp: fixedDate, sequence: nil),
+      .create(action, id: EntityID<Mutation>(rawValue: uuid(1)), timestamp: fixedDate, sequence: nil),
       .setActionFields(
-        actionID, [.title("Buy oat milk"), .priority(.medium)], id: ID<Mutation>(rawValue: uuid(2)),
+        actionID, [.title("Buy oat milk"), .priority(.medium)], id: EntityID<Mutation>(rawValue: uuid(2)),
         timestamp: fixedDate, sequence: nil),
       .setCoefficient(
-        .high, to: 2.5, id: ID<Mutation>(rawValue: uuid(3)), timestamp: fixedDate, sequence: nil),
-      .deleteAction(actionID, id: ID<Mutation>(rawValue: uuid(4)), timestamp: fixedDate),
+        .high, to: 2.5, id: EntityID<Mutation>(rawValue: uuid(3)), timestamp: fixedDate, sequence: nil),
+      .deleteAction(actionID, id: EntityID<Mutation>(rawValue: uuid(4)), timestamp: fixedDate),
     ]
   }
 
@@ -89,12 +89,12 @@ import URLRouting
   @Test("PushResponse round-trips through the shared JSON coder")
   func pushResponseCodableRoundTrip() throws {
     let response = PushResponse(
-      accepted: [ID<Mutation>(rawValue: Self.uuid(1)), ID<Mutation>(rawValue: Self.uuid(2))],
+      accepted: [EntityID<Mutation>(rawValue: Self.uuid(1)), EntityID<Mutation>(rawValue: Self.uuid(2))],
       rejected: [
-        RejectedMutation(id: ID<Mutation>(rawValue: Self.uuid(3)), reason: .cycle),
-        RejectedMutation(id: ID<Mutation>(rawValue: Self.uuid(4)), reason: .tombstonedReference),
+        RejectedMutation(id: EntityID<Mutation>(rawValue: Self.uuid(3)), reason: .cycle),
+        RejectedMutation(id: EntityID<Mutation>(rawValue: Self.uuid(4)), reason: .tombstonedReference),
         RejectedMutation(
-          id: ID<Mutation>(rawValue: Self.uuid(5)), reason: .other("clock skew too large")),
+          id: EntityID<Mutation>(rawValue: Self.uuid(5)), reason: .other("clock skew too large")),
       ], cursor: PullCursor(lastSequence: 42))
 
     let data = try JSONEncoder.whatDo.encode(response)

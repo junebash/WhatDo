@@ -22,7 +22,7 @@ import Testing
   private static let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
   private static func sampleAction(_ n: UInt8, title: String) -> Action {
-    Action(id: ID<Action>(rawValue: uuid(n)), title: title, priority: .high, createdAt: fixedDate)
+    Action(id: EntityID<Action>(rawValue: uuid(n)), title: title, priority: .high, createdAt: fixedDate)
   }
 
   private static func baseURL(port: Int?) throws -> URL {
@@ -50,7 +50,7 @@ import Testing
 
       let action = Self.sampleAction(1, title: "Buy milk")
       let mutation = Mutation.create(
-        action, id: ID<Mutation>(rawValue: Self.uuid(11)), timestamp: Self.fixedDate)
+        action, id: EntityID<Mutation>(rawValue: Self.uuid(11)), timestamp: Self.fixedDate)
 
       let pushResponse = try await apiClient.push([mutation])
       #expect(pushResponse.accepted == [mutation.id])
@@ -76,9 +76,9 @@ import Testing
     try await app.test(.live) { testClient in
       let apiClient = ApiClient.live(baseURL: try Self.baseURL(port: testClient.port))
 
-      let ghostID = ID<Action>(rawValue: Self.uuid(99))
+      let ghostID = EntityID<Action>(rawValue: Self.uuid(99))
       let ghostRename = Mutation.setActionFields(
-        ghostID, [.title("A ghost")], id: ID<Mutation>(rawValue: Self.uuid(17)),
+        ghostID, [.title("A ghost")], id: EntityID<Mutation>(rawValue: Self.uuid(17)),
         timestamp: Self.fixedDate)
 
       // A push that the server *answers* (200) but partially refuses is not
@@ -127,7 +127,7 @@ import Testing
     try await app.test(.live) { testClient in
       let apiClient = ApiClient.live(baseURL: try Self.baseURL(port: testClient.port))
       let mutation = Mutation.create(
-        Self.sampleAction(2, title: "Whatever"), id: ID<Mutation>(rawValue: Self.uuid(12)),
+        Self.sampleAction(2, title: "Whatever"), id: EntityID<Mutation>(rawValue: Self.uuid(12)),
         timestamp: Self.fixedDate)
 
       await #expect(throws: ApiClientError.self) { try await apiClient.push([mutation]) }
@@ -147,7 +147,7 @@ import Testing
   func mockClientReturnsQueuedResponsesInOrder() async throws {
     let action = Self.sampleAction(3, title: "Walk the dog")
     let mutation = Mutation.create(
-      action, id: ID<Mutation>(rawValue: Self.uuid(13)), timestamp: Self.fixedDate)
+      action, id: EntityID<Mutation>(rawValue: Self.uuid(13)), timestamp: Self.fixedDate)
     let firstPush = PushResponse(
       accepted: [mutation.id], rejected: [], cursor: PullCursor(lastSequence: 1))
     let firstPull = PullResponse(mutations: [mutation], cursor: PullCursor(lastSequence: 1))

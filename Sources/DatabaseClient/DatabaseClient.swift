@@ -32,7 +32,7 @@ public struct DatabaseClient: Sendable {
   public var applyServerMutations: @Sendable (_ mutations: [Mutation]) throws -> Void
 
   /// Remove acknowledged mutations from the outbox by id.
-  public var acknowledge: @Sendable (_ ids: [ID<Mutation>]) throws -> Void
+  public var acknowledge: @Sendable (_ ids: [EntityID<Mutation>]) throws -> Void
 
   /// Rebuild the whole materialized projection from authoritative server state,
   /// discarding any optimistic effect the server did not accept — the rollback
@@ -57,7 +57,7 @@ public struct DatabaseClient: Sendable {
   public init(
     enqueue: @escaping @Sendable (Mutation) throws -> Void,
     applyServerMutations: @escaping @Sendable ([Mutation]) throws -> Void,
-    acknowledge: @escaping @Sendable ([ID<Mutation>]) throws -> Void,
+    acknowledge: @escaping @Sendable ([EntityID<Mutation>]) throws -> Void,
     rebuildFromServerLog: @escaping @Sendable ([Mutation], PullCursor) throws -> Void,
     pendingMutations: @escaping @Sendable () throws -> [Mutation],
     pullCursor: @escaping @Sendable () throws -> PullCursor,
@@ -230,7 +230,7 @@ extension DatabaseClient {
         let record = try AreaRecord.where({ $0.id.eq(id.rawValue) }).where({ !$0.tombstoned })
           .fetchOne(db)
       else { return nil }
-      return record.parent.map { .area(ID(rawValue: $0)) }
+      return record.parent.map { .area(EntityID(rawValue: $0)) }
     }
   }
 

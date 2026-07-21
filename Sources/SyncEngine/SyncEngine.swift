@@ -46,11 +46,11 @@ public struct SyncOutcome: Sendable, Equatable {
   /// fallback. The reject path (``RejectedMutation``) carries only ids, so the
   /// engine populates this by reading each rejected mutation back out of the
   /// pushed batch — letting the message say *which* item rolled back.
-  public var rejectionLabels: [ID<Mutation>: String]
+  public var rejectionLabels: [EntityID<Mutation>: String]
 
   public init(
     accepted: Int = 0, pulled: Int = 0, rejections: [RejectedMutation] = [],
-    rejectionLabels: [ID<Mutation>: String] = [:]
+    rejectionLabels: [EntityID<Mutation>: String] = [:]
   ) {
     self.accepted = accepted
     self.pulled = pulled
@@ -119,7 +119,7 @@ extension SyncEngine {
 
       var accepted = 0
       var rejections: [RejectedMutation] = []
-      var rejectionLabels: [ID<Mutation>: String] = [:]
+      var rejectionLabels: [EntityID<Mutation>: String] = [:]
 
       // 1. Push — drain the outbox. On accept, clear it and advance the cursor
       //    past our own just-ordered writes so the pull below doesn't re-fetch

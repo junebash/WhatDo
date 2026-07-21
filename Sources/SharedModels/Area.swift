@@ -14,7 +14,7 @@ import Tagged
 ///
 /// Areas nest only under other areas, never under a project — mirroring the
 /// containment rule that projects and actions may sit under either. That
-/// constraint is expressed by typing `parent` as a plain `ID<Area>?` rather
+/// constraint is expressed by typing `parent` as a plain `EntityID<Area>?` rather
 /// than reusing ``ProjectParent``/``ActionParent``, which admit a project
 /// parent.
 ///
@@ -23,9 +23,9 @@ import Tagged
 /// the Postgres server.
 public struct Area: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// Client-generated, stable identifier, assigned at creation offline
-  /// (PRD §8.10). Phantom-typed so an `ID<Area>` can't be confused with any
+  /// (PRD §8.10). Phantom-typed so an `EntityID<Area>` can't be confused with any
   /// other entity's id.
-  public var id: ID<Area>
+  public var id: EntityID<Area>
 
   /// The area's human-readable title.
   public var title: String
@@ -36,14 +36,14 @@ public struct Area: Codable, Sendable, Equatable, Hashable, Identifiable {
 
   /// The parent area this area is nested under, if any. Areas nest only under
   /// areas — never under a project. `nil` means the area is top-level.
-  public var parent: ID<Area>?
+  public var parent: EntityID<Area>?
 
   /// When the area was created.
   public var createdAt: Date
 
   public init(
-    id: SharedUtilities.ID<Area> = .generate(), title: String, status: AreaStatusCategory = .active,
-    parent: SharedUtilities.ID<Area>? = nil, createdAt: Date = currentDate()
+    id: SharedUtilities.EntityID<Area> = .generate(), title: String, status: AreaStatusCategory = .active,
+    parent: SharedUtilities.EntityID<Area>? = nil, createdAt: Date = currentDate()
   ) {
     self.id = id
     self.title = title

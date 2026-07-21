@@ -29,7 +29,7 @@ import SyncEngine
 /// (P15) and the iOS app (P14) without pulling in the full client stack.
 @MainActor @Observable public final class CaptureModel: Identifiable {
   /// A stable per-instance id so `.sheet(item:)` can key on it.
-  public let id = UUID()
+  public nonisolated let id = UUID()
 
   /// The title field's current contents — the one required field.
   public var title: String = ""

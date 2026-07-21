@@ -58,7 +58,7 @@ import SyncEngine
   }
 
   /// A stable per-instance id so `.sheet(item:)` can key on it.
-  public let id = UUID()
+  public nonisolated let id = UUID()
 
   /// Which kind to create. Set by the caller at construction (the sidebar's
   /// "New Area"/"New Project" menu items each pass a fixed kind). Left `var`,

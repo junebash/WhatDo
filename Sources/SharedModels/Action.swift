@@ -14,9 +14,9 @@ import Tagged
 /// the Postgres server.
 public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// Client-generated, stable identifier, assigned at creation offline
-  /// (PRD §8.10). Phantom-typed so an `ID<Action>` can't be confused with any
+  /// (PRD §8.10). Phantom-typed so an `EntityID<Action>` can't be confused with any
   /// other entity's id.
-  public var id: ID<Action>
+  public var id: EntityID<Action>
 
   /// The action's human-readable title.
   public var title: String
@@ -48,7 +48,7 @@ public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
   public var createdAt: Date
 
   public init(
-    id: SharedUtilities.ID<Action> = .generate(), title: String,
+    id: SharedUtilities.EntityID<Action> = .generate(), title: String,
     status: ActionStatusCategory = .triage, priority: Priority = .none, parent: ActionParent? = nil,
     dueDate: Date? = nil, deferDate: Date? = nil, plannedDate: Date? = nil,
     createdAt: Date = currentDate()

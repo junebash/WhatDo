@@ -55,10 +55,10 @@ import SwiftUI
     areaRecords.filter { $0.parent == parentID }.flatMap { area in
       [
         ContainerPickerRow(
-          node: .area(SharedUtilities.ID(rawValue: area.id)), title: area.title, depth: depth,
+          node: .area(SharedUtilities.EntityID(rawValue: area.id)), title: area.title, depth: depth,
           isOnHold: area.status == .onHold)
       ] + areaRows(under: area.id, depth: depth + 1)
-        + projectRows(under: .area(SharedUtilities.ID(rawValue: area.id)), depth: depth + 1)
+        + projectRows(under: .area(SharedUtilities.EntityID(rawValue: area.id)), depth: depth + 1)
     }
   }
 
@@ -66,9 +66,9 @@ import SwiftUI
     projectRecords.filter { $0.parent == parent }.flatMap { project in
       [
         ContainerPickerRow(
-          node: .project(SharedUtilities.ID(rawValue: project.id)), title: project.title,
+          node: .project(SharedUtilities.EntityID(rawValue: project.id)), title: project.title,
           depth: depth, isOnHold: project.status == .onHold)
-      ] + projectRows(under: .project(SharedUtilities.ID(rawValue: project.id)), depth: depth + 1)
+      ] + projectRows(under: .project(SharedUtilities.EntityID(rawValue: project.id)), depth: depth + 1)
     }
   }
 }

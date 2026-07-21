@@ -103,8 +103,12 @@ import UrgencyEngine
   /// (DO-95 — see ``isEngageEligible(_:projectsByID:)``).
   public var engageActions: [Action] {
     let projectsByID = Dictionary(
-      projectRecords.map { ($0.id, $0.project) }, uniquingKeysWith: { first, _ in first })
-    return actionRecords.map(\.action).filter { isEngageEligible($0, projectsByID: projectsByID) }
+      projectRecords.lazy.map { ($0.id, $0.project) },
+      uniquingKeysWith: { first, _ in first }
+    )
+    return actionRecords.lazy
+      .map(\.action)
+      .filter { isEngageEligible($0, projectsByID: projectsByID) }
       .sortedByUrgency(now: date.now, scorer: scorer)
   }
 
@@ -277,7 +281,7 @@ private func isEngageEligible(_ action: Action, projectsByID: [UUID: Project]) -
 }
 
 /// `ProjectParent` and `ActionParent` are structurally identical
-/// (`project(ID)` / `area(ID)`); this lifts a project's parent into the walk's
+/// (`project(EntityID)` / `area(EntityID)`); this lifts a project's parent into the walk's
 /// `ActionParent` cursor so one loop ascends both action→project and
 /// project→project edges. File-private: a presentation-layer convenience, not a
 /// domain type — `SharedModels` intentionally keeps the two parents distinct.
@@ -296,7 +300,7 @@ extension ActionParent {
 /// per-priority coefficient to reorder, and sync manually.
 public struct ListView: View {
   @State private var model: ListModel
-  @Binding private var selection: SharedUtilities.ID<Action>?
+  @Binding private var selection: SharedUtilities.EntityID<Action>?
 
   /// `selection` defaults to `.constant(nil)` so previews and any bare-
   /// construction test keep working unchanged (DO-94): only `AppFeature`'s
@@ -304,7 +308,7 @@ public struct ListView: View {
   /// ``AppFeature/AppModel/selectedActionID`` so a row click drives the
   /// inline fields panel.
   public init(
-    model: ListModel = ListModel(), selection: Binding<SharedUtilities.ID<Action>?> = .constant(nil)
+    model: ListModel = ListModel(), selection: Binding<SharedUtilities.EntityID<Action>?> = .constant(nil)
   ) {
     _model = State(wrappedValue: model)
     _selection = selection

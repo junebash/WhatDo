@@ -208,8 +208,8 @@ import Testing
   func appendBatchRejectsUnknownProjectAndArea() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
-      let unknownProjectID = ID<Project>(rawValue: UUID())
-      let unknownAreaID = ID<Area>(rawValue: UUID())
+      let unknownProjectID = EntityID<Project>(rawValue: UUID())
+      let unknownAreaID = EntityID<Area>(rawValue: UUID())
 
       let badProjectRename = Mutation.setProjectFields(
         unknownProjectID, [.projectTitle("ghost")], id: Self.mutationID(1))
@@ -338,9 +338,9 @@ import Testing
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
       let sharedID = UUID()
-      let aProjectID = ID<Project>(rawValue: sharedID)
-      let aActionID = ID<Action>(rawValue: sharedID)
-      let bProjectID = ID<Project>(rawValue: UUID())
+      let aProjectID = EntityID<Project>(rawValue: sharedID)
+      let aActionID = EntityID<Action>(rawValue: sharedID)
+      let bProjectID = EntityID<Project>(rawValue: UUID())
 
       // Convert A to an action *before* B exists (so it isn't refused for
       // orphaning B), then file B under A, then A under B, closing the loop.
@@ -372,9 +372,9 @@ import Testing
   func appendBatchRejectsConvertOrphan() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
-      let parent = Project(id: ID<Project>(rawValue: UUID()), title: "P")
+      let parent = Project(id: EntityID<Project>(rawValue: UUID()), title: "P")
       let child = Project(
-        id: ID<Project>(rawValue: UUID()), title: "C", parent: .project(parent.id))
+        id: EntityID<Project>(rawValue: UUID()), title: "C", parent: .project(parent.id))
 
       let createParent = Mutation.create(parent, id: Self.mutationID(1))
       let createChild = Mutation.create(child, id: Self.mutationID(2))
@@ -388,7 +388,7 @@ import Testing
       // The refused convert left the project live and its child intact.
       #expect(try await store.materializedProject(id: parent.id)?.title == "P")
       #expect(
-        try await store.materializedAction(id: ID<Action>(rawValue: parent.id.rawValue)) == nil)
+        try await store.materializedAction(id: EntityID<Action>(rawValue: parent.id.rawValue)) == nil)
     }
   }
 
@@ -398,7 +398,7 @@ import Testing
   func appendBatchAcceptsChildlessConvertToAction() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
-      let solo = Project(id: ID<Project>(rawValue: UUID()), title: "Solo")
+      let solo = Project(id: EntityID<Project>(rawValue: UUID()), title: "Solo")
 
       let createSolo = Mutation.create(solo, id: Self.mutationID(1))
       let convertSolo = Mutation.convertToAction(solo.id, id: Self.mutationID(2))
@@ -406,7 +406,7 @@ import Testing
       let result = try await store.appendBatch([createSolo, convertSolo])
       #expect(result.rejected.isEmpty)
       #expect(result.accepted.map(\.id) == [createSolo.id, convertSolo.id])
-      #expect(try await store.materializedAction(id: ID<Action>(rawValue: solo.id.rawValue)) != nil)
+      #expect(try await store.materializedAction(id: EntityID<Action>(rawValue: solo.id.rawValue)) != nil)
       #expect(try await store.materializedProject(id: solo.id) == nil)
     }
   }
@@ -491,7 +491,7 @@ import Testing
       let seqBefore = try #require(logBefore.compactMap(\.sequence).max())
 
       // `phantom` is never created, so the server reports it `.unknown`.
-      let phantom = ID<Project>(rawValue: UUID())
+      let phantom = EntityID<Project>(rawValue: UUID())
       let orphanCreate = Mutation.create(
         Action(id: .generate(), title: "orphan", status: .toDo, parent: .project(phantom)),
         id: Self.mutationID(3))
@@ -553,8 +553,8 @@ import Testing
   func appendBatchRejectsConvertIntoTombstonedDestination() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
-      let doomedProjectID = ID<Project>(rawValue: UUID())
-      let liveActionID = ID<Action>(rawValue: doomedProjectID.rawValue)
+      let doomedProjectID = EntityID<Project>(rawValue: UUID())
+      let liveActionID = EntityID<Action>(rawValue: doomedProjectID.rawValue)
 
       _ = try await store.append(
         .create(Project(id: doomedProjectID, title: "old life"), id: Self.mutationID(1)))
@@ -592,7 +592,7 @@ import Testing
       let logBefore = try await store.mutations(since: .initial)
 
       let conflictingProject = Project(
-        id: ID<Project>(rawValue: sharedID.rawValue), title: "usurper")
+        id: EntityID<Project>(rawValue: sharedID.rawValue), title: "usurper")
       let createProject = Mutation.create(conflictingProject, id: Self.mutationID(2))
       let result = try await store.appendBatch([createProject])
       #expect(result.accepted.isEmpty)
@@ -636,7 +636,7 @@ import Testing
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
       let known = Self.action(title: "known")
-      let unknownID = ID<Action>(rawValue: UUID())
+      let unknownID = EntityID<Action>(rawValue: UUID())
 
       let create = Mutation.create(known, id: Self.mutationID(1))
       let validRename = Mutation.setActionFields(
@@ -708,7 +708,7 @@ import Testing
   func appendThrowsOnRejection() async throws {
     await Self.withFrozenClock {
       let store = InMemoryMutationStore()
-      let unknownID = ID<Action>(rawValue: UUID())
+      let unknownID = EntityID<Action>(rawValue: UUID())
       let badRename = Mutation.setActionFields(unknownID, [.title("ghost")])
 
       await #expect(throws: MutationStoreError.rejected(.unknownEntity)) {
@@ -827,8 +827,8 @@ import Testing
 
   /// A stable, explicit mutation id so concurrent tests don't depend on the order
   /// racing tasks mint ids in.
-  static func mutationID(_ n: UInt8) -> ID<Mutation> {
-    ID<Mutation>(rawValue: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, n)))
+  static func mutationID(_ n: UInt8) -> EntityID<Mutation> {
+    EntityID<Mutation>(rawValue: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, n)))
   }
 }
 
@@ -859,8 +859,8 @@ struct ServerDatabasePostgresTests {
         // Random action id so the test re-runs against a dirty DB (a fixed id
         // would stay terminally tombstoned after the first run).
         let action = Action(
-          id: ID<Action>(rawValue: UUID()), title: "round-trip \(UUID())", priority: .medium)
-        let created = try await store.append(.create(action, id: ID<Mutation>(rawValue: UUID())))
+          id: EntityID<Action>(rawValue: UUID()), title: "round-trip \(UUID())", priority: .medium)
+        let created = try await store.append(.create(action, id: EntityID<Mutation>(rawValue: UUID())))
         #expect(created.sequence != nil)
 
         let tail = try await store.mutations(
@@ -873,7 +873,7 @@ struct ServerDatabasePostgresTests {
         #expect(materialized.title == action.title)
         #expect(materialized.priority == .medium)
 
-        _ = try await store.append(.deleteAction(action.id, id: ID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.deleteAction(action.id, id: EntityID<Mutation>(rawValue: UUID())))
         #expect(try await store.materializedAction(id: action.id) == nil)
       }
     }
@@ -896,10 +896,10 @@ struct ServerDatabasePostgresTests {
         try await MigrationRunner.migrate(client: client, logger: Self.logger)
         let store = PostgresMutationStore(client: client, logger: Self.logger)
 
-        let action = Action(id: ID<Action>(rawValue: UUID()), title: "never was \(UUID())")
+        let action = Action(id: EntityID<Action>(rawValue: UUID()), title: "never was \(UUID())")
         try await store.materializeDirect(
-          .deleteAction(action.id, id: ID<Mutation>(rawValue: UUID())))
-        try await store.materializeDirect(.create(action, id: ID<Mutation>(rawValue: UUID())))
+          .deleteAction(action.id, id: EntityID<Mutation>(rawValue: UUID())))
+        try await store.materializeDirect(.create(action, id: EntityID<Mutation>(rawValue: UUID())))
 
         #expect(try await store.materializedAction(id: action.id) == nil)
       }
@@ -923,16 +923,16 @@ struct ServerDatabasePostgresTests {
         let store = PostgresMutationStore(client: client, logger: Self.logger)
 
         // Fresh random ids so this re-runs against a dirty DB.
-        let doomed = Action(id: ID<Action>(rawValue: UUID()), title: "doomed \(UUID())")
-        let known = Action(id: ID<Action>(rawValue: UUID()), title: "known \(UUID())")
-        _ = try await store.append(.create(doomed, id: ID<Mutation>(rawValue: UUID())))
-        _ = try await store.append(.create(known, id: ID<Mutation>(rawValue: UUID())))
-        _ = try await store.append(.deleteAction(doomed.id, id: ID<Mutation>(rawValue: UUID())))
+        let doomed = Action(id: EntityID<Action>(rawValue: UUID()), title: "doomed \(UUID())")
+        let known = Action(id: EntityID<Action>(rawValue: UUID()), title: "known \(UUID())")
+        _ = try await store.append(.create(doomed, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(known, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.deleteAction(doomed.id, id: EntityID<Mutation>(rawValue: UUID())))
 
         let staleRename = Mutation.setActionFields(
-          doomed.id, [.title("too late")], id: ID<Mutation>(rawValue: UUID()))
+          doomed.id, [.title("too late")], id: EntityID<Mutation>(rawValue: UUID()))
         let validRename = Mutation.setActionFields(
-          known.id, [.title("renamed \(UUID())")], id: ID<Mutation>(rawValue: UUID()))
+          known.id, [.title("renamed \(UUID())")], id: EntityID<Mutation>(rawValue: UUID()))
 
         let result = try await store.appendBatch([staleRename, validRename])
         #expect(result.accepted.map(\.id) == [validRename.id])
@@ -966,22 +966,22 @@ struct ServerDatabasePostgresTests {
         try await MigrationRunner.migrate(client: client, logger: Self.logger)
         let store = PostgresMutationStore(client: client, logger: Self.logger)
 
-        let project = Project(id: ID<Project>(rawValue: UUID()), title: "container \(UUID())")
-        let area = Area(id: ID<Area>(rawValue: UUID()), title: "elsewhere \(UUID())")
-        _ = try await store.append(.create(project, id: ID<Mutation>(rawValue: UUID())))
-        _ = try await store.append(.create(area, id: ID<Mutation>(rawValue: UUID())))
+        let project = Project(id: EntityID<Project>(rawValue: UUID()), title: "container \(UUID())")
+        let area = Area(id: EntityID<Area>(rawValue: UUID()), title: "elsewhere \(UUID())")
+        _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(area, id: EntityID<Mutation>(rawValue: UUID())))
         let sibling = Action(
-          id: ID<Action>(rawValue: UUID()), title: "sibling \(UUID())", status: .toDo,
+          id: EntityID<Action>(rawValue: UUID()), title: "sibling \(UUID())", status: .toDo,
           parent: .area(area.id))
-        _ = try await store.append(.create(sibling, id: ID<Mutation>(rawValue: UUID())))
-        _ = try await store.append(.deleteProject(project.id, id: ID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(sibling, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.deleteProject(project.id, id: EntityID<Mutation>(rawValue: UUID())))
 
         let orphanCreate = Mutation.create(
           Action(
-            id: ID<Action>(rawValue: UUID()), title: "too late \(UUID())", status: .toDo,
-            parent: .project(project.id)), id: ID<Mutation>(rawValue: UUID()))
+            id: EntityID<Action>(rawValue: UUID()), title: "too late \(UUID())", status: .toDo,
+            parent: .project(project.id)), id: EntityID<Mutation>(rawValue: UUID()))
         let staleReparent = Mutation.setActionFields(
-          sibling.id, [.parent(.project(project.id))], id: ID<Mutation>(rawValue: UUID()))
+          sibling.id, [.parent(.project(project.id))], id: EntityID<Mutation>(rawValue: UUID()))
 
         let result = try await store.appendBatch([orphanCreate, staleReparent])
         #expect(result.accepted.isEmpty)
@@ -1011,21 +1011,21 @@ struct ServerDatabasePostgresTests {
         try await MigrationRunner.migrate(client: client, logger: Self.logger)
         let store = PostgresMutationStore(client: client, logger: Self.logger)
 
-        let area = Area(id: ID<Area>(rawValue: UUID()), title: "elsewhere \(UUID())")
-        _ = try await store.append(.create(area, id: ID<Mutation>(rawValue: UUID())))
+        let area = Area(id: EntityID<Area>(rawValue: UUID()), title: "elsewhere \(UUID())")
+        _ = try await store.append(.create(area, id: EntityID<Mutation>(rawValue: UUID())))
         let sibling = Action(
-          id: ID<Action>(rawValue: UUID()), title: "sibling \(UUID())", status: .toDo,
+          id: EntityID<Action>(rawValue: UUID()), title: "sibling \(UUID())", status: .toDo,
           parent: .area(area.id))
-        _ = try await store.append(.create(sibling, id: ID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(sibling, id: EntityID<Mutation>(rawValue: UUID())))
 
         // `phantom` is never created — the server has never seen it.
-        let phantom = ID<Project>(rawValue: UUID())
+        let phantom = EntityID<Project>(rawValue: UUID())
         let orphanCreate = Mutation.create(
           Action(
-            id: ID<Action>(rawValue: UUID()), title: "orphan \(UUID())", status: .toDo,
-            parent: .project(phantom)), id: ID<Mutation>(rawValue: UUID()))
+            id: EntityID<Action>(rawValue: UUID()), title: "orphan \(UUID())", status: .toDo,
+            parent: .project(phantom)), id: EntityID<Mutation>(rawValue: UUID()))
         let staleReparent = Mutation.setActionFields(
-          sibling.id, [.parent(.project(phantom))], id: ID<Mutation>(rawValue: UUID()))
+          sibling.id, [.parent(.project(phantom))], id: EntityID<Mutation>(rawValue: UUID()))
 
         let result = try await store.appendBatch([orphanCreate, staleReparent])
         #expect(result.accepted.isEmpty)
@@ -1058,21 +1058,21 @@ struct ServerDatabasePostgresTests {
 
         // Fresh random shared id so this re-runs against a dirty DB.
         let sharedID = UUID()
-        let doomedProjectID = ID<Project>(rawValue: sharedID)
-        let liveActionID = ID<Action>(rawValue: sharedID)
+        let doomedProjectID = EntityID<Project>(rawValue: sharedID)
+        let liveActionID = EntityID<Action>(rawValue: sharedID)
 
         _ = try await store.append(
           .create(
             Project(id: doomedProjectID, title: "old life \(UUID())"),
-            id: ID<Mutation>(rawValue: UUID())))
+            id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(
-          .deleteProject(doomedProjectID, id: ID<Mutation>(rawValue: UUID())))
+          .deleteProject(doomedProjectID, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(
           .create(
             Action(id: liveActionID, title: "still an action \(UUID())"),
-            id: ID<Mutation>(rawValue: UUID())))
+            id: EntityID<Mutation>(rawValue: UUID())))
 
-        let convert = Mutation.convertToProject(liveActionID, id: ID<Mutation>(rawValue: UUID()))
+        let convert = Mutation.convertToProject(liveActionID, id: EntityID<Mutation>(rawValue: UUID()))
         let result = try await store.appendBatch([convert])
         #expect(result.accepted.isEmpty)
         #expect(result.rejected == [RejectedAppend(id: convert.id, reason: .tombstonedReference)])
@@ -1108,8 +1108,8 @@ struct ServerDatabasePostgresTests {
     let configuration = try PostgresDatabase.configurationFromEnvironment()
     try await ServerDatabaseTests.withFrozenClock {
       let log = buildLog()
-      let actionID = ID<Action>(rawValue: log.id)
-      let projectID = ID<Project>(rawValue: log.id)
+      let actionID = EntityID<Action>(rawValue: log.id)
+      let projectID = EntityID<Project>(rawValue: log.id)
       try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
         client in
         try await MigrationRunner.migrate(client: client, logger: Self.logger)
@@ -1127,7 +1127,7 @@ struct ServerDatabasePostgresTests {
   func convertActionToProjectFoldParity() async throws {
     try await expectPostgresConvertFoldMatchesWorldState {
       let id = UUID()
-      let action = Action(id: ID<Action>(rawValue: id), title: "convert me")
+      let action = Action(id: EntityID<Action>(rawValue: id), title: "convert me")
       return ([.create(action), .convertToProject(action.id)], id)
     }
   }
@@ -1136,7 +1136,7 @@ struct ServerDatabasePostgresTests {
   func convertProjectToActionFoldParity() async throws {
     try await expectPostgresConvertFoldMatchesWorldState {
       let id = UUID()
-      let project = Project(id: ID<Project>(rawValue: id), title: "convert me")
+      let project = Project(id: EntityID<Project>(rawValue: id), title: "convert me")
       return ([.create(project), .convertToAction(project.id)], id)
     }
   }
@@ -1148,8 +1148,8 @@ struct ServerDatabasePostgresTests {
     // the convert is dropped and the entity stays a live action.
     try await expectPostgresConvertFoldMatchesWorldState {
       let id = UUID()
-      let projectID = ID<Project>(rawValue: id)
-      let actionID = ID<Action>(rawValue: id)
+      let projectID = EntityID<Project>(rawValue: id)
+      let actionID = EntityID<Action>(rawValue: id)
       return (
         [
           .create(Project(id: projectID, title: "old life")), .deleteProject(projectID),
@@ -1166,8 +1166,8 @@ struct ServerDatabasePostgresTests {
     // back into an action is dropped and it stays a live project.
     try await expectPostgresConvertFoldMatchesWorldState {
       let id = UUID()
-      let actionID = ID<Action>(rawValue: id)
-      let projectID = ID<Project>(rawValue: id)
+      let actionID = EntityID<Action>(rawValue: id)
+      let projectID = EntityID<Project>(rawValue: id)
       return (
         [
           .create(Action(id: actionID, title: "old life")), .deleteAction(actionID),
@@ -1181,11 +1181,11 @@ struct ServerDatabasePostgresTests {
   func convertRoundTripFoldParity() async throws {
     try await expectPostgresConvertFoldMatchesWorldState {
       let id = UUID()
-      let action = Action(id: ID<Action>(rawValue: id), title: "round trip")
+      let action = Action(id: EntityID<Action>(rawValue: id), title: "round trip")
       return (
         [
           .create(action), .convertToProject(action.id),
-          .convertToAction(ID<Project>(rawValue: id)),
+          .convertToAction(EntityID<Project>(rawValue: id)),
         ], id
       )
     }
@@ -1208,16 +1208,16 @@ struct ServerDatabasePostgresTests {
 
         // Fresh random ids on every mutation so this test never collides with a
         // prior run's log rows or a sibling test's ids.
-        let actionID = ID<Action>(rawValue: UUID())
+        let actionID = EntityID<Action>(rawValue: UUID())
         let action = Action(id: actionID, title: "start", priority: .medium)
         let createdSeq = try #require(
-          try await store.append(.create(action, id: ID<Mutation>(rawValue: UUID()))).sequence)
+          try await store.append(.create(action, id: EntityID<Mutation>(rawValue: UUID()))).sequence)
 
         // Build the racing batches up-front; only the appends race.
         let batches: [[Mutation]] = (0..<12).map { i in
           [
             Mutation.setActionFields(
-              actionID, [.title("t-\(i)")], id: ID<Mutation>(rawValue: UUID()),
+              actionID, [.title("t-\(i)")], id: EntityID<Mutation>(rawValue: UUID()),
               timestamp: Date(timeIntervalSince1970: 1_700_000_000 + Double(i)))
           ]
         }
@@ -1244,7 +1244,7 @@ struct ServerDatabasePostgresTests {
         let materialized = try #require(try await store.materializedAction(id: actionID))
         #expect(materialized.title == winningTitle)
 
-        _ = try await store.append(.deleteAction(actionID, id: ID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.deleteAction(actionID, id: EntityID<Mutation>(rawValue: UUID())))
       }
     }
   }
@@ -1266,13 +1266,13 @@ struct ServerDatabasePostgresTests {
         // A distinct action per mutation (fresh ids so this re-runs against a
         // dirty DB) means every mutation is independently visible in the log.
         let count = mutationPullPageSize + 20
-        var pushed: [ID<Mutation>] = []
+        var pushed: [EntityID<Mutation>] = []
         pushed.reserveCapacity(count)
         for _ in 0..<count {
-          let mutationID = ID<Mutation>(rawValue: UUID())
+          let mutationID = EntityID<Mutation>(rawValue: UUID())
           _ = try await store.append(
             .create(
-              Action(id: ID<Action>(rawValue: UUID()), title: "page-test", priority: .none),
+              Action(id: EntityID<Action>(rawValue: UUID()), title: "page-test", priority: .none),
               id: mutationID))
           pushed.append(mutationID)
         }

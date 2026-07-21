@@ -131,10 +131,10 @@ import Testing
 
   @Test("equal scores break ties deterministically by id") func tiesBreakById() {
     let a = Action(
-      id: ID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000001") ?? UUID()),
+      id: EntityID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000001") ?? UUID()),
       title: "a", createdAt: Self.now)
     let b = Action(
-      id: ID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000002") ?? UUID()),
+      id: EntityID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000002") ?? UUID()),
       title: "b", createdAt: Self.now)
 
     let sorted = [b, a].sortedByUrgency(now: Self.now)

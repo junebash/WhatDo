@@ -32,10 +32,10 @@ public let mutationPullPageSize = 500
 /// One mutation from a push batch that the server refused to order, paired
 /// with why (JB-260). See ``MutationStore/appendBatch(_:)``.
 public struct RejectedAppend: Sendable, Equatable {
-  public var id: ID<Mutation>
+  public var id: EntityID<Mutation>
   public var reason: MutationRejectionReason
 
-  public init(id: ID<Mutation>, reason: MutationRejectionReason) {
+  public init(id: EntityID<Mutation>, reason: MutationRejectionReason) {
     self.id = id
     self.reason = reason
   }
@@ -99,7 +99,7 @@ public protocol MutationStore: Sendable {
 
   /// The current materialized state of one action, or `nil` if it is unknown or
   /// tombstoned.
-  func materializedAction(id: ID<Action>) async throws -> Action?
+  func materializedAction(id: EntityID<Action>) async throws -> Action?
 
   /// The current materialized state of every live (non-tombstoned) project, in a
   /// stable order (creation time, then id) — mirroring ``materializedActions()``.
@@ -107,7 +107,7 @@ public protocol MutationStore: Sendable {
 
   /// The current materialized state of one project, or `nil` if it is unknown or
   /// tombstoned.
-  func materializedProject(id: ID<Project>) async throws -> Project?
+  func materializedProject(id: EntityID<Project>) async throws -> Project?
 
   /// The current materialized state of every live (non-tombstoned) area, in a
   /// stable order (creation time, then id) — mirroring ``materializedActions()``.
@@ -115,7 +115,7 @@ public protocol MutationStore: Sendable {
 
   /// The current materialized state of one area, or `nil` if it is unknown or
   /// tombstoned.
-  func materializedArea(id: ID<Area>) async throws -> Area?
+  func materializedArea(id: EntityID<Area>) async throws -> Area?
 }
 
 /// Failures the ``MutationStore`` can surface that are not raw driver errors.

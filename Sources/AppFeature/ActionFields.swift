@@ -77,7 +77,7 @@ import SyncEngine
   /// required; mirrors ``ListFeature/ListModel/addAction()``); returns whether a
   /// write was attempted so the view can revert its local draft on a no-op
   /// rather than leave the field showing unsaved blank text.
-  @discardableResult public func setTitle(_ title: String, for id: SharedUtilities.ID<Action>)
+  @discardableResult public func setTitle(_ title: String, for id: SharedUtilities.EntityID<Action>)
     -> Bool
   {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -93,14 +93,14 @@ import SyncEngine
   /// foreseeable rejection (moving a still-parentless Triage action to
   /// Backlog/To Do) reads as guidance, not a surprise.
   @discardableResult public func setStatus(
-    _ status: ActionStatusCategory, for id: SharedUtilities.ID<Action>
+    _ status: ActionStatusCategory, for id: SharedUtilities.EntityID<Action>
   ) -> Bool { write(.setActionFields(id, [.status(status)])) }
 
   /// Write a new parent. Called by the view's `.onChange(of: picker.selection)`,
   /// already guarded there against the action's current parent (so re-seeding
   /// and equal picks never write) and against a `nil` pick.
   @discardableResult public func setParent(
-    _ parent: ActionParent, for id: SharedUtilities.ID<Action>
+    _ parent: ActionParent, for id: SharedUtilities.EntityID<Action>
   ) -> Bool { write(.setActionFields(id, [.parent(parent)])) }
 
   // MARK: Inline container creation (DO-93 — duplicated from ClarifyModel)
@@ -131,7 +131,7 @@ import SyncEngine
   /// create-then-file correct independent of view lifecycle, and — because the
   /// re-mounted `onChange` will not fire for the already-current node — there is
   /// no double write.
-  public func commitCreateContainer(for id: SharedUtilities.ID<Action>) {
+  public func commitCreateContainer(for id: SharedUtilities.EntityID<Action>) {
     guard let containerCreate, let created = containerCreate.create() else { return }
     self.containerCreate = nil
     picker.selection = ContainerNode(created)

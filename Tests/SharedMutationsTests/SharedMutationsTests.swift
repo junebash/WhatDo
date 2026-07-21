@@ -11,24 +11,24 @@ import Testing
   // precision, so JSON round-trips stay exactly equal.
   private static let t0 = Date(timeIntervalSince1970: 1_700_000_000)
 
-  private static func actionID(_ n: Int) -> ID<Action> {
-    ID(rawValue: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  private static func actionID(_ n: Int) -> EntityID<Action> {
+    EntityID(rawValue: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
   }
 
-  private static func mutationID(_ n: Int) -> ID<Mutation> {
-    ID(rawValue: UUID(uuid: (0xAA, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  private static func mutationID(_ n: Int) -> EntityID<Mutation> {
+    EntityID(rawValue: UUID(uuid: (0xAA, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
   }
 
   private static func action(_ n: Int, title: String, createdAt: Date) -> Action {
     Action(id: actionID(n), title: title, createdAt: createdAt)
   }
 
-  private static func projectID(_ n: Int) -> ID<Project> {
-    ID(rawValue: UUID(uuid: (0xBB, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  private static func projectID(_ n: Int) -> EntityID<Project> {
+    EntityID(rawValue: UUID(uuid: (0xBB, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
   }
 
-  private static func areaID(_ n: Int) -> ID<Area> {
-    ID(rawValue: UUID(uuid: (0xCC, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  private static func areaID(_ n: Int) -> EntityID<Area> {
+    EntityID(rawValue: UUID(uuid: (0xCC, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
   }
 
   private static func project(_ n: Int, title: String, createdAt: Date) -> Project {
@@ -75,7 +75,7 @@ import Testing
         [
           .dueDate(Self.t0), .deferDate(nil),
           .parent(
-            .area(ID(rawValue: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9))))),
+            .area(EntityID(rawValue: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9))))),
         ], id: Self.mutationID(3), timestamp: Self.t0),
       .setCoefficient(.high, to: 2.5, id: Self.mutationID(4), timestamp: Self.t0),
       .deleteAction(Self.actionID(1), id: Self.mutationID(5), timestamp: Self.t0, sequence: 42),
@@ -1111,7 +1111,7 @@ import Testing
   func convertRoundTrip() {
     // The one entity, addressed as either kind by the same raw UUID.
     let sharedID = Self.actionID(1).rawValue
-    let asProject = ID<Project>(rawValue: sharedID)
+    let asProject = EntityID<Project>(rawValue: sharedID)
 
     let log: [Mutation] = [
       .create(
@@ -1164,7 +1164,7 @@ import Testing
 
   @Test("A converted entity still resolves as a parent endpoint under its original UUID")
   func convertedEntityResolvesAsParent() {
-    let asProject = ID<Project>(rawValue: Self.actionID(1).rawValue)
+    let asProject = EntityID<Project>(rawValue: Self.actionID(1).rawValue)
     let log: [Mutation] = [
       .create(
         Self.area(1, title: "Home", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0,
@@ -1289,7 +1289,7 @@ import Testing
     // Pathological same-UUID setup: a project once lived (and died) at the
     // UUID an action now occupies. The destination tombstone is terminal, so
     // the convert is dropped and the entity stays an action.
-    let doomedProject = ID<Project>(rawValue: Self.actionID(1).rawValue)
+    let doomedProject = EntityID<Project>(rawValue: Self.actionID(1).rawValue)
     let log: [Mutation] = [
       .create(
         Project(id: doomedProject, title: "old life", createdAt: Self.t0), id: Self.mutationID(1),
@@ -1323,8 +1323,8 @@ import Testing
     // The one entity A, addressed as either kind by the same raw UUID, plus a
     // separate project B.
     let sharedID = Self.actionID(1).rawValue
-    let aAsAction = ID<Action>(rawValue: sharedID)
-    let aAsProject = ID<Project>(rawValue: sharedID)
+    let aAsAction = EntityID<Action>(rawValue: sharedID)
+    let aAsProject = EntityID<Project>(rawValue: sharedID)
     let b = Self.projectID(2)
 
     // The full task sequence: create project A; convert A to an action; create
@@ -1370,8 +1370,8 @@ import Testing
       $0.date = .constant(Self.t0)
     } operation: {
       let sharedID = Self.actionID(1).rawValue
-      let aAsAction = ID<Action>(rawValue: sharedID)
-      let aAsProject = ID<Project>(rawValue: sharedID)
+      let aAsAction = EntityID<Action>(rawValue: sharedID)
+      let aAsProject = EntityID<Project>(rawValue: sharedID)
       let b = Self.projectID(2)
       let inheritedParent = ActionContainment(status: .toDo, parent: .project(b))
 

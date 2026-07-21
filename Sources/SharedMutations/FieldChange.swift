@@ -26,7 +26,7 @@ import Tagged
 /// (`projectStatus`, `areaStatus`, …) rather than one reused case. Two reasons:
 /// the payload types genuinely differ (an action's ``ActionStatusCategory`` is
 /// not a project's ``ProjectStatusCategory``; a project's ``ProjectParent`` is
-/// not an area's ``SharedModels/Area/parent`` `ID<Area>?`), so a single case
+/// not an area's ``SharedModels/Area/parent`` `EntityID<Area>?`), so a single case
 /// couldn't stay fully typed; and a distinct case lets each fold's `switch`
 /// route a write to the one projection that owns it with no ambiguity.
 ///
@@ -98,8 +98,8 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   case areaStatus(AreaStatusCategory)
 
   /// Set (or clear) an area's parent area. Areas nest only under other areas
-  /// (PRD §8.1), so the payload is a plain `ID<Area>?` rather than a parent enum.
-  case areaParent(ID<Area>?)
+  /// (PRD §8.1), so the payload is a plain `EntityID<Area>?` rather than a parent enum.
+  case areaParent(EntityID<Area>?)
 
   /// A stable string key naming the field this change writes.
   ///
@@ -167,7 +167,7 @@ extension FieldChange {
   public enum AreaField: Sendable, Equatable, Hashable {
     case title(String)
     case status(AreaStatusCategory)
-    case parent(ID<Area>?)
+    case parent(EntityID<Area>?)
   }
 
   /// A field write grouped by the kind that owns it.

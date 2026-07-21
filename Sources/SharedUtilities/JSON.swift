@@ -35,7 +35,7 @@ extension JSONEncoder {
   public static var whatDo: JSONEncoder {
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
-    encoder.dateEncodingStrategy = .custom { date, encoder in
+    encoder.dateEncodingStrategy = .custom { date, encoder in // TODO: why can't we use .iso8601
       var container = encoder.singleValueContainer()
       try container.encode(whatDoISO8601Formatter.string(from: date))
     }
@@ -47,12 +47,14 @@ extension JSONDecoder {
   /// The `JSONDecoder` configuration matching ``JSONEncoder/whatDo``.
   public static var whatDo: JSONDecoder {
     let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .custom { decoder in
+    decoder.dateDecodingStrategy = .custom { decoder in // TODO: why can't we use .iso8601
       let container = try decoder.singleValueContainer()
       let string = try container.decode(String.self)
       guard let date = whatDoISO8601Formatter.date(from: string) else {
         throw DecodingError.dataCorruptedError(
-          in: container, debugDescription: "Expected an ISO 8601 date, got \(string)")
+          in: container,
+          debugDescription: "Expected an ISO 8601 date, got \(string)"
+        )
       }
       return date
     }

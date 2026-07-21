@@ -31,7 +31,13 @@ struct WhatDoApp: App {
   }
 
   var body: some Scene {
-    WindowGroup {
+    // Single-window scene, not `WindowGroup`: WhatDo is a one-window
+    // `NavigationSplitView` shell, and `WindowGroup` contributes a stock "New
+    // Window ⌘N" command plus (with default `allowsAutomaticWindowTabbing`) the
+    // whole window-tabbing command set — which owned ⌘N and defeated the
+    // `.newItem` replacement below, so ⌘N opened a tab instead of Capture.
+    // `Window` contributes no New Window command and no tabbing, freeing ⌘N.
+    Window("WhatDo", id: "main") {
       AppView(model: model)
     }.commands {
       CommandGroup(replacing: .newItem) {
