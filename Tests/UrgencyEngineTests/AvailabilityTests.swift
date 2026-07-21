@@ -133,6 +133,68 @@ import Testing
     #expect(available)
   }
 
+  // MARK: `Action → Project` block propagation (PRD §8.5's "single dependency
+  // primitive": "this one task blocks the rest" is expressed as a single
+  // Action → Project block, so every action under the blocked project —
+  // filed directly or through a sub-project — is unavailable while the
+  // blocker is live and non-terminal.)
+
+  @Test("an action blocking its own project makes every sibling action unavailable")
+  func actionBlockingParentProjectBlocksSiblings() {
+    let project = Project(title: "P", status: .active)
+    let blocker = Action(title: "X (blocks the project)", status: .toDo, createdAt: Self.now)
+    let sibling = Action(title: "Y", parent: .project(project.id), createdAt: Self.now)
+    let link = BlocksLink(from: .action(blocker.id), to: .project(project.id))
+
+    let available = Availability.isAvailable(
+      for: UrgencyContext(action: sibling, projectsByID: [project.id: project]), now: Self.now,
+      actionsByID: [blocker.id: blocker], blocksLinks: [link])
+    #expect(!available)
+  }
+
+  @Test(
+    "an action blocking a project blocks actions in a sub-project too (propagates transitively)")
+  func actionBlockingParentProjectBlocksSubProjectActions() {
+    let parent = Project(title: "P", status: .active)
+    let sub = Project(title: "Q", status: .active, parent: .project(parent.id))
+    let blocker = Action(title: "X (blocks P)", status: .toDo, createdAt: Self.now)
+    let deep = Action(title: "Y (under Q, under P)", parent: .project(sub.id), createdAt: Self.now)
+    let link = BlocksLink(from: .action(blocker.id), to: .project(parent.id))
+
+    let available = Availability.isAvailable(
+      for: UrgencyContext(action: deep, projectsByID: [parent.id: parent, sub.id: sub]),
+      now: Self.now, actionsByID: [blocker.id: blocker], blocksLinks: [link])
+    #expect(!available)
+  }
+
+  @Test("a terminal blocker on the project releases the propagated block")
+  func terminalBlockerOnProjectReleasesSiblings() {
+    let project = Project(title: "P", status: .active)
+    let blocker = Action(title: "X (done)", status: .done, createdAt: Self.now)
+    let sibling = Action(title: "Y", parent: .project(project.id), createdAt: Self.now)
+    let link = BlocksLink(from: .action(blocker.id), to: .project(project.id))
+
+    let available = Availability.isAvailable(
+      for: UrgencyContext(action: sibling, projectsByID: [project.id: project]), now: Self.now,
+      actionsByID: [blocker.id: blocker], blocksLinks: [link])
+    #expect(available)
+  }
+
+  @Test("a project blocking another project also propagates to the blocked project's actions")
+  func projectBlockingProjectPropagates() {
+    let blockerProject = Project(title: "Gate", status: .active)
+    let blockedProject = Project(title: "Gated", status: .active)
+    let deep = Action(title: "Y", parent: .project(blockedProject.id), createdAt: Self.now)
+    let link = BlocksLink(from: .project(blockerProject.id), to: .project(blockedProject.id))
+
+    let available = Availability.isAvailable(
+      for: UrgencyContext(
+        action: deep,
+        projectsByID: [blockerProject.id: blockerProject, blockedProject.id: blockedProject]),
+      now: Self.now, blocksLinks: [link])
+    #expect(!available)
+  }
+
   // MARK: Ancestor project/area status
 
   @Test("an on-hold ancestor project makes the action unavailable")

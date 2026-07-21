@@ -76,6 +76,20 @@ struct EngageVisibilityTests {
     #expect(!visible)
   }
 
+  @Test("an action blocking its own project (PRD's single dependency primitive) is not visible")
+  func actionBlockingOwnProjectNotVisible() {
+    let project = Project(title: "P", status: .active)
+    let blocker = Action(title: "blocker", status: .toDo, createdAt: Self.now)
+    let sibling = Action(
+      title: "sibling", status: .toDo, parent: .project(project.id), createdAt: Self.now)
+    let link = BlocksLink(from: .action(blocker.id), to: .project(project.id))
+
+    let visible = EngageVisibility.isVisible(
+      for: UrgencyContext(action: sibling, projectsByID: [project.id: project]), now: Self.now,
+      actionsByID: [blocker.id: blocker], blocksLinks: [link])
+    #expect(!visible)
+  }
+
   @Test("DO-112: an Active project under an On Hold area is not visible")
   func activeProjectUnderOnHoldAreaNotVisible() {
     let area = Area(title: "on hold area", status: .onHold)

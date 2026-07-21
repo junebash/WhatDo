@@ -501,6 +501,32 @@ struct ListFeatureTests {
 
     #expect(model.engageActions.map(\.title).contains("Blocked"))
   }
+
+  @Test(
+    "an action blocking its own project (the single dependency primitive) hides every sibling action"
+  ) func actionBlockingProjectHidesSiblingsInEngage() async throws {
+    // PRD §8.5: "this one task blocks the rest" is expressed as a single
+    // Action → Project block — there are no sequential/parallel containers.
+    let area = Area(title: "Some area")
+    let project = Project(title: "P", status: .active, parent: .area(area.id))
+    try insert(area)
+    try insert(project)
+    // The gatekeeper is filed OUTSIDE the project it blocks (directly under
+    // the area) — a task filed under the very project it gates would also be
+    // a descendant of that (now-blocked) project and so unavailable itself,
+    // which is a different, self-referential scenario this test isn't after.
+    let gatekeeper = Action(title: "Gatekeeper", status: .toDo, parent: .area(area.id))
+    let sibling = Action(title: "Blocked sibling", status: .toDo, parent: .project(project.id))
+    try insert(gatekeeper)
+    try insert(sibling)
+    try insert(BlocksLink(from: .action(gatekeeper.id), to: .project(project.id)))
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(model.engageActions.map(\.title).contains("Gatekeeper"))
+    #expect(!model.engageActions.map(\.title).contains("Blocked sibling"))
+  }
 }
 
 // MARK: - Seed helpers
