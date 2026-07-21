@@ -1,0 +1,182 @@
+import Foundation
+import SharedModels
+import SharedUtilities
+import Tagged
+
+/// The derived "available for engage" predicate (PRD §8.5, DO-42, Cornerstone
+/// 1): a pure function of synced state plus the clock, recomputed on every
+/// input change or time tick exactly like ``UrgencyTerm``/``UrgencyScorer`` —
+/// never stored, never synced, never reconciled by the sync engine.
+///
+/// Lives in ``UrgencyEngine`` (a sibling to the scoring types, not folded into
+/// them) because availability and urgency are two independently-derived reads
+/// over the identical inputs: an action can be simultaneously high-urgency and
+/// unavailable (an overdue-but-blocked task), so the two must stay separately
+/// queryable rather than one collapsing into the other.
+///
+/// **The four conjuncts (PRD §8.5):**
+/// ```
+/// available ⟺
+///     defer/available date has passed (or none)
+///   ∧ action is not blocked
+///   ∧ every ancestor project = Active
+///   ∧ every ancestor area    = Active
+/// ```
+public enum Availability {
+  /// Whether `context.action` is available at `now`. `actionsByID`/
+  /// `blocksLinks` are consulted only for the blocking check — left at their
+  /// empty defaults, an action with no incoming ``SharedModels/BlocksLink``
+  /// rows is simply never blocked, so a caller that hasn't wired blocking
+  /// data yet gets a correct (if partial) answer rather than a crash, the
+  /// same "unwired caller is a normal state" discipline
+  /// ``UrgencyEngine/UrgencyContext`` documents for its own ancestor maps.
+  public static func isAvailable(
+    for context: UrgencyContext, now: Date, actionsByID: [EntityID<Action>: Action] = [:],
+    blocksLinks: [BlocksLink] = []
+  ) -> Bool {
+    let action = context.action
+    return deferHasPassed(action, now: now)
+      && !isBlocked(
+        action, actionsByID: actionsByID, projectsByID: context.projectsByID,
+        blocksLinks: blocksLinks)
+      && everyAncestorActive(
+        from: action.parent, areasByID: context.areasByID, projectsByID: context.projectsByID)
+  }
+
+  /// Convenience for callers with only an `Action` in hand (no resolved
+  /// ancestor/blocking data) — mirrors ``UrgencyTermProviding``'s bare-action
+  /// overload. An action with no parent and no blockers is always available
+  /// under this overload, since there is nothing to gate it.
+  public static func isAvailable(for action: Action, now: Date) -> Bool {
+    isAvailable(for: UrgencyContext(action: action), now: now)
+  }
+
+  /// Conjunct 1: the defer/available date has passed, or there isn't one.
+  ///
+  /// **`defer == now` edge case:** the comparison is `<=`, not `<` — an
+  /// action becomes available at the exact instant of its defer date, not
+  /// one tick later. This mirrors ``PlannedDateTerm``'s "on the day" phase,
+  /// which is inclusive of its boundary for the same reason: a derived,
+  /// recomputed-every-tick predicate should treat its threshold instant as
+  /// already-crossed, not as a still-excluded limit no observed `now` can
+  /// ever exactly land on in practice, but must still resolve consistently
+  /// if it does (e.g. a test clock landing exactly on the deferred instant).
+  private static func deferHasPassed(_ action: Action, now: Date) -> Bool {
+    guard let deferDate = action.deferDate else { return true }
+    return deferDate <= now
+  }
+
+  /// Conjunct 2: not blocked (PRD §8.5 "Blocking gates availability").
+  ///
+  /// Consumes the incoming direction of ``SharedModels/blockedBy(_:)`` —
+  /// every endpoint with a live ``SharedModels/BlocksLink`` naming `action`
+  /// as `to`. A blocker only "counts" — i.e. only keeps `action` unavailable
+  /// — while it is **live and non-terminal**:
+  ///
+  /// - **Non-terminal**: PRD §8.5 says "when A blocks B, B is unavailable …
+  ///   until A completes" — so a blocker whose own status has resolved to
+  ///   terminal (an action `.done`/`.cancelled`, or a project `.done`/
+  ///   `.cancelled`) has "completed" in the sense that matters here, and no
+  ///   longer holds `action` back. This is the one deliberate case where a
+  ///   project's status feeds an *action's* gate through something other
+  ///   than the ancestor-chain conjunct below: a project can itself be the
+  ///   blocking endpoint (PRD §8.5's "single dependency primitive" — the
+  ///   only way to express "this one task blocks the rest of the project" is
+  ///   an `Action → Project` block), and that project's own terminal state
+  ///   releases the block exactly as an action blocker's would.
+  /// - **Live**: a blocker missing from `actionsByID`/`projectsByID` (i.e.
+  ///   tombstoned, or not yet synced to this device) does not count either.
+  ///   There is no cascade-delete yet (§8.10 — deleting a Project/Action
+  ///   currently leaves any ``BlocksLink``/``RelatesToLink`` naming it "live"
+  ///   per ``liveBlocksLinks``/``liveRelatesToLinks``), so a vanished blocker
+  ///   would otherwise strand `action` unavailable forever with no way for
+  ///   the user to ever satisfy it. Treating "gone" the same as "resolved"
+  ///   avoids that trap; when §8.10 lands proper cascade-delete, this branch
+  ///   becomes unreachable rather than wrong.
+  private static func isBlocked(
+    _ action: Action, actionsByID: [EntityID<Action>: Action],
+    projectsByID: [EntityID<Project>: Project], blocksLinks: [BlocksLink]
+  ) -> Bool {
+    blocksLinks.blockedBy(.action(action.id)).contains { blocker in
+      switch blocker {
+      case .action(let id):
+        guard let blockingAction = actionsByID[id] else { return false }
+        return !blockingAction.status.isTerminal
+      case .project(let id):
+        guard let blockingProject = projectsByID[id] else { return false }
+        return !blockingProject.status.isBlockingTerminal
+      }
+    }
+  }
+
+  /// Conjuncts 3 & 4: every ancestor project AND area is Active.
+  ///
+  /// A cursor-based single-parent ascent — the same shape as
+  /// ``InheritanceTerm/ancestorCoefficients(for:)``'s walk, since Model B
+  /// gives every node exactly one parent (a linear ascent, never a DAG
+  /// search) — but checking `status == .active` at each step and
+  /// short-circuiting on the first non-Active or unresolvable node, rather
+  /// than collecting every ancestor's coefficient. This is the walk that
+  /// fixes DO-112: unlike the ``ListFeature`` gate it replaces, reaching an
+  /// **area** does not itself mean "eligible" — the area's own status is
+  /// checked exactly like a project's, so an Active project filed under an
+  /// On Hold or Retired area is correctly excluded.
+  ///
+  /// A missing ancestor (tombstoned, or not yet synced to this device) gates
+  /// the action **out** — never visible on an unverifiable chain, mirroring
+  /// the policy the code this replaces already used for missing projects.
+  /// The `visited` guard defends against a malformed containment cycle: the
+  /// mutation layer forbids cycles, but a derived, recomputed-every-tick
+  /// predicate must never hang on corrupt local state.
+  private static func everyAncestorActive(
+    from parent: ActionParent?, areasByID: [EntityID<Area>: Area],
+    projectsByID: [EntityID<Project>: Project]
+  ) -> Bool {
+    enum Cursor {
+      case area(EntityID<Area>)
+      case project(EntityID<Project>)
+    }
+
+    var cursor: Cursor?
+    switch parent {
+    case .area(let id): cursor = .area(id)
+    case .project(let id): cursor = .project(id)
+    case nil: cursor = nil
+    }
+
+    var visited: Set<UUID> = []
+    while let current = cursor {
+      switch current {
+      case .area(let id):
+        guard visited.insert(id.rawValue).inserted, let area = areasByID[id] else { return false }
+        guard area.status == .active else { return false }
+        cursor = area.parent.map(Cursor.area)
+
+      case .project(let id):
+        guard visited.insert(id.rawValue).inserted, let project = projectsByID[id] else {
+          return false
+        }
+        guard project.status == .active else { return false }
+        switch project.parent {
+        case .area(let parentID): cursor = .area(parentID)
+        case .project(let parentID): cursor = .project(parentID)
+        case nil: cursor = nil
+        }
+      }
+    }
+    return true  // reached the root (or started at `nil` — a Triage capture) clean
+  }
+}
+
+extension ProjectStatusCategory {
+  /// The project analogue of ``ActionStatusCategory/isTerminal``, added here
+  /// (not on ``SharedModels/ProjectStatusCategory`` itself, to keep this
+  /// ticket's footprint additive) for ``Availability/isBlocked``'s "a
+  /// terminal blocker no longer blocks" check.
+  fileprivate var isBlockingTerminal: Bool {
+    switch self {
+    case .active, .onHold: return false
+    case .done, .cancelled: return true
+    }
+  }
+}
