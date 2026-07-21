@@ -229,6 +229,76 @@ public struct PostgresMutationStore: MutationStore {
     return map
   }
 
+  /// Every live `blocks` link, prefetched so
+  /// ``SharedMutations/MutationValidation/blocksCycleReason(_:liveBlocksLinks:containmentParent:)``
+  /// (DO-87/DO-50) can walk the combined containment + `blocks` graph in memory.
+  /// Fetched only for a mutation that can actually close a `blocks` cycle — a
+  /// `createBlocksLink` or an action/project re-parent — so a plain push issues
+  /// no query at all (mirroring how ``containerParentMap(for:on:logger:)`` gates
+  /// its own prefetch).
+  private static func liveBlocksLinks(
+    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+  ) async throws -> [BlocksLink] {
+    guard MutationValidation.mayCloseBlocksCycle(mutation) else { return [] }
+    var links: [BlocksLink] = []
+    let rows = try await connection.query(
+      "SELECT id, from_endpoint::text, to_endpoint::text, created_at FROM blocks_links WHERE tombstoned = false",
+      logger: logger)
+    for try await row in rows {
+      let (id, from, to, createdAt) = try row.decode((UUID, String?, String?, Date).self)
+      guard let fromEndpoint: BlocksEndpoint = try decodeJSONB(from, context: "blocks from"),
+        let toEndpoint: BlocksEndpoint = try decodeJSONB(to, context: "blocks to")
+      else { continue }
+      links.append(
+        BlocksLink(
+          id: EntityID(rawValue: id), from: fromEndpoint, to: toEndpoint, createdAt: createdAt))
+    }
+    return links
+  }
+
+  /// A prefetched snapshot of every live entity's containment parent, keyed by
+  /// raw id — the lookup
+  /// ``SharedMutations/MutationValidation/blocksCycleReason(_:liveBlocksLinks:containmentParent:)``
+  /// climbs (DO-87/DO-50). Keyed by raw id (across projects, areas, **and**
+  /// actions), so a `blocks` endpoint whose stored kind label went stale across
+  /// a convert still resolves to whatever is live at that id. Fetched only for a
+  /// mutation that can close a `blocks` cycle; empty otherwise.
+  private static func containmentParentByID(
+    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+  ) async throws -> [UUID: ContainerNode] {
+    guard MutationValidation.mayCloseBlocksCycle(mutation) else { return [:] }
+    var map: [UUID: ContainerNode] = [:]
+
+    let projectRows = try await connection.query(
+      "SELECT id, parent::text FROM projects WHERE tombstoned = false", logger: logger)
+    for try await row in projectRows {
+      let (id, parent) = try row.decode((UUID, String?).self)
+      if let parent: ProjectParent = try decodeJSONB(parent, context: "project parent") {
+        map[id] = ContainerNode(parent)
+      }
+    }
+
+    let areaRows = try await connection.query(
+      "SELECT id, parent::text FROM areas WHERE tombstoned = false", logger: logger)
+    for try await row in areaRows {
+      let (id, parent) = try row.decode((UUID, String?).self)
+      if let parent: EntityID<Area> = try decodeJSONB(parent, context: "area parent") {
+        map[id] = .area(parent)
+      }
+    }
+
+    let actionRows = try await connection.query(
+      "SELECT id, parent::text FROM actions WHERE tombstoned = false", logger: logger)
+    for try await row in actionRows {
+      let (id, parent) = try row.decode((UUID, String?).self)
+      if let parent: ActionParent = try decodeJSONB(parent, context: "action parent") {
+        map[id] = ContainerNode(parent)
+      }
+    }
+
+    return map
+  }
+
   /// The materialized status of the container a non-Triage action write would
   /// file its target under, prefetched so
   /// ``SharedMutations/MutationValidation``'s containment pass can refuse a
@@ -339,11 +409,15 @@ public struct PostgresMutationStore: MutationStore {
     let parentStatuses = try await referencedParentStatus(
       for: mutation, currentAction: containment, on: connection, logger: logger)
     let hasChildren = try await hasChildrenMap(for: mutation, on: connection, logger: logger)
+    let blocksLinks = try await liveBlocksLinks(for: mutation, on: connection, logger: logger)
+    let containmentParents = try await containmentParentByID(
+      for: mutation, on: connection, logger: logger)
     if let reason = MutationValidation.reject(
       mutation, targetStatus: status, currentAction: containment,
       foreignStatus: { foreignStatuses[$0] ?? .unknown }, containerParent: { containerParents[$0] },
       parentStatus: { parentStatuses[$0] ?? .unknown }, rejectAbsentParent: true,
-      hasLiveChildren: { hasChildren[$0] ?? false })
+      hasLiveChildren: { hasChildren[$0] ?? false }, liveBlocksLinks: blocksLinks,
+      containmentParent: { containmentParents[$0] })
     {
       return .rejected(RejectedAppend(id: mutation.id, reason: reason))
     }

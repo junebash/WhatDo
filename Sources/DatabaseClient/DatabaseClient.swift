@@ -128,6 +128,26 @@ extension DatabaseClient {
         }
         if let containerLookupError { throw containerLookupError }
         if let cycle { throw DatabaseClientError.rejected(cycle) }
+        // The combined containment + `blocks` cycle pass (DO-87/DO-50): a new
+        // `blocks` link, or a re-parent seen *through* existing blocks edges,
+        // that would close a permanent-deadlock cycle is refused with the same
+        // `.cycle` reason as a containment cycle. Only the two mutations that can
+        // close such a cycle fetch the blocks graph at all; the parent lookup's
+        // SQLite reads are stashed and surfaced like the walks above.
+        if MutationValidation.mayCloseBlocksCycle(mutation) {
+          let liveBlocksLinks = try BlocksLinkRecord.live.fetchAll(db).map(\.link)
+          var blocksLookupError: (any Error)?
+          let blocksCycle = MutationValidation.blocksCycleReason(
+            mutation, liveBlocksLinks: liveBlocksLinks
+          ) { id in
+            do { return try containmentParent(ofID: id, in: db) } catch {
+              blocksLookupError = error
+              return nil
+            }
+          }
+          if let blocksLookupError { throw blocksLookupError }
+          if let blocksCycle { throw DatabaseClientError.rejected(blocksCycle) }
+        }
         // A `convertToAction` strips the project's container node; refuse it
         // while any live action or sub-project is still filed under it, rather
         // than orphaning them into dangling edges (FU-03).
@@ -237,6 +257,28 @@ extension DatabaseClient {
       else { return nil }
       return record.parent.map { .area(EntityID(rawValue: $0)) }
     }
+  }
+
+  /// The containment parent of any entity id, resolved by whichever kind is
+  /// live at that id (project, area, or action) — the lookup
+  /// ``SharedMutations/MutationValidation/blocksCycleReason(_:liveBlocksLinks:containmentParent:)``
+  /// walks to detect a combined containment + `blocks` cycle (DO-87/DO-50).
+  /// Resolving by raw id keeps the walk correct even for a `blocks` endpoint
+  /// whose stored kind label went stale across a convert. `nil` for a top-level
+  /// or not-live id, which ends the walk like a genuine top-level container.
+  static func containmentParent(ofID id: UUID, in db: Database) throws -> ContainerNode? {
+    if let record = try ProjectRecord.where({ $0.id.eq(id) }).where({ !$0.tombstoned }).fetchOne(db)
+    {
+      return record.parent.map(ContainerNode.init)
+    }
+    if let record = try AreaRecord.where({ $0.id.eq(id) }).where({ !$0.tombstoned }).fetchOne(db) {
+      return record.parent.map { .area(EntityID(rawValue: $0)) }
+    }
+    if let record = try ActionRecord.where({ $0.id.eq(id) }).where({ !$0.tombstoned }).fetchOne(db)
+    {
+      return record.parent.map(ContainerNode.init)
+    }
+    return nil
   }
 
   /// The materialized status of a container node, per the local

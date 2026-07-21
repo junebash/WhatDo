@@ -1899,6 +1899,233 @@ import Testing
         targetStatus: .live) == .malformedOperation)
   }
 
+  // MARK: Combined containment + blocks cycle detection (DO-87, DO-50)
+
+  /// The containment-parent map the combined cycle walk climbs, keyed by raw id.
+  private static func parentByID(_ pairs: [(UUID, ContainerNode)]) -> (UUID) -> ContainerNode? {
+    let map = Dictionary(uniqueKeysWithValues: pairs)
+    return { map[$0] }
+  }
+
+  /// Run `body` under a deterministic id/clock so the `Mutation` builders (which
+  /// default `id`/`timestamp` off the `uuid`/`date` dependencies) are legal in a
+  /// test context. The cycle pass ignores both fields, so the values are
+  /// irrelevant — only that they are supplied.
+  private func withClock(_ body: () -> Void) {
+    withDependencies {
+      $0.uuid = .incrementing
+      $0.date = .constant(Self.t0)
+    } operation: {
+      body()
+    }
+  }
+
+  @Test("A self-block (A blocks A) is a permanent deadlock, rejected with no lookup at all")
+  func selfBlockIsCycle() {
+    withClock {
+      let a = Self.actionID(1)
+      let link = Self.blocksLink(1, from: .action(a), to: .action(a), createdAt: Self.t0)
+      #expect(MutationValidation.blocksCycleReason(.create(link)) == .cycle)
+    }
+  }
+
+  @Test("A cycle through two blocks edges (A→B, B→A) is rejected")
+  func twoBlocksEdgeCycleIsRejected() {
+    withClock {
+      let a = Self.actionID(1)
+      let b = Self.actionID(2)
+      let existing = Self.blocksLink(1, from: .action(a), to: .action(b), createdAt: Self.t0)
+      let closing = Self.blocksLink(2, from: .action(b), to: .action(a), createdAt: Self.t0)
+      #expect(
+        MutationValidation.blocksCycleReason(.create(closing), liveBlocksLinks: [existing])
+          == .cycle)
+      // The reverse order is symmetric: opening the pair with the *other* edge
+      // is fine on its own (no cycle yet).
+      #expect(MutationValidation.blocksCycleReason(.create(existing)) == nil)
+    }
+  }
+
+  @Test("Blocking your own ancestor project is a deadlock (block rolls down containment)")
+  func blockOwnAncestorIsCycle() {
+    withClock {
+      // Action A is filed under project P; A now blocks P. P is unavailable
+      // until A completes, but A — under the blocked P — is itself blocked.
+      let p = Self.projectID(1)
+      let a = Self.actionID(1)
+      let parent = Self.parentByID([(a.rawValue, .project(p))])
+      let link = Self.blocksLink(1, from: .action(a), to: .project(p), createdAt: Self.t0)
+      #expect(
+        MutationValidation.blocksCycleReason(.create(link), containmentParent: parent) == .cycle)
+    }
+  }
+
+  @Test("Blocking your own descendant is the mirror deadlock, also rejected")
+  func blockOwnDescendantIsCycle() {
+    withClock {
+      // Project P blocks action A that lives under P: A is blocked until P
+      // completes, but P can't complete until its child A does.
+      let p = Self.projectID(1)
+      let a = Self.actionID(1)
+      let parent = Self.parentByID([(a.rawValue, .project(p))])
+      let link = Self.blocksLink(1, from: .project(p), to: .action(a), createdAt: Self.t0)
+      #expect(
+        MutationValidation.blocksCycleReason(.create(link), containmentParent: parent) == .cycle)
+    }
+  }
+
+  @Test("A cross-edge cycle — containment A⊃B plus blocks B→A — is rejected (DO-87 canonical)")
+  func crossEdgeContainmentPlusBlocksIsRejected() {
+    withClock {
+      // Project B is filed under project A (A contains B); B now blocks A. The
+      // deadlock spans one containment edge and one blocks edge — the genuinely
+      // new graph shape DO-87 exists for.
+      let a = Self.projectID(1)
+      let b = Self.projectID(2)
+      let parent = Self.parentByID([(b.rawValue, .project(a))])
+      let link = Self.blocksLink(1, from: .project(b), to: .project(a), createdAt: Self.t0)
+      #expect(
+        MutationValidation.blocksCycleReason(.create(link), containmentParent: parent) == .cycle)
+    }
+  }
+
+  @Test("A containment→blocks→containment cycle is rejected (completion rolls up)")
+  func containmentBlocksContainmentCycleIsRejected() {
+    withClock {
+      // Project P contains action D. Existing: P blocks X. Closing: X blocks D.
+      // D waits on X (block); X waits on P's completion, which waits on its
+      // child D (roll-up) — so D transitively waits on itself. Catching this
+      // needs the blocker's subtree (P ⊇ D), not just the blocked side.
+      let p = Self.projectID(1)
+      let d = Self.actionID(1)
+      let x = Self.actionID(2)
+      let parent = Self.parentByID([(d.rawValue, .project(p))])
+      let existing = Self.blocksLink(1, from: .project(p), to: .action(x), createdAt: Self.t0)
+      let closing = Self.blocksLink(2, from: .action(x), to: .action(d), createdAt: Self.t0)
+      #expect(
+        MutationValidation.blocksCycleReason(
+          .create(closing), liveBlocksLinks: [existing], containmentParent: parent) == .cycle)
+    }
+  }
+
+  @Test("A blocked-by chain that closes into a descendant is rejected")
+  func blockedByChainIntoDescendantIsRejected() {
+    withClock {
+      // Action C is filed under project A. Chain of blocks: A→B, B→C. C is
+      // blocked by B, B by A; A can't complete until its descendant C does — a
+      // loop A ⇒ C ⇒ B ⇒ A that only exists because C is inside A.
+      let a = Self.projectID(1)
+      let b = Self.actionID(2)
+      let c = Self.actionID(3)
+      let parent = Self.parentByID([(c.rawValue, .project(a))])
+      let existing = Self.blocksLink(1, from: .project(a), to: .action(b), createdAt: Self.t0)
+      let closing = Self.blocksLink(2, from: .action(b), to: .action(c), createdAt: Self.t0)
+      #expect(
+        MutationValidation.blocksCycleReason(
+          .create(closing), liveBlocksLinks: [existing], containmentParent: parent) == .cycle)
+    }
+  }
+
+  @Test("A re-parent that closes a cycle only through an existing blocks edge is rejected (DO-50)")
+  func reparentThroughBlocksEdgeIsRejected() {
+    withClock {
+      // X blocks project P. Re-filing X *under* P closes the loop: P waits on X,
+      // and X — now inside P — is blocked whenever P is. The cycle exists solely
+      // because of the pre-existing blocks edge; no containment loop is present.
+      let p = Self.projectID(1)
+      let x = Self.actionID(1)
+      let existing = Self.blocksLink(1, from: .action(x), to: .project(p), createdAt: Self.t0)
+      let reparentUnderP = Mutation.setActionFields(x, [.status(.toDo), .parent(.project(p))])
+      #expect(
+        MutationValidation.blocksCycleReason(reparentUnderP, liveBlocksLinks: [existing]) == .cycle)
+
+      // Re-parenting X somewhere unrelated instead leaves the graph acyclic.
+      let elsewhere = Self.areaID(9)
+      let reparentElsewhere = Mutation.setActionFields(
+        x, [.status(.toDo), .parent(.area(elsewhere))])
+      #expect(
+        MutationValidation.blocksCycleReason(reparentElsewhere, liveBlocksLinks: [existing]) == nil)
+    }
+  }
+
+  @Test("Near-cycles that are not deadlocks are accepted (diamonds, shared blockers)")
+  func nearCyclesAreAccepted() {
+    withClock {
+      let a = Self.actionID(1)
+      let b = Self.actionID(2)
+      let c = Self.actionID(3)
+      let d = Self.actionID(4)
+
+      // Diamond: A→B, A→C, B→D, then C→D. Two paths converge on D but nothing
+      // loops back — a DAG, not a deadlock.
+      let diamond = [
+        Self.blocksLink(1, from: .action(a), to: .action(b), createdAt: Self.t0),
+        Self.blocksLink(2, from: .action(a), to: .action(c), createdAt: Self.t0),
+        Self.blocksLink(3, from: .action(b), to: .action(d), createdAt: Self.t0),
+      ]
+      let closeDiamond = Self.blocksLink(4, from: .action(c), to: .action(d), createdAt: Self.t0)
+      #expect(
+        MutationValidation.blocksCycleReason(.create(closeDiamond), liveBlocksLinks: diamond) == nil
+      )
+
+      // Shared blocker: A blocks both B and C. A fan-out is never a cycle.
+      let shared = [Self.blocksLink(5, from: .action(a), to: .action(b), createdAt: Self.t0)]
+      let alsoBlocked = Self.blocksLink(6, from: .action(a), to: .action(c), createdAt: Self.t0)
+      #expect(
+        MutationValidation.blocksCycleReason(.create(alsoBlocked), liveBlocksLinks: shared) == nil)
+
+      // A brand-new, unrelated blocks edge between two top-level actions.
+      let unrelated = Self.blocksLink(7, from: .action(b), to: .action(c), createdAt: Self.t0)
+      #expect(MutationValidation.blocksCycleReason(.create(unrelated)) == nil)
+    }
+  }
+
+  @Test("A corrupt stored blocks cycle the mutation doesn't touch isn't blamed on it")
+  func unrelatedStoredBlocksCycleIsNotBlamed() {
+    withClock {
+      // A pre-existing 2-cycle among X and Y (should never arise, but must not
+      // mislead the walk). A fresh, unrelated blocks edge between P and Q is
+      // accepted — it is not itself on any cycle, and the search visits only
+      // what the new link can reach.
+      let x = Self.actionID(1)
+      let y = Self.actionID(2)
+      let stored = [
+        Self.blocksLink(1, from: .action(x), to: .action(y), createdAt: Self.t0),
+        Self.blocksLink(2, from: .action(y), to: .action(x), createdAt: Self.t0),
+      ]
+      let p = Self.actionID(3)
+      let q = Self.actionID(4)
+      let unrelated = Self.blocksLink(3, from: .action(p), to: .action(q), createdAt: Self.t0)
+      #expect(
+        MutationValidation.blocksCycleReason(.create(unrelated), liveBlocksLinks: stored) == nil)
+    }
+  }
+
+  @Test("A non-triggering mutation never consults the blocks graph")
+  func nonTriggerMutationIsIgnored() {
+    withClock {
+      // A plain title edit and an area re-parent can't close a blocks cycle —
+      // the pass returns nil without touching the (here, cyclic) links.
+      let x = Self.actionID(1)
+      let y = Self.actionID(2)
+      let cyclic = [
+        Self.blocksLink(1, from: .action(x), to: .action(y), createdAt: Self.t0),
+        Self.blocksLink(2, from: .action(y), to: .action(x), createdAt: Self.t0),
+      ]
+      #expect(
+        MutationValidation.blocksCycleReason(
+          .setActionFields(x, [.title("renamed")]), liveBlocksLinks: cyclic) == nil)
+      #expect(
+        MutationValidation.blocksCycleReason(
+          .setAreaFields(Self.areaID(1), [.areaParent(Self.areaID(2))]), liveBlocksLinks: cyclic)
+          == nil)
+      #expect(
+        MutationValidation.mayCloseBlocksCycle(.setActionFields(x, [.title("renamed")])) == false)
+      #expect(
+        MutationValidation.mayCloseBlocksCycle(
+          .setActionFields(x, [.parent(.project(Self.projectID(1)))])) == true)
+    }
+  }
+
   // MARK: Convert Action <-> Project (§8.4, JB-278)
 
   @Test("Action → project → action round-trips at the same UUID with fields mapped")

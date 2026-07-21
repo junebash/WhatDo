@@ -95,10 +95,19 @@ public enum MutationRejectionReason: Sendable, Equatable, Hashable {
   /// any of Backlog/To Do/Done/Cancelled without a parent is refused.
   case missingParent
 
-  /// Applying the mutation would make its target its own ancestor in the
-  /// containment graph (PRD §8.1/§8.10, JB-277) — e.g. a project reparented
-  /// under one of its own sub-projects, or an area nested under one of its own
-  /// descendant areas. See ``MutationValidation/cycleReason(_:currentAction:containerParent:)``.
+  /// Applying the mutation would close a cycle in the **combined** graph of
+  /// containment **and** `blocks` edges (PRD §8.1/§8.10) — a permanent deadlock
+  /// that is rejected identically whichever edge kind closes it. Two sources,
+  /// same verdict:
+  /// - **Containment** (JB-277): the target made its own ancestor — e.g. a
+  ///   project reparented under one of its own sub-projects, or an area nested
+  ///   under one of its own descendant areas. See
+  ///   ``MutationValidation/cycleReason(_:currentAction:containerParent:)``.
+  /// - **Blocks** (DO-87/DO-50): a `blocks` edge (or a re-parent seen *through*
+  ///   existing `blocks` edges) that leaves some entity transitively blocked on
+  ///   itself — a `blocks` cycle is a permanent deadlock, every node in it
+  ///   unavailable forever (§8.5), so it is treated exactly like a containment
+  ///   cycle. See ``MutationValidation/blocksCycleReason(_:liveBlocksLinks:containmentParent:)``.
   case cycle
 
   /// A `convertToAction` (§8.4, FU-03) would strip the container node the entity
@@ -121,6 +130,17 @@ public enum MutationRejectionReason: Sendable, Equatable, Hashable {
 public enum ContainerNode: Sendable, Equatable, Hashable {
   case project(EntityID<Project>)
   case area(EntityID<Area>)
+
+  /// The raw entity id this node names, regardless of which kind it is — the
+  /// identity the combined containment+blocks cycle walk (DO-87) compares on,
+  /// so a containment ancestor and a blocks endpoint at the same id match
+  /// without threading their (project vs area vs action) kind through the walk.
+  public var id: UUID {
+    switch self {
+    case .project(let id): return id.rawValue
+    case .area(let id): return id.rawValue
+    }
+  }
 }
 
 extension ContainerNode {
@@ -219,12 +239,22 @@ public enum MutationValidation {
   /// it defaults to "nothing has children", so a caller that hasn't threaded a
   /// real child lookup through still compiles and keeps the permissive
   /// (pre-FU-03) result.
+  ///
+  /// `liveBlocksLinks` and `containmentParent` feed the combined containment +
+  /// `blocks` cycle pass (DO-87/DO-50, see ``blocksCycleReason(_:liveBlocksLinks:containmentParent:)``):
+  /// the caller's live `blocks` link rows and a raw-id containment-parent lookup.
+  /// Both default to empty/permissive, so a caller that hasn't threaded the
+  /// blocks graph through catches only the trivial self-block and keeps today's
+  /// result; a store that has folds them in for the full check. They are read
+  /// only for the two mutations that can close a blocks cycle — a
+  /// `createBlocksLink` or an action/project re-parent — and ignored otherwise.
   public static func reject(
     _ mutation: Mutation, targetStatus: EntityStatus, currentAction: ActionContainment? = nil,
     foreignStatus: (EntityKind) -> EntityStatus = { _ in .unknown },
     containerParent: (ContainerNode) -> ContainerNode? = { _ in nil },
     parentStatus: (ContainerNode) -> EntityStatus = { _ in .live },
-    rejectAbsentParent: Bool = false, hasLiveChildren: (ContainerNode) -> Bool = { _ in false }
+    rejectAbsentParent: Bool = false, hasLiveChildren: (ContainerNode) -> Bool = { _ in false },
+    liveBlocksLinks: [BlocksLink] = [], containmentParent: (UUID) -> ContainerNode? = { _ in nil }
   ) -> MutationRejectionReason? {
     if let malformed = malformedReason(mutation) { return malformed }
     if let existence = existenceReason(mutation, targetStatus: targetStatus) { return existence }
@@ -241,6 +271,11 @@ public enum MutationValidation {
       mutation, currentAction: currentAction, containerParent: containerParent)
     {
       return cycle
+    }
+    if let blocksCycle = blocksCycleReason(
+      mutation, liveBlocksLinks: liveBlocksLinks, containmentParent: containmentParent)
+    {
+      return blocksCycle
     }
     return orphanReason(mutation, hasLiveChildren: hasLiveChildren)
   }
@@ -627,6 +662,236 @@ public enum MutationValidation {
       // pass's concern, not this one's.
       return nil
     }
+  }
+
+  // MARK: - Combined containment + blocks cycle detection (DO-87, DO-50)
+
+  /// The combined-graph cycle verdict (PRD §8.1/§8.5/§8.10): `nil` unless
+  /// `mutation` would close a cycle once **containment and `blocks` edges are
+  /// considered together**, in which case ``MutationRejectionReason/cycle`` —
+  /// the identical reason a pure containment cycle earns, because a `blocks`
+  /// cycle is a permanent deadlock (every node in it unavailable forever, §8.5)
+  /// and so must be rejected exactly the same way.
+  ///
+  /// ## The graph model
+  ///
+  /// A `blocks(B, C)` link means *C is unavailable until B completes* (§8.5).
+  /// Two containment propagations both follow from that single semantics and
+  /// both are load-bearing here:
+  ///
+  /// - **Blocking rolls *down*** (§8.5, "this one task blocks the rest"): if B
+  ///   blocks a container C, every descendant of C is blocked too — you express
+  ///   "one task blocks a whole project" as a single `Action → Project` edge.
+  /// - **Completion rolls *up***: C waits until B *and everything under B* has
+  ///   completed, because a container isn't done until its contents are — an
+  ///   action blocked by a project is transitively blocked by everything under
+  ///   that project.
+  ///
+  /// So the true deadlock ("waits-for") relation is: `u` waits for `v` iff some
+  /// link `blocks(B, C)` has `u ∈ subtree(C)` **and** `v ∈ subtree(B)`, where
+  /// `subtree(·)` is the containment descendants-or-self set. A deadlock is a
+  /// cycle in that relation. This is a genuinely different graph shape from the
+  /// containment parent-walk — `blocks` edges are arbitrary cross-links, and the
+  /// deadlock flows through containment on *both* endpoints.
+  ///
+  /// ## Why the link-condensation formulation (designed twice)
+  ///
+  /// Formulation A — an explicit node-level product graph (entity × {ascend,
+  /// descend} phases, or a reachability that follows children *down* and
+  /// blockers-of-ancestors *up*) — is correct but needs a *downward* `children`
+  /// lookup (an awkward reverse query for a SQL store), a larger graph, and an
+  /// error-prone phase state machine to keep pure-containment (non-`blocks`)
+  /// 2-cycles from being falsely reported.
+  ///
+  /// Formulation B (**chosen**) contracts the relation onto the links
+  /// themselves. Nodes are the live `blocks` links; there is an edge `Lᵢ → Lⱼ`
+  /// iff `subtree(blockerᵢ) ∩ subtree(blockedⱼ) ≠ ∅`. This condensation is
+  /// *exact*: an R-cycle `u₁→…→uₖ→u₁` forces `u_{i+1} ∈ subtree(Bᵢ) ∩
+  /// subtree(C_{i+1})`, giving a link-graph cycle; conversely a link-graph cycle
+  /// picks one node from each nonempty intersection to rebuild an R-cycle. A
+  /// single link is a self-loop iff `subtree(B) ∩ subtree(C) ≠ ∅` (self-block,
+  /// blocking your own ancestor, or blocking your own descendant).
+  ///
+  /// The decisive simplification: single-parent containment is a **forest**, so
+  /// two descendants-or-self sets intersect iff one root is an ancestor-or-self
+  /// of the other. Every edge test is therefore two *upward* ancestor walks —
+  /// the same direction (and the same `containmentParent` lookup) the store
+  /// already serves — and **no descendant lookup is ever needed**.
+  ///
+  /// ## What triggers the check, and re-parents
+  ///
+  /// Only a `createBlocksLink` or an action/project re-parent can close a blocks
+  /// cycle (see ``blocksCycleEdit(_:)``). A re-parent is handled by resolving the
+  /// moved node's parent to its *proposed* new parent while every other node
+  /// keeps its stored parent — so a re-parent that closes a cycle *only* because
+  /// of an existing `blocks` edge is caught. Area re-parents are skipped: an area
+  /// parent is area-only and no `blocks` endpoint is an area, so no ancestor test
+  /// between two block endpoints can ever flip. `createProject`/`createArea`
+  /// (brand-new, empty container) and `convert` (containment unchanged, no new
+  /// link) likewise cannot close a blocks cycle.
+  ///
+  /// ## Robustness and complexity
+  ///
+  /// Every ancestor walk is bounded by an inserted-set guard, so a corrupt
+  /// stored containment cycle the mutation didn't create terminates the walk
+  /// rather than hanging it (mirroring ``cycleReason(_:currentAction:containerParent:)``).
+  /// Parents are resolved **by raw id**, so a stale endpoint kind (a link minted
+  /// against `.action(x)` before `x` converted to a project) still resolves to
+  /// whatever is live at that id. The search only visits links reachable from
+  /// the *changed* links (the new link, or those with an endpoint under the moved
+  /// target), and only reports a cycle that actually passes through a changed
+  /// link — so an unrelated stray cycle is never blamed on this mutation, and the
+  /// cost is proportional to the affected subgraph, not the whole world. Worst
+  /// case is `O(L² · D)` (L live links, D containment depth): `L` seeds, each a
+  /// reachability over up to `L` links, each edge test an `O(D)` memoized walk.
+  ///
+  /// `liveBlocksLinks` is the caller's materialized set of live `blocks` link
+  /// rows; `containmentParent` maps a raw entity id to its containment parent
+  /// (resolved by whichever kind is live at that id). Both are consulted only for
+  /// a triggering mutation.
+  public static func blocksCycleReason(
+    _ mutation: Mutation, liveBlocksLinks: [BlocksLink] = [],
+    containmentParent: (UUID) -> ContainerNode? = { _ in nil }
+  ) -> MutationRejectionReason? {
+    guard let edit = blocksCycleEdit(mutation) else { return nil }
+
+    // Working node set: for a new link, the live links plus the proposed one;
+    // for a re-parent, the live links seen under the *edited* containment.
+    var links = liveBlocksLinks
+    if case .newLink(let link) = edit { links.append(link) }
+    guard !links.isEmpty else { return nil }
+
+    // Post-edit containment: a re-parent's target resolves to its proposed
+    // parent, every other node to its stored parent. Keyed on the raw id so a
+    // stale endpoint kind resolves by what is live, not by the label.
+    func parentOf(_ id: UUID) -> ContainerNode? {
+      if case .reparent(let target, let proposedParent) = edit, id == target {
+        return proposedParent
+      }
+      return containmentParent(id)
+    }
+
+    // Ancestors-or-self of an entity id, memoized. The result set doubles as the
+    // visited guard: a parent already present (a self-parent or a longer corrupt
+    // stored loop) stops the climb, so the walk always terminates.
+    var ancestorCache: [UUID: Set<UUID>] = [:]
+    func ancestorsOrSelf(of id: UUID) -> Set<UUID> {
+      if let cached = ancestorCache[id] { return cached }
+      var result: Set<UUID> = [id]
+      var current = parentOf(id)
+      while let node = current {
+        guard result.insert(node.id).inserted else { break }
+        current = parentOf(node.id)
+      }
+      ancestorCache[id] = result
+      return result
+    }
+
+    // Link-condensation edge Lᵢ → Lⱼ: the blocker subtree of `i` meets the
+    // blocked subtree of `j`, i.e. (forest lemma) one root is an ancestor-or-self
+    // of the other. `from` is the blocker, `to` is the blocked (see BlocksLink).
+    func meets(_ i: Int, _ j: Int) -> Bool {
+      let blocker = links[i].from.id
+      let blocked = links[j].to.id
+      return ancestorsOrSelf(of: blocked).contains(blocker)
+        || ancestorsOrSelf(of: blocker).contains(blocked)
+    }
+
+    // A link is on a cycle iff it can reach itself along condensation edges.
+    // Restricting the search to the *changed* links (below) means only a cycle
+    // this mutation actually closes is ever reported — a pre-existing stray
+    // cycle the mutation doesn't touch reaches itself but never reaches a
+    // changed seed, so it isn't blamed here.
+    func isOnCycle(_ seed: Int) -> Bool {
+      var stack = links.indices.filter { meets(seed, $0) }
+      var visited: Set<Int> = []
+      while let node = stack.popLast() {
+        if node == seed { return true }
+        guard visited.insert(node).inserted else { continue }
+        for next in links.indices where meets(node, next) { stack.append(next) }
+      }
+      return false
+    }
+
+    // The links the edit changed — the only ones a newly-closed cycle can pass
+    // through. A new link is itself the change. A re-parent's new condensation
+    // edges all involve an endpoint that now sits under the moved target, so any
+    // link with `target` among an endpoint's ancestors-or-self is a candidate.
+    let changed: [Int]
+    switch edit {
+    case .newLink: changed = [links.count - 1]
+    case .reparent(let target, _):
+      changed = links.indices.filter { i in
+        ancestorsOrSelf(of: links[i].from.id).contains(target)
+          || ancestorsOrSelf(of: links[i].to.id).contains(target)
+      }
+    }
+
+    return changed.contains(where: isOnCycle) ? .cycle : nil
+  }
+
+  /// The blocks-cycle edit `mutation` proposes, if any — the single place that
+  /// decides which mutations can close a `blocks` cycle (see
+  /// ``blocksCycleReason(_:liveBlocksLinks:containmentParent:)``). `nil` for
+  /// every mutation that provably cannot.
+  private enum BlocksCycleEdit {
+    /// A brand-new `blocks` link being created.
+    case newLink(BlocksLink)
+    /// A container/action re-parent: the moved entity's id and its proposed new
+    /// parent (`nil` = moved to the top level).
+    case reparent(target: UUID, proposedParent: ContainerNode?)
+  }
+
+  private static func blocksCycleEdit(_ mutation: Mutation) -> BlocksCycleEdit? {
+    switch mutation.operation {
+    case .createBlocksLink(let link):
+      guard mutation.entityKind == .blocksLink else { return nil }
+      return .newLink(link)
+
+    case .setFields(let changes):
+      // The first parent write is the only one in any surviving batch — the
+      // malformed pass rejects a batch writing the same field twice (FU-11).
+      switch mutation.entityKind {
+      case .action:
+        for change in changes {
+          guard case .parent(let value) = change else { continue }
+          return .reparent(target: mutation.entityID, proposedParent: value.map(ContainerNode.init))
+        }
+        return nil
+
+      case .project:
+        for change in changes {
+          guard case .projectParent(let value) = change else { continue }
+          return .reparent(target: mutation.entityID, proposedParent: value.map(ContainerNode.init))
+        }
+        return nil
+
+      case .area, .coefficientConfig, .tag, .tagMembership, .energyOption, .blocksLink,
+        .relatesToLink:
+        // Area re-parents can't change any blocks-graph edge: an area parent is
+        // area-only and no blocks endpoint is an area, so no ancestor-or-self
+        // test between two block endpoints can flip. The other kinds have no
+        // containment/blocks interaction at all.
+        return nil
+      }
+
+    case .createAction, .createProject, .createArea, .createTag, .createTagMembership,
+      .createEnergyOption, .createRelatesToLink, .delete, .convertToProject, .convertToAction:
+      // createProject/createArea introduce a brand-new container with no blocks
+      // links and nothing filed under it; a convert leaves containment unchanged
+      // and adds no link; deletes and the other creates touch no
+      // containment-or-blocks edge — none can close a blocks cycle.
+      return nil
+    }
+  }
+
+  /// Whether `mutation` can possibly close a combined containment + `blocks`
+  /// cycle — the gate a store uses to skip prefetching the blocks graph (its
+  /// live links and containment-parent map) for the vast majority of mutations
+  /// that can't, exactly as the containment cycle pass gates its parent-map
+  /// prefetch. Kept in lockstep with ``blocksCycleEdit(_:)`` by delegating to it.
+  public static func mayCloseBlocksCycle(_ mutation: Mutation) -> Bool {
+    blocksCycleEdit(mutation) != nil
   }
 
   /// The FU-03 orphan verdict: `nil` unless `mutation` is a `convertToAction`

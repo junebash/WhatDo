@@ -64,7 +64,10 @@ public actor InMemoryMutationStore: MutationStore {
       foreignStatus: { status(for: $0, entityID: mutation.entityID) },
       containerParent: { Self.containerParent(of: $0, in: state) },
       parentStatus: { Self.containerStatus(of: $0, in: state) }, rejectAbsentParent: true,
-      hasLiveChildren: { Self.hasLiveChildren(of: $0, in: state) })
+      hasLiveChildren: { Self.hasLiveChildren(of: $0, in: state) },
+      liveBlocksLinks: MutationValidation.mayCloseBlocksCycle(mutation)
+        ? state.liveBlocksLinks : [],
+      containmentParent: { Self.containmentParent(of: $0, in: state) })
     {
       return .rejected(reason)
     }
@@ -158,6 +161,26 @@ public actor InMemoryMutationStore: MutationStore {
     case .project(let id): return state.projects[id]?.parent.map(ContainerNode.init)
     case .area(let id): return state.areas[id]?.parent.map(ContainerNode.area)
     }
+  }
+
+  /// The containment parent of any entity id, resolved by whichever kind is
+  /// live at that id (project, area, or action) — the lookup
+  /// ``SharedMutations/MutationValidation/blocksCycleReason(_:liveBlocksLinks:containmentParent:)``
+  /// walks to detect a combined containment + `blocks` cycle (DO-87/DO-50).
+  /// Resolving by id (not by an endpoint's stored kind label) keeps the walk
+  /// correct even for a `blocks` endpoint whose kind went stale across a
+  /// convert. `nil` for a top-level or not-live id, which ends the walk.
+  private static func containmentParent(of id: UUID, in state: WorldState) -> ContainerNode? {
+    if let project = state.projects[EntityID<Project>(rawValue: id)] {
+      return project.parent.map(ContainerNode.init)
+    }
+    if let area = state.areas[EntityID<Area>(rawValue: id)] {
+      return area.parent.map(ContainerNode.area)
+    }
+    if let action = state.actions[EntityID<Action>(rawValue: id)] {
+      return action.parent.map(ContainerNode.init)
+    }
+    return nil
   }
 
   /// The materialized status of a container node, per the running `state` —

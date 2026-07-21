@@ -17,6 +17,21 @@ import Tagged
 public enum BlocksEndpoint: Codable, Sendable, Equatable, Hashable {
   case project(EntityID<Project>)
   case action(EntityID<Action>)
+
+  /// The raw entity id this endpoint names, regardless of which kind it is.
+  ///
+  /// Cycle detection (DO-87) reasons about containment ancestry *by id*: a
+  /// project and an action can never be live at the same id (kind-occupancy
+  /// forbids it), so the raw UUID is a stable identity for a graph node even
+  /// when an endpoint's stored *kind label* has gone stale — e.g. a link minted
+  /// against `.action(x)` before `x` was converted to a project. Comparing on
+  /// the id sidesteps that staleness entirely.
+  public var id: UUID {
+    switch self {
+    case .project(let id): return id.rawValue
+    case .action(let id): return id.rawValue
+    }
+  }
 }
 
 /// A typed "blocks" relationship between a project or action and another
