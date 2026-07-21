@@ -37,7 +37,7 @@ import UrgencyEngine
     // new term's row to appear.
     #expect(
       ledger.rows.map(\.term.name) == [
-        "priority", "age", "due", "planned", "triage", "inheritance",
+        "priority", "age", "due", "planned", "triage", "inheritance", "tags", "blocking",
       ])
   }
 

@@ -730,7 +730,7 @@ import UrgencyEngine
     #expect(ledger.rows.count == UrgencyScorer.standard().termProviders.count)
     #expect(
       ledger.rows.map(\.term.name) == [
-        "priority", "age", "due", "planned", "triage", "inheritance",
+        "priority", "age", "due", "planned", "triage", "inheritance", "tags", "blocking",
       ])
   }
 
