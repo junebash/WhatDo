@@ -992,13 +992,21 @@ extension PostgresMutationStore {
   ) async throws {
     // A tombstone is terminal: an already-deleted row ignores a re-create (this
     // is distinct from re-tagging the same action/tag pair, which always mints
-    // a fresh membership id and so never hits this branch).
+    // a fresh membership id and so never hits this branch). A *live* duplicate
+    // id overwrites, mirroring `upsertTag`/`upsertEnergyOption` and the
+    // WorldState/DatabaseClient reference folds (last write at the same id
+    // wins) — this can't arise from re-tagging (that always mints a fresh id),
+    // only from a genuine id collision, but the three folds must still agree
+    // on what happens if one ever does.
     try await connection.query(
       """
       INSERT INTO tag_memberships (id, action_id, tag_id, created_at, tombstoned)
       VALUES (\(membership.id.rawValue), \(membership.actionID.rawValue),
         \(membership.tagID.rawValue), \(membership.createdAt), false)
-      ON CONFLICT (id) DO NOTHING
+      ON CONFLICT (id) DO UPDATE SET
+        action_id = EXCLUDED.action_id, tag_id = EXCLUDED.tag_id,
+        created_at = EXCLUDED.created_at
+      WHERE tag_memberships.tombstoned = false
       """, logger: logger)
   }
 
@@ -1051,19 +1059,26 @@ extension PostgresMutationStore {
   ) async throws {
     let from = try encodeJSONB(link.from)
     let to = try encodeJSONB(link.to)
-    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    // A tombstone is terminal: an already-deleted row ignores a re-create. A
+    // *live* duplicate id overwrites instead — mirroring `upsertTag` and the
+    // WorldState/DatabaseClient reference folds' last-write-wins — so all
+    // three folds agree on a genuine id collision.
     try await connection.query(
       """
       INSERT INTO blocks_links (id, from_endpoint, to_endpoint, created_at, tombstoned)
       VALUES (\(link.id.rawValue), \(from)::jsonb, \(to)::jsonb, \(link.createdAt), false)
-      ON CONFLICT (id) DO NOTHING
+      ON CONFLICT (id) DO UPDATE SET
+        from_endpoint = EXCLUDED.from_endpoint, to_endpoint = EXCLUDED.to_endpoint,
+        created_at = EXCLUDED.created_at
+      WHERE blocks_links.tombstoned = false
       """, logger: logger)
   }
 
   // MARK: - Relates-to-link projection (DO-51)
 
   /// Insert a freshly-created relates-to link — mirroring
-  /// ``upsertBlocksLink(_:on:logger:)``.
+  /// ``upsertBlocksLink(_:on:logger:)`` (including the live-duplicate-id
+  /// overwrite semantics).
   private static func upsertRelatesToLink(
     _ link: RelatesToLink, on connection: PostgresConnection, logger: Logger
   ) async throws {
@@ -1073,7 +1088,10 @@ extension PostgresMutationStore {
       """
       INSERT INTO relates_to_links (id, from_endpoint, to_endpoint, created_at, tombstoned)
       VALUES (\(link.id.rawValue), \(from)::jsonb, \(to)::jsonb, \(link.createdAt), false)
-      ON CONFLICT (id) DO NOTHING
+      ON CONFLICT (id) DO UPDATE SET
+        from_endpoint = EXCLUDED.from_endpoint, to_endpoint = EXCLUDED.to_endpoint,
+        created_at = EXCLUDED.created_at
+      WHERE relates_to_links.tombstoned = false
       """, logger: logger)
   }
 }

@@ -257,18 +257,52 @@ public enum MutationValidation {
       // has no create/delete lifecycle, so existence checks don't apply.
       return nil
 
-    case .action, .project, .area, .tag, .tagMembership, .energyOption, .blocksLink, .relatesToLink:
-      // Actions, projects, areas, tags, tag-membership link rows (DO-53),
-      // energy options (DO-52), and blocks/relates-to links (DO-51) all share
-      // the same create/delete lifecycle.
+    case .action, .project, .area, .tag, .energyOption:
+      // Actions, projects, areas, tags, and energy options all share the same
+      // create/delete lifecycle: a write to a tombstoned entity is terminal —
+      // including a second delete, which is rejected exactly like any other
+      // write to a dead entity.
       switch targetStatus {
       case .tombstoned: return .tombstonedReference
       case .unknown:
         switch mutation.operation {
-        case .createAction, .createProject, .createArea, .createTag, .createTagMembership,
-          .createEnergyOption, .createBlocksLink, .createRelatesToLink:
-          return nil
+        case .createAction, .createProject, .createArea, .createTag, .createEnergyOption: return nil
         case .setFields, .delete, .convertToProject, .convertToAction: return .unknownEntity
+        case .createTagMembership, .createBlocksLink, .createRelatesToLink: return .unknownEntity
+        }
+      case .live: return nil
+      }
+
+    case .tagMembership, .blocksLink, .relatesToLink:
+      // The OR-set membership-row kinds (DO-53's tag memberships, DO-51's
+      // blocks/relates-to links): two devices independently "unlinking" a pair
+      // each delete every live row their own projection knows for it, and in
+      // the common case (no earlier concurrent double-link) both target the
+      // *same* row. A second delete against a row a peer device already
+      // tombstoned isn't an error — the link is gone either way — so it's an
+      // idempotent no-op rather than a hard reject. A hard reject here would
+      // roll back the second device's already-successful untag/unlink
+      // optimistic write and surface a spurious "references a deleted item"
+      // error, even though the next pull would show the same converged state
+      // (SyncEngine's `didRollBack`/`rejectionMessage`). Every other write
+      // against a tombstoned row (there is none for these kinds — no
+      // `setFields` exists) remains terminal exactly like the shared arm
+      // above.
+      switch targetStatus {
+      case .tombstoned:
+        switch mutation.operation {
+        case .delete: return nil
+        case .createTagMembership, .createBlocksLink, .createRelatesToLink, .createAction,
+          .createProject, .createArea, .createTag, .createEnergyOption, .setFields,
+          .convertToProject, .convertToAction:
+          return .tombstonedReference
+        }
+      case .unknown:
+        switch mutation.operation {
+        case .createTagMembership, .createBlocksLink, .createRelatesToLink: return nil
+        case .createAction, .createProject, .createArea, .createTag, .createEnergyOption,
+          .setFields, .delete, .convertToProject, .convertToAction:
+          return .unknownEntity
         }
       case .live: return nil
       }
