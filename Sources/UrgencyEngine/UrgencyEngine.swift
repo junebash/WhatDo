@@ -476,9 +476,14 @@ public struct InheritanceTerm: UrgencyTermProviding, Sendable, Equatable {
   }
 
   /// Formats a coefficient with an explicit sign, e.g. `"+3.0"` / `"-1.0"`,
-  /// for the "(+3.0)" half of the breakdown text.
+  /// for the "(+3.0)" half of the breakdown text. Locale-pinned to
+  /// `en_US_POSIX`: `FloatingPointFormatStyle` otherwise defaults to
+  /// `Locale.autoupdatingCurrent`, which would render a comma decimal
+  /// separator ("+3,0") on a comma-locale device — this text is a stable
+  /// wire-adjacent trace fixtures assert on, not locale-facing UI prose.
   private static func formattedSigned(_ value: Double) -> String {
-    let magnitude = abs(value).formatted(.number.precision(.fractionLength(1)))
+    let magnitude = abs(value).formatted(
+      .number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US_POSIX")))
     return value < 0 ? "-\(magnitude)" : "+\(magnitude)"
   }
 }
