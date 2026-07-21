@@ -188,6 +188,81 @@ import Testing
       ])
   }
 
+  // MARK: Tags & tag membership (DO-53)
+
+  @Test("Tag create/setFields/delete round-trips through the SQLite fold")
+  func tagLifecycleFoldsThroughSQLite() async throws {
+    let tag = Tag(name: "@errands")
+    try databaseClient.enqueue(.create(tag))
+    try databaseClient.enqueue(
+      .setTagFields(tag.id, [.tagName("@errands!"), .tagCoefficient(1.5)]))
+
+    let live = try await database.read { try TagRecord.live.fetchAll($0) }
+    #expect(live.count == 1)
+    #expect(live.first?.name == "@errands!")
+    #expect(live.first?.coefficient == 1.5)
+
+    try databaseClient.enqueue(.deleteTag(tag.id))
+    let afterDelete = try await database.read { try TagRecord.live.fetchAll($0) }
+    #expect(afterDelete.isEmpty)
+  }
+
+  @Test("delete of a not-yet-created tag is terminal: a later create is ignored")
+  func deleteBeforeCreateTagIsTerminal() async throws {
+    let tag = Tag(name: "Never was")
+    try databaseClient.enqueue(.deleteTag(tag.id))
+    try databaseClient.enqueue(.create(tag))
+
+    let live = try await database.read { try TagRecord.live.fetchAll($0) }
+    #expect(live.isEmpty)
+    let row = try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) }
+    #expect(row?.tombstoned == true)
+  }
+
+  @Test("Tagging then untagging an action folds create/delete link rows through SQLite")
+  func tagMembershipFoldsThroughSQLite() async throws {
+    let action = Action(title: "Renew passport")
+    let tag = Tag(name: "@errands")
+    try databaseClient.enqueue(.create(action))
+    try databaseClient.enqueue(.create(tag))
+    let membership = TagMembership(actionID: action.id, tagID: tag.id)
+    try databaseClient.enqueue(.create(membership))
+
+    let live = try await database.read { try TagMembershipRecord.live.fetchAll($0) }
+    #expect(live.map(\.membership) == [membership])
+
+    try databaseClient.enqueue(.deleteTagMembership(membership.id))
+    let afterUntag = try await database.read { try TagMembershipRecord.live.fetchAll($0) }
+    #expect(afterUntag.isEmpty)
+  }
+
+  /// The client-side half of DO-53's concurrent-reconciliation requirement:
+  /// two independently-minted membership rows for the same (action, tag) pair
+  /// (the shape a real cross-device sync leaves behind, see
+  /// ``SharedMutations/WorldState``'s equivalent pure-fold test) both survive
+  /// in the SQLite projection, and deleting each by its own id fully clears
+  /// the pair — proving the SQLite fold agrees with the reference fold, not
+  /// just that *a* delete happened.
+  @Test("Two independently-minted membership rows for the same pair both survive and both delete")
+  func concurrentTagMembershipRowsBothPersistAndBothDelete() async throws {
+    let action = Action(title: "Renew passport")
+    let tag = Tag(name: "@errands")
+    try databaseClient.enqueue(.create(action))
+    try databaseClient.enqueue(.create(tag))
+    let first = TagMembership(actionID: action.id, tagID: tag.id)
+    let second = TagMembership(actionID: action.id, tagID: tag.id)
+    try databaseClient.enqueue(.create(first))
+    try databaseClient.enqueue(.create(second))
+
+    let live = try await database.read { try TagMembershipRecord.live.fetchAll($0) }
+    #expect(Set(live.map(\.id)) == [first.id.rawValue, second.id.rawValue])
+
+    try databaseClient.enqueue(.deleteTagMembership(first.id))
+    try databaseClient.enqueue(.deleteTagMembership(second.id))
+    let afterBothDeletes = try await database.read { try TagMembershipRecord.live.fetchAll($0) }
+    #expect(afterBothDeletes.isEmpty)
+  }
+
   // MARK: Containment (§8.1/§8.4, JB-276)
 
   @Test("enqueue refuses a parentless non-Triage create and applies nothing")

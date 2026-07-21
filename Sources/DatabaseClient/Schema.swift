@@ -219,6 +219,89 @@ extension AreaRecord {
   }
 }
 
+// MARK: - TagRecord
+
+/// The materialized state of one ``SharedModels/Tag`` (plus a `tombstoned`
+/// flag), mirroring the server's `tags` projection (DO-53).
+@Table("tags") public struct TagRecord: Identifiable, Equatable, Sendable {
+  public let id: UUID
+  public var name: String
+  public var coefficient: Double
+  public var createdAt: Date
+  public var tombstoned: Bool
+
+  public init(id: UUID, name: String, coefficient: Double, createdAt: Date, tombstoned: Bool) {
+    self.id = id
+    self.name = name
+    self.coefficient = coefficient
+    self.createdAt = createdAt
+    self.tombstoned = tombstoned
+  }
+}
+
+extension TagRecord {
+  /// The set of live (non-tombstoned) tags, in the same stable order the
+  /// server materializer uses (creation time, then id).
+  public static let live = TagRecord.where { !$0.tombstoned }.order { ($0.createdAt, $0.id) }
+
+  /// Build a record from a domain ``SharedModels/Tag``.
+  public init(_ tag: Tag, tombstoned: Bool = false) {
+    self.init(
+      id: tag.id.rawValue, name: tag.name, coefficient: tag.coefficient, createdAt: tag.createdAt,
+      tombstoned: tombstoned)
+  }
+
+  /// The domain ``SharedModels/Tag`` this row materializes.
+  public var tag: Tag {
+    Tag(
+      id: SharedUtilities.EntityID<Tag>(rawValue: id), name: name, coefficient: coefficient,
+      createdAt: createdAt)
+  }
+}
+
+// MARK: - TagMembershipRecord
+
+/// The materialized state of one ``SharedModels/TagMembership`` link row (plus
+/// a `tombstoned` flag), mirroring the server's `tag_memberships` projection
+/// (DO-53). See the domain type's doc comment for why membership is its own
+/// row rather than an array field on ``ActionRecord``/``TagRecord``, and for
+/// the OR-set discipline every writer/reader must respect.
+@Table("tagMemberships") public struct TagMembershipRecord: Identifiable, Equatable, Sendable {
+  public let id: UUID
+  public var actionID: UUID
+  public var tagID: UUID
+  public var createdAt: Date
+  public var tombstoned: Bool
+
+  public init(id: UUID, actionID: UUID, tagID: UUID, createdAt: Date, tombstoned: Bool) {
+    self.id = id
+    self.actionID = actionID
+    self.tagID = tagID
+    self.createdAt = createdAt
+    self.tombstoned = tombstoned
+  }
+}
+
+extension TagMembershipRecord {
+  /// The set of live (non-tombstoned) membership rows.
+  public static let live = TagMembershipRecord.where { !$0.tombstoned }
+
+  /// Build a record from a domain ``SharedModels/TagMembership``.
+  public init(_ membership: TagMembership, tombstoned: Bool = false) {
+    self.init(
+      id: membership.id.rawValue, actionID: membership.actionID.rawValue,
+      tagID: membership.tagID.rawValue, createdAt: membership.createdAt, tombstoned: tombstoned)
+  }
+
+  /// The domain ``SharedModels/TagMembership`` this row materializes.
+  public var membership: TagMembership {
+    TagMembership(
+      id: SharedUtilities.EntityID<TagMembership>(rawValue: id),
+      actionID: SharedUtilities.EntityID<Action>(rawValue: actionID),
+      tagID: SharedUtilities.EntityID<Tag>(rawValue: tagID), createdAt: createdAt)
+  }
+}
+
 // MARK: - CoefficientRecord
 
 /// The materialized per-priority urgency multiplier the user set (PRD §8.2), the
@@ -436,6 +519,32 @@ public enum WhatDoDatabase {
     migrator.registerMigration("Add urgencyCoefficient to projects and areas") { db in
       try #sql(#"ALTER TABLE "projects" ADD COLUMN "urgencyCoefficient" REAL"#).execute(db)
       try #sql(#"ALTER TABLE "areas" ADD COLUMN "urgencyCoefficient" REAL"#).execute(db)
+    }
+    // Appended for DO-53 (tags + action↔tag membership link rows).
+    migrator.registerMigration("Create tags, tagMemberships") { db in
+      try #sql(
+        """
+        CREATE TABLE "tags" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "name" TEXT NOT NULL,
+          "coefficient" REAL NOT NULL,
+          "createdAt" TEXT NOT NULL,
+          "tombstoned" INTEGER NOT NULL DEFAULT 0
+        ) STRICT
+        """
+      ).execute(db)
+
+      try #sql(
+        """
+        CREATE TABLE "tagMemberships" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "actionID" TEXT NOT NULL,
+          "tagID" TEXT NOT NULL,
+          "createdAt" TEXT NOT NULL,
+          "tombstoned" INTEGER NOT NULL DEFAULT 0
+        ) STRICT
+        """
+      ).execute(db)
     }
     return migrator
   }

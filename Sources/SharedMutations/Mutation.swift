@@ -53,6 +53,17 @@ public enum Operation: Codable, Sendable, Equatable {
   /// ``EntityKind/area``.
   case createArea(Area)
 
+  /// Create a tag with its initial snapshot. Only valid for
+  /// ``EntityKind/tag`` (DO-53).
+  case createTag(Tag)
+
+  /// Create an action↔tag membership link row with its initial snapshot. Only
+  /// valid for ``EntityKind/tagMembership`` (DO-53). Has no corresponding
+  /// `setFields`/field-change cases — a membership either exists or doesn't;
+  /// see ``SharedModels/TagMembership``'s doc comment for the convergent
+  /// tag/untag discipline every caller must follow.
+  case createTagMembership(TagMembership)
+
   /// Write one or more fields (per-field LWW). The entity is created implicitly
   /// on first write for kinds without a `create` op (e.g. the coefficient
   /// config).
@@ -150,10 +161,14 @@ extension Mutation {
     case .createAction(let action): return action.title
     case .createProject(let project): return project.title
     case .createArea(let area): return area.title
+    case .createTag(let tag): return tag.name
+    case .createTagMembership: return nil
     case .setFields(let changes):
       for change in changes {
         switch change {
-        case .title(let title), .projectTitle(let title), .areaTitle(let title): return title
+        case .title(let title), .projectTitle(let title), .areaTitle(let title),
+          .tagName(let title):
+          return title
         default: continue
         }
       }
@@ -286,6 +301,68 @@ extension Mutation {
     Mutation(
       id: id, entityID: projectID.rawValue, entityKind: .project, author: author,
       timestamp: timestamp, operation: .convertToAction, sequence: sequence)
+  }
+
+  /// Mint a create-tag mutation. `entityID`/`entityKind` are derived from the
+  /// snapshot so the envelope and payload can't disagree.
+  public static func create(
+    _ tag: Tag, id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: tag.id.rawValue, entityKind: .tag, author: author, timestamp: timestamp,
+      operation: .createTag(tag), sequence: sequence)
+  }
+
+  /// Mint a set-fields mutation targeting a tag.
+  public static func setTagFields(
+    _ tagID: SharedUtilities.EntityID<Tag>, _ changes: [FieldChange],
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: tagID.rawValue, entityKind: .tag, author: author, timestamp: timestamp,
+      operation: .setFields(changes), sequence: sequence)
+  }
+
+  /// Mint a delete (tombstone) mutation targeting a tag.
+  public static func deleteTag(
+    _ tagID: SharedUtilities.EntityID<Tag>, id: SharedUtilities.EntityID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: tagID.rawValue, entityKind: .tag, author: author, timestamp: timestamp,
+      operation: .delete, sequence: sequence)
+  }
+
+  /// Mint a create-tag-membership mutation — the "tag" half of tag/untag
+  /// (DO-53). `entityID`/`entityKind` are derived from the snapshot; the
+  /// membership row's own freshly-generated `id` (not `actionID`/`tagID`) is
+  /// what this mutation targets. See ``SharedModels/TagMembership`` for why a
+  /// caller should mint this only when its local projection shows no live row
+  /// for this `(actionID, tagID)` pair already.
+  public static func create(
+    _ membership: TagMembership, id: SharedUtilities.EntityID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: membership.id.rawValue, entityKind: .tagMembership, author: author,
+      timestamp: timestamp, operation: .createTagMembership(membership), sequence: sequence)
+  }
+
+  /// Mint a delete (tombstone) mutation targeting one tag-membership row — the
+  /// "untag" half. Per ``SharedModels/TagMembership``'s convergent-untag
+  /// discipline, a caller removing a tag from an action must call this once
+  /// per **every** live membership row it currently knows for that
+  /// `(actionID, tagID)` pair, not just one — see the type's doc comment.
+  public static func deleteTagMembership(
+    _ membershipID: SharedUtilities.EntityID<TagMembership>,
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: membershipID.rawValue, entityKind: .tagMembership, author: author,
+      timestamp: timestamp, operation: .delete, sequence: sequence)
   }
 
   /// Mint a set-coefficient mutation targeting the single coefficient-config

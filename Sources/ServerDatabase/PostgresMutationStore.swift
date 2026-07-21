@@ -120,6 +120,12 @@ public struct PostgresMutationStore: MutationStore {
     case .area:
       rows = try await connection.query(
         "SELECT tombstoned FROM areas WHERE id = \(entityID)", logger: logger)
+    case .tag:
+      rows = try await connection.query(
+        "SELECT tombstoned FROM tags WHERE id = \(entityID)", logger: logger)
+    case .tagMembership:
+      rows = try await connection.query(
+        "SELECT tombstoned FROM tag_memberships WHERE id = \(entityID)", logger: logger)
     }
     for try await row in rows { return try row.decode(Bool.self) ? .tombstoned : .live }
     return .unknown
@@ -497,6 +503,14 @@ extension PostgresMutationStore {
       guard mutation.entityKind == .area else { return }
       try await upsertArea(area, on: connection, logger: logger)
 
+    case .createTag(let tag):
+      guard mutation.entityKind == .tag else { return }
+      try await upsertTag(tag, on: connection, logger: logger)
+
+    case .createTagMembership(let membership):
+      guard mutation.entityKind == .tagMembership else { return }
+      try await upsertTagMembership(membership, on: connection, logger: logger)
+
     case .setFields(let changes):
       for change in changes {
         try await apply(
@@ -631,6 +645,22 @@ extension PostgresMutationStore {
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
         """, logger: logger)
 
+    case .tag:
+      try await connection.query(
+        """
+        INSERT INTO tags (id, name, coefficient, created_at, tombstoned)
+        VALUES (\(entityID), '', 0, 'epoch'::timestamptz, true)
+        ON CONFLICT (id) DO UPDATE SET tombstoned = true
+        """, logger: logger)
+
+    case .tagMembership:
+      try await connection.query(
+        """
+        INSERT INTO tag_memberships (id, action_id, tag_id, created_at, tombstoned)
+        VALUES (\(entityID), \(entityID), \(entityID), 'epoch'::timestamptz, true)
+        ON CONFLICT (id) DO UPDATE SET tombstoned = true
+        """, logger: logger)
+
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
       // tombstone. (Validation rejects such a delete as malformed upstream.)
@@ -665,6 +695,10 @@ extension PostgresMutationStore {
     case .area(let field):
       guard kind == .area else { return }
       try await applyAreaField(field, areaID: entityID, on: connection, logger: logger)
+
+    case .tag(let field):
+      guard kind == .tag else { return }
+      try await applyTagField(field, tagID: entityID, on: connection, logger: logger)
     }
   }
 
@@ -857,6 +891,59 @@ extension PostgresMutationStore {
         WHERE id = \(areaID) AND tombstoned = false
         """, logger: logger)
     }
+  }
+
+  // MARK: - Tag projection (DO-53)
+
+  private static func upsertTag(_ tag: Tag, on connection: PostgresConnection, logger: Logger)
+    async throws
+  {
+    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    try await connection.query(
+      """
+      INSERT INTO tags (id, name, coefficient, created_at, tombstoned)
+      VALUES (\(tag.id.rawValue), \(tag.name), \(tag.coefficient), \(tag.createdAt), false)
+      ON CONFLICT (id) DO UPDATE SET
+        name = EXCLUDED.name, coefficient = EXCLUDED.coefficient, created_at = EXCLUDED.created_at
+      WHERE tags.tombstoned = false
+      """, logger: logger)
+  }
+
+  /// Apply one tag-field write. Writes never touch a tombstoned row, and a
+  /// write to a tag that has not been created yet is a no-op (the `WHERE id`
+  /// matches nothing) — mirroring ``applyActionField(_:actionID:on:logger:)``.
+  private static func applyTagField(
+    _ field: FieldChange.TagField, tagID: UUID, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    switch field {
+    case .name(let value):
+      try await connection.query(
+        "UPDATE tags SET name = \(value) WHERE id = \(tagID) AND tombstoned = false", logger: logger
+      )
+    case .coefficient(let value):
+      try await connection.query(
+        "UPDATE tags SET coefficient = \(value) WHERE id = \(tagID) AND tombstoned = false",
+        logger: logger)
+    }
+  }
+
+  // MARK: - Tag-membership projection (DO-53)
+
+  /// Insert a freshly-created membership row. No `setFields` counterpart — a
+  /// membership either exists or doesn't (see ``SharedModels/TagMembership``).
+  private static func upsertTagMembership(
+    _ membership: TagMembership, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    // A tombstone is terminal: an already-deleted row ignores a re-create (this
+    // is distinct from re-tagging the same action/tag pair, which always mints
+    // a fresh membership id and so never hits this branch).
+    try await connection.query(
+      """
+      INSERT INTO tag_memberships (id, action_id, tag_id, created_at, tombstoned)
+      VALUES (\(membership.id.rawValue), \(membership.actionID.rawValue),
+        \(membership.tagID.rawValue), \(membership.createdAt), false)
+      ON CONFLICT (id) DO NOTHING
+      """, logger: logger)
   }
 }
 

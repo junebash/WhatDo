@@ -47,11 +47,31 @@ public struct WorldState: Sendable, Equatable {
   /// reappears in ``areas`` no matter what later writes arrive.
   public var tombstonedAreas: Set<EntityID<Area>>
 
+  /// Live (non-tombstoned) tags, keyed by id (DO-53).
+  public var tags: [EntityID<Tag>: Tag]
+
+  /// Ids of tags that have been tombstoned. Terminal: a tombstoned id never
+  /// reappears in ``tags`` no matter what later writes arrive.
+  public var tombstonedTags: Set<EntityID<Tag>>
+
+  /// Live (non-tombstoned) action↔tag membership link rows, keyed by the
+  /// membership's own id (DO-53) — **not** by `(actionID, tagID)`, since more
+  /// than one live row can name the same pair (see
+  /// ``SharedModels/TagMembership``'s OR-set discipline).
+  public var tagMemberships: [EntityID<TagMembership>: TagMembership]
+
+  /// Ids of tag-membership rows that have been tombstoned (untagged). Terminal:
+  /// a tombstoned id never reappears in ``tagMemberships``.
+  public var tombstonedTagMemberships: Set<EntityID<TagMembership>>
+
   public init(
     actions: [EntityID<Action>: Action] = [:], tombstonedActions: Set<EntityID<Action>> = [],
     coefficients: [Priority: Double] = [:], projects: [EntityID<Project>: Project] = [:],
     tombstonedProjects: Set<EntityID<Project>> = [], areas: [EntityID<Area>: Area] = [:],
-    tombstonedAreas: Set<EntityID<Area>> = []
+    tombstonedAreas: Set<EntityID<Area>> = [], tags: [EntityID<Tag>: Tag] = [:],
+    tombstonedTags: Set<EntityID<Tag>> = [],
+    tagMemberships: [EntityID<TagMembership>: TagMembership] = [:],
+    tombstonedTagMemberships: Set<EntityID<TagMembership>> = []
   ) {
     self.actions = actions
     self.tombstonedActions = tombstonedActions
@@ -60,6 +80,10 @@ public struct WorldState: Sendable, Equatable {
     self.tombstonedProjects = tombstonedProjects
     self.areas = areas
     self.tombstonedAreas = tombstonedAreas
+    self.tags = tags
+    self.tombstonedTags = tombstonedTags
+    self.tagMemberships = tagMemberships
+    self.tombstonedTagMemberships = tombstonedTagMemberships
   }
 
   /// Live actions as an array, ordered by creation time (then id) for a stable,
@@ -89,6 +113,32 @@ public struct WorldState: Sendable, Equatable {
       return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
     }
   }
+
+  /// Live tags as an array, ordered by creation time (then id) for a stable,
+  /// deterministic sequence — mirroring ``liveActions`` (DO-53).
+  public var liveTags: [Tag] {
+    tags.values.sorted { lhs, rhs in
+      if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
+      return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
+    }
+  }
+
+  /// The distinct set of tags a live action currently carries — the read side
+  /// of the OR-set discipline ``SharedModels/TagMembership`` documents: every
+  /// live membership row naming `actionID`, collapsed to its `tagID`s so a
+  /// concurrent double-add (two devices independently tagging the same pair)
+  /// reads back as a single membership rather than a duplicate.
+  public func tagIDs(for actionID: EntityID<Action>) -> Set<EntityID<Tag>> {
+    Set(tagMemberships.values.filter { $0.actionID == actionID }.map(\.tagID))
+  }
+
+  /// The live membership row ids naming this exact `(actionID, tagID)` pair —
+  /// what a caller must delete **all** of to fully untag the pair (see
+  /// ``SharedModels/TagMembership``). Ordinarily zero or one; more than one
+  /// only when two devices independently tagged the same pair while offline.
+  public func tagMembershipIDs(actionID: EntityID<Action>, tagID: EntityID<Tag>) -> Set<
+    EntityID<TagMembership>
+  > { Set(tagMemberships.values.filter { $0.actionID == actionID && $0.tagID == tagID }.map(\.id)) }
 }
 
 extension WorldState {
@@ -155,6 +205,14 @@ extension WorldState {
       guard mutation.entityKind == .area else { return }
       applyCreate(area, entityID: mutation.entityID)
 
+    case .createTag(let tag):
+      guard mutation.entityKind == .tag else { return }
+      applyCreate(tag, entityID: mutation.entityID)
+
+    case .createTagMembership(let membership):
+      guard mutation.entityKind == .tagMembership else { return }
+      applyCreate(membership, entityID: mutation.entityID)
+
     case .setFields(let changes):
       // Drop any field whose owning kind disagrees with the envelope's
       // ``EntityKind``. The client and server SQL folds each guard the same way
@@ -198,6 +256,16 @@ extension WorldState {
       areas[id] = nil
       tombstonedAreas.insert(id)
 
+    case .tag:
+      let id = EntityID<Tag>(rawValue: entityID)
+      tags[id] = nil
+      tombstonedTags.insert(id)
+
+    case .tagMembership:
+      let id = EntityID<TagMembership>(rawValue: entityID)
+      tagMemberships[id] = nil
+      tombstonedTagMemberships.insert(id)
+
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
       // tombstone. (Validation rejects such a delete as malformed upstream.)
@@ -215,6 +283,7 @@ extension WorldState {
     case .action(let field): applyActionField(field, id: EntityID<Action>(rawValue: entityID))
     case .project(let field): applyProjectField(field, id: EntityID<Project>(rawValue: entityID))
     case .area(let field): applyAreaField(field, id: EntityID<Area>(rawValue: entityID))
+    case .tag(let field): applyTagField(field, id: EntityID<Tag>(rawValue: entityID))
     }
   }
 
@@ -341,5 +410,39 @@ extension WorldState {
     case .urgencyCoefficient(let value): area.urgencyCoefficient = value
     }
     areas[id] = area
+  }
+
+  // MARK: - Tag projection (DO-53)
+
+  /// Insert a freshly-created tag. A tombstone is terminal, so a re-create of
+  /// an already-deleted tag is ignored.
+  private mutating func applyCreate(_ tag: Tag, entityID: UUID) {
+    let id = EntityID<Tag>(rawValue: entityID)
+    guard !tombstonedTags.contains(id) else { return }
+    tags[id] = tag
+  }
+
+  /// Apply one tag-field write. Dropped if the tag is tombstoned or has not
+  /// been created yet — mirroring ``applyActionField(_:id:)``.
+  private mutating func applyTagField(_ field: FieldChange.TagField, id: EntityID<Tag>) {
+    guard !tombstonedTags.contains(id), var tag = tags[id] else { return }
+    switch field {
+    case .name(let value): tag.name = value
+    case .coefficient(let value): tag.coefficient = value
+    }
+    tags[id] = tag
+  }
+
+  // MARK: - Tag-membership projection (DO-53)
+
+  /// Insert a freshly-created membership row. A tombstone is terminal, so a
+  /// re-create at the same membership id is ignored — but note this is
+  /// distinct from re-tagging the same `(actionID, tagID)` pair, which mints a
+  /// *new* membership id and is therefore always live (see
+  /// ``SharedModels/TagMembership``).
+  private mutating func applyCreate(_ membership: TagMembership, entityID: UUID) {
+    let id = EntityID<TagMembership>(rawValue: entityID)
+    guard !tombstonedTagMemberships.contains(id) else { return }
+    tagMemberships[id] = membership
   }
 }

@@ -111,6 +111,12 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// area analogue of ``projectUrgencyCoefficient``.
   case areaUrgencyCoefficient(Double?)
 
+  /// Set a tag's name (DO-53).
+  case tagName(String)
+
+  /// Set a tag's per-tag urgency coefficient (DO-53).
+  case tagCoefficient(Double)
+
   /// A stable string key naming the field this change writes.
   ///
   /// This is the granularity at which last-writer-wins resolves: two mutations
@@ -139,6 +145,8 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     case .areaStatus: return "status"
     case .areaParent: return "parent"
     case .areaUrgencyCoefficient: return "urgencyCoefficient"
+    case .tagName: return "name"
+    case .tagCoefficient: return "coefficient"
     }
   }
 }
@@ -186,11 +194,18 @@ extension FieldChange {
     case urgencyCoefficient(Double?)
   }
 
+  /// A tag-owned field write, unwrapped from its flat wire case (DO-53).
+  public enum TagField: Sendable, Equatable, Hashable {
+    case name(String)
+    case coefficient(Double)
+  }
+
   /// A field write grouped by the kind that owns it.
   public enum Routed: Sendable {
     case action(ActionField)
     case project(ProjectField)
     case area(AreaField)
+    case tag(TagField)
     case coefficient(Priority, Double)
 
     /// The one ``EntityKind`` this field write is meaningful against — derived
@@ -204,6 +219,7 @@ extension FieldChange {
       case .action: return .action
       case .project: return .project
       case .area: return .area
+      case .tag: return .tag
       case .coefficient: return .coefficientConfig
       }
     }
@@ -235,6 +251,8 @@ extension FieldChange {
     case .areaStatus(let value): return .area(.status(value))
     case .areaParent(let value): return .area(.parent(value))
     case .areaUrgencyCoefficient(let value): return .area(.urgencyCoefficient(value))
+    case .tagName(let value): return .tag(.name(value))
+    case .tagCoefficient(let value): return .tag(.coefficient(value))
     }
   }
 

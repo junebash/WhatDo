@@ -39,6 +39,24 @@ import Testing
     Area(id: areaID(n), title: title, createdAt: createdAt)
   }
 
+  private static func tagID(_ n: Int) -> EntityID<SharedModels.Tag> {
+    EntityID(rawValue: UUID(uuid: (0xDD, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  }
+
+  private static func tag(_ n: Int, name: String, coefficient: Double = 0, createdAt: Date)
+    -> SharedModels.Tag
+  { SharedModels.Tag(id: tagID(n), name: name, coefficient: coefficient, createdAt: createdAt) }
+
+  private static func membershipID(_ n: Int) -> EntityID<TagMembership> {
+    EntityID(rawValue: UUID(uuid: (0xEE, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  }
+
+  private static func membership(
+    _ n: Int, actionID: EntityID<Action>, tagID: EntityID<SharedModels.Tag>, createdAt: Date
+  ) -> TagMembership {
+    TagMembership(id: membershipID(n), actionID: actionID, tagID: tagID, createdAt: createdAt)
+  }
+
   // MARK: Offline creation
 
   @Test("A mutation is minted offline: no sequence, local author, injected id/clock")
@@ -605,6 +623,174 @@ import Testing
     #expect(state.areas[Self.areaID(1)] == nil)
     #expect(state.tombstonedAreas.contains(Self.areaID(1)))
     #expect(state.liveAreas.isEmpty)
+  }
+
+  // MARK: Tags & tag membership (DO-53)
+
+  @Test("Tag create → setFields (name, coefficient) → delete round-trip through WorldState")
+  func tagLifecycleRoundTrip() {
+    let doomed = Self.tag(2, name: "doomed", createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(
+        Self.tag(1, name: "keep", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0),
+      .create(doomed, id: Self.mutationID(2), timestamp: Self.t0),
+      .setTagFields(
+        Self.tagID(1), [.tagName("kept"), .tagCoefficient(2.5)], id: Self.mutationID(3),
+        timestamp: Self.t0), .deleteTag(doomed.id, id: Self.mutationID(4), timestamp: Self.t0),
+    ]
+
+    let state = WorldState.materialize(log)
+    #expect(state.liveTags.count == 1)
+    #expect(state.tags[Self.tagID(1)]?.name == "kept")
+    #expect(state.tags[Self.tagID(1)]?.coefficient == 2.5)
+    #expect(state.tags[doomed.id] == nil)
+    #expect(state.tombstonedTags.contains(doomed.id))
+  }
+
+  @Test("A tag tombstone is terminal: later writes and re-creation are dropped")
+  func tagTombstoneIsTerminal() {
+    let log: [Mutation] = [
+      .create(
+        Self.tag(1, name: "doomed", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0),
+      .deleteTag(Self.tagID(1), id: Self.mutationID(2), timestamp: Self.t0),
+      .setTagFields(
+        Self.tagID(1), [.tagName("zombie")], id: Self.mutationID(3), timestamp: Self.t0),
+      .create(
+        Self.tag(1, name: "reborn", createdAt: Self.t0), id: Self.mutationID(4), timestamp: Self.t0),
+    ]
+
+    let state = WorldState.materialize(log)
+    #expect(state.tags[Self.tagID(1)] == nil)
+    #expect(state.tombstonedTags.contains(Self.tagID(1)))
+  }
+
+  @Test("Tagging an action creates a link row; tagIDs(for:) reads it back")
+  func tagMembershipCreateIsReadable() {
+    let action = Self.actionID(1)
+    let tag = Self.tagID(1)
+    let log: [Mutation] = [
+      .create(
+        Self.membership(1, actionID: action, tagID: tag, createdAt: Self.t0),
+        id: Self.mutationID(1), timestamp: Self.t0)
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.tagIDs(for: action) == [tag])
+  }
+
+  @Test("Untagging deletes the membership row; tagIDs(for:) no longer includes it")
+  func tagMembershipDeleteRemovesMembership() {
+    let action = Self.actionID(1)
+    let tag = Self.tagID(1)
+    let membership = Self.membership(1, actionID: action, tagID: tag, createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(membership, id: Self.mutationID(1), timestamp: Self.t0),
+      .deleteTagMembership(membership.id, id: Self.mutationID(2), timestamp: Self.t0),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.tagIDs(for: action).isEmpty)
+    #expect(state.tombstonedTagMemberships.contains(membership.id))
+  }
+
+  /// DO-53's headline correctness requirement: "concurrent offline tag/untag
+  /// on two devices reconciles without losing memberships." A hand-built
+  /// single-membership-id round-trip cannot exercise this — it only proves
+  /// convergence if untag always targets exactly the row that survived, which
+  /// is precisely the assumption that breaks under concurrency. This test
+  /// runs the actual race:
+  ///
+  /// 1. Device A tags action X with tag T (mints membership M1) and syncs.
+  /// 2. Device B, still offline from *before* A's write, independently tags
+  ///    the same (X, T) pair (mints its own membership M2) — an OR-set add,
+  ///    not an edit of M1, because two devices can't know about each other's
+  ///    fresh ids while offline.
+  /// 3. The reconciled log now carries both create rows. A read must
+  ///    collapse them to a single tagID (dedup on the read side), matching
+  ///    ``SharedModels/TagMembership``'s documented discipline.
+  /// 4. One device untags X/T. Per that same discipline, untag must delete
+  ///    **every** live membership row it knows for the pair — both M1 and
+  ///    M2 — not just the one it happened to be showing. Deleting only one
+  ///    would leave X still tagged, which is exactly the reconciliation bug
+  ///    this ticket calls out.
+  /// 5. After both deletes replay (in either order — LWW-independent, since
+  ///    delete is unconditional per-row), the pair is fully untagged.
+  @Test("Concurrent offline tag/untag across two devices reconciles without losing memberships")
+  func concurrentTagUntagReconciles() {
+    let action = Self.actionID(1)
+    let tag = Self.tagID(1)
+    let onDeviceA = Self.membership(1, actionID: action, tagID: tag, createdAt: Self.t0)
+    let onDeviceB = Self.membership(
+      2, actionID: action, tagID: tag, createdAt: Self.t0.addingTimeInterval(1))
+
+    // Both devices' offline tags reconcile into one log, in arrival order —
+    // neither device saw the other's row before minting its own.
+    let afterBothTag: [Mutation] = [
+      .create(onDeviceA, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(
+        onDeviceB, id: Self.mutationID(2), timestamp: Self.t0.addingTimeInterval(1), sequence: 2),
+    ]
+    let stateAfterBothTag = WorldState.materialize(afterBothTag)
+    // Two live rows, but the action reads as tagged exactly once.
+    #expect(stateAfterBothTag.tagMemberships.count == 2)
+    #expect(stateAfterBothTag.tagIDs(for: action) == [tag])
+    // A convergent untag must target every live row this device's projection
+    // knows about — this is what the query helper exists for.
+    let knownLiveRows = stateAfterBothTag.tagMembershipIDs(actionID: action, tagID: tag)
+    #expect(knownLiveRows == [onDeviceA.id, onDeviceB.id])
+
+    // The full log: both creates, then a delete for every known live row —
+    // order-independent, since a per-row tombstone doesn't race with anything
+    // but a write to that same row.
+    let sortedLiveRows = knownLiveRows.sorted { $0.rawValue.uuidString < $1.rawValue.uuidString }
+    let untagMutations: [Mutation] = zip(sortedLiveRows, [3, 4]).map { rowID, n in
+      .deleteTagMembership(rowID, id: Self.mutationID(n), timestamp: Self.t0)
+    }
+    let fullLog = afterBothTag + untagMutations
+    let reconciled = WorldState.materialize(fullLog)
+    #expect(reconciled.tagIDs(for: action).isEmpty)
+    #expect(reconciled.tombstonedTagMemberships == [onDeviceA.id, onDeviceB.id])
+
+    // Re-tagging afterward mints a fresh id and works normally — neither
+    // membership id is "used up" or unrepresentable going forward.
+    let retag = Self.membership(3, actionID: action, tagID: tag, createdAt: Self.t0)
+    let afterRetag = WorldState.materialize(
+      fullLog + [.create(retag, id: Self.mutationID(5), timestamp: Self.t0)])
+    #expect(afterRetag.tagIDs(for: action) == [tag])
+  }
+
+  @Test("createTag/createTagMembership are malformed against a mismatched entity kind")
+  func tagMalformedOperations() {
+    #expect(
+      MutationValidation.malformedReason(
+        Mutation(
+          id: Self.mutationID(1), entityID: Self.tagID(1).rawValue, entityKind: .action,
+          author: .local, timestamp: Self.t0,
+          operation: .createTag(Self.tag(1, name: "x", createdAt: Self.t0)))) == .malformedOperation
+    )
+    #expect(
+      MutationValidation.malformedReason(
+        Mutation(
+          id: Self.mutationID(2), entityID: Self.membershipID(1).rawValue, entityKind: .tag,
+          author: .local, timestamp: Self.t0,
+          operation: .createTagMembership(
+            Self.membership(1, actionID: Self.actionID(1), tagID: Self.tagID(1), createdAt: Self.t0)
+          ))) == .malformedOperation)
+  }
+
+  @Test("A setFields/delete against an unknown or tombstoned tag is rejected")
+  func tagExistenceReasons() {
+    #expect(
+      MutationValidation.reject(
+        .setTagFields(Self.tagID(1), [.tagName("x")], id: Self.mutationID(1), timestamp: Self.t0),
+        targetStatus: .unknown) == .unknownEntity)
+    #expect(
+      MutationValidation.reject(
+        .deleteTag(Self.tagID(1), id: Self.mutationID(2), timestamp: Self.t0),
+        targetStatus: .tombstoned) == .tombstonedReference)
+    #expect(
+      MutationValidation.reject(
+        .create(
+          Self.tag(1, name: "x", createdAt: Self.t0), id: Self.mutationID(3), timestamp: Self.t0),
+        targetStatus: .unknown) == nil)
   }
 
   // MARK: Project/Area wire round-trip & field keys (JB-273)

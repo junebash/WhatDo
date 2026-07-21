@@ -170,6 +170,8 @@ extension DatabaseClient {
         try ProjectRecord.delete().execute(db)
         try AreaRecord.delete().execute(db)
         try CoefficientRecord.delete().execute(db)
+        try TagRecord.delete().execute(db)
+        try TagMembershipRecord.delete().execute(db)
         // Fold the authoritative log, then re-fold the still-pending outbox on
         // top so un-acknowledged optimistic writes are preserved.
         for mutation in serverLog { try materialize(mutation, into: db) }
@@ -337,6 +339,14 @@ extension DatabaseClient {
       guard mutation.entityKind == .area else { return }
       try createArea(area, into: db)
 
+    case .createTag(let tag):
+      guard mutation.entityKind == .tag else { return }
+      try createTag(tag, into: db)
+
+    case .createTagMembership(let membership):
+      guard mutation.entityKind == .tagMembership else { return }
+      try createTagMembership(membership, into: db)
+
     case .setFields(let changes):
       for change in changes {
         try apply(change, entityID: mutation.entityID, kind: mutation.entityKind, into: db)
@@ -447,6 +457,29 @@ extension DatabaseClient {
         try AreaRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
       }
 
+    case .tag:
+      if try TagRecord.find(entityID).fetchOne(db) == nil {
+        try TagRecord.upsert {
+          TagRecord(
+            id: entityID, name: "", coefficient: 0, createdAt: Date(timeIntervalSince1970: 0),
+            tombstoned: true)
+        }.execute(db)
+      } else {
+        try TagRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
+      }
+
+    case .tagMembership:
+      if try TagMembershipRecord.find(entityID).fetchOne(db) == nil {
+        try TagMembershipRecord.upsert {
+          TagMembershipRecord(
+            id: entityID, actionID: UUID(), tagID: UUID(),
+            createdAt: Date(timeIntervalSince1970: 0), tombstoned: true)
+        }.execute(db)
+      } else {
+        try TagMembershipRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }
+          .execute(db)
+      }
+
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
       // tombstone. (Validation rejects such a delete as malformed upstream.)
@@ -482,6 +515,10 @@ extension DatabaseClient {
     case .area(let field):
       guard kind == .area else { return }
       try applyAreaField(field, areaID: entityID, into: db)
+
+    case .tag(let field):
+      guard kind == .tag else { return }
+      try applyTagField(field, tagID: entityID, into: db)
     }
   }
 
@@ -566,6 +603,42 @@ extension DatabaseClient {
     case .urgencyCoefficient(let value):
       try live.update { $0.urgencyCoefficient = value }.execute(db)
     }
+  }
+
+  // MARK: - Tag projection (DO-53)
+
+  /// Insert a freshly-created tag. A tombstone is terminal: a re-create of an
+  /// already-deleted tag is ignored, matching `WorldState`.
+  private static func createTag(_ tag: Tag, into db: Database) throws {
+    let existing = try TagRecord.find(tag.id.rawValue).fetchOne(db)
+    if existing?.tombstoned == true { return }
+    try TagRecord.upsert { TagRecord(tag) }.execute(db)
+  }
+
+  /// Apply one tag-field write. Never touches a tombstoned row, and a write to
+  /// a tag not yet created is a no-op (the `WHERE` matches nothing) —
+  /// mirroring ``applyActionField(_:actionID:into:)``.
+  private static func applyTagField(_ field: FieldChange.TagField, tagID: UUID, into db: Database)
+    throws
+  {
+    let live = TagRecord.where { $0.id.eq(tagID) }.where { !$0.tombstoned }
+    switch field {
+    case .name(let value): try live.update { $0.name = value }.execute(db)
+    case .coefficient(let value): try live.update { $0.coefficient = value }.execute(db)
+    }
+  }
+
+  // MARK: - Tag-membership projection (DO-53)
+
+  /// Insert a freshly-created membership row. A tombstone is terminal: a
+  /// re-create at the same membership id is ignored, matching `WorldState`.
+  /// Re-tagging the same `(actionID, tagID)` pair after untagging mints a
+  /// *new* membership id rather than reaching this "already tombstoned"
+  /// branch — see ``SharedModels/TagMembership``.
+  private static func createTagMembership(_ membership: TagMembership, into db: Database) throws {
+    let existing = try TagMembershipRecord.find(membership.id.rawValue).fetchOne(db)
+    if existing?.tombstoned == true { return }
+    try TagMembershipRecord.upsert { TagMembershipRecord(membership) }.execute(db)
   }
 
   static func readCursor(_ db: Database) throws -> PullCursor {

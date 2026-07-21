@@ -105,6 +105,36 @@ public enum Migrations {
         ALTER TABLE areas ADD COLUMN IF NOT EXISTS urgency_coefficient DOUBLE PRECISION
         """,
       ]),
+    Migration(
+      version: 5, name: "create_tags_and_tag_memberships",
+      statements: [
+        """
+        CREATE TABLE IF NOT EXISTS tags (
+          id          UUID PRIMARY KEY,
+          name        TEXT NOT NULL,
+          coefficient DOUBLE PRECISION NOT NULL,
+          created_at  TIMESTAMPTZ NOT NULL,
+          tombstoned  BOOLEAN NOT NULL DEFAULT false
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS tag_memberships (
+          id         UUID PRIMARY KEY,
+          action_id  UUID NOT NULL,
+          tag_id     UUID NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL,
+          tombstoned BOOLEAN NOT NULL DEFAULT false
+        )
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS tag_memberships_action_idx
+          ON tag_memberships (action_id) WHERE tombstoned = false
+        """,
+        """
+        CREATE INDEX IF NOT EXISTS tag_memberships_tag_idx
+          ON tag_memberships (tag_id) WHERE tombstoned = false
+        """,
+      ]),
   ]
 }
 

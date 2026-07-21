@@ -218,6 +218,73 @@ import Testing
     }
   }
 
+  // MARK: In-memory store — tags & tag membership (DO-53)
+
+  /// No `materializedTags()`/`materializedTag(id:)` protocol accessors exist
+  /// (nothing in the production sync loop reads them yet — see
+  /// ``ServerDatabase/MutationStore``'s doc comment), so this reads back
+  /// materialized tag state the same way the pull side of the wire proves it:
+  /// pull the ordered tail and fold it through the reference
+  /// ``SharedMutations/WorldState``.
+  @Test("tag mutations push, order, materialize, and pull round-trip") func materializesTags()
+    async throws
+  {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let live = Self.tag(name: "keep")
+      let doomed = Self.tag(name: "kill")
+
+      let created = try await store.append(.create(live))
+      _ = try await store.append(.create(doomed))
+      _ = try await store.append(.setTagFields(live.id, [.tagName("kept"), .tagCoefficient(2)]))
+      _ = try await store.append(.deleteTag(doomed.id))
+
+      let tail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      let state = WorldState.materialize(tail)
+      #expect(state.liveTags.count == 1)
+      #expect(state.tags[live.id]?.name == "kept")
+      #expect(state.tags[live.id]?.coefficient == 2)
+      #expect(state.tags[doomed.id] == nil)
+    }
+  }
+
+  /// The server-side half of DO-53's headline requirement, mirroring
+  /// ``SharedMutationsTests/concurrentTagUntagReconciles()`` but through the
+  /// actual append/order/pull path instead of a hand-built log: two
+  /// independently-minted membership rows for the same (action, tag) pair
+  /// (what a real cross-device push leaves behind — see
+  /// ``SharedModels/TagMembership``) both order and materialize, and deleting
+  /// each by its own id fully untags the pair.
+  @Test("concurrent tag/untag across two independently-minted membership rows reconciles")
+  func materializesConcurrentTagMembership() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let action = Self.action(title: "renew passport")
+      let tag = Self.tag(name: "@errands")
+      _ = try await store.append(.create(action))
+      _ = try await store.append(.create(tag))
+
+      let deviceA = Self.membership(actionID: action.id, tagID: tag.id)
+      let deviceB = Self.membership(actionID: action.id, tagID: tag.id)
+      let created = try await store.append(.create(deviceA))
+      _ = try await store.append(.create(deviceB))
+
+      let tail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      let afterBothTag = WorldState.materialize(tail)
+      #expect(afterBothTag.tagMemberships.count == 2)
+      #expect(afterBothTag.tagIDs(for: action.id) == [tag.id])
+
+      _ = try await store.append(.deleteTagMembership(deviceA.id))
+      _ = try await store.append(.deleteTagMembership(deviceB.id))
+      let fullTail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      let reconciled = WorldState.materialize(fullTail)
+      #expect(reconciled.tagIDs(for: action.id).isEmpty)
+    }
+  }
+
   /// JB-260's reject path extended to the new kinds: a write against a
   /// tombstoned project (or area) is refused rather than silently applied —
   /// ``InMemoryMutationStore``'s `targetStatus(of:)` must consult the
@@ -875,6 +942,14 @@ import Testing
   static func project(title: String) -> Project { Project(id: .generate(), title: title) }
 
   static func area(title: String) -> Area { Area(id: .generate(), title: title) }
+
+  static func tag(name: String, coefficient: Double = 0) -> SharedModels.Tag {
+    SharedModels.Tag(id: .generate(), name: name, coefficient: coefficient)
+  }
+
+  static func membership(actionID: EntityID<Action>, tagID: EntityID<SharedModels.Tag>)
+    -> TagMembership
+  { TagMembership(id: .generate(), actionID: actionID, tagID: tagID) }
 
   /// A stable, explicit mutation id so concurrent tests don't depend on the order
   /// racing tasks mint ids in.

@@ -26,4 +26,16 @@ public enum EntityKind: String, Codable, Sendable, Equatable, Hashable, CaseIter
   /// An ``SharedModels/Area`` — an ongoing sphere of responsibility that
   /// projects and actions are filed under (PRD §8.1).
   case area
+
+  /// A ``SharedModels/Tag`` — a user-defined label, the GTD "context" (PRD
+  /// §8.2). Carries its own create/setFields/delete lifecycle like
+  /// action/project/area; ``tagMembership`` is the separate link-row kind
+  /// that attaches a tag to an action (DO-53).
+  case tag
+
+  /// A ``SharedModels/TagMembership`` — one "action carries tag" link row
+  /// (DO-53). Create/delete only (no `setFields`): a membership either
+  /// exists or doesn't, so there is nothing to edit in place. See the type's
+  /// doc comment for why this is never an array field on either side.
+  case tagMembership
 }
