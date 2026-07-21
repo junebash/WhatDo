@@ -75,13 +75,31 @@ public struct UrgencyContext: Sendable, Equatable {
   /// ``areasByID``.
   public var projectsByID: [EntityID<Project>: Project]
 
+  /// Every live tag, keyed by id — the tag analogue of ``areasByID``,
+  /// consumed by ``TagCoefficientTerm`` (DO-47) to resolve each tag id in
+  /// ``tagMemberships`` to its user-configured ``Tag/coefficient``/name. Left
+  /// empty, every membership resolves to nothing and the term contributes
+  /// zero.
+  public var tagsByID: [EntityID<Tag>: Tag]
+
+  /// Every live ``SharedModels/TagMembership`` row, unfiltered by action —
+  /// unlike the containment maps above, an ``Action`` carries no inline tag
+  /// reference (PRD §8.1's membership-loss trap, see the type's own doc), so
+  /// ``TagCoefficientTerm`` must filter this list down to `action.id` itself
+  /// rather than following a field. Left empty, `context.action` resolves to
+  /// carrying no tags.
+  public var tagMemberships: [TagMembership]
+
   public init(
     action: Action, areasByID: [EntityID<Area>: Area] = [:],
-    projectsByID: [EntityID<Project>: Project] = [:]
+    projectsByID: [EntityID<Project>: Project] = [:], tagsByID: [EntityID<Tag>: Tag] = [:],
+    tagMemberships: [TagMembership] = []
   ) {
     self.action = action
     self.areasByID = areasByID
     self.projectsByID = projectsByID
+    self.tagsByID = tagsByID
+    self.tagMemberships = tagMemberships
   }
 }
 
@@ -106,6 +124,20 @@ extension UrgencyTermProviding {
 /// Pluralizes a day-count for breakdown text (`"1 day"` vs. `"3 days"`).
 /// Shared by every term that reports a day-count in its trace.
 func dayNoun(_ count: Int) -> String { count == 1 ? "day" : "days" }
+
+/// Formats a coefficient with an explicit sign, e.g. `"+3.0"` / `"-1.0"` —
+/// shared by every term that surfaces an entity- or user-sourced coefficient
+/// in its trace (``InheritanceTerm``'s "(+3.0)", ``TagCoefficientTerm``'s
+/// per-tag "+1.5"). Locale-pinned to
+/// `en_US_POSIX`: `FloatingPointFormatStyle` otherwise defaults to
+/// `Locale.autoupdatingCurrent`, which would render a comma decimal separator
+/// ("+3,0") on a comma-locale device — this text is a stable wire-adjacent
+/// trace fixtures assert on, not locale-facing UI prose.
+func formattedSigned(_ value: Double) -> String {
+  let magnitude = abs(value).formatted(
+    .number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US_POSIX")))
+  return value < 0 ? "-\(magnitude)" : "+\(magnitude)"
+}
 
 /// The priority coefficient term (PRD §8.2 "Priority — configurable
 /// coefficient"). Priority itself carries no weight (see ``Priority``); the
@@ -398,7 +430,7 @@ public struct InheritanceTerm: UrgencyTermProviding, Sendable, Equatable {
     }
     return UrgencyTerm(
       name: "inheritance", coefficient: winner.coefficient, magnitude: 1,
-      detail: "inherited from \(winner.label) (\(Self.formattedSigned(winner.coefficient)))")
+      detail: "inherited from \(winner.label) (\(formattedSigned(winner.coefficient)))")
   }
 
   /// Ascend `context.action`'s containment chain to root, collecting every
@@ -475,23 +507,66 @@ public struct InheritanceTerm: UrgencyTermProviding, Sendable, Equatable {
     }
   }
 
-  /// Formats a coefficient with an explicit sign, e.g. `"+3.0"` / `"-1.0"`,
-  /// for the "(+3.0)" half of the breakdown text. Locale-pinned to
-  /// `en_US_POSIX`: `FloatingPointFormatStyle` otherwise defaults to
-  /// `Locale.autoupdatingCurrent`, which would render a comma decimal
-  /// separator ("+3,0") on a comma-locale device — this text is a stable
-  /// wire-adjacent trace fixtures assert on, not locale-facing UI prose.
-  private static func formattedSigned(_ value: Double) -> String {
-    let magnitude = abs(value).formatted(
-      .number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US_POSIX")))
-    return value < 0 ? "-\(magnitude)" : "+\(magnitude)"
+}
+
+/// The per-tag coefficient term (PRD §8.3 "per-tag coefficients", DO-47).
+///
+/// Unlike every other term, the weight here is not one term-level
+/// coefficient — it is user-configurable **per tag** (``Tag/coefficient``),
+/// resolved fresh from the action's live tag memberships on every score, then
+/// **summed** across every contributing tag (§8.3 lists tags as one flat
+/// coefficient source, not a combine-rule like inheritance's max). The shape
+/// mirrors ``InheritanceTerm`` rather than ``PriorityTerm``: the
+/// entity-sourced weight lives in ``UrgencyTerm/coefficient`` (the sum),
+/// ``UrgencyTerm/magnitude`` stays fixed at 1, so `contribution` is exactly
+/// that sum.
+///
+/// Reads only ``UrgencyContext/tagsByID``/``UrgencyContext/tagMemberships`` —
+/// left at their empty defaults, an unwired caller sees no tags and this term
+/// contributes nothing, the same "unwired caller is a normal state"
+/// discipline every ancestor-map consumer in this file already documents.
+public struct TagCoefficientTerm: UrgencyTermProviding, Sendable, Equatable {
+  public init() {}
+
+  public func term(for context: UrgencyContext, now: Date) -> UrgencyTerm {
+    let tags = Self.contributingTags(for: context)
+    guard !tags.isEmpty else {
+      return UrgencyTerm(name: "tags", coefficient: 0, magnitude: 0, detail: "no tags")
+    }
+    let total = tags.reduce(0) { $0 + $1.coefficient }
+    let detail = tags.map { "\($0.name) \(formattedSigned($0.coefficient))" }.joined(
+      separator: ", ")
+    return UrgencyTerm(name: "tags", coefficient: total, magnitude: 1, detail: detail)
+  }
+
+  /// Every live tag `context.action` carries whose own coefficient is
+  /// nonzero — "contributing" in the ticket's own language, since a
+  /// zero-coefficient tag is (per ``Tag/coefficient``'s doc) a meaningful
+  /// "off" state, not worth naming in the trace even though it's harmlessly
+  /// summed in either case. Resolved by filtering ``UrgencyContext/tagMemberships``
+  /// down to `context.action.id` — an action carries no inline tag reference
+  /// (see ``TagMembership``'s doc for why), so this filter, not a field walk,
+  /// is the only way to find them.
+  ///
+  /// Sorted by name (ties broken by id) for a deterministic breakdown string
+  /// regardless of fetch/iteration order — plain `String <`, never a
+  /// locale-aware compare, since this text is asserted on by fixtures
+  /// (DO-96), not shown as locale-facing UI prose.
+  static func contributingTags(for context: UrgencyContext) -> [Tag] {
+    let carriedTagIDs = Set(
+      context.tagMemberships.filter { $0.actionID == context.action.id }.map(\.tagID))
+    return carriedTagIDs.compactMap { context.tagsByID[$0] }.filter { $0.coefficient != 0 }.sorted {
+      lhs, rhs in
+      if lhs.name != rhs.name { return lhs.name < rhs.name }
+      return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
+    }
   }
 }
 
 /// The urgency scorer: an ordered list of term providers, summed into a total
 /// score. The default configuration is
-/// ``standard(priority:age:due:planned:triage:inheritance:)`` — later issues
-/// grow its parameter list rather than replacing the type.
+/// ``standard(priority:age:due:planned:triage:inheritance:tags:)`` — later
+/// issues grow its parameter list rather than replacing the type.
 public struct UrgencyScorer: Sendable {
   public var termProviders: [any UrgencyTermProviding]
 
@@ -499,16 +574,17 @@ public struct UrgencyScorer: Sendable {
 
   /// The full landed term set: priority, age-from-available, due-date
   /// proximity (DO-49), planned-date (DO-48), the inbox/Triage modifier
-  /// (DO-44), and specific-node coefficient inheritance (DO-45). Each
-  /// parameter defaults to that term's own defaults, so callers only
-  /// override the coefficients they're tuning.
+  /// (DO-44), specific-node coefficient inheritance (DO-45), and per-tag
+  /// coefficients (DO-47). Each parameter defaults to that term's own
+  /// defaults, so callers only override the coefficients they're tuning.
   public static func standard(
     priority: PriorityTerm = PriorityTerm(), age: AgeTerm = AgeTerm(),
     due: DueDateTerm = DueDateTerm(), planned: PlannedDateTerm = PlannedDateTerm(),
     triage: TriageModifierTerm = TriageModifierTerm(),
-    inheritance: InheritanceTerm = InheritanceTerm()
+    inheritance: InheritanceTerm = InheritanceTerm(),
+    tags: TagCoefficientTerm = TagCoefficientTerm()
   ) -> UrgencyScorer {
-    UrgencyScorer(termProviders: [priority, age, due, planned, triage, inheritance])
+    UrgencyScorer(termProviders: [priority, age, due, planned, triage, inheritance, tags])
   }
 
   /// The full, per-term breakdown for `context` at `now` — the trace the

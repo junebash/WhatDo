@@ -463,6 +463,88 @@ import Testing
       scorer.score(for: context, now: Self.now) > scorer.score(for: plainContext, now: Self.now))
   }
 
+  // MARK: DO-47 — per-tag coefficient term
+
+  @Test("tag term sums every contributing tag's coefficient") func tagTermSumsCoefficients() {
+    let phone = Tag(name: "@phone", coefficient: 1.5, createdAt: Self.now)
+    let errands = Tag(name: "@errands", coefficient: 0.5, createdAt: Self.now)
+    let action = Action(title: "Call the bank", createdAt: Self.now)
+    let context = UrgencyContext(
+      action: action, tagsByID: [phone.id: phone, errands.id: errands],
+      tagMemberships: [
+        TagMembership(actionID: action.id, tagID: phone.id, createdAt: Self.now),
+        TagMembership(actionID: action.id, tagID: errands.id, createdAt: Self.now),
+      ])
+
+    let result = TagCoefficientTerm().term(for: context, now: Self.now)
+    #expect(abs(result.contribution - 2) < 0.0001)
+    #expect(result.detail == "@errands +0.5, @phone +1.5")
+  }
+
+  @Test("tag term's breakdown names every contributing tag, sorted for determinism")
+  func tagTermBreakdownOrderIsDeterministic() {
+    // Names inserted out of alphabetical order — the breakdown must still
+    // read alphabetically regardless of dictionary/array iteration order.
+    let zebra = Tag(name: "@zebra", coefficient: 1, createdAt: Self.now)
+    let apple = Tag(name: "@apple", coefficient: 1, createdAt: Self.now)
+    let action = Action(title: "Multi-tagged", createdAt: Self.now)
+    let context = UrgencyContext(
+      action: action, tagsByID: [zebra.id: zebra, apple.id: apple],
+      tagMemberships: [
+        TagMembership(actionID: action.id, tagID: zebra.id, createdAt: Self.now),
+        TagMembership(actionID: action.id, tagID: apple.id, createdAt: Self.now),
+      ])
+
+    let result = TagCoefficientTerm().term(for: context, now: Self.now)
+    #expect(result.detail == "@apple +1.0, @zebra +1.0")
+  }
+
+  @Test("a zero-coefficient tag contributes nothing and is not named in the breakdown")
+  func zeroCoefficientTagDoesNotContribute() {
+    let unweighted = Tag(name: "@someday", coefficient: 0, createdAt: Self.now)
+    let action = Action(title: "Filed away", createdAt: Self.now)
+    let context = UrgencyContext(
+      action: action, tagsByID: [unweighted.id: unweighted],
+      tagMemberships: [
+        TagMembership(actionID: action.id, tagID: unweighted.id, createdAt: Self.now)
+      ])
+
+    let result = TagCoefficientTerm().term(for: context, now: Self.now)
+    #expect(result.contribution == 0)
+    #expect(result.detail == "no tags")
+  }
+
+  @Test("tag term contributes nothing for an action with no tag memberships") func tagTermNoTags() {
+    let action = Action(title: "Untagged", createdAt: Self.now)
+    let result = TagCoefficientTerm().term(for: UrgencyContext(action: action), now: Self.now)
+    #expect(result.contribution == 0)
+    #expect(result.detail == "no tags")
+  }
+
+  @Test("an unwired context (no tag maps resolved) is a normal, crash-free state")
+  func tagTermUnwiredContextIsSafe() {
+    // The bare-`Action` overload never supplies tagsByID/tagMemberships —
+    // mirrors every other ancestor-map consumer's "unwired caller" contract.
+    let action = Action(title: "Bare", createdAt: Self.now)
+    #expect(TagCoefficientTerm().term(for: action, now: Self.now).contribution == 0)
+  }
+
+  @Test("a weighted tag raises total urgency over an otherwise-identical untagged action")
+  func tagRaisesTotalUrgency() {
+    let scorer = UrgencyScorer.standard()
+    let weighted = Tag(name: "@urgent", coefficient: 10, createdAt: Self.now)
+    let tagged = Action(title: "tagged", status: .toDo, createdAt: Self.now)
+    let untagged = Action(title: "untagged", status: .toDo, createdAt: Self.now)
+    let taggedContext = UrgencyContext(
+      action: tagged, tagsByID: [weighted.id: weighted],
+      tagMemberships: [TagMembership(actionID: tagged.id, tagID: weighted.id, createdAt: Self.now)])
+    let untaggedContext = UrgencyContext(action: untagged)
+
+    #expect(
+      scorer.score(for: taggedContext, now: Self.now)
+        > scorer.score(for: untaggedContext, now: Self.now))
+  }
+
   @Test("equal scores break ties deterministically by id") func tiesBreakById() {
     let a = Action(
       id: EntityID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000001") ?? UUID()),

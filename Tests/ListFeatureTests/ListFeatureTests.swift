@@ -401,6 +401,29 @@ struct ListFeatureTests {
     #expect(model.urgency(for: boosted) > model.urgency(for: plain))
   }
 
+  // MARK: TagCoefficientTerm wiring (DO-47)
+
+  @Test("a weighted tag outranks an equivalent untagged action — DO-47 is live in the running app")
+  func taggedActionReordersEngageList() async throws {
+    // Without tag-map wiring, TagCoefficientTerm always scores its empty-map
+    // default (0), so two otherwise-identical low-priority actions would tie
+    // and fall back to id order. A weighted tag (coefficient 20) flips that —
+    // proof the wiring is live, not merely present in the model.
+    let phone = Tag(name: "@phone", coefficient: 20)
+    try insert(phone)
+    let tagged = Action(title: "Tagged", status: .toDo, priority: .low)
+    let untagged = Action(title: "Untagged", status: .toDo, priority: .low)
+    try insert(tagged)
+    try insert(untagged)
+    try insert(TagMembership(actionID: tagged.id, tagID: phone.id))
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(model.engageActions.map(\.title) == ["Tagged", "Untagged"])
+    #expect(model.urgency(for: tagged) > model.urgency(for: untagged))
+  }
+
   // MARK: Engage gating by area status (DO-112) and full availability (DO-41/DO-42)
 
   @Test("DO-112: an active project under an on-hold area is gated out of engage")
@@ -613,4 +636,21 @@ struct ListFeatureTests {
 @MainActor private func insert(_ link: BlocksLink) throws {
   @Dependency(\.defaultDatabase) var database
   try database.write { db in try BlocksLinkRecord.upsert { BlocksLinkRecord(link) }.execute(db) }
+}
+
+/// Write a tag straight into the client store, bypassing the sync engine —
+/// DO-47's per-tag coefficient seed data. Qualified as `SharedModels.Tag`:
+/// bare `Tag` is ambiguous against `Testing.Tag` in a file that imports both.
+@MainActor private func insert(_ tag: SharedModels.Tag) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in try TagRecord.upsert { TagRecord(tag) }.execute(db) }
+}
+
+/// Write a tag membership straight into the client store, bypassing the sync
+/// engine.
+@MainActor private func insert(_ membership: TagMembership) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in
+    try TagMembershipRecord.upsert { TagMembershipRecord(membership) }.execute(db)
+  }
 }

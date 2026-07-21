@@ -29,7 +29,10 @@
 // same resolved `areasByID`/`projectsByID` maps feed both the availability
 // gate and every score, so a container's specific-node urgency coefficient
 // actually reorders the engage list rather than only ever scoring 0 outside
-// unit tests.
+// unit tests. DO-47's ``UrgencyEngine/TagCoefficientTerm`` (resolved
+// `tagsByID`/tag memberships) is wired the identical way — one
+// `context(for:)` builder feeding every scoring/gating call site, never a
+// second, divergent resolution of the same synced inputs.
 //
 // DO-98 adopts exactly one ``DesignSystem`` component here — ``ActionRow``'s
 // urgency readout is a real ``UrgencyScore`` rather than a plain `Text` — as
@@ -93,6 +96,17 @@ import UrgencyEngine
   /// direction, i.e. what blocks each action).
   @ObservationIgnored @FetchAll(BlocksLinkRecord.live) public var blocksLinkRecords:
     [BlocksLinkRecord]
+
+  /// Live (non-tombstoned) tags, observed reactively — DO-47's per-tag
+  /// coefficient source (``UrgencyEngine/TagCoefficientTerm``).
+  @ObservationIgnored @FetchAll(TagRecord.live) public var tagRecords: [TagRecord]
+
+  /// Live (non-tombstoned) tag memberships, observed reactively — the other
+  /// half of DO-47's input: which of ``tagRecords`` each action actually
+  /// carries (see ``TagMembership``'s doc for why this is a link table, not
+  /// a field on ``ActionRecord``).
+  @ObservationIgnored @FetchAll(TagMembershipRecord.live) public var tagMembershipRecords:
+    [TagMembershipRecord]
 
   /// The add-task text field's current contents.
   public var newActionTitle: String = ""
@@ -249,11 +263,21 @@ import UrgencyEngine
       actionRecords.lazy.map { ($0.action.id, $0.action) }, uniquingKeysWith: { first, _ in first })
   }
 
-  /// Wraps `action` with the resolved ancestor maps so every urgency-scoring
-  /// and visibility call site here scores/gates against identical chain
-  /// data — one context builder, not a copy per caller.
+  /// Every live tag, keyed by id — resolved fresh from ``tagRecords`` on
+  /// every read, the tag analogue of ``areasByID``/``projectsByID`` that
+  /// DO-47's ``UrgencyEngine/TagCoefficientTerm`` resolves each carried tag
+  /// id against.
+  private var tagsByID: [EntityID<Tag>: Tag] {
+    Dictionary(tagRecords.lazy.map { ($0.tag.id, $0.tag) }, uniquingKeysWith: { first, _ in first })
+  }
+
+  /// Wraps `action` with the resolved ancestor/tag maps so every
+  /// urgency-scoring and visibility call site here scores/gates against
+  /// identical data — one context builder, not a copy per caller.
   private func context(for action: Action) -> UrgencyContext {
-    UrgencyContext(action: action, areasByID: areasByID, projectsByID: projectsByID)
+    UrgencyContext(
+      action: action, areasByID: areasByID, projectsByID: projectsByID, tagsByID: tagsByID,
+      tagMemberships: tagMembershipRecords.map(\.membership))
   }
 
   // MARK: Intents
@@ -326,6 +350,8 @@ import UrgencyEngine
     try await $projectRecords.load()
     try await $areaRecords.load()
     try await $blocksLinkRecords.load()
+    try await $tagRecords.load()
+    try await $tagMembershipRecords.load()
   }
 
   /// Apply a locally-minted mutation optimistically through the sync engine,
