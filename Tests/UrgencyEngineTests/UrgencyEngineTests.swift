@@ -129,6 +129,74 @@ import Testing
     #expect(laterSort.map(\.title) == ["older", "recent"])
   }
 
+  // MARK: DO-49 — due-date proximity term
+
+  @Test("due term is silent well before the horizon") func dueTermSilentBeforeHorizon() {
+    let term = DueDateTerm(coefficient: 1, horizonDays: 14)
+    let dueDate = Self.now.addingTimeInterval(30 * 86400)
+    let action = Action(title: "far out", dueDate: dueDate, createdAt: Self.now)
+
+    let result = term.term(for: action, now: Self.now)
+    #expect(result.magnitude == 0)
+    #expect(result.detail == "due in 30 days")
+  }
+
+  @Test("due term rises approaching the due date, within the horizon")
+  func dueTermRisesApproachingDueDate() {
+    let term = DueDateTerm(coefficient: 1, horizonDays: 14)
+    let closeDueDate = Self.now.addingTimeInterval(3 * 86400)
+    let fartherDueDate = Self.now.addingTimeInterval(10 * 86400)
+    let close = Action(title: "close", dueDate: closeDueDate, createdAt: Self.now)
+    let farther = Action(title: "farther", dueDate: fartherDueDate, createdAt: Self.now)
+
+    let closeMagnitude = term.term(for: close, now: Self.now).magnitude
+    let fartherMagnitude = term.term(for: farther, now: Self.now).magnitude
+    #expect(closeMagnitude > fartherMagnitude)
+    #expect(abs(closeMagnitude - 11) < 0.0001)  // horizon(14) - daysUntilDue(3)
+    #expect(term.term(for: close, now: Self.now).detail == "due in 3 days")
+  }
+
+  @Test("due term peaks at the horizon magnitude exactly on the due date") func dueTermOnDueDate() {
+    let term = DueDateTerm(coefficient: 2, horizonDays: 14)
+    let action = Action(title: "due today", dueDate: Self.now, createdAt: Self.now)
+
+    let result = term.term(for: action, now: Self.now)
+    #expect(abs(result.magnitude - 14) < 0.0001)
+    #expect(result.detail == "due today")
+    #expect(abs(result.contribution - 28) < 0.0001)
+  }
+
+  @Test("due term keeps rising, uncapped, the longer an action sits overdue")
+  func dueTermRisesPastDue() {
+    let term = DueDateTerm(coefficient: 1, horizonDays: 14)
+    let dueDate = Self.now.addingTimeInterval(-5 * 86400)
+    let action = Action(title: "overdue", dueDate: dueDate, createdAt: Self.now)
+
+    let result = term.term(for: action, now: Self.now)
+    #expect(abs(result.magnitude - 19) < 0.0001)  // horizon(14) + overdueDays(5)
+    #expect(result.detail == "overdue by 5 days")
+  }
+
+  @Test("due term contributes nothing when the action has no due date") func dueTermNoDueDate() {
+    let term = DueDateTerm()
+    let action = Action(title: "undated", createdAt: Self.now)
+
+    let result = term.term(for: action, now: Self.now)
+    #expect(result.magnitude == 0)
+    #expect(result.detail == "no due date")
+  }
+
+  @Test("a near due date outranks an otherwise-identical action with none")
+  func nearDueDateOutranksUndated() {
+    let scorer = UrgencyScorer.standard()
+    let dueSoon = Action(
+      title: "due soon", dueDate: Self.now.addingTimeInterval(2 * 86400), createdAt: Self.now)
+    let undated = Action(title: "undated", createdAt: Self.now)
+
+    let sorted = [undated, dueSoon].sortedByUrgency(now: Self.now, scorer: scorer)
+    #expect(sorted.map(\.title) == ["due soon", "undated"])
+  }
+
   @Test("equal scores break ties deterministically by id") func tiesBreakById() {
     let a = Action(
       id: EntityID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000001") ?? UUID()),

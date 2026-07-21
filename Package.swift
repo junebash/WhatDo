@@ -108,6 +108,7 @@ let package = Package(
       dependencies: [
         "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Tagged", package: "swift-tagged"),
       ]),
     .target(
       name: "ListFeature",
