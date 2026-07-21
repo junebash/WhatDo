@@ -140,3 +140,15 @@ jobs:
       # `IntegrationTests` against it — is unchanged from local dev.
       - name: just verify-slice
         run: just verify-slice db-reset-remote
+
+      # The server fold-parity suite (Postgres materialization vs. the
+      # WorldState/DatabaseClient reference folds — DO-53/DO-52/DO-51) is
+      # opt-in behind WHATDO_POSTGRES_TESTS so plain `swift test` needs no
+      # database (see ServerDatabaseTests.swift). This is the only CI job
+      # with a live Postgres, so it's the only place these can run; without
+      # this step they never execute anywhere in CI. Runs against the same
+      # `whatdo` database `verify-slice` just exercised (DATABASE_URL is
+      # already set at the job level) — each test mints fresh random ids and
+      # re-runs its own migration, so a non-empty/"dirty" database is fine.
+      - name: Postgres fold-parity tests (WHATDO_POSTGRES_TESTS)
+        run: WHATDO_POSTGRES_TESTS=1 swift test --filter Postgres

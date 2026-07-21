@@ -26,10 +26,22 @@ selected=""
 # suit, so `#!/usr/bin/env bash` resolves to 3.2 unless something else on
 # PATH shadows it. The `while read` + process-substitution loop below is
 # the bash-3.2-portable equivalent.
+#
+# `xcodes` (not `candidates` directly) is the nullglob-expanded array: with
+# no /Applications/Xcode_*.app match, nullglob collapses the glob to zero
+# words, so `xcodes` is genuinely empty and `${#xcodes[@]}` is a reliable 0
+# check. Feeding the bare glob straight into `printf '%s\n' … | while read`
+# instead would still emit one blank line even with zero matches (`printf`
+# with a %s conversion and no argument prints one empty conversion), which
+# would make `candidates` spuriously non-empty and swallow the "no Xcode
+# installed at all" diagnostic below.
 candidates=()
-while IFS= read -r xcode; do
-  candidates+=("${xcode}")
-done < <(printf '%s\n' /Applications/Xcode_*.app | sort -rV)
+xcodes=(/Applications/Xcode_*.app)
+if [ "${#xcodes[@]}" -gt 0 ]; then
+  while IFS= read -r xcode; do
+    candidates+=("${xcode}")
+  done < <(printf '%s\n' "${xcodes[@]}" | sort -rV)
+fi
 for xcode in "${candidates[@]}"; do
   # `swift -version`'s first line is e.g. "swift-driver version: 1.127.15
   # Apple Swift version 6.2.4 (swiftlang-6.2.4.1.4 clang-...)" — the
