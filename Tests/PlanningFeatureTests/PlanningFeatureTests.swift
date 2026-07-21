@@ -286,7 +286,22 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     @Dependency(\.defaultDatabase) var database
     let area = Area(title: "Health", urgencyCoefficient: 3)
     let project = Project(title: "Fitness", status: .active, parent: .area(area.id))
-    let action = Action(title: "Run", status: .toDo, priority: .high, parent: .project(project.id))
+    // Dates so the due and planned terms actually contribute — otherwise a
+    // transposition among the coefficient-config knobs couldn't move the score.
+    let action = Action(
+      title: "Run", status: .toDo, priority: .high, parent: .project(project.id),
+      dueDate: planningTestNow.addingTimeInterval(2 * 86_400), plannedDate: planningTestNow)
+    // DISTINCT non-default values on every coefficient-config knob: equal or
+    // single-field overrides would let a due<->planned (etc.) transposition in
+    // one of the two duplicated scorer constructions still produce a matching
+    // score. A custom .high priority coefficient exercises the PriorityTerm
+    // merge too. This is what makes the parity assertion below detect drift in
+    // WHICH snapshot field each construction reads, not just that both fall
+    // back to identical engine defaults.
+    try seedCoefficientConfig(
+      dueCoefficient: 0.9, plannedCoefficient: 2.5, plannedBaseBoost: 4, plannedGrowthPerDay: 0.75,
+      plannedCap: 12, triageModifierCoefficient: 7, blockingMagnitudeCoefficient: 6)
+    try seedCoefficient(priority: .high, value: 4)
     try await database.write { db in
       try upsert(db, area)
       try upsert(db, project)
@@ -303,6 +318,30 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     // Guard against the parity holding only because both dropped the same
     // input: Health's coefficient (3) must actually reach the score.
     #expect(planningScore > 0)
+  }
+}
+
+@MainActor private func seedCoefficientConfig(
+  dueCoefficient: Double? = nil, plannedCoefficient: Double? = nil, plannedBaseBoost: Double? = nil,
+  plannedGrowthPerDay: Double? = nil, plannedCap: Double? = nil,
+  triageModifierCoefficient: Double? = nil, blockingMagnitudeCoefficient: Double? = nil
+) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in
+    try CoefficientConfigRecord.upsert {
+      CoefficientConfigRecord(
+        dueCoefficient: dueCoefficient, plannedCoefficient: plannedCoefficient,
+        plannedBaseBoost: plannedBaseBoost, plannedGrowthPerDay: plannedGrowthPerDay,
+        plannedCap: plannedCap, triageModifierCoefficient: triageModifierCoefficient,
+        blockingMagnitudeCoefficient: blockingMagnitudeCoefficient)
+    }.execute(db)
+  }
+}
+
+@MainActor private func seedCoefficient(priority: Priority, value: Double) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in
+    try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }.execute(db)
   }
 }
 
