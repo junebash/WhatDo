@@ -368,6 +368,38 @@ struct ListFeatureTests {
     #expect(!model.engageActions.map(\.title).contains("Cycled"))
   }
 
+  // MARK: InheritanceTerm wiring (DO-45, wired end-to-end by this ticket)
+
+  @Test(
+    "an inherited area coefficient outranks a higher base priority — DO-45 is live in the running app"
+  ) func inheritedCoefficientReordersEngageList() async throws {
+    // Without ancestor-map wiring, InheritanceTerm always scores its
+    // empty-map default (0), so "High priority" would win on priority alone
+    // (coefficient 6 vs. "Low priority"'s 1, ages equal under the suite's
+    // constant clock). Area's urgencyCoefficient (50) is set high enough
+    // that, once wired, it outweighs that priority gap and flips the order —
+    // proof the wiring is live, not merely present in the model.
+    let plainArea = Area(title: "Plain area")
+    let boostedArea = Area(title: "Boosted area", urgencyCoefficient: 50)
+    try insert(plainArea)
+    try insert(boostedArea)
+    try insert(
+      Action(title: "High priority", status: .toDo, priority: .high, parent: .area(plainArea.id)))
+    try insert(
+      Action(title: "Low priority", status: .toDo, priority: .low, parent: .area(boostedArea.id)))
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(model.engageActions.map(\.title) == ["Low priority", "High priority"])
+
+    // `urgency(for:)` — the per-row readout — reflects the same wiring: the
+    // boosted, nominally-lower-priority action now scores higher.
+    let boosted = try #require(model.engageActions.first { $0.title == "Low priority" })
+    let plain = try #require(model.engageActions.first { $0.title == "High priority" })
+    #expect(model.urgency(for: boosted) > model.urgency(for: plain))
+  }
+
   // MARK: Engage gating by area status (DO-112) and full availability (DO-41/DO-42)
 
   @Test("DO-112: an active project under an on-hold area is gated out of engage")

@@ -142,6 +142,12 @@ import UrgencyEngine
   /// it always has (see the module doc and
   /// ``UrgencyEngine/EngageVisibility``'s doc comment for why that is a
   /// deliberate default here, not the predicate's own default).
+  ///
+  /// Sorted through the ``UrgencyContext``-keyed
+  /// ``Sequence/sortedByUrgency(now:scorer:)`` (not the bare-`Action`
+  /// overload) so DO-45's ``UrgencyEngine/InheritanceTerm`` scores against
+  /// each action's real ancestor chain here, not an empty one — see
+  /// ``context(for:)``.
   public var engageActions: [Action] {
     let liveBlocksLinks = blocksLinkRecords.map(\.link)
     let actionsByID = self.actionsByID
@@ -150,12 +156,19 @@ import UrgencyEngine
       EngageVisibility.isVisible(
         for: $0, now: now, includeInbox: true, actionsByID: actionsByID,
         blocksLinks: liveBlocksLinks)
-    }.map(\.action).sortedByUrgency(now: now, scorer: scorer)
+    }.sortedByUrgency(now: now, scorer: scorer).map(\.action)
   }
 
-  /// This action's total urgency at `now`, using the user's current
-  /// coefficients — the number shown next to each row.
-  public func urgency(for action: Action) -> Double { scorer.score(for: action, now: date.now) }
+  /// This action's total urgency at `now`, scored with `action`'s resolved
+  /// ancestor chain (``context(for:)``) so DO-45's
+  /// ``UrgencyEngine/InheritanceTerm`` contributes here exactly as it does in
+  /// ``engageActions``'s sort — the number shown next to each row. Before
+  /// this ticket, ``ListModel`` never resolved ancestor maps at all, so this
+  /// call site (and ``engageActions``'s) always scored `InheritanceTerm` at
+  /// its empty-map default of zero: a correct term with no live consumer.
+  public func urgency(for action: Action) -> Double {
+    scorer.score(for: context(for: action), now: date.now)
+  }
 
   /// The coefficient the user has set for `priority`, or the engine default if
   /// none has been set yet.
