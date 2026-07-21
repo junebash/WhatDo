@@ -28,10 +28,28 @@ verify-slice:
     set -euo pipefail
     just db-reset
     swift build --product server
+    # Fail fast if port 8080 is already held (e.g. a server left running from a
+    # prior `verify-slice`/`run-server` whose shutdown didn't fire). Without
+    # this check the freshly-built server below fails to bind, the poll loop
+    # still finds *something* answering on the port, and the suite silently
+    # runs against that stale binary instead — passing or failing based on
+    # whatever code it was built from, not this checkout's (DO-86).
+    if lsof -nP -iTCP:8080 -sTCP:LISTEN >/dev/null 2>&1; then
+      echo "error: port 8080 is already in use — verify-slice needs it free to boot its own server." >&2
+      echo "  Find and stop the process, e.g.: lsof -nP -iTCP:8080 -sTCP:LISTEN" >&2
+      exit 1
+    fi
     .build/debug/server &
     SERVER_PID=$!
     trap "kill ${SERVER_PID} 2>/dev/null || true" EXIT
     for _ in $(seq 1 30); do
+      # `kill -0` confirms *our* server process is still alive, not just that
+      # something answers on the port — a plain curl-only poll can't tell our
+      # server apart from a stale one that won the bind race.
+      if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
+        echo "error: the server process exited before becoming ready (see build/bind errors above)." >&2
+        exit 1
+      fi
       if curl -sf -o /dev/null -X POST http://127.0.0.1:8080/sync/pull \
         -H 'Content-Type: application/json' -d '{"cursor":{}}'; then break; fi
       sleep 1
