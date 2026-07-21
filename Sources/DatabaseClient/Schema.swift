@@ -158,9 +158,9 @@ extension ProjectRecord {
   /// The domain ``SharedModels/Project`` this row materializes.
   public var project: Project {
     Project(
-      id: SharedUtilities.EntityID<Project>(rawValue: id), title: title, status: status, parent: parent,
-      dueDate: dueDate, deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt,
-      urgencyCoefficient: urgencyCoefficient)
+      id: SharedUtilities.EntityID<Project>(rawValue: id), title: title, status: status,
+      parent: parent, dueDate: dueDate, deferDate: deferDate, plannedDate: plannedDate,
+      createdAt: createdAt, urgencyCoefficient: urgencyCoefficient)
   }
 }
 
@@ -206,7 +206,8 @@ extension AreaRecord {
   public init(_ area: Area, tombstoned: Bool = false) {
     self.init(
       id: area.id.rawValue, title: area.title, status: area.status, parent: area.parent?.rawValue,
-      createdAt: area.createdAt, urgencyCoefficient: area.urgencyCoefficient, tombstoned: tombstoned)
+      createdAt: area.createdAt, urgencyCoefficient: area.urgencyCoefficient, tombstoned: tombstoned
+    )
   }
 
   /// The domain ``SharedModels/Area`` this row materializes.

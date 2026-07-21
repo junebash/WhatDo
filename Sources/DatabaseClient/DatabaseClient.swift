@@ -537,7 +537,8 @@ extension DatabaseClient {
     case .dueDate(let value): try live.update { $0.dueDate = value }.execute(db)
     case .deferDate(let value): try live.update { $0.deferDate = value }.execute(db)
     case .plannedDate(let value): try live.update { $0.plannedDate = value }.execute(db)
-    case .urgencyCoefficient(let value): try live.update { $0.urgencyCoefficient = value }.execute(db)
+    case .urgencyCoefficient(let value):
+      try live.update { $0.urgencyCoefficient = value }.execute(db)
     }
   }
 
@@ -562,7 +563,8 @@ extension DatabaseClient {
     case .title(let value): try live.update { $0.title = value }.execute(db)
     case .status(let value): try live.update { $0.status = value }.execute(db)
     case .parent(let value): try live.update { $0.parent = value?.rawValue }.execute(db)
-    case .urgencyCoefficient(let value): try live.update { $0.urgencyCoefficient = value }.execute(db)
+    case .urgencyCoefficient(let value):
+      try live.update { $0.urgencyCoefficient = value }.execute(db)
     }
   }
 

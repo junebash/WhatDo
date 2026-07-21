@@ -902,8 +902,10 @@ extension PostgresMutationStore {
   }
 
   static func decodeAction(_ row: PostgresRow) throws -> Action {
-    let (id, title, status, priority, parent, dueDate, deferDate, plannedDate, createdAt, timeAvailable) =
-      try row.decode((UUID, String, String, String, String?, Date?, Date?, Date?, Date, Int?).self)
+    let (
+      id, title, status, priority, parent, dueDate, deferDate, plannedDate, createdAt, timeAvailable
+    ) = try row.decode(
+      (UUID, String, String, String, String?, Date?, Date?, Date?, Date, Int?).self)
 
     guard let statusCategory = ActionStatusCategory(rawValue: status) else {
       throw MutationStoreError.corruptRow("unknown action status '\(status)'")
@@ -913,15 +915,16 @@ extension PostgresMutationStore {
     }
 
     return Action(
-      id: EntityID<Action>(rawValue: id), title: title, status: statusCategory, priority: priorityLevel,
-      parent: try decodeJSONB(parent, context: "action parent"), dueDate: dueDate,
-      deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt,
+      id: EntityID<Action>(rawValue: id), title: title, status: statusCategory,
+      priority: priorityLevel, parent: try decodeJSONB(parent, context: "action parent"),
+      dueDate: dueDate, deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt,
       timeAvailable: timeAvailable)
   }
 
   static func decodeProject(_ row: PostgresRow) throws -> Project {
-    let (id, title, status, parent, dueDate, deferDate, plannedDate, createdAt, urgencyCoefficient) =
-      try row.decode((UUID, String, String, String?, Date?, Date?, Date?, Date, Double?).self)
+    let (
+      id, title, status, parent, dueDate, deferDate, plannedDate, createdAt, urgencyCoefficient
+    ) = try row.decode((UUID, String, String, String?, Date?, Date?, Date?, Date, Double?).self)
 
     guard let statusCategory = ProjectStatusCategory(rawValue: status) else {
       throw MutationStoreError.corruptRow("unknown project status '\(status)'")

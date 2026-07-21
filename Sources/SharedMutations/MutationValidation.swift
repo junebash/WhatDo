@@ -514,7 +514,9 @@ public enum MutationValidation {
     switch mutation.operation {
     case .createProject(let project):
       guard mutation.entityKind == .project else { return nil }
-      return (.project(EntityID(rawValue: mutation.entityID)), project.parent.map(ContainerNode.init))
+      return (
+        .project(EntityID(rawValue: mutation.entityID)), project.parent.map(ContainerNode.init)
+      )
 
     case .createArea(let area):
       guard mutation.entityKind == .area else { return nil }
@@ -559,7 +561,8 @@ public enum MutationValidation {
       // will carry (mirroring ``SharedModels/Project/init(converting:)``).
       guard mutation.entityKind == .action else { return nil }
       return (
-        .project(EntityID(rawValue: mutation.entityID)), currentAction?.parent.map(ContainerNode.init)
+        .project(EntityID(rawValue: mutation.entityID)),
+        currentAction?.parent.map(ContainerNode.init)
       )
 
     case .convertToAction:
@@ -594,7 +597,8 @@ public enum MutationValidation {
     guard case .convertToAction = mutation.operation, mutation.entityKind == .project else {
       return nil
     }
-    return hasLiveChildren(.project(EntityID(rawValue: mutation.entityID))) ? .wouldOrphanChildren : nil
+    return hasLiveChildren(.project(EntityID(rawValue: mutation.entityID)))
+      ? .wouldOrphanChildren : nil
   }
 
   /// The well-formedness verdict: `nil` unless the operation is structurally

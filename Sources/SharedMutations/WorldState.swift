@@ -258,7 +258,8 @@ extension WorldState {
 
   /// Apply one project-field write. Dropped if the project is tombstoned or has
   /// not been created yet — mirroring ``applyActionField(_:id:)``.
-  private mutating func applyProjectField(_ field: FieldChange.ProjectField, id: EntityID<Project>) {
+  private mutating func applyProjectField(_ field: FieldChange.ProjectField, id: EntityID<Project>)
+  {
     guard !tombstonedProjects.contains(id), var project = projects[id] else { return }
     switch field {
     case .title(let value): project.title = value

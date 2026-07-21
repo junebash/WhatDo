@@ -62,9 +62,9 @@ extension Project {
       }
     }
     self.init(
-      id: EntityID(rawValue: action.id.rawValue), title: action.title, status: status, parent: parent,
-      dueDate: action.dueDate, deferDate: action.deferDate, plannedDate: action.plannedDate,
-      createdAt: action.createdAt)
+      id: EntityID(rawValue: action.id.rawValue), title: action.title, status: status,
+      parent: parent, dueDate: action.dueDate, deferDate: action.deferDate,
+      plannedDate: action.plannedDate, createdAt: action.createdAt)
   }
 }
 
@@ -106,8 +106,8 @@ extension Action {
       }
     }
     self.init(
-      id: EntityID(rawValue: project.id.rawValue), title: project.title, status: status, priority: .none,
-      parent: parent, dueDate: project.dueDate, deferDate: project.deferDate,
+      id: EntityID(rawValue: project.id.rawValue), title: project.title, status: status,
+      priority: .none, parent: parent, dueDate: project.dueDate, deferDate: project.deferDate,
       plannedDate: project.plannedDate, createdAt: project.createdAt)
   }
 }
