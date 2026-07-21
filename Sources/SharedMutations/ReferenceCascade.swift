@@ -42,6 +42,29 @@ import SharedUtilities
 ///   a containment write to a dead parent already earns — one reason, every
 ///   reference shape.
 ///
+/// ## What this does NOT close: the residual concurrency window
+///
+/// The two mechanisms together are NOT a global "no dangling reference ever
+/// survives" invariant, and no test or doc here should claim one. The cascade
+/// is minted from the *deleter's local snapshot*, so it can only clean
+/// references that snapshot already holds; the create-side reject fires only
+/// when the endpoint is *already tombstoned* at validation time. A reference
+/// ordered at server sequence M < the delete's sequence N, but ABSENT from the
+/// deleter's snapshot when it minted the cascade, slips between both: it is
+/// validated while its endpoint is still live (accepted at M), then orphaned by
+/// the delete at N. Concretely — device B creates TagMembership M naming tag T
+/// and pushes; device A, not yet having pulled M, deletes T (its cascade scans
+/// its own memberships, M is absent, so the batch is just `[deleteTag(T)]`);
+/// the server orders M then the delete, and M references a tombstoned T on
+/// every device thereafter. No background sweep repairs it. This is contained
+/// today only because every read path defends against a dangling endpoint
+/// (``Availability`` treats a missing blocker as resolved, tag chips inner-join
+/// live tags, ``UrgencyEngine/TagCoefficientTerm`` nil-skips a dead tag). Truly
+/// closing the window means re-deriving the cascade against the server's own
+/// authoritative (total-ordered) state when it orders a delete — a deliberate
+/// shift of cascade derivation off the client, tracked as its own follow-up,
+/// not something these two mint-time mechanisms provide.
+///
 /// ## Why not reject the delete instead (the road not taken)
 ///
 /// The alternative PRD §8.10 leaves open — refuse a delete while a live

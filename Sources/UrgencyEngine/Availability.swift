@@ -97,14 +97,17 @@ public enum Availability {
   ///   `.cancelled`) has "completed" in the sense that matters here, and no
   ///   longer holds `endpoint` back.
   /// - **Live**: a blocker missing from `actionsByID`/`projectsByID` (i.e.
-  ///   tombstoned, or not yet synced to this device) does not count either.
-  ///   There is no cascade-delete yet (§8.10 — deleting a Project/Action
-  ///   currently leaves any ``BlocksLink``/``RelatesToLink`` naming it "live"
-  ///   per ``liveBlocksLinks``/``liveRelatesToLinks``), so a vanished blocker
-  ///   would otherwise strand `endpoint` unavailable forever with no way for
-  ///   the user to ever satisfy it. Treating "gone" the same as "resolved"
-  ///   avoids that trap; when §8.10 lands proper cascade-delete, this branch
-  ///   becomes unreachable rather than wrong.
+  ///   tombstoned, or not yet synced to this device) does not count either, so
+  ///   a vanished blocker would otherwise strand `endpoint` unavailable forever
+  ///   with no way for the user to ever satisfy it. Treating "gone" the same as
+  ///   "resolved" avoids that trap. This branch stays load-bearing even now that
+  ///   `SharedMutations/ReferenceCascade` (DO-113) exists: cascade-delete cleans
+  ///   references present in the deleter's *own* snapshot, but a blocker can
+  ///   still be legitimately missing here — either not yet synced to this device
+  ///   (already noted above), or orphaned through ReferenceCascade's documented
+  ///   residual concurrency window. So "missing blocker = resolved" must NOT be
+  ///   read as dead code to remove on the strength of the DO-113 closure; doing
+  ///   so would re-strand actions blocked by a since-deleted entity.
   private static func isBlocked(
     _ endpoint: BlocksEndpoint, actionsByID: [EntityID<Action>: Action],
     projectsByID: [EntityID<Project>: Project], blocksLinks: [BlocksLink]

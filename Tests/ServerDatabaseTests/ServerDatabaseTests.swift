@@ -290,7 +290,8 @@ import ViewSpec
   /// comment says is unexercised: **one** shared membership row, deleted by
   /// two devices independently. A hard reject on the second delete would roll
   /// back that device's already-successful optimistic untag and surface a
-  /// spurious "references a deleted item" error — the OR-set idempotent no-op
+  /// spurious "references an item that's no longer available" error — the
+  /// OR-set idempotent no-op
   /// carve-out on ``MutationValidation/existenceReason(_:targetStatus:)``
   /// exists to prevent exactly that.
   @Test(
@@ -990,8 +991,14 @@ import ViewSpec
       #expect(result.rejected.isEmpty)
       #expect(result.accepted.count == 4)
 
-      // Replay the store's *own* log through the reference fold: no dangling
-      // reference survives — the invariant this whole decision exists to hold.
+      // Replay the store's *own* log through the reference fold: the cascade
+      // cleaned every reference PRESENT WHEN IT RAN, so none of them dangles
+      // here. This is the guarantee the mint-time cascade actually provides —
+      // NOT a global "no dangling reference ever survives": a reference ordered
+      // before this delete but absent from the deleter's snapshot when it minted
+      // the batch is closed by neither this cascade nor the create-side reject
+      // (see ReferenceCascade's "residual window" note). This test pins the
+      // single-device cascade, not that distributed invariant.
       let log = try await store.mutations(since: .initial)
       let finalState = WorldState.materialize(log)
       #expect(finalState.tombstonedTagMemberships.contains(membership.id))

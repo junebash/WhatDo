@@ -382,8 +382,9 @@ public enum MutationValidation {
       // tombstoned isn't an error — the link is gone either way — so it's an
       // idempotent no-op rather than a hard reject. A hard reject here would
       // roll back the second device's already-successful untag/unlink
-      // optimistic write and surface a spurious "references a deleted item"
-      // error, even though the next pull would show the same converged state
+      // optimistic write and surface a spurious "references an item that's no
+      // longer available" error, even though the next pull would show the same
+      // converged state
       // (SyncEngine's `didRollBack`/`rejectionMessage`). Every other write
       // against a tombstoned row (there is none for these kinds — no
       // `setFields` exists) remains terminal exactly like the shared arm
