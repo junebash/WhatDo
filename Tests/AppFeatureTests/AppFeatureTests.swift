@@ -664,6 +664,29 @@ struct AppFeatureTests {
     #expect(model.actionFields.containerCreate?.title == "Half-typed")
   }
 
+  @Test("re-selecting the same row after the inspector is dismissed reopens it")
+  func inspectorReopensAfterDismissOnSameRow() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let action = Action(title: "Inspect me", status: .triage)
+    try await database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
+
+    let model = AppModel()
+    try await model.list.load()
+    model.selectedActionID = action.id
+    #expect(model.isInspectorPresented == true)
+
+    // Simulate the iOS swipe-dismiss: the `.inspector` binding writes false,
+    // and AppTabView's `.onChange` routes it here.
+    model.inspectorWasDismissed()
+    #expect(model.isInspectorPresented == false)
+    #expect(model.selectedActionID == nil)
+
+    // Re-tapping the SAME row must reopen the pane — the bug was that the didSet
+    // guard made this a no-op while selectedActionID still held the old id.
+    model.selectedActionID = action.id
+    #expect(model.isInspectorPresented == true)
+  }
+
   // MARK: DO-22 container selection / mutual exclusion
 
   @Test("selectedContainer is nil when selectedContainerNode is nil")

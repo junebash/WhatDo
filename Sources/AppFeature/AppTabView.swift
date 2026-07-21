@@ -83,6 +83,13 @@
           action: model.selectedAction, container: model.selectedContainer,
           childCounts: model.selectedContainerChildCounts, fieldsModel: model.actionFields,
           containerDetailModel: model.containerDetail)
+      }.onChange(of: model.isInspectorPresented) { _, presented in
+        // A user-driven dismiss (swipe-down / collapse) writes `false` through
+        // the binding above. Route it to the model so the selection clears and
+        // re-tapping the same row can reopen the pane — see
+        // ``AppModel/inspectorWasDismissed()`` for why the didSet guard makes
+        // this necessary. A programmatic reopen sets `true`, which we ignore.
+        if !presented { model.inspectorWasDismissed() }
       }.overlay(alignment: .bottom) {
         // The same non-blocking last-sync banner the macOS shell shows (PRD
         // §8.10). Inlined rather than sharing AppFeature.swift's `SyncBanner`,

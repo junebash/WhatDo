@@ -190,6 +190,23 @@ extension DependencyValues {
     }
   }
 
+  /// Handle the iOS inspector being dismissed by the user — a swipe-down at
+  /// compact width (iPhone, iPad Slide Over) or the collapse control on
+  /// regular-width iPad, both of which write `isInspectorPresented = false`
+  /// straight through the `.inspector` binding. Clears whichever selection was
+  /// driving the pane so re-tapping the SAME row re-enters
+  /// ``selectedActionID``/``selectedContainerNode``'s `didSet`: their
+  /// `!= oldValue` guard would otherwise make the re-tap a silent no-op, leaving
+  /// the inspector shut with no way to reopen it short of selecting a different
+  /// row first. macOS keeps its selection when its explicit (i) toggle closes
+  /// the inspector as a column, so `AppView` never routes through here — only
+  /// ``AppTabView``'s `.onChange(of: isInspectorPresented)` does.
+  public func inspectorWasDismissed() {
+    isInspectorPresented = false
+    selectedActionID = nil
+    selectedContainerNode = nil
+  }
+
   /// The live snapshot of ``selectedContainerNode``, re-resolved from
   /// ``sidebar``'s reactive ``SidebarModel/areaRecords``/
   /// ``SidebarModel/projectRecords`` on every read — never a cache, mirroring
