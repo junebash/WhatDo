@@ -46,10 +46,21 @@ public struct Project: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// set (PRD §8.3).
   public var createdAt: Date
 
+  /// A user-set urgency multiplier specific to this node (PRD §8.3 "specific-
+  /// node coefficients"), distinct from the per-priority/per-tag coefficient
+  /// config surfaces: this one is a property of the node itself. `nil` means
+  /// "no override" rather than zero, so an unset project contributes nothing
+  /// extra rather than actively suppressing urgency. Flows down the
+  /// containment chain to every descendant action, combined by *max* (not
+  /// sum) across the ancestor chain — the inheritance term that consumes this
+  /// field is DO-45; this field only carries the value.
+  public var urgencyCoefficient: Double?
+
   public init(
     id: SharedUtilities.EntityID<Project> = .generate(), title: String,
     status: ProjectStatusCategory = .onHold, parent: ProjectParent? = nil, dueDate: Date? = nil,
-    deferDate: Date? = nil, plannedDate: Date? = nil, createdAt: Date = currentDate()
+    deferDate: Date? = nil, plannedDate: Date? = nil, createdAt: Date = currentDate(),
+    urgencyCoefficient: Double? = nil
   ) {
     self.id = id
     self.title = title
@@ -59,5 +70,6 @@ public struct Project: Codable, Sendable, Equatable, Hashable, Identifiable {
     self.deferDate = deferDate
     self.plannedDate = plannedDate
     self.createdAt = createdAt
+    self.urgencyCoefficient = urgencyCoefficient
   }
 }

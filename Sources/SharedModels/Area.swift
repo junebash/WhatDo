@@ -41,14 +41,24 @@ public struct Area: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// When the area was created.
   public var createdAt: Date
 
+  /// A user-set urgency multiplier specific to this node (PRD §8.3
+  /// "specific-node coefficients") — the area analogue of
+  /// ``SharedModels/Project/urgencyCoefficient``. `nil` means "no override".
+  /// Flows down the containment chain to every descendant project/action,
+  /// combined by *max* across the ancestor chain; the inheritance term that
+  /// consumes this field is DO-45, this field only carries the value.
+  public var urgencyCoefficient: Double?
+
   public init(
     id: SharedUtilities.EntityID<Area> = .generate(), title: String, status: AreaStatusCategory = .active,
-    parent: SharedUtilities.EntityID<Area>? = nil, createdAt: Date = currentDate()
+    parent: SharedUtilities.EntityID<Area>? = nil, createdAt: Date = currentDate(),
+    urgencyCoefficient: Double? = nil
   ) {
     self.id = id
     self.title = title
     self.status = status
     self.parent = parent
     self.createdAt = createdAt
+    self.urgencyCoefficient = urgencyCoefficient
   }
 }

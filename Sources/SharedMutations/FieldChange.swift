@@ -94,6 +94,9 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set (or clear) a project's soft "do this when" date.
   case projectPlannedDate(Date?)
 
+  /// Set (or clear) a project's specific-node urgency coefficient (DO-85).
+  case projectUrgencyCoefficient(Double?)
+
   /// Set an area's title.
   case areaTitle(String)
 
@@ -103,6 +106,10 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set (or clear) an area's parent area. Areas nest only under other areas
   /// (PRD §8.1), so the payload is a plain `EntityID<Area>?` rather than a parent enum.
   case areaParent(EntityID<Area>?)
+
+  /// Set (or clear) an area's specific-node urgency coefficient (DO-85) — the
+  /// area analogue of ``projectUrgencyCoefficient``.
+  case areaUrgencyCoefficient(Double?)
 
   /// A stable string key naming the field this change writes.
   ///
@@ -127,9 +134,11 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     case .projectDueDate: return "dueDate"
     case .projectDeferDate: return "deferDate"
     case .projectPlannedDate: return "plannedDate"
+    case .projectUrgencyCoefficient: return "urgencyCoefficient"
     case .areaTitle: return "title"
     case .areaStatus: return "status"
     case .areaParent: return "parent"
+    case .areaUrgencyCoefficient: return "urgencyCoefficient"
     }
   }
 }
@@ -166,6 +175,7 @@ extension FieldChange {
     case dueDate(Date?)
     case deferDate(Date?)
     case plannedDate(Date?)
+    case urgencyCoefficient(Double?)
   }
 
   /// An area-owned field write, unwrapped from its flat wire case.
@@ -173,6 +183,7 @@ extension FieldChange {
     case title(String)
     case status(AreaStatusCategory)
     case parent(EntityID<Area>?)
+    case urgencyCoefficient(Double?)
   }
 
   /// A field write grouped by the kind that owns it.
@@ -219,9 +230,11 @@ extension FieldChange {
     case .projectDueDate(let value): return .project(.dueDate(value))
     case .projectDeferDate(let value): return .project(.deferDate(value))
     case .projectPlannedDate(let value): return .project(.plannedDate(value))
+    case .projectUrgencyCoefficient(let value): return .project(.urgencyCoefficient(value))
     case .areaTitle(let value): return .area(.title(value))
     case .areaStatus(let value): return .area(.status(value))
     case .areaParent(let value): return .area(.parent(value))
+    case .areaUrgencyCoefficient(let value): return .area(.urgencyCoefficient(value))
     }
   }
 

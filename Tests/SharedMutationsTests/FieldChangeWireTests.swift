@@ -26,8 +26,10 @@ import Testing
     (#"{"timeAvailable":{"_0":1800}}"#, .timeAvailable(1_800)),
     (#"{"projectTitle":{"_0":"Renovate"}}"#, .projectTitle("Renovate")),
     (#"{"projectStatus":{"_0":"onHold"}}"#, .projectStatus(.onHold)),
+    (#"{"projectUrgencyCoefficient":{"_0":2.5}}"#, .projectUrgencyCoefficient(2.5)),
     (#"{"areaTitle":{"_0":"Home"}}"#, .areaTitle("Home")),
     (#"{"areaParent":{"_0":"11111111-1111-1111-1111-111111111111"}}"#, .areaParent(areaID)),
+    (#"{"areaUrgencyCoefficient":{"_0":1.75}}"#, .areaUrgencyCoefficient(1.75)),
   ]
 
   @Test("pre-refactor JSON literals still decode to the same cases") func pinnedLiteralsDecode()
@@ -62,9 +64,13 @@ import Testing
         .project,
         [
           .projectTitle(""), .projectStatus(.onHold), .projectParent(nil), .projectDueDate(nil),
-          .projectDeferDate(nil), .projectPlannedDate(nil),
+          .projectDeferDate(nil), .projectPlannedDate(nil), .projectUrgencyCoefficient(nil),
         ]
-      ), (.area, [.areaTitle(""), .areaStatus(.active), .areaParent(nil)]),
+      ),
+      (
+        .area,
+        [.areaTitle(""), .areaStatus(.active), .areaParent(nil), .areaUrgencyCoefficient(nil)]
+      ),
     ]
     for (kind, changes) in byKind {
       for change in changes { #expect(change.owningKind == kind, "\(change)") }

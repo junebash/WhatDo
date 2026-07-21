@@ -95,6 +95,16 @@ public enum Migrations {
         ALTER TABLE actions ADD COLUMN IF NOT EXISTS time_available BIGINT
         """
       ]),
+    Migration(
+      version: 4, name: "add_urgency_coefficient_to_projects_and_areas",
+      statements: [
+        """
+        ALTER TABLE projects ADD COLUMN IF NOT EXISTS urgency_coefficient DOUBLE PRECISION
+        """,
+        """
+        ALTER TABLE areas ADD COLUMN IF NOT EXISTS urgency_coefficient DOUBLE PRECISION
+        """,
+      ]),
   ]
 }
 

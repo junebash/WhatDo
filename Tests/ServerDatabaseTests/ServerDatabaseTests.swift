@@ -118,6 +118,25 @@ import Testing
     }
   }
 
+  /// The scalar analogue of ``materializesTimeAvailable()`` for DO-85:
+  /// `urgencyCoefficient` push, order, and materialize on both Project and
+  /// Area through the in-memory store.
+  @Test("materialized state reflects an urgencyCoefficient set-fields write on a project and an area")
+  func materializesUrgencyCoefficient() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let project = Self.project(title: "specific-node project")
+      let area = Self.area(title: "specific-node area")
+      _ = try await store.append(.create(project))
+      _ = try await store.append(.create(area))
+      _ = try await store.append(.setProjectFields(project.id, [.projectUrgencyCoefficient(2.5)]))
+      _ = try await store.append(.setAreaFields(area.id, [.areaUrgencyCoefficient(1.75)]))
+
+      #expect(try await store.materializedProject(id: project.id)?.urgencyCoefficient == 2.5)
+      #expect(try await store.materializedArea(id: area.id)?.urgencyCoefficient == 1.75)
+    }
+  }
+
   // MARK: In-memory store — project/area push → order → materialize → pull (JB-274)
 
   /// The project analogue of ``materializes()``: push a create, a field write,

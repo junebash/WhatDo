@@ -559,6 +559,22 @@ import Testing
     #expect(materialized.first?.plannedDate == planned)
   }
 
+  // MARK: Scalar urgencyCoefficient (DO-85)
+
+  @Test("setFields writes and clears a project's urgencyCoefficient through the SQLite fold")
+  func setFieldsUpdatesMaterializedProjectUrgencyCoefficient() async throws {
+    let project = Project(title: "Renovate kitchen")
+    try databaseClient.enqueue(.create(project))
+    try databaseClient.enqueue(.setProjectFields(project.id, [.projectUrgencyCoefficient(2.5)]))
+
+    let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(materialized.first?.urgencyCoefficient == 2.5)
+
+    try databaseClient.enqueue(.setProjectFields(project.id, [.projectUrgencyCoefficient(nil)]))
+    let cleared = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(cleared.first?.urgencyCoefficient == nil)
+  }
+
   @Test("delete tombstones the project so it drops out of the live projection")
   func deleteTombstonesProject() async throws {
     let project = Project(title: "Temporary project")
@@ -604,6 +620,20 @@ import Testing
     #expect(materialized.first?.status == .onHold)
     #expect(materialized.first?.parent == parent.id.rawValue)
     #expect(try databaseClient.pendingMutations().count == 2)
+  }
+
+  @Test("setFields writes and clears an area's urgencyCoefficient through the SQLite fold")
+  func setFieldsUpdatesMaterializedAreaUrgencyCoefficient() async throws {
+    let area = Area(title: "Fitness")
+    try databaseClient.enqueue(.create(area))
+    try databaseClient.enqueue(.setAreaFields(area.id, [.areaUrgencyCoefficient(1.75)]))
+
+    let materialized = try await database.read { try AreaRecord.live.fetchAll($0) }
+    #expect(materialized.first?.urgencyCoefficient == 1.75)
+
+    try databaseClient.enqueue(.setAreaFields(area.id, [.areaUrgencyCoefficient(nil)]))
+    let cleared = try await database.read { try AreaRecord.live.fetchAll($0) }
+    #expect(cleared.first?.urgencyCoefficient == nil)
   }
 
   @Test("delete tombstones the area so it drops out of the live projection")

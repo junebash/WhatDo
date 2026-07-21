@@ -429,7 +429,8 @@ extension DatabaseClient {
         try ProjectRecord.upsert {
           ProjectRecord(
             id: entityID, title: "", status: .active, parent: nil, dueDate: nil, deferDate: nil,
-            plannedDate: nil, createdAt: Date(timeIntervalSince1970: 0), tombstoned: true)
+            plannedDate: nil, createdAt: Date(timeIntervalSince1970: 0), urgencyCoefficient: nil,
+            tombstoned: true)
         }.execute(db)
       } else {
         try ProjectRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
@@ -440,7 +441,7 @@ extension DatabaseClient {
         try AreaRecord.upsert {
           AreaRecord(
             id: entityID, title: "", status: .active, parent: nil,
-            createdAt: Date(timeIntervalSince1970: 0), tombstoned: true)
+            createdAt: Date(timeIntervalSince1970: 0), urgencyCoefficient: nil, tombstoned: true)
         }.execute(db)
       } else {
         try AreaRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
@@ -536,6 +537,7 @@ extension DatabaseClient {
     case .dueDate(let value): try live.update { $0.dueDate = value }.execute(db)
     case .deferDate(let value): try live.update { $0.deferDate = value }.execute(db)
     case .plannedDate(let value): try live.update { $0.plannedDate = value }.execute(db)
+    case .urgencyCoefficient(let value): try live.update { $0.urgencyCoefficient = value }.execute(db)
     }
   }
 
@@ -560,6 +562,7 @@ extension DatabaseClient {
     case .title(let value): try live.update { $0.title = value }.execute(db)
     case .status(let value): try live.update { $0.status = value }.execute(db)
     case .parent(let value): try live.update { $0.parent = value?.rawValue }.execute(db)
+    case .urgencyCoefficient(let value): try live.update { $0.urgencyCoefficient = value }.execute(db)
     }
   }
 

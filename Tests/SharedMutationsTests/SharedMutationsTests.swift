@@ -420,6 +420,7 @@ import Testing
         [
           .projectTitle("Final plan"), .projectStatus(.active), .projectParent(.area(areaParent)),
           .projectDueDate(Self.t0), .projectDeferDate(nil), .projectPlannedDate(Self.t0),
+          .projectUrgencyCoefficient(2.5),
         ], id: Self.mutationID(3), timestamp: Self.t0, sequence: 3),
       // A second, doomed project to prove delete removes exactly one.
       .create(
@@ -436,6 +437,7 @@ import Testing
     #expect(project?.parent == .area(areaParent))
     #expect(project?.dueDate == Self.t0)
     #expect(project?.plannedDate == Self.t0)
+    #expect(project?.urgencyCoefficient == 2.5)
     #expect(state.projects[Self.projectID(2)] == nil)
     #expect(state.tombstonedProjects.contains(Self.projectID(2)))
     #expect(state.liveProjects.map(\.title) == ["Final plan"])
@@ -490,8 +492,11 @@ import Testing
         Self.area(1, title: "Work", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0,
         sequence: 1),
       .setAreaFields(
-        Self.areaID(1), [.areaTitle("Career"), .areaStatus(.onHold), .areaParent(parent)],
-        id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+        Self.areaID(1),
+        [
+          .areaTitle("Career"), .areaStatus(.onHold), .areaParent(parent),
+          .areaUrgencyCoefficient(1.75),
+        ], id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
       .create(
         Self.area(2, title: "Doomed", createdAt: Self.t0.addingTimeInterval(1)),
         id: Self.mutationID(3), timestamp: Self.t0.addingTimeInterval(1), sequence: 3),
@@ -504,6 +509,7 @@ import Testing
     #expect(area?.title == "Career")
     #expect(area?.status == .onHold)
     #expect(area?.parent == parent)
+    #expect(area?.urgencyCoefficient == 1.75)
     #expect(state.areas[Self.areaID(2)] == nil)
     #expect(state.tombstonedAreas.contains(Self.areaID(2)))
     #expect(state.liveAreas.map(\.title) == ["Career"])
@@ -561,14 +567,17 @@ import Testing
         [
           .projectTitle("Ship it"), .projectStatus(.active),
           .projectParent(.project(Self.projectID(2))), .projectDueDate(Self.t0),
-          .projectDeferDate(nil), .projectPlannedDate(Self.t0),
+          .projectDeferDate(nil), .projectPlannedDate(Self.t0), .projectUrgencyCoefficient(2.5),
         ], id: Self.mutationID(2), timestamp: Self.t0, sequence: 7),
       .deleteProject(Self.projectID(1), id: Self.mutationID(3), timestamp: Self.t0, sequence: 8),
       .create(
         Self.area(1, title: "Life", createdAt: Self.t0), id: Self.mutationID(4), timestamp: Self.t0),
       .setAreaFields(
-        Self.areaID(1), [.areaTitle("Life & work"), .areaStatus(.active), .areaParent(nil)],
-        id: Self.mutationID(5), timestamp: Self.t0),
+        Self.areaID(1),
+        [
+          .areaTitle("Life & work"), .areaStatus(.active), .areaParent(nil),
+          .areaUrgencyCoefficient(nil),
+        ], id: Self.mutationID(5), timestamp: Self.t0),
       .deleteArea(Self.areaID(1), id: Self.mutationID(6), timestamp: Self.t0, sequence: 9),
     ]
 
@@ -590,6 +599,8 @@ import Testing
     #expect(FieldChange.projectParent(nil).fieldKey == "parent")
     #expect(FieldChange.areaParent(nil).fieldKey == "parent")
     #expect(FieldChange.projectDueDate(nil).fieldKey == "dueDate")
+    #expect(FieldChange.projectUrgencyCoefficient(nil).fieldKey == "urgencyCoefficient")
+    #expect(FieldChange.areaUrgencyCoefficient(nil).fieldKey == "urgencyCoefficient")
   }
 
   @Test("Create factories derive entity id and kind from the payload")

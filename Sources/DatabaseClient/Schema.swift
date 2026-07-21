@@ -120,11 +120,13 @@ extension ActionRecord {
   public var deferDate: Date?
   public var plannedDate: Date?
   public var createdAt: Date
+  public var urgencyCoefficient: Double?
   public var tombstoned: Bool
 
   public init(
     id: UUID, title: String, status: ProjectStatusCategory, parent: ProjectParent?, dueDate: Date?,
-    deferDate: Date?, plannedDate: Date?, createdAt: Date, tombstoned: Bool
+    deferDate: Date?, plannedDate: Date?, createdAt: Date, urgencyCoefficient: Double?,
+    tombstoned: Bool
   ) {
     self.id = id
     self.title = title
@@ -134,6 +136,7 @@ extension ActionRecord {
     self.deferDate = deferDate
     self.plannedDate = plannedDate
     self.createdAt = createdAt
+    self.urgencyCoefficient = urgencyCoefficient
     self.tombstoned = tombstoned
   }
 }
@@ -148,14 +151,16 @@ extension ProjectRecord {
     self.init(
       id: project.id.rawValue, title: project.title, status: project.status, parent: project.parent,
       dueDate: project.dueDate, deferDate: project.deferDate, plannedDate: project.plannedDate,
-      createdAt: project.createdAt, tombstoned: tombstoned)
+      createdAt: project.createdAt, urgencyCoefficient: project.urgencyCoefficient,
+      tombstoned: tombstoned)
   }
 
   /// The domain ``SharedModels/Project`` this row materializes.
   public var project: Project {
     Project(
       id: SharedUtilities.EntityID<Project>(rawValue: id), title: title, status: status, parent: parent,
-      dueDate: dueDate, deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt)
+      dueDate: dueDate, deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt,
+      urgencyCoefficient: urgencyCoefficient)
   }
 }
 
@@ -175,17 +180,19 @@ extension ProjectRecord {
   public var status: AreaStatusCategory
   public var parent: UUID?
   public var createdAt: Date
+  public var urgencyCoefficient: Double?
   public var tombstoned: Bool
 
   public init(
     id: UUID, title: String, status: AreaStatusCategory, parent: UUID?, createdAt: Date,
-    tombstoned: Bool
+    urgencyCoefficient: Double?, tombstoned: Bool
   ) {
     self.id = id
     self.title = title
     self.status = status
     self.parent = parent
     self.createdAt = createdAt
+    self.urgencyCoefficient = urgencyCoefficient
     self.tombstoned = tombstoned
   }
 }
@@ -199,14 +206,15 @@ extension AreaRecord {
   public init(_ area: Area, tombstoned: Bool = false) {
     self.init(
       id: area.id.rawValue, title: area.title, status: area.status, parent: area.parent?.rawValue,
-      createdAt: area.createdAt, tombstoned: tombstoned)
+      createdAt: area.createdAt, urgencyCoefficient: area.urgencyCoefficient, tombstoned: tombstoned)
   }
 
   /// The domain ``SharedModels/Area`` this row materializes.
   public var area: Area {
     Area(
       id: SharedUtilities.EntityID<Area>(rawValue: id), title: title, status: status,
-      parent: parent.map(SharedUtilities.EntityID<Area>.init(rawValue:)), createdAt: createdAt)
+      parent: parent.map(SharedUtilities.EntityID<Area>.init(rawValue:)), createdAt: createdAt,
+      urgencyCoefficient: urgencyCoefficient)
   }
 }
 
@@ -422,6 +430,11 @@ public enum WhatDoDatabase {
     // above are never edited.
     migrator.registerMigration("Add timeAvailable to actions") { db in
       try #sql(#"ALTER TABLE "actions" ADD COLUMN "timeAvailable" INTEGER"#).execute(db)
+    }
+    // Appended for DO-85.
+    migrator.registerMigration("Add urgencyCoefficient to projects and areas") { db in
+      try #sql(#"ALTER TABLE "projects" ADD COLUMN "urgencyCoefficient" REAL"#).execute(db)
+      try #sql(#"ALTER TABLE "areas" ADD COLUMN "urgencyCoefficient" REAL"#).execute(db)
     }
     return migrator
   }
