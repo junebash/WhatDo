@@ -114,6 +114,14 @@ public enum PlanningExclusion: Equatable, Sendable {
   case inactiveAncestor
   /// A non-To-do action that simply isn't promoted to Engage yet (Backlog).
   case notEngageStatus(ActionStatusCategory)
+  /// An action whose parent container no longer resolves — tombstoned, or a
+  /// mid-chain break where an ancestor is missing (representable during a
+  /// mid-sync window before a cascade-delete's per-descendant tombstones have
+  /// all applied). The top-down forest walk would otherwise never visit it, so
+  /// Planning — the surface whose whole premise is to reveal the structure
+  /// Engage hides — would silently drop exactly the broken structure it exists
+  /// to show. Surfaced instead as a top-level "Orphaned" leaf.
+  case parentMissing
 }
 
 // MARK: - Internal tree

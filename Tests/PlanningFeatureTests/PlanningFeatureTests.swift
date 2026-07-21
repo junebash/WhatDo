@@ -199,6 +199,35 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     #expect(model.actionEngagement(titled: "Blocked by hold") == .excluded(.inactiveAncestor))
   }
 
+  @Test("an action whose parent no longer resolves is surfaced as a top-level orphan, not dropped")
+  func orphanedActionSurfaced() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Work")
+    let goneProject = Project(title: "Deleted", status: .active, parent: .area(area.id))
+    let orphan = Action(title: "Stranded", status: .toDo, parent: .project(goneProject.id))
+    try await database.write { db in
+      try upsert(db, area)
+      // The parent project's row is tombstoned, so it drops out of
+      // ProjectRecord.live while the action still names it as parent — the
+      // mid-cascade window the finding describes.
+      try ProjectRecord.upsert { ProjectRecord(goneProject, tombstoned: true) }.execute(db)
+      try upsert(db, orphan)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    // Surfaced as a top-level orphan under All rather than silently omitted.
+    #expect(model.actionEngagement(titled: "Stranded") == .excluded(.parentMissing))
+    let orphanRow = try #require(model.rows.first { $0.content.testTitle == "Stranded" })
+    #expect(orphanRow.depth == 0)
+
+    // ...and, being excluded, it drops under the Available lens like any other
+    // non-engage-visible leaf.
+    model.filter = .available
+    #expect(model.actionEngagement(titled: "Stranded") == nil)
+  }
+
   @Test("a blocked To-do action names its live blocker") func blockedNamesBlocker() async throws {
     @Dependency(\.defaultDatabase) var database
     let area = Area(title: "Work")

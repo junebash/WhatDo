@@ -213,6 +213,7 @@ private struct ExclusionPill: View {
     case .blocked: return .ban
     case .inactiveAncestor: return .eyeOff
     case .notEngageStatus: return .workflow
+    case .parentMissing: return .triangleAlert
     }
   }
 
@@ -222,6 +223,7 @@ private struct ExclusionPill: View {
     case .blocked(let title): return title.map { "Blocked by \($0)" } ?? "Blocked"
     case .inactiveAncestor: return "Paused"
     case .notEngageStatus(let status): return StatusStyle(status).label
+    case .parentMissing: return "Orphaned"
     }
   }
 }

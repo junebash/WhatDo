@@ -259,7 +259,42 @@ extension PlanningModel {
     let roots =
       areaNodes(under: nil, context: context, index: index)
       + projectNodes(under: nil, context: context, index: index)
-    return roots.compactMap { $0.pruned(by: prune) }
+    // Reconcile: any planning action whose parent container the top-down walk
+    // never visited (a tombstoned/missing parent, or an ancestor break above
+    // it) is otherwise invisible — never a child of any node. Surface those as
+    // top-level orphan leaves so Planning reveals the broken structure rather
+    // than silently hiding it. Appended BEFORE the prune so an orphan (never
+    // engage-visible) drops under the Available lens like any other excluded
+    // leaf and shows only under All.
+    let visitedParents = visitedContainerParents(in: roots)
+    let orphans = sortedByTitle(
+      planningActions.filter { action in
+        guard let parent = action.parent else { return false }
+        return !visitedParents.contains(parent)
+      })
+    let orphanLeaves = orphans.map { action in
+      PlanningTreeNode.leaf(
+        id: .action(action.id), action: action, engagement: .excluded(.parentMissing))
+    }
+    return (roots + orphanLeaves).compactMap { $0.pruned(by: prune) }
+  }
+
+  /// Every ``SharedModels/ActionParent`` a built forest node actually occupies
+  /// — one entry per visited area/project container. An action whose own
+  /// `parent` is absent from this set was never placed under any node, so it is
+  /// orphaned (see ``buildForest(now:ignoringFilter:)``).
+  private func visitedContainerParents(in nodes: [PlanningTreeNode]) -> Set<ActionParent> {
+    var result: Set<ActionParent> = []
+    for node in nodes {
+      guard case .container(let id, _, let children) = node else { continue }
+      switch id {
+      case .area(let areaID): result.insert(.area(areaID))
+      case .project(let projectID): result.insert(.project(projectID))
+      case .action: break
+      }
+      result.formUnion(visitedContainerParents(in: children))
+    }
+    return result
   }
 
   /// One area's subtree: its child areas, then its directly-filed projects,

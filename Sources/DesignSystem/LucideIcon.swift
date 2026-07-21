@@ -40,6 +40,9 @@ public enum LucideIcon: String, CaseIterable, Sendable {
   /// The Inspector field grid's Status row glyph — deliberately not a circle,
   /// so it doesn't read as another status dot.
   case workflow
+  /// A "something is structurally wrong here" marker — Planning's orphaned
+  /// (parent-missing) action pill.
+  case triangleAlert
   /// Engage's sidebar nav item.
   case zap
   /// Expand/collapse carets (Planning tree, Sidebar collapsible groups) — not
@@ -76,6 +79,7 @@ public enum LucideIcon: String, CaseIterable, Sendable {
     // "a lifecycle glyph" per the handoff — a cyclic-arrow reads as a
     // lifecycle/workflow indicator without doubling as another status dot.
     case .workflow: "arrow.triangle.2.circlepath"
+    case .triangleAlert: "exclamationmark.triangle"
     case .zap: "bolt"
     case .chevronRight: "chevron.right"
     case .plus: "plus"
