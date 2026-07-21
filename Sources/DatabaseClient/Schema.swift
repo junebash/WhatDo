@@ -689,6 +689,47 @@ public enum WhatDoDatabase {
     return container.appendingPathComponent("SQLiteData.db").path
   }
 
+  #if os(iOS)
+    /// Applies iOS Data Protection to the App-Group store at `path` — the
+    /// DO-100 spike's answer to "can a Share Extension write this store while
+    /// the device is locked" (see `docs/design/do-100-extension-write-while-locked-spike.md`
+    /// for the full writeup). `.completeUntilFirstUserAuthentication`, not
+    /// `.complete`: the store must stay writable while the device is locked
+    /// (that's the whole point — a future Share Extension may run with no
+    /// main app in the foreground), and that class is decryptable from the
+    /// first unlock after boot onward regardless of subsequent lock state.
+    /// `.complete` would lock the extension out precisely when it needs to
+    /// write.
+    ///
+    /// Sets the SAME class on the main db file **and** its `-wal`/`-shm`
+    /// sidecars explicitly, not just the db file: GRDB's `DatabasePool`
+    /// forces WAL mode, and the sidecar files it creates are independent
+    /// files that do NOT inherit an explicitly-set protection class from the
+    /// main file. Skipping that step would leave the sidecars — which hold
+    /// live, not-yet-checkpointed row data — at whatever the ambient default
+    /// protection class happens to be, silently, rather than the class this
+    /// store actually requires.
+    ///
+    /// Call at every App-Group bootstrap (idempotent — re-setting an
+    /// already-correct attribute is a cheap no-op), not just once ever:
+    /// whichever process bootstraps the store *first* — today always the
+    /// macOS/iOS app, eventually possibly the Share Extension itself before
+    /// the app has ever launched — must land the correct class, and there is
+    /// no single "install" moment to hang this off of instead. A path that
+    /// doesn't exist yet (the very first bootstrap in a process, before
+    /// `DatabasePool` has created the sidecars) is silently skipped rather
+    /// than treated as an error; the next bootstrap call converges it.
+    public static func protectAppGroupStore(at path: String) throws {
+      let attributes: [FileAttributeKey: Any] = [
+        .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication
+      ]
+      for candidate in [path, path + "-wal", path + "-shm"] {
+        guard FileManager.default.fileExists(atPath: candidate) else { continue }
+        try FileManager.default.setAttributes(attributes, ofItemAtPath: candidate)
+      }
+    }
+  #endif
+
   /// A ``DatabaseMigrator`` that creates the client schema. Migrations are
   /// append-only; in DEBUG the database is by default erased when the schema
   /// changes so local iteration never fights a stale store.
