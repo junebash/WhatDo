@@ -1,7 +1,26 @@
 # WhatDo command shorthands.
 
-# Connection string for the local Postgres instance (matches docker-compose.yml).
-export DATABASE_URL := env_var_or_default("DATABASE_URL", "postgres://whatdo:whatdo@localhost:5432/whatdo")
+# The Postgres host port this checkout's `docker compose` container publishes
+# on (DO-115). docker-compose.yml's `postgres` service already gets a
+# distinct *Compose project* per checkout for free — Compose defaults the
+# project name to the containing directory's basename, which differs between
+# the primary checkout and every `git worktree` beside it — but a host-port
+# bind is global to the machine, not scoped to a project, so two checkouts
+# both defaulting to Postgres's own 5432 would still collide the instant both
+# ran `just db-up`/`verify-slice` at once. Hashing `pwd` gives each checkout a
+# stable, coordination-free default port instead. Collisions across two
+# checkouts are possible in principle (a 1-in-1000 chance per pair) but not
+# worth guarding further for the handful of worktrees one machine runs
+# concurrently — override `WHATDO_DB_PORT` explicitly if one ever lands.
+_db_port := `p=$(pwd | cksum | cut -d' ' -f1); echo $(( 15432 + p % 1000 ))`
+export WHATDO_DB_PORT := env_var_or_default("WHATDO_DB_PORT", _db_port)
+
+# Connection string for the local Postgres instance (matches
+# docker-compose.yml). The port is this checkout's derived `WHATDO_DB_PORT`
+# above, not Postgres's default 5432 — `just db-up` echoes the resolved value.
+export DATABASE_URL := env_var_or_default(
+    "DATABASE_URL", "postgres://whatdo:whatdo@localhost:" + WHATDO_DB_PORT + "/whatdo"
+)
 
 # Show available recipes.
 default:

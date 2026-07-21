@@ -48,9 +48,14 @@ just run-server
 
 `just db-up` brings up Postgres via Docker Compose (pinned `postgres:16.4` image, named
 volume, healthcheck) and waits until it reports healthy. Connection info is read from
-`DATABASE_URL`, which defaults to `postgres://whatdo:whatdo@localhost:5432/whatdo` — override
-it in your shell to point at a different instance. Since `psql` isn't installed locally,
-inspect the database via `docker compose exec postgres psql -U whatdo -d whatdo`.
+`DATABASE_URL`, which defaults to `postgres://whatdo:whatdo@localhost:<port>/whatdo` — the
+port is derived per-checkout from a hash of the repo path (DO-115), not always `5432`, so
+that a second checkout (e.g. a `git worktree`) can run its own Postgres and `verify-slice`
+at the same time without colliding on the container or the host port; `just db-up`/`just
+--evaluate` print the resolved value. Override `DATABASE_URL`/`WHATDO_DB_PORT` in your shell
+to point at a different instance. Since `psql` isn't installed locally, inspect the database
+via `docker compose exec postgres psql -U whatdo -d whatdo` (run from the same checkout, so
+Compose resolves the same per-checkout project).
 
 Other db recipes: `just db-down` (stop, keep data), `just db-reset` (wipe volume, re-migrate).
 
