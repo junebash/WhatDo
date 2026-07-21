@@ -2,6 +2,7 @@ import Foundation
 import SharedModels
 import SharedUtilities
 import Tagged
+import ViewSpec
 
 /// Addressing for the single per-user coefficient configuration.
 ///
@@ -180,6 +181,13 @@ public struct WorldState: Sendable, Equatable {
   /// tombstoned id never reappears in ``relatesToLinks``.
   public var tombstonedRelatesToLinks: Set<EntityID<RelatesToLink>>
 
+  /// Live (non-tombstoned) presets, keyed by id (DO-35).
+  public var presets: [EntityID<Preset>: Preset]
+
+  /// Ids of presets that have been tombstoned. Terminal: a tombstoned id
+  /// never reappears in ``presets``.
+  public var tombstonedPresets: Set<EntityID<Preset>>
+
   public init(
     actions: [EntityID<Action>: Action] = [:], tombstonedActions: Set<EntityID<Action>> = [],
     coefficients: [Priority: Double] = [:], dueCoefficient: Double? = nil,
@@ -196,7 +204,8 @@ public struct WorldState: Sendable, Equatable {
     blocksLinks: [EntityID<BlocksLink>: BlocksLink] = [:],
     tombstonedBlocksLinks: Set<EntityID<BlocksLink>> = [],
     relatesToLinks: [EntityID<RelatesToLink>: RelatesToLink] = [:],
-    tombstonedRelatesToLinks: Set<EntityID<RelatesToLink>> = []
+    tombstonedRelatesToLinks: Set<EntityID<RelatesToLink>> = [],
+    presets: [EntityID<Preset>: Preset] = [:], tombstonedPresets: Set<EntityID<Preset>> = []
   ) {
     self.actions = actions
     self.tombstonedActions = tombstonedActions
@@ -222,6 +231,8 @@ public struct WorldState: Sendable, Equatable {
     self.tombstonedBlocksLinks = tombstonedBlocksLinks
     self.relatesToLinks = relatesToLinks
     self.tombstonedRelatesToLinks = tombstonedRelatesToLinks
+    self.presets = presets
+    self.tombstonedPresets = tombstonedPresets
   }
 
   /// Live actions as an array, ordered by creation time (then id) for a stable,
@@ -312,6 +323,18 @@ public struct WorldState: Sendable, Equatable {
   /// Live relates-to links, as an array (DO-51) — mirroring
   /// ``liveBlocksLinks``.
   public var liveRelatesToLinks: [RelatesToLink] { Array(relatesToLinks.values) }
+
+  /// Live presets in display order (DO-35): ascending `sortIndex`, then `id`
+  /// — mirroring ``liveEnergyOptions``'s tie-break discipline for a
+  /// concurrent equal-index reorder, minus the `createdAt` leg: unlike
+  /// ``SharedModels/EnergyOption``, a ``ViewSpec/Preset`` carries no
+  /// creation timestamp (see its doc comment), so `id` alone breaks a tie.
+  public var livePresets: [Preset] {
+    presets.values.sorted { lhs, rhs in
+      if lhs.sortIndex != rhs.sortIndex { return lhs.sortIndex < rhs.sortIndex }
+      return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
+    }
+  }
 }
 
 extension WorldState {
@@ -398,6 +421,10 @@ extension WorldState {
       guard mutation.entityKind == .relatesToLink else { return }
       applyCreate(link, entityID: mutation.entityID)
 
+    case .createPreset(let preset):
+      guard mutation.entityKind == .preset else { return }
+      applyCreate(preset, entityID: mutation.entityID)
+
     case .setFields(let changes):
       // Drop any field whose owning kind disagrees with the envelope's
       // ``EntityKind``. The client and server SQL folds each guard the same way
@@ -479,6 +506,11 @@ extension WorldState {
       relatesToLinks[id] = nil
       tombstonedRelatesToLinks.insert(id)
 
+    case .preset:
+      let id = EntityID<Preset>(rawValue: entityID)
+      presets[id] = nil
+      tombstonedPresets.insert(id)
+
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
       // tombstone. (Validation rejects such a delete as malformed upstream.)
@@ -499,6 +531,7 @@ extension WorldState {
     case .tag(let field): applyTagField(field, id: EntityID<Tag>(rawValue: entityID))
     case .energyOption(let field):
       applyEnergyOptionField(field, id: EntityID<EnergyOption>(rawValue: entityID))
+    case .preset(let field): applyPresetField(field, id: EntityID<Preset>(rawValue: entityID))
     }
   }
 
@@ -725,5 +758,32 @@ extension WorldState {
     let id = EntityID<RelatesToLink>(rawValue: entityID)
     guard !tombstonedRelatesToLinks.contains(id) else { return }
     relatesToLinks[id] = link
+  }
+
+  // MARK: - Preset projection (DO-35)
+
+  /// Insert a freshly-created preset. A tombstone is terminal, so a re-create
+  /// of an already-deleted preset is ignored — mirroring
+  /// ``applyCreate(_:entityID:)-(Tag,_)``. Applies equally to a seeded
+  /// preset (``ViewSpec/Preset/today``): seeding is itself just this create,
+  /// minted by whatever caller does the seed-on-first-run check (see
+  /// ``Mutation/create(_:id:author:timestamp:sequence:)-(Preset,_,_,_,_)``'s
+  /// doc).
+  private mutating func applyCreate(_ preset: Preset, entityID: UUID) {
+    let id = EntityID<Preset>(rawValue: entityID)
+    guard !tombstonedPresets.contains(id) else { return }
+    presets[id] = preset
+  }
+
+  /// Apply one preset-field write. Dropped if the preset is tombstoned or has
+  /// not been created yet — mirroring ``applyActionField(_:id:)``.
+  private mutating func applyPresetField(_ field: FieldChange.PresetField, id: EntityID<Preset>) {
+    guard !tombstonedPresets.contains(id), var preset = presets[id] else { return }
+    switch field {
+    case .name(let value): preset.name = value
+    case .view(let value): preset.view = value
+    case .sortIndex(let value): preset.sortIndex = value
+    }
+    presets[id] = preset
   }
 }

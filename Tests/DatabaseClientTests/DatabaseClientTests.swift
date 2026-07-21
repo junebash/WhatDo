@@ -7,6 +7,7 @@ import SharedModels
 import SharedMutations
 import SharedUtilities
 import Testing
+import ViewSpec
 
 @testable import DatabaseClient
 
@@ -385,6 +386,53 @@ import Testing
     try databaseClient.enqueue(.setActionFields(action.id, [.energy(nil)]))
     let cleared = try await database.read { try ActionRecord.live.fetchAll($0) }
     #expect(cleared.first?.energy == nil)
+  }
+
+  // MARK: Presets (DO-35)
+
+  @Test("Preset create/setFields/delete round-trips through the SQLite fold")
+  func presetLifecycleFoldsThroughSQLite() async throws {
+    let preset = Preset(name: "Today", view: .today, sortIndex: 0, isSeeded: true)
+    let newView = ViewSpec(includeInbox: false)
+    try databaseClient.enqueue(.create(preset))
+    try databaseClient.enqueue(
+      .setPresetFields(
+        preset.id, [.presetName("Today!"), .presetView(newView), .presetSortIndex(5)]))
+
+    let live = try await database.read { try PresetRecord.live.fetchAll($0) }
+    #expect(live.count == 1)
+    #expect(live.first?.name == "Today!")
+    #expect(live.first?.view == newView)
+    #expect(live.first?.sortIndex == 5)
+    #expect(live.first?.isSeeded == true)
+
+    try databaseClient.enqueue(.deletePreset(preset.id))
+    let afterDelete = try await database.read { try PresetRecord.live.fetchAll($0) }
+    #expect(afterDelete.isEmpty)
+  }
+
+  @Test("delete of a not-yet-created preset is terminal: a later create is ignored")
+  func deleteBeforeCreatePresetIsTerminal() async throws {
+    let preset = Preset(name: "Never was", view: ViewSpec(), sortIndex: 0)
+    try databaseClient.enqueue(.deletePreset(preset.id))
+    try databaseClient.enqueue(.create(preset))
+
+    let live = try await database.read { try PresetRecord.live.fetchAll($0) }
+    #expect(live.isEmpty)
+    let row = try await database.read { try PresetRecord.find(preset.id.rawValue).fetchOne($0) }
+    #expect(row?.tombstoned == true)
+  }
+
+  @Test("PresetRecord.live reads back in sortIndex order after a reorder")
+  func presetRecordOrdersBySortIndex() async throws {
+    let first = Preset(name: "First", view: ViewSpec(), sortIndex: 0)
+    let second = Preset(name: "Second", view: ViewSpec(), sortIndex: 1)
+    try databaseClient.enqueue(.create(first))
+    try databaseClient.enqueue(.create(second))
+    try databaseClient.enqueue(.setPresetFields(first.id, [.presetSortIndex(2)]))
+
+    let live = try await database.read { try PresetRecord.live.fetchAll($0) }
+    #expect(live.map(\.name) == ["Second", "First"])
   }
 
   // MARK: Relationship links: blocks & relates-to (DO-51)

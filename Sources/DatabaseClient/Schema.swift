@@ -5,6 +5,7 @@ import SharedModels
 import SharedMutations
 import SharedUtilities
 import Tagged
+import ViewSpec
 
 // The client's local-first store (PRD §8.10). It is a persistent projection of
 // the same append-only mutation log the server folds into Postgres: a
@@ -433,6 +434,58 @@ extension RelatesToLinkRecord {
   }
 }
 
+// MARK: - PresetRecord (DO-35)
+
+/// The materialized state of one ``ViewSpec/Preset`` (plus a `tombstoned`
+/// flag), mirroring the server's `presets` projection. Tombstoned rows are
+/// kept so a soft-delete is terminal, exactly as ``SharedMutations/WorldState``
+/// models it.
+///
+/// `view` stores the whole ``ViewSpec/ViewSpec`` as one JSON column — this
+/// row never decomposes it into sub-columns, matching
+/// ``SharedMutations/FieldChange/presetView(_:)``'s "replace atomically"
+/// semantics and the module's stable Codable wire fixtures.
+@Table("presets") public struct PresetRecord: Identifiable, Equatable, Sendable {
+  public let id: UUID
+  public var name: String
+  @Column(as: ViewSpec.JSONRepresentation.self) public var view: ViewSpec
+  public var sortIndex: Int
+  public var isSeeded: Bool
+  public var tombstoned: Bool
+
+  public init(
+    id: UUID, name: String, view: ViewSpec, sortIndex: Int, isSeeded: Bool, tombstoned: Bool
+  ) {
+    self.id = id
+    self.name = name
+    self.view = view
+    self.sortIndex = sortIndex
+    self.isSeeded = isSeeded
+    self.tombstoned = tombstoned
+  }
+}
+
+extension PresetRecord {
+  /// Live presets in display order — ascending `sortIndex`, then `id`,
+  /// mirroring ``SharedMutations/WorldState/livePresets``'s tie-break
+  /// discipline (no `createdAt` leg: a ``ViewSpec/Preset`` carries none).
+  public static let live = PresetRecord.where { !$0.tombstoned }.order { ($0.sortIndex, $0.id) }
+
+  /// Build a record from a domain ``ViewSpec/Preset``.
+  public init(_ preset: Preset, tombstoned: Bool = false) {
+    self.init(
+      id: preset.id.rawValue, name: preset.name, view: preset.view, sortIndex: preset.sortIndex,
+      isSeeded: preset.isSeeded, tombstoned: tombstoned)
+  }
+
+  /// The domain ``ViewSpec/Preset`` this row materializes.
+  public var preset: Preset {
+    Preset(
+      id: SharedUtilities.EntityID<Preset>(rawValue: id), name: name, view: view,
+      sortIndex: sortIndex, isSeeded: isSeeded)
+  }
+}
+
 // MARK: - CoefficientRecord
 
 /// The materialized per-priority urgency multiplier the user set (PRD §8.2), the
@@ -814,6 +867,21 @@ public enum WhatDoDatabase {
           "plannedCap" REAL,
           "triageModifierCoefficient" REAL,
           "blockingMagnitudeCoefficient" REAL
+        ) STRICT
+        """
+      ).execute(db)
+    }
+    // Appended for DO-35 (saveable presets).
+    migrator.registerMigration("Create presets") { db in
+      try #sql(
+        """
+        CREATE TABLE "presets" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "name" TEXT NOT NULL,
+          "view" TEXT NOT NULL,
+          "sortIndex" INTEGER NOT NULL,
+          "isSeeded" INTEGER NOT NULL DEFAULT 0,
+          "tombstoned" INTEGER NOT NULL DEFAULT 0
         ) STRICT
         """
       ).execute(db)

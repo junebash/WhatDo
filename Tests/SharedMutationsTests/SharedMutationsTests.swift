@@ -3,6 +3,7 @@ import Foundation
 import SharedModels
 import SharedUtilities
 import Testing
+import ViewSpec
 
 @testable import SharedMutations
 
@@ -81,6 +82,16 @@ import Testing
     _ n: Int, from: RelatesToEndpoint, to: RelatesToEndpoint, createdAt: Date
   ) -> RelatesToLink {
     RelatesToLink(id: relatesToLinkID(n), from: from, to: to, createdAt: createdAt)
+  }
+
+  private static func presetID(_ n: Int) -> EntityID<Preset> {
+    EntityID(rawValue: UUID(uuid: (0x33, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, UInt8(n))))
+  }
+
+  private static func preset(_ n: Int, name: String, sortIndex: Int = 0, isSeeded: Bool = false)
+    -> Preset
+  {
+    Preset(id: presetID(n), name: name, view: ViewSpec(), sortIndex: sortIndex, isSeeded: isSeeded)
   }
 
   // MARK: Offline creation
@@ -1050,6 +1061,135 @@ import Testing
       MutationValidation.reject(
         .deleteEnergyOption(Self.energyOptionID(1), id: Self.mutationID(2), timestamp: Self.t0),
         targetStatus: .tombstoned) == .tombstonedReference)
+  }
+
+  // MARK: Presets (DO-35)
+
+  @Test("Preset create → setFields (name, view, sortIndex) → delete round-trip through WorldState")
+  func presetLifecycleRoundTrip() {
+    let doomed = Self.preset(2, name: "doomed", sortIndex: 1)
+    let newView = ViewSpec(includeInbox: false)
+    let log: [Mutation] = [
+      .create(
+        Self.preset(1, name: "Today", sortIndex: 0), id: Self.mutationID(1), timestamp: Self.t0),
+      .create(doomed, id: Self.mutationID(2), timestamp: Self.t0),
+      .setPresetFields(
+        Self.presetID(1), [.presetName("Today!"), .presetView(newView), .presetSortIndex(5)],
+        id: Self.mutationID(3), timestamp: Self.t0),
+      .deletePreset(doomed.id, id: Self.mutationID(4), timestamp: Self.t0),
+    ]
+
+    let state = WorldState.materialize(log)
+    #expect(state.livePresets.count == 1)
+    #expect(state.presets[Self.presetID(1)]?.name == "Today!")
+    #expect(state.presets[Self.presetID(1)]?.view == newView)
+    #expect(state.presets[Self.presetID(1)]?.sortIndex == 5)
+    #expect(state.presets[doomed.id] == nil)
+    #expect(state.tombstonedPresets.contains(doomed.id))
+  }
+
+  @Test("A preset tombstone is terminal: later writes and re-creation are dropped")
+  func presetTombstoneIsTerminal() {
+    let log: [Mutation] = [
+      .create(Self.preset(1, name: "doomed"), id: Self.mutationID(1), timestamp: Self.t0),
+      .deletePreset(Self.presetID(1), id: Self.mutationID(2), timestamp: Self.t0),
+      .setPresetFields(
+        Self.presetID(1), [.presetName("zombie")], id: Self.mutationID(3), timestamp: Self.t0),
+      .create(Self.preset(1, name: "reborn"), id: Self.mutationID(4), timestamp: Self.t0),
+    ]
+
+    let state = WorldState.materialize(log)
+    #expect(state.presets[Self.presetID(1)] == nil)
+    #expect(state.tombstonedPresets.contains(Self.presetID(1)))
+  }
+
+  @Test("Delete before create is terminal for a preset, mirroring deleteBeforeCreateIsTerminal()")
+  func deleteBeforeCreatePresetIsTerminal() {
+    let log: [Mutation] = [
+      .deletePreset(Self.presetID(1), id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(
+        Self.preset(1, name: "reborn"), id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.presets[Self.presetID(1)] == nil)
+    #expect(state.tombstonedPresets.contains(Self.presetID(1)))
+  }
+
+  @Test("livePresets orders by sortIndex, then id — a stable tiebreak with no createdAt leg")
+  func livePresetsOrdersWithStableTiebreak() {
+    // Two presets at the same sortIndex — the shape a concurrent offline
+    // reorder can leave — must still produce a stable, deterministic order
+    // (id, since Preset carries no createdAt to break the tie with).
+    let a = Self.preset(1, name: "A", sortIndex: 0)
+    let b = Self.preset(2, name: "B", sortIndex: 0)
+    let log: [Mutation] = [
+      .create(b, id: Self.mutationID(1), timestamp: Self.t0),
+      .create(a, id: Self.mutationID(2), timestamp: Self.t0),
+    ]
+    let state = WorldState.materialize(log)
+    let ordered = state.livePresets.map(\.id)
+    #expect(ordered == [a, b].map(\.id).sorted { $0.rawValue.uuidString < $1.rawValue.uuidString })
+  }
+
+  @Test("createPreset is malformed against a mismatched entity kind")
+  func presetMalformedOperation() {
+    #expect(
+      MutationValidation.malformedReason(
+        Mutation(
+          id: Self.mutationID(1), entityID: Self.presetID(1).rawValue, entityKind: .tag,
+          author: .local, timestamp: Self.t0, operation: .createPreset(Self.preset(1, name: "x"))))
+        == .malformedOperation)
+  }
+
+  @Test("A setFields/delete against an unknown or tombstoned preset is rejected")
+  func presetExistenceReasons() {
+    #expect(
+      MutationValidation.reject(
+        .setPresetFields(
+          Self.presetID(1), [.presetName("x")], id: Self.mutationID(1), timestamp: Self.t0),
+        targetStatus: .unknown) == .unknownEntity)
+    #expect(
+      MutationValidation.reject(
+        .deletePreset(Self.presetID(1), id: Self.mutationID(2), timestamp: Self.t0),
+        targetStatus: .tombstoned) == .tombstonedReference)
+  }
+
+  @Test("Preset ops round-trip through the shared JSON coders, including the embedded ViewSpec")
+  func presetEncodingRoundTrip() throws {
+    let mutations: [Mutation] = [
+      .create(
+        Self.preset(1, name: "Today", sortIndex: 0, isSeeded: true), id: Self.mutationID(1),
+        timestamp: Self.t0),
+      .setPresetFields(
+        Self.presetID(1),
+        [
+          .presetName("Today!"),
+          .presetView(
+            ViewSpec(
+              filter: ViewFilter(match: .any, conditions: [.due(.isOnOrBefore(.today))]),
+              sort: .urgencyDescending, includeInbox: true, limit: .top(12))), .presetSortIndex(3),
+        ], id: Self.mutationID(2), timestamp: Self.t0, sequence: 5),
+      .deletePreset(Self.presetID(1), id: Self.mutationID(3), timestamp: Self.t0, sequence: 6),
+    ]
+
+    for mutation in mutations {
+      let data = try JSONEncoder.whatDo.encode(mutation)
+      let decoded = try JSONDecoder.whatDo.decode(Mutation.self, from: data)
+      #expect(decoded == mutation)
+    }
+  }
+
+  @Test("Nothing at the mutation-validation layer refuses deleting a seeded preset")
+  func seededPresetDeleteIsNotRefusedHere() {
+    // DO-99 §3.5 calls Today "not deletable" — but that is a UI-layer policy
+    // this sweep deliberately leaves unenforced at this layer (see
+    // ``EntityKind/preset``'s doc); `isSeeded` isn't even threaded through
+    // `MutationValidation.reject`, so a delete of a seeded preset is accepted
+    // exactly like any other live preset's.
+    #expect(
+      MutationValidation.reject(
+        .deletePreset(Preset.todayID, id: Self.mutationID(1), timestamp: Self.t0),
+        targetStatus: .live) == nil)
   }
 
   // MARK: Relationship links: blocks & relates-to (DO-51)

@@ -292,16 +292,18 @@ public enum MutationValidation {
       // has no create/delete lifecycle, so existence checks don't apply.
       return nil
 
-    case .action, .project, .area, .tag, .energyOption:
-      // Actions, projects, areas, tags, and energy options all share the same
-      // create/delete lifecycle: a write to a tombstoned entity is terminal —
-      // including a second delete, which is rejected exactly like any other
-      // write to a dead entity.
+    case .action, .project, .area, .tag, .energyOption, .preset:
+      // Actions, projects, areas, tags, energy options, and presets all share
+      // the same create/delete lifecycle: a write to a tombstoned entity is
+      // terminal — including a second delete, which is rejected exactly like
+      // any other write to a dead entity.
       switch targetStatus {
       case .tombstoned: return .tombstonedReference
       case .unknown:
         switch mutation.operation {
-        case .createAction, .createProject, .createArea, .createTag, .createEnergyOption: return nil
+        case .createAction, .createProject, .createArea, .createTag, .createEnergyOption,
+          .createPreset:
+          return nil
         case .setFields, .delete, .convertToProject, .convertToAction: return .unknownEntity
         case .createTagMembership, .createBlocksLink, .createRelatesToLink: return .unknownEntity
         }
@@ -328,7 +330,7 @@ public enum MutationValidation {
         switch mutation.operation {
         case .delete: return nil
         case .createTagMembership, .createBlocksLink, .createRelatesToLink, .createAction,
-          .createProject, .createArea, .createTag, .createEnergyOption, .setFields,
+          .createProject, .createArea, .createTag, .createEnergyOption, .createPreset, .setFields,
           .convertToProject, .convertToAction:
           return .tombstonedReference
         }
@@ -336,7 +338,7 @@ public enum MutationValidation {
         switch mutation.operation {
         case .createTagMembership, .createBlocksLink, .createRelatesToLink: return nil
         case .createAction, .createProject, .createArea, .createTag, .createEnergyOption,
-          .setFields, .delete, .convertToProject, .convertToAction:
+          .createPreset, .setFields, .delete, .convertToProject, .convertToAction:
           return .unknownEntity
         }
       case .live: return nil
@@ -363,13 +365,13 @@ public enum MutationValidation {
     case .createAction: return [.project, .area]
     case .createProject: return [.action, .area]
     case .createArea: return [.action, .project]
-    // Tags, tag-membership rows, energy options, and blocks/relates-to links
-    // mint freshly-generated ids with no shared id-space or convert path with
-    // any other kind (unlike action/project/area, which alias ids across a
-    // kind-conversion), so there is no foreign kind whose occupancy at the
-    // same id could ever matter (DO-53, DO-52, DO-51).
+    // Tags, tag-membership rows, energy options, blocks/relates-to links, and
+    // presets mint freshly-generated ids with no shared id-space or convert
+    // path with any other kind (unlike action/project/area, which alias ids
+    // across a kind-conversion), so there is no foreign kind whose occupancy
+    // at the same id could ever matter (DO-53, DO-52, DO-51, DO-35).
     case .createTag, .createTagMembership, .createEnergyOption, .createBlocksLink,
-      .createRelatesToLink:
+      .createRelatesToLink, .createPreset:
       return []
     case .setFields, .delete: return []
     }
@@ -410,7 +412,7 @@ public enum MutationValidation {
       return foreignKinds.contains { foreignStatus($0) == .live } ? .kindConflict : nil
 
     case .createTag, .createTagMembership, .createEnergyOption, .createBlocksLink,
-      .createRelatesToLink, .setFields, .delete:
+      .createRelatesToLink, .createPreset, .setFields, .delete:
       return nil
     }
   }
@@ -512,7 +514,8 @@ public enum MutationValidation {
       return (status, parent)
 
     case .createProject, .createArea, .createTag, .createTagMembership, .createEnergyOption,
-      .createBlocksLink, .createRelatesToLink, .delete, .convertToProject, .convertToAction:
+      .createBlocksLink, .createRelatesToLink, .createPreset, .delete, .convertToProject,
+      .convertToAction:
       return nil
     }
   }
@@ -629,16 +632,16 @@ public enum MutationValidation {
         return nil
 
       case .action, .coefficientConfig, .tag, .tagMembership, .energyOption, .blocksLink,
-        .relatesToLink:
+        .relatesToLink, .preset:
         // Actions are leaves (an action's `parent` field can never create a
         // cycle among containers); the coefficient config, tags,
-        // tag-membership rows, energy options, and blocks/relates-to links
-        // have no containment at all.
+        // tag-membership rows, energy options, blocks/relates-to links, and
+        // presets have no containment at all.
         return nil
       }
 
     case .createAction, .createTag, .createTagMembership, .createEnergyOption, .createBlocksLink,
-      .createRelatesToLink, .delete:
+      .createRelatesToLink, .createPreset, .delete:
       return nil
 
     case .convertToProject:
@@ -878,7 +881,7 @@ public enum MutationValidation {
         return nil
 
       case .area, .coefficientConfig, .tag, .tagMembership, .energyOption, .blocksLink,
-        .relatesToLink:
+        .relatesToLink, .preset:
         // Area re-parents can't change any blocks-graph edge: an area parent is
         // area-only and no blocks endpoint is an area, so no ancestor-or-self
         // test between two block endpoints can flip. The other kinds have no
@@ -887,7 +890,8 @@ public enum MutationValidation {
       }
 
     case .createAction, .createProject, .createArea, .createTag, .createTagMembership,
-      .createEnergyOption, .createRelatesToLink, .delete, .convertToProject, .convertToAction:
+      .createEnergyOption, .createRelatesToLink, .createPreset, .delete, .convertToProject,
+      .convertToAction:
       // createProject/createArea introduce a brand-new container with no blocks
       // links and nothing filed under it; a convert leaves containment unchanged
       // and adds no link; deletes and the other creates touch no
@@ -961,6 +965,7 @@ public enum MutationValidation {
     case .createBlocksLink: return mutation.entityKind == .blocksLink ? nil : .malformedOperation
     case .createRelatesToLink:
       return mutation.entityKind == .relatesToLink ? nil : .malformedOperation
+    case .createPreset: return mutation.entityKind == .preset ? nil : .malformedOperation
 
     // A convert names its *source* kind (§8.4, JB-278): only an action can
     // become a project, and only a project can become an action.
@@ -972,7 +977,7 @@ public enum MutationValidation {
       // coefficient config cannot.
       switch mutation.entityKind {
       case .action, .project, .area, .tag, .tagMembership, .energyOption, .blocksLink,
-        .relatesToLink:
+        .relatesToLink, .preset:
         return nil
       case .coefficientConfig: return .malformedOperation
       }

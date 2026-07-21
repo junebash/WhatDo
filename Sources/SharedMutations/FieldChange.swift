@@ -2,6 +2,7 @@ import Foundation
 import SharedModels
 import SharedUtilities
 import Tagged
+import ViewSpec
 
 /// A single per-field write: one field key set to one new value.
 ///
@@ -159,6 +160,18 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set an energy option's display-order index (DO-52).
   case energyOptionSortIndex(Int)
 
+  /// Set a preset's display name (DO-35).
+  case presetName(String)
+
+  /// Re-point a preset at a different ``ViewSpec/ViewSpec`` (DO-35) — the
+  /// whole spec is replaced atomically as one field, not decomposed into
+  /// per-sub-field writes, since a preset's `view` is edited as a working
+  /// copy and only reified back on save (see ``ViewSpec/Preset``'s doc).
+  case presetView(ViewSpec)
+
+  /// Set a preset's pill/list display-order index (DO-35).
+  case presetSortIndex(Int)
+
   /// A stable string key naming the field this change writes.
   ///
   /// This is the granularity at which last-writer-wins resolves: two mutations
@@ -199,6 +212,9 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     case .tagCoefficient: return "coefficient"
     case .energyOptionName: return "name"
     case .energyOptionSortIndex: return "sortIndex"
+    case .presetName: return "name"
+    case .presetView: return "view"
+    case .presetSortIndex: return "sortIndex"
     }
   }
 }
@@ -278,6 +294,13 @@ extension FieldChange {
     case blockingMagnitude(Double)
   }
 
+  /// A preset-owned field write, unwrapped from its flat wire case (DO-35).
+  public enum PresetField: Sendable, Equatable, Hashable {
+    case name(String)
+    case view(ViewSpec)
+    case sortIndex(Int)
+  }
+
   /// A field write grouped by the kind that owns it.
   public enum Routed: Sendable {
     case action(ActionField)
@@ -286,6 +309,7 @@ extension FieldChange {
     case tag(TagField)
     case energyOption(EnergyOptionField)
     case coefficientConfig(CoefficientConfigField)
+    case preset(PresetField)
 
     /// The one ``EntityKind`` this field write is meaningful against — derived
     /// from the grouping itself, so the routing and the owning kind can never
@@ -301,6 +325,7 @@ extension FieldChange {
       case .tag: return .tag
       case .energyOption: return .energyOption
       case .coefficientConfig: return .coefficientConfig
+      case .preset: return .preset
       }
     }
   }
@@ -345,6 +370,9 @@ extension FieldChange {
     case .tagCoefficient(let value): return .tag(.coefficient(value))
     case .energyOptionName(let value): return .energyOption(.name(value))
     case .energyOptionSortIndex(let value): return .energyOption(.sortIndex(value))
+    case .presetName(let value): return .preset(.name(value))
+    case .presetView(let value): return .preset(.view(value))
+    case .presetSortIndex(let value): return .preset(.sortIndex(value))
     }
   }
 

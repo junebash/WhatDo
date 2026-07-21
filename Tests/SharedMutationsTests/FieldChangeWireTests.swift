@@ -2,6 +2,7 @@ import Foundation
 import SharedModels
 import SharedUtilities
 import Testing
+import ViewSpec
 
 @testable import SharedMutations
 
@@ -39,6 +40,12 @@ import Testing
     (#"{"areaTitle":{"_0":"Home"}}"#, .areaTitle("Home")),
     (#"{"areaParent":{"_0":"11111111-1111-1111-1111-111111111111"}}"#, .areaParent(areaID)),
     (#"{"areaUrgencyCoefficient":{"_0":1.75}}"#, .areaUrgencyCoefficient(1.75)),
+    // DO-35 preset fields. `presetView`'s own wrapper shape is pinned here
+    // too, but its *payload* (a `ViewSpec`) is a large nested Codable value
+    // whose own wire stability is ``ViewSpecWireTests``' job, not
+    // hand-duplicated as a giant literal in this suite.
+    (#"{"presetName":{"_0":"Today"}}"#, .presetName("Today")),
+    (#"{"presetSortIndex":{"_0":3}}"#, .presetSortIndex(3)),
   ]
 
   @Test("pre-refactor JSON literals still decode to the same cases") func pinnedLiteralsDecode()
@@ -87,7 +94,7 @@ import Testing
       (
         .area,
         [.areaTitle(""), .areaStatus(.active), .areaParent(nil), .areaUrgencyCoefficient(nil)]
-      ),
+      ), (.preset, [.presetName(""), .presetView(ViewSpec()), .presetSortIndex(0)]),
     ]
     for (kind, changes) in byKind {
       for change in changes { #expect(change.owningKind == kind, "\(change)") }

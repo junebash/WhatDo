@@ -59,7 +59,8 @@ let package = Package(
     .target(
       name: "SharedMutations",
       dependencies: [
-        "SharedModels", "SharedUtilities", .product(name: "Tagged", package: "swift-tagged"),
+        "SharedModels", "SharedUtilities", "ViewSpec",
+        .product(name: "Tagged", package: "swift-tagged"),
       ]),
     .target(
       name: "SharedAPI",
@@ -85,7 +86,7 @@ let package = Package(
     .target(
       name: "DatabaseClient",
       dependencies: [
-        "SharedModels", "SharedMutations", "SharedUtilities",
+        "SharedModels", "SharedMutations", "SharedUtilities", "ViewSpec",
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
@@ -173,7 +174,7 @@ let package = Package(
     .target(
       name: "ServerDatabase",
       dependencies: [
-        "SharedModels", "SharedMutations", "SharedUtilities",
+        "SharedModels", "SharedMutations", "SharedUtilities", "ViewSpec",
         .product(name: "PostgresNIO", package: "postgres-nio"),
         .product(name: "Logging", package: "swift-log"),
         .product(name: "Tagged", package: "swift-tagged"),
@@ -200,7 +201,7 @@ let package = Package(
     .testTarget(
       name: "SharedMutationsTests",
       dependencies: [
-        "SharedMutations", "SharedModels", "SharedUtilities",
+        "SharedMutations", "SharedModels", "SharedUtilities", "ViewSpec",
         .product(name: "Dependencies", package: "swift-dependencies"),
       ]),
     .testTarget(
@@ -213,7 +214,7 @@ let package = Package(
       name: "DatabaseClientTests",
       dependencies: [
         "DatabaseClient", "ServerDatabase", "SharedModels", "SharedMutations", "SharedUtilities",
-        .product(name: "SQLiteData", package: "sqlite-data"),
+        "ViewSpec", .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
@@ -296,7 +297,7 @@ let package = Package(
     .testTarget(
       name: "ServerDatabaseTests",
       dependencies: [
-        "ServerDatabase", "SharedModels", "SharedMutations", "SharedUtilities",
+        "ServerDatabase", "SharedModels", "SharedMutations", "SharedUtilities", "ViewSpec",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
       ]),
@@ -315,7 +316,8 @@ let package = Package(
       name: "IntegrationTests",
       dependencies: [
         "AppFeature", "ListFeature", "DatabaseClient", "ApiClient", "SyncEngine", "SharedModels",
-        "SharedMutations", "SharedUtilities", .product(name: "SQLiteData", package: "sqlite-data"),
+        "SharedMutations", "SharedUtilities", "ViewSpec",
+        .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
       ]),
   ])

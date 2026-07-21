@@ -8,6 +8,7 @@ import SharedMutations
 import SharedUtilities
 import SyncEngine
 import Testing
+import ViewSpec
 
 @testable import DatabaseClient
 @testable import ListFeature
@@ -481,6 +482,127 @@ import Testing
       let options = try await database.read { try EnergyOptionRecord.live.fetchAll($0) }
       let ourOptions = options.filter { $0.name.contains(runToken) }
       #expect(ourOptions.map(\.name) == [low.name, medium.name, high.name])
+    }
+
+    // Clean up this run's temporary stores.
+    for path in [dbPathA, dbPathB] {
+      for suffix in ["", "-wal", "-shm"] {
+        try? FileManager.default.removeItem(atPath: path + suffix)
+      }
+    }
+  }
+
+  /// DO-35: presets sync as their own entity — create, rename/re-point-at-a-
+  /// new-``ViewSpec/ViewSpec``/reorder, and delete round-trip live across two
+  /// clients, mirroring `linkAndOptionSetEntitiesRoundTrip()`'s two-client
+  /// shape for DO-88's entities. The embedded `ViewSpec` is asserted whole
+  /// (not field-by-field) so a Postgres `jsonb` round-trip regression on any
+  /// of its nested fields — filter, sort, grouping, display mode,
+  /// include-inbox, limit — would show up here, not just in the unit-level
+  /// `ServerDatabasePostgresTests` coverage of the same path.
+  @Test(
+    "DO-35: a preset's create, rename + re-pointed ViewSpec + reorder, and delete round-trip live across two clients",
+    .enabled(if: baseURL != nil)) func presetsRoundTrip() async throws
+  {
+    let baseURL = try #require(Self.baseURL)
+    let runToken = String(UUID().uuidString.prefix(8))
+    let dbPathA = "\(NSTemporaryDirectory())whatdo-integration-presets-A-\(runToken).db"
+    let dbPathB = "\(NSTemporaryDirectory())whatdo-integration-presets-B-\(runToken).db"
+
+    let (keep, doomed) = withDependencies {
+      $0.uuid = UUIDGenerator { UUID() }
+    } operation: { () -> (Preset, Preset) in
+      let keep = Preset(name: "Today [\(runToken)]", view: .today, sortIndex: 0, isSeeded: true)
+      let doomed = Preset(name: "Scratch [\(runToken)]", view: ViewSpec(), sortIndex: 1)
+      return (keep, doomed)
+    }
+    let newView = ViewSpec(
+      filter: ViewFilter(match: .any, conditions: [.due(.isOnOrBefore(.today))]),
+      includeInbox: false, limit: .top(5))
+
+    // -----------------------------------------------------------------------
+    // Instance A — create both presets and push.
+    // -----------------------------------------------------------------------
+    try await withClientStack(databasePath: dbPathA, baseURL: baseURL) {
+      @Dependency(\.syncEngine) var syncEngine
+      @Dependency(\.databaseClient) var databaseClient
+
+      try databaseClient.enqueue(.create(keep))
+      try databaseClient.enqueue(.create(doomed))
+
+      let outcome = try await syncEngine.sync()
+      #expect(outcome.accepted == 2)
+      #expect(outcome.rejections.isEmpty)
+      #expect(try databaseClient.pendingMutations().isEmpty)
+    }
+
+    // -----------------------------------------------------------------------
+    // Instance B — a brand-new store pulls the server-ordered log and
+    // materializes both presets, `view`/`isSeeded` included.
+    // -----------------------------------------------------------------------
+    try await withClientStack(databasePath: dbPathB, baseURL: baseURL) {
+      @Dependency(\.syncEngine) var syncEngine
+      @Dependency(\.defaultDatabase) var database
+
+      let outcome = try await syncEngine.sync()
+      #expect(outcome.rejections.isEmpty)
+
+      let pulledKeep = try await database.read {
+        try PresetRecord.where { $0.id.eq(keep.id.rawValue) }.fetchOne($0)
+      }
+      #expect(pulledKeep?.preset == keep)
+
+      let pulledDoomed = try await database.read {
+        try PresetRecord.where { $0.id.eq(doomed.id.rawValue) }.fetchOne($0)
+      }
+      #expect(pulledDoomed?.preset == doomed)
+    }
+
+    // -----------------------------------------------------------------------
+    // Instance A again — rename `keep`, re-point it at a different
+    // `ViewSpec`, reorder it, and delete `doomed` outright (never an array
+    // rewrite — a real tombstone on its own row).
+    // -----------------------------------------------------------------------
+    try await withClientStack(databasePath: dbPathA, baseURL: baseURL) {
+      @Dependency(\.syncEngine) var syncEngine
+      @Dependency(\.databaseClient) var databaseClient
+
+      try databaseClient.enqueue(
+        .setPresetFields(
+          keep.id,
+          [.presetName("Today (renamed) [\(runToken)]"), .presetView(newView), .presetSortIndex(3)])
+      )
+      try databaseClient.enqueue(.deletePreset(doomed.id))
+
+      let outcome = try await syncEngine.sync()
+      #expect(outcome.accepted == 2)
+      #expect(outcome.rejections.isEmpty)
+    }
+
+    // -----------------------------------------------------------------------
+    // Instance B, pulling again — the rename/re-point/reorder show up as
+    // per-field writes on the same row, and `doomed` is a terminal tombstone
+    // (gone from `PresetRecord.live`, not merely absent from some array).
+    // -----------------------------------------------------------------------
+    try await withClientStack(databasePath: dbPathB, baseURL: baseURL) {
+      @Dependency(\.syncEngine) var syncEngine
+      @Dependency(\.defaultDatabase) var database
+
+      let outcome = try await syncEngine.sync()
+      #expect(outcome.rejections.isEmpty)
+
+      let pulledKeep = try await database.read {
+        try PresetRecord.where { $0.id.eq(keep.id.rawValue) }.fetchOne($0)
+      }
+      #expect(pulledKeep?.name == "Today (renamed) [\(runToken)]")
+      #expect(pulledKeep?.view == newView)
+      #expect(pulledKeep?.sortIndex == 3)
+      #expect(pulledKeep?.isSeeded == true)
+
+      let liveDoomed = try await database.read {
+        try PresetRecord.live.where { $0.id.eq(doomed.id.rawValue) }.fetchOne($0)
+      }
+      #expect(liveDoomed == nil)
     }
 
     // Clean up this run's temporary stores.

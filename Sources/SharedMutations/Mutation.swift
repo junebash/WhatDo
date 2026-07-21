@@ -2,6 +2,7 @@ import Foundation
 import SharedModels
 import SharedUtilities
 import Tagged
+import ViewSpec
 
 /// The kind of change a ``Mutation`` carries — an append-only, replayable op.
 ///
@@ -77,6 +78,10 @@ public enum Operation: Codable, Sendable, Equatable {
   /// ``EntityKind/relatesToLink`` (DO-51). No corresponding `setFields` — see
   /// ``SharedModels/RelatesToLink``.
   case createRelatesToLink(RelatesToLink)
+
+  /// Create a preset with its initial snapshot. Only valid for
+  /// ``EntityKind/preset`` (DO-35).
+  case createPreset(Preset)
 
   /// Write one or more fields (per-field LWW). The entity is created implicitly
   /// on first write for kinds without a `create` op (e.g. the coefficient
@@ -179,11 +184,12 @@ extension Mutation {
     case .createTagMembership: return nil
     case .createEnergyOption(let option): return option.name
     case .createBlocksLink, .createRelatesToLink: return nil
+    case .createPreset(let preset): return preset.name
     case .setFields(let changes):
       for change in changes {
         switch change {
         case .title(let title), .projectTitle(let title), .areaTitle(let title),
-          .tagName(let title), .energyOptionName(let title):
+          .tagName(let title), .energyOptionName(let title), .presetName(let title):
           return title
         default: continue
         }
@@ -486,5 +492,55 @@ extension Mutation {
     Mutation(
       id: id, entityID: CoefficientConfig.entityID, entityKind: .coefficientConfig, author: author,
       timestamp: timestamp, operation: .setFields(changes), sequence: sequence)
+  }
+
+  // MARK: - Presets (DO-35)
+
+  /// Mint a create-preset mutation. `entityID`/`entityKind` are derived from
+  /// the snapshot so the envelope and payload can't disagree.
+  ///
+  /// Seeding the built-in Today preset (``ViewSpec/Preset/today``, at its
+  /// well-known ``ViewSpec/Preset/todayID``) is this same call with that
+  /// value — "insert if no live row already exists at that id," exactly the
+  /// pattern ``ViewSpec/Preset/today``'s own doc comment describes. This
+  /// sweep does not build the *general* seed-on-first-run mechanism
+  /// (DO-110/114 own that); a caller wanting Today seeded today must mint
+  /// this mutation itself, guarded by its own "have I already seeded?"
+  /// check.
+  public static func create(
+    _ preset: Preset, id: SharedUtilities.EntityID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: preset.id.rawValue, entityKind: .preset, author: author,
+      timestamp: timestamp, operation: .createPreset(preset), sequence: sequence)
+  }
+
+  /// Mint a set-fields mutation targeting a preset (rename / re-point at a
+  /// new ``ViewSpec/ViewSpec`` / reorder — DO-35's enumerated mutation set).
+  /// There is no `setIsSeeded`: `isSeeded` is fixed at creation (see
+  /// ``ViewSpec/Preset/isSeeded``'s doc), so it is never a `FieldChange`.
+  public static func setPresetFields(
+    _ presetID: SharedUtilities.EntityID<Preset>, _ changes: [FieldChange],
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: presetID.rawValue, entityKind: .preset, author: author,
+      timestamp: timestamp, operation: .setFields(changes), sequence: sequence)
+  }
+
+  /// Mint a delete (tombstone) mutation targeting a preset. Nothing at this
+  /// layer refuses this for a seeded preset (e.g. Today) — see
+  /// ``EntityKind/preset``'s doc comment for why "non-deletable" is left as
+  /// UI-layer policy rather than a mutation-validation rule.
+  public static func deletePreset(
+    _ presetID: SharedUtilities.EntityID<Preset>,
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: presetID.rawValue, entityKind: .preset, author: author,
+      timestamp: timestamp, operation: .delete, sequence: sequence)
   }
 }

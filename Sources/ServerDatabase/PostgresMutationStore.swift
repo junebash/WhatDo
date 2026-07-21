@@ -5,6 +5,7 @@ import SharedModels
 import SharedMutations
 import SharedUtilities
 import Tagged
+import ViewSpec
 
 /// The Postgres-backed ``MutationStore``.
 ///
@@ -135,6 +136,9 @@ public struct PostgresMutationStore: MutationStore {
     case .relatesToLink:
       rows = try await connection.query(
         "SELECT tombstoned FROM relates_to_links WHERE id = \(entityID)", logger: logger)
+    case .preset:
+      rows = try await connection.query(
+        "SELECT tombstoned FROM presets WHERE id = \(entityID)", logger: logger)
     }
     for try await row in rows { return try row.decode(Bool.self) ? .tombstoned : .live }
     return .unknown
@@ -606,6 +610,10 @@ extension PostgresMutationStore {
       guard mutation.entityKind == .relatesToLink else { return }
       try await upsertRelatesToLink(link, on: connection, logger: logger)
 
+    case .createPreset(let preset):
+      guard mutation.entityKind == .preset else { return }
+      try await upsertPreset(preset, on: connection, logger: logger)
+
     case .setFields(let changes):
       for change in changes {
         try await apply(
@@ -782,6 +790,18 @@ extension PostgresMutationStore {
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
         """, logger: logger)
 
+    case .preset:
+      // A default `ViewSpec()` placeholder — never surfaced (every read
+      // filters `tombstoned = false`), but it must decode, so it carries a
+      // well-formed empty spec rather than an invalid JSON stand-in.
+      let placeholderView = try encodeJSONB(ViewSpec()) ?? "{}"
+      try await connection.query(
+        """
+        INSERT INTO presets (id, name, view, sort_index, is_seeded, tombstoned)
+        VALUES (\(entityID), '', \(placeholderView)::jsonb, 0, false, true)
+        ON CONFLICT (id) DO UPDATE SET tombstoned = true
+        """, logger: logger)
+
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
       // tombstone. (Validation rejects such a delete as malformed upstream.)
@@ -829,6 +849,10 @@ extension PostgresMutationStore {
     case .energyOption(let field):
       guard kind == .energyOption else { return }
       try await applyEnergyOptionField(field, optionID: entityID, on: connection, logger: logger)
+
+    case .preset(let field):
+      guard kind == .preset else { return }
+      try await applyPresetField(field, presetID: entityID, on: connection, logger: logger)
     }
   }
 
@@ -1172,6 +1196,54 @@ extension PostgresMutationStore {
         created_at = EXCLUDED.created_at
       WHERE relates_to_links.tombstoned = false
       """, logger: logger)
+  }
+
+  // MARK: - Preset projection (DO-35)
+
+  private static func upsertPreset(
+    _ preset: Preset, on connection: PostgresConnection, logger: Logger
+  ) async throws {
+    let view = try encodeJSONB(preset.view)
+    // A tombstone is terminal: an already-deleted row ignores a re-create.
+    try await connection.query(
+      """
+      INSERT INTO presets (id, name, view, sort_index, is_seeded, tombstoned)
+      VALUES (\(preset.id.rawValue), \(preset.name), \(view)::jsonb, \(Int64(preset.sortIndex)),
+        \(preset.isSeeded), false)
+      ON CONFLICT (id) DO UPDATE SET
+        name = EXCLUDED.name, view = EXCLUDED.view, sort_index = EXCLUDED.sort_index,
+        is_seeded = EXCLUDED.is_seeded
+      WHERE presets.tombstoned = false
+      """, logger: logger)
+  }
+
+  /// Apply one preset-field write. Writes never touch a tombstoned row, and a
+  /// write to a preset that has not been created yet is a no-op (the `WHERE
+  /// id` matches nothing) — mirroring ``applyActionField(_:actionID:on:logger:)``.
+  /// No `is_seeded` arm: that column is create-only (see
+  /// ``ViewSpec/Preset/isSeeded``'s doc), so no `FieldChange.PresetField`
+  /// case ever reaches here for it.
+  private static func applyPresetField(
+    _ field: FieldChange.PresetField, presetID: UUID, on connection: PostgresConnection,
+    logger: Logger
+  ) async throws {
+    switch field {
+    case .name(let value):
+      try await connection.query(
+        "UPDATE presets SET name = \(value) WHERE id = \(presetID) AND tombstoned = false",
+        logger: logger)
+    case .view(let value):
+      let view = try encodeJSONB(value)
+      try await connection.query(
+        "UPDATE presets SET view = \(view)::jsonb WHERE id = \(presetID) AND tombstoned = false",
+        logger: logger)
+    case .sortIndex(let value):
+      try await connection.query(
+        """
+        UPDATE presets SET sort_index = \(Int64(value))
+        WHERE id = \(presetID) AND tombstoned = false
+        """, logger: logger)
+    }
   }
 }
 

@@ -173,6 +173,20 @@ public enum Migrations {
         )
         """,
       ]),
+    Migration(
+      version: 8, name: "create_presets",
+      statements: [
+        """
+        CREATE TABLE IF NOT EXISTS presets (
+          id         UUID PRIMARY KEY,
+          name       TEXT NOT NULL,
+          view       JSONB NOT NULL,
+          sort_index BIGINT NOT NULL,
+          is_seeded  BOOLEAN NOT NULL DEFAULT false,
+          tombstoned BOOLEAN NOT NULL DEFAULT false
+        )
+        """
+      ]),
   ]
 }
 

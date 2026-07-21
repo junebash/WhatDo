@@ -53,4 +53,17 @@ public enum EntityKind: String, Codable, Sendable, Equatable, Hashable, CaseIter
   /// spanning any two of {area, project, action} (DO-51). Create/delete
   /// only, like ``tagMembership``.
   case relatesToLink
+
+  /// A ``ViewSpec/Preset`` — a named, saveable ``ViewSpec/ViewSpec`` surfaced
+  /// as a one-tap engage button (PRD §8.6; DO-35). Carries the same
+  /// create/setFields/delete lifecycle as ``tag``/``energyOption``; the
+  /// wrapped ``ViewSpec/ViewSpec`` itself is opaque to this layer — every
+  /// fold stores and replays it as one JSON-encoded value, never inspecting
+  /// its contents. The seeded Today preset (``ViewSpec/Preset/today``) has a
+  /// well-known id, like ``coefficientConfig``'s — but, unlike that
+  /// singleton, is an ordinary row with a normal create/delete lifecycle:
+  /// nothing here refuses a delete of it. "Non-deletable" (DO-99 §3.5) is a
+  /// UI-layer policy this sweep deliberately leaves unenforced at the
+  /// mutation layer — see the DO-35 worker's final report for why.
+  case preset
 }

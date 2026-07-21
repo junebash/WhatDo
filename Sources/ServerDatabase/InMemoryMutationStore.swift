@@ -2,6 +2,7 @@ import Foundation
 import SharedModels
 import SharedMutations
 import SharedUtilities
+import ViewSpec
 
 /// An in-memory ``MutationStore`` for tests and previews.
 ///
@@ -134,6 +135,11 @@ public actor InMemoryMutationStore: MutationStore {
       let id = EntityID<RelatesToLink>(rawValue: entityID)
       if state.tombstonedRelatesToLinks.contains(id) { return .tombstoned }
       return state.relatesToLinks[id] != nil ? .live : .unknown
+
+    case .preset:
+      let id = EntityID<Preset>(rawValue: entityID)
+      if state.tombstonedPresets.contains(id) { return .tombstoned }
+      return state.presets[id] != nil ? .live : .unknown
     }
   }
 

@@ -4,6 +4,7 @@ import SQLiteData
 import SharedModels
 import SharedMutations
 import SharedUtilities
+import ViewSpec
 
 /// The client's local store, as a `swift-dependencies` dependency (PRD §8.10).
 ///
@@ -196,6 +197,7 @@ extension DatabaseClient {
         try EnergyOptionRecord.delete().execute(db)
         try BlocksLinkRecord.delete().execute(db)
         try RelatesToLinkRecord.delete().execute(db)
+        try PresetRecord.delete().execute(db)
         // Fold the authoritative log, then re-fold the still-pending outbox on
         // top so un-acknowledged optimistic writes are preserved.
         for mutation in serverLog { try materialize(mutation, into: db) }
@@ -405,6 +407,10 @@ extension DatabaseClient {
       guard mutation.entityKind == .relatesToLink else { return }
       try createRelatesToLink(link, into: db)
 
+    case .createPreset(let preset):
+      guard mutation.entityKind == .preset else { return }
+      try createPreset(preset, into: db)
+
     case .setFields(let changes):
       for change in changes {
         try apply(change, entityID: mutation.entityID, kind: mutation.entityKind, into: db)
@@ -576,6 +582,17 @@ extension DatabaseClient {
           .execute(db)
       }
 
+    case .preset:
+      if try PresetRecord.find(entityID).fetchOne(db) == nil {
+        try PresetRecord.upsert {
+          PresetRecord(
+            id: entityID, name: "", view: ViewSpec(), sortIndex: 0, isSeeded: false,
+            tombstoned: true)
+        }.execute(db)
+      } else {
+        try PresetRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
+      }
+
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
       // tombstone. (Validation rejects such a delete as malformed upstream.)
@@ -618,6 +635,10 @@ extension DatabaseClient {
     case .energyOption(let field):
       guard kind == .energyOption else { return }
       try applyEnergyOptionField(field, optionID: entityID, into: db)
+
+    case .preset(let field):
+      guard kind == .preset else { return }
+      try applyPresetField(field, presetID: entityID, into: db)
     }
   }
 
@@ -849,6 +870,36 @@ extension DatabaseClient {
     let existing = try RelatesToLinkRecord.find(link.id.rawValue).fetchOne(db)
     if existing?.tombstoned == true { return }
     try RelatesToLinkRecord.upsert { RelatesToLinkRecord(link) }.execute(db)
+  }
+
+  // MARK: - Preset projection (DO-35)
+
+  /// Insert a freshly-created preset. A tombstone is terminal: a re-create of
+  /// an already-deleted preset is ignored, matching `WorldState`. Applies
+  /// equally to seeding the built-in Today preset — see
+  /// ``SharedMutations/Mutation/create(_:id:author:timestamp:sequence:)-(Preset,_,_,_,_)``'s
+  /// doc for why this sweep leaves the *decision* to seed to a future caller.
+  private static func createPreset(_ preset: Preset, into db: Database) throws {
+    let existing = try PresetRecord.find(preset.id.rawValue).fetchOne(db)
+    if existing?.tombstoned == true { return }
+    try PresetRecord.upsert { PresetRecord(preset) }.execute(db)
+  }
+
+  /// Apply one preset-field write. Never touches a tombstoned row, and a
+  /// write to a preset not yet created is a no-op (the `WHERE` matches
+  /// nothing) — mirroring ``applyActionField(_:actionID:into:)``. `isSeeded`
+  /// has no setter here: it is create-only (see
+  /// ``ViewSpec/Preset/isSeeded``'s doc), so no `FieldChange.PresetField`
+  /// case exists for it.
+  private static func applyPresetField(
+    _ field: FieldChange.PresetField, presetID: UUID, into db: Database
+  ) throws {
+    let live = PresetRecord.where { $0.id.eq(presetID) }.where { !$0.tombstoned }
+    switch field {
+    case .name(let value): try live.update { $0.name = value }.execute(db)
+    case .view(let value): try live.update { $0.view = #bind(value) }.execute(db)
+    case .sortIndex(let value): try live.update { $0.sortIndex = value }.execute(db)
+    }
   }
 
   static func readCursor(_ db: Database) throws -> PullCursor {

@@ -5,6 +5,7 @@ import SharedModels
 import SharedMutations
 import SharedUtilities
 import Testing
+import ViewSpec
 
 @testable import ServerDatabase
 
@@ -366,6 +367,52 @@ import Testing
       let state = WorldState.materialize(tail)
       #expect(state.coefficientConfig.dueCoefficient == 0.5)
       #expect(state.coefficientConfig.plannedCap == 12.0)
+    }
+  }
+
+  // MARK: In-memory store — presets (DO-35)
+
+  /// No `materializedPresets()`/`materializedPreset(id:)` protocol accessors
+  /// exist, mirroring tags/energy options (see this suite's tag round-trip
+  /// doc comment) — reads back through the pulled tail folded into
+  /// ``SharedMutations/WorldState``.
+  @Test("preset mutations push, order, materialize, and pull round-trip") func materializesPresets()
+    async throws
+  {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let live = Self.preset(name: "Today", sortIndex: 0, isSeeded: true)
+      let doomed = Self.preset(name: "Deprecated", sortIndex: 1)
+
+      let created = try await store.append(.create(live))
+      _ = try await store.append(.create(doomed))
+      _ = try await store.append(
+        .setPresetFields(live.id, [.presetName("Today!"), .presetSortIndex(2)]))
+      _ = try await store.append(.deletePreset(doomed.id))
+
+      let tail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      let state = WorldState.materialize(tail)
+      #expect(state.livePresets.count == 1)
+      #expect(state.presets[live.id]?.name == "Today!")
+      #expect(state.presets[live.id]?.sortIndex == 2)
+      #expect(state.presets[live.id]?.isSeeded == true)
+      #expect(state.presets[doomed.id] == nil)
+    }
+  }
+
+  @Test("appendBatch rejects a setFields against an unknown preset, without sinking the batch")
+  func presetSetFieldsAgainstUnknownIsRejected() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let phantomID = EntityID<Preset>.generate()
+
+      let result = try await store.appendBatch([
+        .create(Self.preset(name: "real")), .setPresetFields(phantomID, [.presetName("ghost")]),
+      ])
+      #expect(result.accepted.count == 1)
+      #expect(result.rejected.count == 1)
+      #expect(result.rejected.first?.reason == .unknownEntity)
     }
   }
 
@@ -1152,6 +1199,10 @@ import Testing
     RelatesToLink(id: .generate(), from: from, to: to)
   }
 
+  static func preset(name: String, sortIndex: Int = 0, isSeeded: Bool = false) -> Preset {
+    Preset(id: .generate(), name: name, view: ViewSpec(), sortIndex: sortIndex, isSeeded: isSeeded)
+  }
+
   /// A stable, explicit mutation id so concurrent tests don't depend on the order
   /// racing tasks mint ids in.
   static func mutationID(_ n: UInt8) -> EntityID<Mutation> {
@@ -1329,6 +1380,66 @@ struct ServerDatabasePostgresTests {
         let afterDelete = try await client.query(
           "SELECT tombstoned FROM energy_options WHERE id = \(option.id.rawValue)",
           logger: Self.logger)
+        var deletedTombstoned = false
+        for try await row in afterDelete { deletedTombstoned = try row.decode(Bool.self) }
+        #expect(deletedTombstoned)
+      }
+    }
+  }
+
+  /// DO-35's live round-trip: proves the embedded ``ViewSpec/ViewSpec`` — not
+  /// just scalar columns — survives a real Postgres `jsonb` round-trip
+  /// byte-for-byte (decoded back through ``JSONDecoder/whatDo``, mirroring
+  /// how `mutations(since:)` decodes every payload column). `sort_index`,
+  /// `is_seeded`, and the tombstone lifecycle are covered the same way the
+  /// tag/energy-option Postgres tests cover their own scalar columns.
+  @Test(
+    "Postgres: preset field content (name, view, sortIndex) round-trips through the presets table")
+  func postgresPresetFieldContentRoundTrips() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // Fresh random id — see the comment in
+        // ``postgresTagFieldContentRoundTrips()``.
+        let preset = Preset(
+          id: EntityID<Preset>(rawValue: UUID()), name: "Today \(UUID())", view: .today,
+          sortIndex: 0, isSeeded: true)
+        _ = try await store.append(.create(preset, id: EntityID<Mutation>(rawValue: UUID())))
+
+        let newView = ViewSpec(
+          filter: ViewFilter(match: .any, conditions: [.due(.isOnOrBefore(.today))]),
+          includeInbox: false, limit: .top(5))
+        _ = try await store.append(
+          .setPresetFields(
+            preset.id,
+            [.presetName("Renamed \(UUID())"), .presetView(newView), .presetSortIndex(7)],
+            id: EntityID<Mutation>(rawValue: UUID())))
+
+        let rows = try await client.query(
+          "SELECT name, view::text, sort_index, is_seeded, tombstoned FROM presets WHERE id = \(preset.id.rawValue)",
+          logger: Self.logger)
+        var fetched:
+          (name: String, view: String, sortIndex: Int64, isSeeded: Bool, tombstoned: Bool)?
+        for try await row in rows {
+          fetched = try row.decode((String, String, Int64, Bool, Bool).self)
+        }
+        let (name, viewJSON, sortIndex, isSeeded, tombstoned) = try #require(fetched)
+        #expect(name.hasPrefix("Renamed"))
+        #expect(sortIndex == 7)
+        #expect(isSeeded)
+        #expect(tombstoned == false)
+        let decodedView = try JSONDecoder.whatDo.decode(ViewSpec.self, from: Data(viewJSON.utf8))
+        #expect(decodedView == newView)
+
+        _ = try await store.append(
+          .deletePreset(preset.id, id: EntityID<Mutation>(rawValue: UUID())))
+        let afterDelete = try await client.query(
+          "SELECT tombstoned FROM presets WHERE id = \(preset.id.rawValue)", logger: Self.logger)
         var deletedTombstoned = false
         for try await row in afterDelete { deletedTombstoned = try row.decode(Bool.self) }
         #expect(deletedTombstoned)
