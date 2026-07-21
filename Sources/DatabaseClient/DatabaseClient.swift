@@ -559,7 +559,7 @@ extension DatabaseClient {
           ProjectRecord(
             id: entityID, title: "", status: .active, parent: nil, dueDate: nil, deferDate: nil,
             plannedDate: nil, createdAt: Date(timeIntervalSince1970: 0), urgencyCoefficient: nil,
-            tombstoned: true)
+            reviewChecklist: [], reviewFrequency: nil, reviewDate: nil, tombstoned: true)
         }.execute(db)
       } else {
         try ProjectRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
@@ -570,7 +570,8 @@ extension DatabaseClient {
         try AreaRecord.upsert {
           AreaRecord(
             id: entityID, title: "", status: .active, parent: nil,
-            createdAt: Date(timeIntervalSince1970: 0), urgencyCoefficient: nil, tombstoned: true)
+            createdAt: Date(timeIntervalSince1970: 0), urgencyCoefficient: nil, reviewChecklist: [],
+            reviewFrequency: nil, reviewDate: nil, tombstoned: true)
         }.execute(db)
       } else {
         try AreaRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
@@ -820,6 +821,10 @@ extension DatabaseClient {
     case .plannedDate(let value): try live.update { $0.plannedDate = value }.execute(db)
     case .urgencyCoefficient(let value):
       try live.update { $0.urgencyCoefficient = value }.execute(db)
+    case .reviewChecklist(let value):
+      try live.update { $0.reviewChecklist = #bind(value) }.execute(db)
+    case .reviewFrequency(let value): try live.update { $0.reviewFrequency = value }.execute(db)
+    case .reviewDate(let value): try live.update { $0.reviewDate = value }.execute(db)
     }
   }
 
@@ -846,6 +851,10 @@ extension DatabaseClient {
     case .parent(let value): try live.update { $0.parent = value?.rawValue }.execute(db)
     case .urgencyCoefficient(let value):
       try live.update { $0.urgencyCoefficient = value }.execute(db)
+    case .reviewChecklist(let value):
+      try live.update { $0.reviewChecklist = #bind(value) }.execute(db)
+    case .reviewFrequency(let value): try live.update { $0.reviewFrequency = value }.execute(db)
+    case .reviewDate(let value): try live.update { $0.reviewDate = value }.execute(db)
     }
   }
 

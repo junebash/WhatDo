@@ -133,6 +133,18 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set (or clear) a project's specific-node urgency coefficient (DO-85).
   case projectUrgencyCoefficient(Double?)
 
+  /// Replace a project's flat review checklist (DO-27). The whole list is one
+  /// atomically-replaced field (last-writer-wins on the list, not per item),
+  /// mirroring ``presetView(_:)``'s "replace atomically" discipline.
+  case projectReviewChecklist([String])
+
+  /// Set (or clear) a project's review frequency (DO-27).
+  case projectReviewFrequency(ReviewFrequency?)
+
+  /// Set (or clear) a project's next-review date (DO-27). Marking a project
+  /// reviewed writes this — advanced by its frequency, or cleared for a one-off.
+  case projectReviewDate(Date?)
+
   /// Set an area's title.
   case areaTitle(String)
 
@@ -146,6 +158,18 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set (or clear) an area's specific-node urgency coefficient (DO-85) — the
   /// area analogue of ``projectUrgencyCoefficient``.
   case areaUrgencyCoefficient(Double?)
+
+  /// Replace an area's flat review checklist (DO-27) — the area analogue of
+  /// ``projectReviewChecklist(_:)``.
+  case areaReviewChecklist([String])
+
+  /// Set (or clear) an area's review frequency (DO-27) — the area analogue of
+  /// ``projectReviewFrequency(_:)``.
+  case areaReviewFrequency(ReviewFrequency?)
+
+  /// Set (or clear) an area's next-review date (DO-27) — the area analogue of
+  /// ``projectReviewDate(_:)``.
+  case areaReviewDate(Date?)
 
   /// Set a tag's name (DO-53).
   case tagName(String)
@@ -203,10 +227,16 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     case .projectDeferDate: return "deferDate"
     case .projectPlannedDate: return "plannedDate"
     case .projectUrgencyCoefficient: return "urgencyCoefficient"
+    case .projectReviewChecklist: return "reviewChecklist"
+    case .projectReviewFrequency: return "reviewFrequency"
+    case .projectReviewDate: return "reviewDate"
     case .areaTitle: return "title"
     case .areaStatus: return "status"
     case .areaParent: return "parent"
     case .areaUrgencyCoefficient: return "urgencyCoefficient"
+    case .areaReviewChecklist: return "reviewChecklist"
+    case .areaReviewFrequency: return "reviewFrequency"
+    case .areaReviewDate: return "reviewDate"
     case .tagName: return "name"
     case .tagCoefficient: return "coefficient"
     case .energyOptionName: return "name"
@@ -252,6 +282,9 @@ extension FieldChange {
     case deferDate(Date?)
     case plannedDate(Date?)
     case urgencyCoefficient(Double?)
+    case reviewChecklist([String])
+    case reviewFrequency(ReviewFrequency?)
+    case reviewDate(Date?)
   }
 
   /// An area-owned field write, unwrapped from its flat wire case.
@@ -260,6 +293,9 @@ extension FieldChange {
     case status(AreaStatusCategory)
     case parent(EntityID<Area>?)
     case urgencyCoefficient(Double?)
+    case reviewChecklist([String])
+    case reviewFrequency(ReviewFrequency?)
+    case reviewDate(Date?)
   }
 
   /// A tag-owned field write, unwrapped from its flat wire case (DO-53).
@@ -361,10 +397,16 @@ extension FieldChange {
     case .projectDeferDate(let value): return .project(.deferDate(value))
     case .projectPlannedDate(let value): return .project(.plannedDate(value))
     case .projectUrgencyCoefficient(let value): return .project(.urgencyCoefficient(value))
+    case .projectReviewChecklist(let value): return .project(.reviewChecklist(value))
+    case .projectReviewFrequency(let value): return .project(.reviewFrequency(value))
+    case .projectReviewDate(let value): return .project(.reviewDate(value))
     case .areaTitle(let value): return .area(.title(value))
     case .areaStatus(let value): return .area(.status(value))
     case .areaParent(let value): return .area(.parent(value))
     case .areaUrgencyCoefficient(let value): return .area(.urgencyCoefficient(value))
+    case .areaReviewChecklist(let value): return .area(.reviewChecklist(value))
+    case .areaReviewFrequency(let value): return .area(.reviewFrequency(value))
+    case .areaReviewDate(let value): return .area(.reviewDate(value))
     case .tagName(let value): return .tag(.name(value))
     case .tagCoefficient(let value): return .tag(.coefficient(value))
     case .energyOptionName(let value): return .energyOption(.name(value))

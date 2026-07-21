@@ -153,6 +153,60 @@ import ViewSpec
     }
   }
 
+  /// DO-27: the review fields push, order, and materialize on both Project and
+  /// Area through the in-memory store (which reuses ``WorldState/apply(_:)``),
+  /// including clearing the two nullable fields back to nil.
+  @Test("materialized state reflects review-field writes on a project and an area")
+  func materializesReviewFields() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let due = Date(timeIntervalSince1970: 5_000)
+      let project = Self.project(title: "reviewable project")
+      let area = Self.area(title: "reviewable area")
+      _ = try await store.append(.create(project))
+      _ = try await store.append(.create(area))
+      _ = try await store.append(
+        .setProjectFields(
+          project.id,
+          [
+            .projectReviewChecklist(["Still worth doing?"]), .projectReviewFrequency(.weekly),
+            .projectReviewDate(due),
+          ]))
+      _ = try await store.append(
+        .setAreaFields(
+          area.id,
+          [
+            .areaReviewChecklist(["Balanced?"]), .areaReviewFrequency(.monthly),
+            .areaReviewDate(due),
+          ]))
+
+      #expect(
+        try await store.materializedProject(id: project.id)?.reviewChecklist == [
+          "Still worth doing?"
+        ])
+      #expect(try await store.materializedProject(id: project.id)?.reviewFrequency == .weekly)
+      #expect(try await store.materializedProject(id: project.id)?.reviewDate == due)
+      #expect(try await store.materializedArea(id: area.id)?.reviewFrequency == .monthly)
+      #expect(try await store.materializedArea(id: area.id)?.reviewDate == due)
+
+      _ = try await store.append(
+        .setProjectFields(project.id, [.projectReviewFrequency(nil), .projectReviewDate(nil)]))
+      _ = try await store.append(
+        .setAreaFields(area.id, [.areaReviewFrequency(nil), .areaReviewDate(nil)]))
+
+      #expect(try await store.materializedProject(id: project.id)?.reviewFrequency == nil)
+      #expect(try await store.materializedProject(id: project.id)?.reviewDate == nil)
+      #expect(try await store.materializedArea(id: area.id)?.reviewFrequency == nil)
+      #expect(try await store.materializedArea(id: area.id)?.reviewDate == nil)
+      // Checklists untouched by the clear — per-field LWW.
+      #expect(
+        try await store.materializedProject(id: project.id)?.reviewChecklist == [
+          "Still worth doing?"
+        ])
+      #expect(try await store.materializedArea(id: area.id)?.reviewChecklist == ["Balanced?"])
+    }
+  }
+
   // MARK: In-memory store — project/area push → order → materialize → pull (JB-274)
 
   /// The project analogue of ``materializes()``: push a create, a field write,
@@ -1665,6 +1719,66 @@ struct ServerDatabasePostgresTests {
         var deletedTombstoned = false
         for try await row in afterDelete { deletedTombstoned = try row.decode(Bool.self) }
         #expect(deletedTombstoned)
+      }
+    }
+  }
+
+  /// DO-27's live round-trip: the three review fields — including the `jsonb`
+  /// checklist array — survive a real Postgres write-then-read on both Project
+  /// and Area, decoded back through ``PostgresMutationStore/decodeProject(_:)``/
+  /// ``decodeArea(_:)`` (the read path the SQL folds' parity depends on).
+  @Test("Postgres: review fields (checklist, frequency, date) round-trip on project and area")
+  func postgresReviewFieldsRoundTrip() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+    let due = Date(timeIntervalSince1970: 7_000)
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // Fresh random ids — see the comment in
+        // ``postgresTagFieldContentRoundTrips()``.
+        let project = Project(
+          id: EntityID<Project>(rawValue: UUID()), title: "Reviewable \(UUID())")
+        let area = Area(id: EntityID<Area>(rawValue: UUID()), title: "Reviewable \(UUID())")
+        _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(area, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(
+          .setProjectFields(
+            project.id,
+            [
+              .projectReviewChecklist(["Still worth doing?", "Next action?"]),
+              .projectReviewFrequency(.quarterly), .projectReviewDate(due),
+            ], id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(
+          .setAreaFields(
+            area.id,
+            [
+              .areaReviewChecklist(["Balanced?"]), .areaReviewFrequency(.yearly),
+              .areaReviewDate(due),
+            ], id: EntityID<Mutation>(rawValue: UUID())))
+
+        let fetchedProject = try #require(try await store.materializedProject(id: project.id))
+        #expect(fetchedProject.reviewChecklist == ["Still worth doing?", "Next action?"])
+        #expect(fetchedProject.reviewFrequency == .quarterly)
+        #expect(fetchedProject.reviewDate == due)
+
+        let fetchedArea = try #require(try await store.materializedArea(id: area.id))
+        #expect(fetchedArea.reviewChecklist == ["Balanced?"])
+        #expect(fetchedArea.reviewFrequency == .yearly)
+        #expect(fetchedArea.reviewDate == due)
+
+        // Clearing the nullable fields reads back as nil; the checklist stays.
+        _ = try await store.append(
+          .setProjectFields(
+            project.id, [.projectReviewFrequency(nil), .projectReviewDate(nil)],
+            id: EntityID<Mutation>(rawValue: UUID())))
+        let cleared = try #require(try await store.materializedProject(id: project.id))
+        #expect(cleared.reviewFrequency == nil)
+        #expect(cleared.reviewDate == nil)
+        #expect(cleared.reviewChecklist == ["Still worth doing?", "Next action?"])
       }
     }
   }

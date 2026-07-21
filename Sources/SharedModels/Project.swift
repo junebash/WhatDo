@@ -56,11 +56,32 @@ public struct Project: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// field is DO-45; this field only carries the value.
   public var urgencyCoefficient: Double?
 
+  /// The flat list of prompted review questions (PRD §8.8, DO-27). Empty by
+  /// default — a project acquires a checklist only when the user gives it one.
+  /// Replaced atomically as a whole value (per-field last-writer-wins on the
+  /// list, not per-item), mirroring how a preset's ``ViewSpec/ViewSpec`` syncs;
+  /// the v1.x CSS-cascade inheritance the PRD defers is a non-breaking addition
+  /// on top of this flat shape.
+  public var reviewChecklist: [String]
+
+  /// How often this project asks to be reviewed, or `nil` for no recurring
+  /// review (PRD §8.8, DO-27). Drives how ``reviewDate`` advances when the node
+  /// is marked reviewed.
+  public var reviewFrequency: ReviewFrequency?
+
+  /// When this project next asks to be reviewed, or `nil` if none is scheduled
+  /// (PRD §8.8, DO-27). A node is "due for review" when this is at or before now
+  /// — see ``SharedModels/Reviewable/needsReview(now:)``. Contributes no
+  /// urgency; review is a passive badge/view, never a schedule that gates
+  /// availability.
+  public var reviewDate: Date?
+
   public init(
     id: SharedUtilities.EntityID<Project> = .generate(), title: String,
     status: ProjectStatusCategory = .onHold, parent: ProjectParent? = nil, dueDate: Date? = nil,
     deferDate: Date? = nil, plannedDate: Date? = nil, createdAt: Date = currentDate(),
-    urgencyCoefficient: Double? = nil
+    urgencyCoefficient: Double? = nil, reviewChecklist: [String] = [],
+    reviewFrequency: ReviewFrequency? = nil, reviewDate: Date? = nil
   ) {
     self.id = id
     self.title = title
@@ -71,5 +92,42 @@ public struct Project: Codable, Sendable, Equatable, Hashable, Identifiable {
     self.plannedDate = plannedDate
     self.createdAt = createdAt
     self.urgencyCoefficient = urgencyCoefficient
+    self.reviewChecklist = reviewChecklist
+    self.reviewFrequency = reviewFrequency
+    self.reviewDate = reviewDate
+  }
+}
+
+extension Project: Reviewable {
+  /// A project is terminal for review purposes exactly when its lifecycle status
+  /// is (Done/Cancelled) — see ``SharedModels/Reviewable``.
+  public var isReviewStatusTerminal: Bool { status.isTerminal }
+}
+
+extension Project {
+  /// Custom decode so the mutation log stays replayable across the DO-27 field
+  /// addition. `createProject` stores a whole `Project` snapshot in the
+  /// append-only log's payload (PRD §8.10); a payload written before DO-27 has
+  /// no `reviewChecklist` key, and synthesized `Codable` would throw
+  /// `keyNotFound` on that non-optional field, permanently breaking replay of
+  /// historical logs. Decoding the checklist with `decodeIfPresent … ?? []`
+  /// defines that error out of existence — a missing checklist reads as empty.
+  /// The two nullable review fields need no special handling (synthesized
+  /// `decodeIfPresent` already reads an absent key as `nil`); only `encode(to:)`
+  /// and `CodingKeys` stay synthesized.
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    id = try container.decode(EntityID<Project>.self, forKey: .id)
+    title = try container.decode(String.self, forKey: .title)
+    status = try container.decode(ProjectStatusCategory.self, forKey: .status)
+    parent = try container.decodeIfPresent(ProjectParent.self, forKey: .parent)
+    dueDate = try container.decodeIfPresent(Date.self, forKey: .dueDate)
+    deferDate = try container.decodeIfPresent(Date.self, forKey: .deferDate)
+    plannedDate = try container.decodeIfPresent(Date.self, forKey: .plannedDate)
+    createdAt = try container.decode(Date.self, forKey: .createdAt)
+    urgencyCoefficient = try container.decodeIfPresent(Double.self, forKey: .urgencyCoefficient)
+    reviewChecklist = try container.decodeIfPresent([String].self, forKey: .reviewChecklist) ?? []
+    reviewFrequency = try container.decodeIfPresent(ReviewFrequency.self, forKey: .reviewFrequency)
+    reviewDate = try container.decodeIfPresent(Date.self, forKey: .reviewDate)
   }
 }

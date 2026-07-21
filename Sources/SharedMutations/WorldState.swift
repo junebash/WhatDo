@@ -733,6 +733,9 @@ extension WorldState {
     case .deferDate(let value): project.deferDate = value
     case .plannedDate(let value): project.plannedDate = value
     case .urgencyCoefficient(let value): project.urgencyCoefficient = value
+    case .reviewChecklist(let value): project.reviewChecklist = value
+    case .reviewFrequency(let value): project.reviewFrequency = value
+    case .reviewDate(let value): project.reviewDate = value
     }
     projects[id] = project
   }
@@ -803,6 +806,9 @@ extension WorldState {
     case .status(let value): area.status = value
     case .parent(let value): area.parent = value
     case .urgencyCoefficient(let value): area.urgencyCoefficient = value
+    case .reviewChecklist(let value): area.reviewChecklist = value
+    case .reviewFrequency(let value): area.reviewFrequency = value
+    case .reviewDate(let value): area.reviewDate = value
     }
     areas[id] = area
   }

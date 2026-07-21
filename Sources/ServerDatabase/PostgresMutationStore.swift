@@ -614,7 +614,7 @@ public struct PostgresMutationStore: MutationStore {
     let rows = try await client.query(
       """
       SELECT id, title, status, parent::text, due_date, defer_date, planned_date, created_at,
-        urgency_coefficient
+        urgency_coefficient, review_checklist::text, review_frequency, review_date
       FROM projects
       WHERE tombstoned = false
       ORDER BY created_at ASC, id ASC
@@ -629,7 +629,7 @@ public struct PostgresMutationStore: MutationStore {
     let rows = try await client.query(
       """
       SELECT id, title, status, parent::text, due_date, defer_date, planned_date, created_at,
-        urgency_coefficient
+        urgency_coefficient, review_checklist::text, review_frequency, review_date
       FROM projects
       WHERE id = \(id.rawValue) AND tombstoned = false
       """, logger: logger)
@@ -641,7 +641,8 @@ public struct PostgresMutationStore: MutationStore {
   public func materializedAreas() async throws -> [Area] {
     let rows = try await client.query(
       """
-      SELECT id, title, status, parent::text, created_at, urgency_coefficient
+      SELECT id, title, status, parent::text, created_at, urgency_coefficient,
+        review_checklist::text, review_frequency, review_date
       FROM areas
       WHERE tombstoned = false
       ORDER BY created_at ASC, id ASC
@@ -655,7 +656,8 @@ public struct PostgresMutationStore: MutationStore {
   public func materializedArea(id: EntityID<Area>) async throws -> Area? {
     let rows = try await client.query(
       """
-      SELECT id, title, status, parent::text, created_at, urgency_coefficient
+      SELECT id, title, status, parent::text, created_at, urgency_coefficient,
+        review_checklist::text, review_frequency, review_date
       FROM areas
       WHERE id = \(id.rawValue) AND tombstoned = false
       """, logger: logger)
@@ -800,7 +802,7 @@ extension PostgresMutationStore {
     let projectRows = try await connection.query(
       """
       SELECT id, title, status, parent::text, due_date, defer_date, planned_date, created_at,
-        urgency_coefficient
+        urgency_coefficient, review_checklist::text, review_frequency, review_date
       FROM projects
       WHERE id = \(entityID) AND tombstoned = false
       """, logger: logger)
@@ -1056,6 +1058,7 @@ extension PostgresMutationStore {
     _ project: Project, on connection: PostgresConnection, logger: Logger
   ) async throws {
     let parent = try encodeJSONB(project.parent)
+    let reviewChecklist = try encodeJSONB(project.reviewChecklist)
     // First-create-wins (`DO NOTHING` keeps any existing row, live or
     // tombstoned) — mirroring ``upsertAction(_:on:logger:)``, including why the
     // clause is safe for the shared convert path.
@@ -1063,11 +1066,12 @@ extension PostgresMutationStore {
       """
       INSERT INTO projects
         (id, title, status, parent, due_date, defer_date, planned_date, created_at,
-         urgency_coefficient, tombstoned)
+         urgency_coefficient, review_checklist, review_frequency, review_date, tombstoned)
       VALUES
         (\(project.id.rawValue), \(project.title), \(project.status.rawValue), \(parent)::jsonb,
          \(project.dueDate), \(project.deferDate), \(project.plannedDate), \(project.createdAt),
-         \(project.urgencyCoefficient), false)
+         \(project.urgencyCoefficient), \(reviewChecklist)::jsonb, \(project.reviewFrequency?.rawValue),
+         \(project.reviewDate), false)
       ON CONFLICT (id) DO NOTHING
       """, logger: logger)
   }
@@ -1118,6 +1122,23 @@ extension PostgresMutationStore {
         UPDATE projects SET urgency_coefficient = \(value)
         WHERE id = \(projectID) AND tombstoned = false
         """, logger: logger)
+    case .reviewChecklist(let value):
+      let encoded = try encodeJSONB(value)
+      try await connection.query(
+        """
+        UPDATE projects SET review_checklist = \(encoded)::jsonb
+        WHERE id = \(projectID) AND tombstoned = false
+        """, logger: logger)
+    case .reviewFrequency(let value):
+      try await connection.query(
+        """
+        UPDATE projects SET review_frequency = \(value?.rawValue)
+        WHERE id = \(projectID) AND tombstoned = false
+        """, logger: logger)
+    case .reviewDate(let value):
+      try await connection.query(
+        "UPDATE projects SET review_date = \(value) WHERE id = \(projectID) AND tombstoned = false",
+        logger: logger)
     }
   }
 
@@ -1125,14 +1146,17 @@ extension PostgresMutationStore {
     async throws
   {
     let parent = try encodeJSONB(area.parent)
+    let reviewChecklist = try encodeJSONB(area.reviewChecklist)
     // First-create-wins (`DO NOTHING` keeps any existing row, live or
     // tombstoned) — mirroring ``upsertAction(_:on:logger:)``.
     try await connection.query(
       """
       INSERT INTO areas
-        (id, title, status, parent, created_at, urgency_coefficient, tombstoned)
+        (id, title, status, parent, created_at, urgency_coefficient, review_checklist,
+         review_frequency, review_date, tombstoned)
       VALUES (\(area.id.rawValue), \(area.title), \(area.status.rawValue), \(parent)::jsonb,
-        \(area.createdAt), \(area.urgencyCoefficient), false)
+        \(area.createdAt), \(area.urgencyCoefficient), \(reviewChecklist)::jsonb,
+        \(area.reviewFrequency?.rawValue), \(area.reviewDate), false)
       ON CONFLICT (id) DO NOTHING
       """, logger: logger)
   }
@@ -1166,6 +1190,23 @@ extension PostgresMutationStore {
         UPDATE areas SET urgency_coefficient = \(value)
         WHERE id = \(areaID) AND tombstoned = false
         """, logger: logger)
+    case .reviewChecklist(let value):
+      let encoded = try encodeJSONB(value)
+      try await connection.query(
+        """
+        UPDATE areas SET review_checklist = \(encoded)::jsonb
+        WHERE id = \(areaID) AND tombstoned = false
+        """, logger: logger)
+    case .reviewFrequency(let value):
+      try await connection.query(
+        """
+        UPDATE areas SET review_frequency = \(value?.rawValue)
+        WHERE id = \(areaID) AND tombstoned = false
+        """, logger: logger)
+    case .reviewDate(let value):
+      try await connection.query(
+        "UPDATE areas SET review_date = \(value) WHERE id = \(areaID) AND tombstoned = false",
+        logger: logger)
     }
   }
 
@@ -1433,8 +1474,11 @@ extension PostgresMutationStore {
 
   static func decodeProject(_ row: PostgresRow) throws -> Project {
     let (
-      id, title, status, parent, dueDate, deferDate, plannedDate, createdAt, urgencyCoefficient
-    ) = try row.decode((UUID, String, String, String?, Date?, Date?, Date?, Date, Double?).self)
+      id, title, status, parent, dueDate, deferDate, plannedDate, createdAt, urgencyCoefficient,
+      reviewChecklist, reviewFrequency, reviewDate
+    ) = try row.decode(
+      (UUID, String, String, String?, Date?, Date?, Date?, Date, Double?, String?, String?, Date?)
+        .self)
 
     guard let statusCategory = ProjectStatusCategory(rawValue: status) else {
       throw MutationStoreError.corruptRow("unknown project status '\(status)'")
@@ -1444,12 +1488,16 @@ extension PostgresMutationStore {
       id: EntityID<Project>(rawValue: id), title: title, status: statusCategory,
       parent: try decodeJSONB(parent, context: "project parent"), dueDate: dueDate,
       deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt,
-      urgencyCoefficient: urgencyCoefficient)
+      urgencyCoefficient: urgencyCoefficient,
+      reviewChecklist: try decodeReviewChecklist(reviewChecklist),
+      reviewFrequency: try decodeReviewFrequency(reviewFrequency), reviewDate: reviewDate)
   }
 
   static func decodeArea(_ row: PostgresRow) throws -> Area {
-    let (id, title, status, parent, createdAt, urgencyCoefficient) = try row.decode(
-      (UUID, String, String, String?, Date, Double?).self)
+    let (
+      id, title, status, parent, createdAt, urgencyCoefficient, reviewChecklist, reviewFrequency,
+      reviewDate
+    ) = try row.decode((UUID, String, String, String?, Date, Double?, String?, String?, Date?).self)
 
     guard let statusCategory = AreaStatusCategory(rawValue: status) else {
       throw MutationStoreError.corruptRow("unknown area status '\(status)'")
@@ -1458,6 +1506,27 @@ extension PostgresMutationStore {
     return Area(
       id: EntityID<Area>(rawValue: id), title: title, status: statusCategory,
       parent: try decodeJSONB(parent, context: "area parent"), createdAt: createdAt,
-      urgencyCoefficient: urgencyCoefficient)
+      urgencyCoefficient: urgencyCoefficient,
+      reviewChecklist: try decodeReviewChecklist(reviewChecklist),
+      reviewFrequency: try decodeReviewFrequency(reviewFrequency), reviewDate: reviewDate)
+  }
+
+  /// Decode a `review_checklist::text` cell into the flat checklist (DO-27). A
+  /// `NULL`/empty cell reads as an empty checklist rather than an error — the
+  /// column has a `'[]'` default, so this only guards a legacy row predating the
+  /// migration's backfill.
+  private static func decodeReviewChecklist(_ json: String?) throws -> [String] {
+    try decodeJSONB(json, context: "review checklist") ?? []
+  }
+
+  /// Decode a `review_frequency` raw token into a ``ReviewFrequency`` (DO-27).
+  /// `NULL` reads as "no cadence"; an unrecognized token is a corrupt row rather
+  /// than a silently dropped cadence.
+  private static func decodeReviewFrequency(_ raw: String?) throws -> ReviewFrequency? {
+    guard let raw else { return nil }
+    guard let frequency = ReviewFrequency(rawValue: raw) else {
+      throw MutationStoreError.corruptRow("unknown review frequency '\(raw)'")
+    }
+    return frequency
   }
 }

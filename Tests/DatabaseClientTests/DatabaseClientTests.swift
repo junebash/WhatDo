@@ -1126,6 +1126,35 @@ import ViewSpec
     #expect(cleared.first?.urgencyCoefficient == nil)
   }
 
+  // MARK: Review fields (DO-27)
+
+  @Test("setFields writes and clears a project's review fields through the SQLite fold")
+  func setFieldsUpdatesMaterializedProjectReviewFields() async throws {
+    let due = Date(timeIntervalSince1970: 1_000)
+    let project = Project(title: "Renovate kitchen")
+    try databaseClient.enqueue(.create(project))
+    try databaseClient.enqueue(
+      .setProjectFields(
+        project.id,
+        [
+          .projectReviewChecklist(["Still worth it?", "Next action?"]),
+          .projectReviewFrequency(.weekly), .projectReviewDate(due),
+        ]))
+
+    let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(materialized.first?.reviewChecklist == ["Still worth it?", "Next action?"])
+    #expect(materialized.first?.reviewFrequency == .weekly)
+    #expect(materialized.first?.reviewDate == due)
+
+    try databaseClient.enqueue(
+      .setProjectFields(project.id, [.projectReviewFrequency(nil), .projectReviewDate(nil)]))
+    let cleared = try await database.read { try ProjectRecord.live.fetchAll($0) }
+    #expect(cleared.first?.reviewFrequency == nil)
+    #expect(cleared.first?.reviewDate == nil)
+    // The checklist is untouched by the clear — per-field LWW.
+    #expect(cleared.first?.reviewChecklist == ["Still worth it?", "Next action?"])
+  }
+
   @Test("delete tombstones the project so it drops out of the live projection")
   func deleteTombstonesProject() async throws {
     let project = Project(title: "Temporary project")
@@ -1185,6 +1214,30 @@ import ViewSpec
     try databaseClient.enqueue(.setAreaFields(area.id, [.areaUrgencyCoefficient(nil)]))
     let cleared = try await database.read { try AreaRecord.live.fetchAll($0) }
     #expect(cleared.first?.urgencyCoefficient == nil)
+  }
+
+  @Test("setFields writes and clears an area's review fields through the SQLite fold")
+  func setFieldsUpdatesMaterializedAreaReviewFields() async throws {
+    let due = Date(timeIntervalSince1970: 2_000)
+    let area = Area(title: "Health")
+    try databaseClient.enqueue(.create(area))
+    try databaseClient.enqueue(
+      .setAreaFields(
+        area.id,
+        [.areaReviewChecklist(["Balanced?"]), .areaReviewFrequency(.monthly), .areaReviewDate(due)])
+    )
+
+    let materialized = try await database.read { try AreaRecord.live.fetchAll($0) }
+    #expect(materialized.first?.reviewChecklist == ["Balanced?"])
+    #expect(materialized.first?.reviewFrequency == .monthly)
+    #expect(materialized.first?.reviewDate == due)
+
+    try databaseClient.enqueue(
+      .setAreaFields(area.id, [.areaReviewFrequency(nil), .areaReviewDate(nil)]))
+    let cleared = try await database.read { try AreaRecord.live.fetchAll($0) }
+    #expect(cleared.first?.reviewFrequency == nil)
+    #expect(cleared.first?.reviewDate == nil)
+    #expect(cleared.first?.reviewChecklist == ["Balanced?"])
   }
 
   @Test("delete tombstones the area so it drops out of the live projection")

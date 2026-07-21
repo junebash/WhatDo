@@ -49,10 +49,26 @@ public struct Area: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// consumes this field is DO-45, this field only carries the value.
   public var urgencyCoefficient: Double?
 
+  /// The flat list of prompted review questions (PRD §8.8, DO-27) — the area
+  /// analogue of ``SharedModels/Project/reviewChecklist``, with the identical
+  /// atomic-replace sync shape.
+  public var reviewChecklist: [String]
+
+  /// How often this area asks to be reviewed, or `nil` for no recurring review
+  /// (PRD §8.8, DO-27) — the area analogue of
+  /// ``SharedModels/Project/reviewFrequency``.
+  public var reviewFrequency: ReviewFrequency?
+
+  /// When this area next asks to be reviewed, or `nil` if none is scheduled
+  /// (PRD §8.8, DO-27) — the area analogue of
+  /// ``SharedModels/Project/reviewDate``. Contributes no urgency.
+  public var reviewDate: Date?
+
   public init(
     id: SharedUtilities.EntityID<Area> = .generate(), title: String,
     status: AreaStatusCategory = .active, parent: SharedUtilities.EntityID<Area>? = nil,
-    createdAt: Date = currentDate(), urgencyCoefficient: Double? = nil
+    createdAt: Date = currentDate(), urgencyCoefficient: Double? = nil,
+    reviewChecklist: [String] = [], reviewFrequency: ReviewFrequency? = nil, reviewDate: Date? = nil
   ) {
     self.id = id
     self.title = title
@@ -60,5 +76,34 @@ public struct Area: Codable, Sendable, Equatable, Hashable, Identifiable {
     self.parent = parent
     self.createdAt = createdAt
     self.urgencyCoefficient = urgencyCoefficient
+    self.reviewChecklist = reviewChecklist
+    self.reviewFrequency = reviewFrequency
+    self.reviewDate = reviewDate
+  }
+}
+
+extension Area: Reviewable {
+  /// An area is terminal for review purposes exactly when its lifecycle status
+  /// is Retired — see ``SharedModels/Reviewable``.
+  public var isReviewStatusTerminal: Bool { status.isTerminal }
+}
+
+extension Area {
+  /// Custom decode so the mutation log stays replayable across the DO-27 field
+  /// addition — the area analogue of ``SharedModels/Project/init(from:)``. A
+  /// `createArea` payload written before DO-27 has no `reviewChecklist` key;
+  /// `decodeIfPresent … ?? []` reads that absence as an empty checklist rather
+  /// than throwing `keyNotFound` and breaking historical-log replay (PRD §8.10).
+  public init(from decoder: any Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    id = try container.decode(EntityID<Area>.self, forKey: .id)
+    title = try container.decode(String.self, forKey: .title)
+    status = try container.decode(AreaStatusCategory.self, forKey: .status)
+    parent = try container.decodeIfPresent(EntityID<Area>.self, forKey: .parent)
+    createdAt = try container.decode(Date.self, forKey: .createdAt)
+    urgencyCoefficient = try container.decodeIfPresent(Double.self, forKey: .urgencyCoefficient)
+    reviewChecklist = try container.decodeIfPresent([String].self, forKey: .reviewChecklist) ?? []
+    reviewFrequency = try container.decodeIfPresent(ReviewFrequency.self, forKey: .reviewFrequency)
+    reviewDate = try container.decodeIfPresent(Date.self, forKey: .reviewDate)
   }
 }

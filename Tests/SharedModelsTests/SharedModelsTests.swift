@@ -117,6 +117,9 @@ import Testing
     #expect(project.plannedDate == nil)
     #expect(project.createdAt == Self.fixedDate)
     #expect(project.urgencyCoefficient == nil)
+    #expect(project.reviewChecklist == [])
+    #expect(project.reviewFrequency == nil)
+    #expect(project.reviewDate == nil)
   }
 
   @Test("Project id defaults to a generated, injectable UUID") func projectGeneratedID() {
@@ -151,13 +154,18 @@ import Testing
         EntityID(rawValue: UUID(uuidString: "88888888-8888-8888-8888-888888888888") ?? UUID())),
       dueDate: Self.fixedDate.addingTimeInterval(86_400),
       deferDate: Self.fixedDate.addingTimeInterval(-86_400), plannedDate: Self.fixedDate,
-      createdAt: Self.fixedDate, urgencyCoefficient: 2.5)
+      createdAt: Self.fixedDate, urgencyCoefficient: 2.5,
+      reviewChecklist: ["Still on track?", "Blockers?"], reviewFrequency: .weekly,
+      reviewDate: Self.fixedDate.addingTimeInterval(86_400))
 
     let data = try JSONEncoder.whatDo.encode(project)
     let decoded = try JSONDecoder.whatDo.decode(Project.self, from: data)
 
     #expect(decoded == project)
     #expect(decoded.urgencyCoefficient == 2.5)
+    #expect(decoded.reviewChecklist == ["Still on track?", "Blockers?"])
+    #expect(decoded.reviewFrequency == .weekly)
+    #expect(decoded.reviewDate == Self.fixedDate.addingTimeInterval(86_400))
   }
 
   @Test("Sub-project parent round-trips and stays distinct from an area parent")
@@ -200,6 +208,9 @@ import Testing
     #expect(area.parent == nil)
     #expect(area.createdAt == Self.fixedDate)
     #expect(area.urgencyCoefficient == nil)
+    #expect(area.reviewChecklist == [])
+    #expect(area.reviewFrequency == nil)
+    #expect(area.reviewDate == nil)
   }
 
   @Test("Area id defaults to a generated, injectable UUID") func areaGeneratedID() {
@@ -233,7 +244,8 @@ import Testing
       title: "Sub-area", status: .onHold,
       parent: EntityID(
         rawValue: UUID(uuidString: "DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD") ?? UUID()),
-      createdAt: Self.fixedDate, urgencyCoefficient: 1.75)
+      createdAt: Self.fixedDate, urgencyCoefficient: 1.75, reviewChecklist: ["Balanced?"],
+      reviewFrequency: .monthly, reviewDate: Self.fixedDate)
 
     let data = try JSONEncoder.whatDo.encode(area)
     let decoded = try JSONDecoder.whatDo.decode(Area.self, from: data)
@@ -241,6 +253,9 @@ import Testing
     #expect(decoded == area)
     #expect(decoded.parent != nil)
     #expect(decoded.urgencyCoefficient == 1.75)
+    #expect(decoded.reviewChecklist == ["Balanced?"])
+    #expect(decoded.reviewFrequency == .monthly)
+    #expect(decoded.reviewDate == Self.fixedDate)
   }
 
   @Test("Every AreaStatusCategory round-trips through JSON", arguments: AreaStatusCategory.allCases)

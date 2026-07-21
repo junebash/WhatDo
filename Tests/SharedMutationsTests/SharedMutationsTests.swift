@@ -597,6 +597,40 @@ import ViewSpec
     #expect(cleared?.urgencyCoefficient == nil)
   }
 
+  // DO-27: the three review fields fold through the reference materializer, and
+  // the two nullable ones (frequency, date) clear back to nil — the same
+  // set-then-clear shape as ``projectUrgencyCoefficientNilClear``.
+  @Test("Project review fields round-trip and clear through materialize")
+  func projectReviewFieldsFold() {
+    let log: [Mutation] = [
+      .create(
+        Self.project(1, title: "Draft plan", createdAt: Self.t0), id: Self.mutationID(1),
+        timestamp: Self.t0, sequence: 1),
+      .setProjectFields(
+        Self.projectID(1),
+        [
+          .projectReviewChecklist(["Still worth doing?", "Next action clear?"]),
+          .projectReviewFrequency(.weekly), .projectReviewDate(Self.t0),
+        ], id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+    let project = WorldState.materialize(log).projects[Self.projectID(1)]
+    #expect(project?.reviewChecklist == ["Still worth doing?", "Next action clear?"])
+    #expect(project?.reviewFrequency == .weekly)
+    #expect(project?.reviewDate == Self.t0)
+
+    let cleared = WorldState.materialize(
+      log + [
+        .setProjectFields(
+          Self.projectID(1), [.projectReviewFrequency(nil), .projectReviewDate(nil)],
+          id: Self.mutationID(3), timestamp: Self.t0, sequence: 3)
+      ]
+    ).projects[Self.projectID(1)]
+    #expect(cleared?.reviewFrequency == nil)
+    #expect(cleared?.reviewDate == nil)
+    // The checklist is untouched by the clear — per-field LWW.
+    #expect(cleared?.reviewChecklist == ["Still worth doing?", "Next action clear?"])
+  }
+
   @Test("Project fields resolve independently under per-field LWW") func projectFieldLWW() {
     let log: [Mutation] = [
       .create(
@@ -692,6 +726,36 @@ import ViewSpec
       ]
     ).areas[Self.areaID(1)]
     #expect(cleared?.urgencyCoefficient == nil)
+  }
+
+  // DO-27: the area analogue of ``projectReviewFieldsFold``.
+  @Test("Area review fields round-trip and clear through materialize") func areaReviewFieldsFold() {
+    let log: [Mutation] = [
+      .create(
+        Self.area(1, title: "Health", createdAt: Self.t0), id: Self.mutationID(1),
+        timestamp: Self.t0, sequence: 1),
+      .setAreaFields(
+        Self.areaID(1),
+        [
+          .areaReviewChecklist(["Balanced?"]), .areaReviewFrequency(.monthly),
+          .areaReviewDate(Self.t0),
+        ], id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+    let area = WorldState.materialize(log).areas[Self.areaID(1)]
+    #expect(area?.reviewChecklist == ["Balanced?"])
+    #expect(area?.reviewFrequency == .monthly)
+    #expect(area?.reviewDate == Self.t0)
+
+    let cleared = WorldState.materialize(
+      log + [
+        .setAreaFields(
+          Self.areaID(1), [.areaReviewFrequency(nil), .areaReviewDate(nil)], id: Self.mutationID(3),
+          timestamp: Self.t0, sequence: 3)
+      ]
+    ).areas[Self.areaID(1)]
+    #expect(cleared?.reviewFrequency == nil)
+    #expect(cleared?.reviewDate == nil)
+    #expect(cleared?.reviewChecklist == ["Balanced?"])
   }
 
   @Test("Area fields resolve independently under per-field LWW") func areaFieldLWW() {

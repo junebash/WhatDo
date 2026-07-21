@@ -34,6 +34,8 @@ extension ProjectStatusCategory: QueryBindable {}
 
 extension AreaStatusCategory: QueryBindable {}
 
+extension ReviewFrequency: QueryBindable {}
+
 // MARK: - ActionRecord
 
 /// The materialized state of one ``SharedModels/Action`` (plus a `tombstoned`
@@ -125,11 +127,17 @@ extension ActionRecord {
   public var plannedDate: Date?
   public var createdAt: Date
   public var urgencyCoefficient: Double?
+  /// The flat review checklist (DO-27), stored as one JSON column — the whole
+  /// list is replaced atomically, mirroring ``PresetRecord/view``.
+  @Column(as: [String].JSONRepresentation.self) public var reviewChecklist: [String]
+  public var reviewFrequency: ReviewFrequency?
+  public var reviewDate: Date?
   public var tombstoned: Bool
 
   public init(
     id: UUID, title: String, status: ProjectStatusCategory, parent: ProjectParent?, dueDate: Date?,
     deferDate: Date?, plannedDate: Date?, createdAt: Date, urgencyCoefficient: Double?,
+    reviewChecklist: [String], reviewFrequency: ReviewFrequency?, reviewDate: Date?,
     tombstoned: Bool
   ) {
     self.id = id
@@ -141,6 +149,9 @@ extension ActionRecord {
     self.plannedDate = plannedDate
     self.createdAt = createdAt
     self.urgencyCoefficient = urgencyCoefficient
+    self.reviewChecklist = reviewChecklist
+    self.reviewFrequency = reviewFrequency
+    self.reviewDate = reviewDate
     self.tombstoned = tombstoned
   }
 }
@@ -156,7 +167,8 @@ extension ProjectRecord {
       id: project.id.rawValue, title: project.title, status: project.status, parent: project.parent,
       dueDate: project.dueDate, deferDate: project.deferDate, plannedDate: project.plannedDate,
       createdAt: project.createdAt, urgencyCoefficient: project.urgencyCoefficient,
-      tombstoned: tombstoned)
+      reviewChecklist: project.reviewChecklist, reviewFrequency: project.reviewFrequency,
+      reviewDate: project.reviewDate, tombstoned: tombstoned)
   }
 
   /// The domain ``SharedModels/Project`` this row materializes.
@@ -164,7 +176,8 @@ extension ProjectRecord {
     Project(
       id: SharedUtilities.EntityID<Project>(rawValue: id), title: title, status: status,
       parent: parent, dueDate: dueDate, deferDate: deferDate, plannedDate: plannedDate,
-      createdAt: createdAt, urgencyCoefficient: urgencyCoefficient)
+      createdAt: createdAt, urgencyCoefficient: urgencyCoefficient,
+      reviewChecklist: reviewChecklist, reviewFrequency: reviewFrequency, reviewDate: reviewDate)
   }
 }
 
@@ -185,11 +198,16 @@ extension ProjectRecord {
   public var parent: UUID?
   public var createdAt: Date
   public var urgencyCoefficient: Double?
+  /// The flat review checklist (DO-27) — see ``ProjectRecord/reviewChecklist``.
+  @Column(as: [String].JSONRepresentation.self) public var reviewChecklist: [String]
+  public var reviewFrequency: ReviewFrequency?
+  public var reviewDate: Date?
   public var tombstoned: Bool
 
   public init(
     id: UUID, title: String, status: AreaStatusCategory, parent: UUID?, createdAt: Date,
-    urgencyCoefficient: Double?, tombstoned: Bool
+    urgencyCoefficient: Double?, reviewChecklist: [String], reviewFrequency: ReviewFrequency?,
+    reviewDate: Date?, tombstoned: Bool
   ) {
     self.id = id
     self.title = title
@@ -197,6 +215,9 @@ extension ProjectRecord {
     self.parent = parent
     self.createdAt = createdAt
     self.urgencyCoefficient = urgencyCoefficient
+    self.reviewChecklist = reviewChecklist
+    self.reviewFrequency = reviewFrequency
+    self.reviewDate = reviewDate
     self.tombstoned = tombstoned
   }
 }
@@ -210,8 +231,9 @@ extension AreaRecord {
   public init(_ area: Area, tombstoned: Bool = false) {
     self.init(
       id: area.id.rawValue, title: area.title, status: area.status, parent: area.parent?.rawValue,
-      createdAt: area.createdAt, urgencyCoefficient: area.urgencyCoefficient, tombstoned: tombstoned
-    )
+      createdAt: area.createdAt, urgencyCoefficient: area.urgencyCoefficient,
+      reviewChecklist: area.reviewChecklist, reviewFrequency: area.reviewFrequency,
+      reviewDate: area.reviewDate, tombstoned: tombstoned)
   }
 
   /// The domain ``SharedModels/Area`` this row materializes.
@@ -219,7 +241,8 @@ extension AreaRecord {
     Area(
       id: SharedUtilities.EntityID<Area>(rawValue: id), title: title, status: status,
       parent: parent.map(SharedUtilities.EntityID<Area>.init(rawValue:)), createdAt: createdAt,
-      urgencyCoefficient: urgencyCoefficient)
+      urgencyCoefficient: urgencyCoefficient, reviewChecklist: reviewChecklist,
+      reviewFrequency: reviewFrequency, reviewDate: reviewDate)
   }
 }
 
@@ -840,6 +863,21 @@ public enum WhatDoDatabase {
     migrator.registerMigration("Add urgencyCoefficient to projects and areas") { db in
       try #sql(#"ALTER TABLE "projects" ADD COLUMN "urgencyCoefficient" REAL"#).execute(db)
       try #sql(#"ALTER TABLE "areas" ADD COLUMN "urgencyCoefficient" REAL"#).execute(db)
+    }
+    // Appended for DO-27 (per-node review checklist, frequency, next-review
+    // date on projects and areas). The checklist is a JSON array column with a
+    // `'[]'` default so existing rows read back as an empty checklist rather
+    // than NULL; frequency and next-review date are nullable (no cadence / not
+    // scheduled).
+    migrator.registerMigration("Add review fields to projects and areas") { db in
+      try #sql(#"ALTER TABLE "projects" ADD COLUMN "reviewChecklist" TEXT NOT NULL DEFAULT '[]'"#)
+        .execute(db)
+      try #sql(#"ALTER TABLE "projects" ADD COLUMN "reviewFrequency" TEXT"#).execute(db)
+      try #sql(#"ALTER TABLE "projects" ADD COLUMN "reviewDate" TEXT"#).execute(db)
+      try #sql(#"ALTER TABLE "areas" ADD COLUMN "reviewChecklist" TEXT NOT NULL DEFAULT '[]'"#)
+        .execute(db)
+      try #sql(#"ALTER TABLE "areas" ADD COLUMN "reviewFrequency" TEXT"#).execute(db)
+      try #sql(#"ALTER TABLE "areas" ADD COLUMN "reviewDate" TEXT"#).execute(db)
     }
     // Appended for DO-53 (tags + action↔tag membership link rows).
     migrator.registerMigration("Create tags, tagMemberships") { db in

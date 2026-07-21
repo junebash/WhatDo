@@ -187,6 +187,30 @@ public enum Migrations {
         )
         """
       ]),
+    Migration(
+      version: 9, name: "add_review_fields_to_projects_and_areas",
+      statements: [
+        """
+        ALTER TABLE projects
+          ADD COLUMN IF NOT EXISTS review_checklist JSONB NOT NULL DEFAULT '[]'::jsonb
+        """,
+        """
+        ALTER TABLE projects ADD COLUMN IF NOT EXISTS review_frequency TEXT
+        """,
+        """
+        ALTER TABLE projects ADD COLUMN IF NOT EXISTS review_date TIMESTAMPTZ
+        """,
+        """
+        ALTER TABLE areas
+          ADD COLUMN IF NOT EXISTS review_checklist JSONB NOT NULL DEFAULT '[]'::jsonb
+        """,
+        """
+        ALTER TABLE areas ADD COLUMN IF NOT EXISTS review_frequency TEXT
+        """,
+        """
+        ALTER TABLE areas ADD COLUMN IF NOT EXISTS review_date TIMESTAMPTZ
+        """,
+      ]),
   ]
 }
 

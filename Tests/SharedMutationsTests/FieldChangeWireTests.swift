@@ -37,9 +37,16 @@ import ViewSpec
     (#"{"projectTitle":{"_0":"Renovate"}}"#, .projectTitle("Renovate")),
     (#"{"projectStatus":{"_0":"onHold"}}"#, .projectStatus(.onHold)),
     (#"{"projectUrgencyCoefficient":{"_0":2.5}}"#, .projectUrgencyCoefficient(2.5)),
+    // DO-27 review fields — pinned from the start.
+    (
+      #"{"projectReviewChecklist":{"_0":["Still worth doing?"]}}"#,
+      .projectReviewChecklist(["Still worth doing?"])
+    ), (#"{"projectReviewFrequency":{"_0":"weekly"}}"#, .projectReviewFrequency(.weekly)),
     (#"{"areaTitle":{"_0":"Home"}}"#, .areaTitle("Home")),
     (#"{"areaParent":{"_0":"11111111-1111-1111-1111-111111111111"}}"#, .areaParent(areaID)),
     (#"{"areaUrgencyCoefficient":{"_0":1.75}}"#, .areaUrgencyCoefficient(1.75)),
+    (#"{"areaReviewChecklist":{"_0":["Balanced?"]}}"#, .areaReviewChecklist(["Balanced?"])),
+    (#"{"areaReviewFrequency":{"_0":"monthly"}}"#, .areaReviewFrequency(.monthly)),
     // DO-35 preset fields. `presetView`'s own wrapper shape is pinned here
     // too, but its *payload* (a `ViewSpec`) is a large nested Codable value
     // whose own wire stability is ``ViewSpecWireTests``' job, not
@@ -89,11 +96,15 @@ import ViewSpec
         [
           .projectTitle(""), .projectStatus(.onHold), .projectParent(nil), .projectDueDate(nil),
           .projectDeferDate(nil), .projectPlannedDate(nil), .projectUrgencyCoefficient(nil),
+          .projectReviewChecklist([]), .projectReviewFrequency(nil), .projectReviewDate(nil),
         ]
       ),
       (
         .area,
-        [.areaTitle(""), .areaStatus(.active), .areaParent(nil), .areaUrgencyCoefficient(nil)]
+        [
+          .areaTitle(""), .areaStatus(.active), .areaParent(nil), .areaUrgencyCoefficient(nil),
+          .areaReviewChecklist([]), .areaReviewFrequency(nil), .areaReviewDate(nil),
+        ]
       ), (.preset, [.presetName(""), .presetView(ViewSpec()), .presetSortIndex(0)]),
     ]
     for (kind, changes) in byKind {
