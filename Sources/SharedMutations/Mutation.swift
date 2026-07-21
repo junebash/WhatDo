@@ -167,8 +167,8 @@ extension Mutation {
   /// Mint a create-action mutation. `entityID`/`entityKind` are derived from the
   /// snapshot so the envelope and payload can't disagree.
   public static func create(
-    _ action: Action, id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
-    timestamp: Date = currentDate(), sequence: Int? = nil
+    _ action: Action, id: SharedUtilities.EntityID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
       id: id, entityID: action.id.rawValue, entityKind: .action, author: author,
@@ -188,8 +188,9 @@ extension Mutation {
 
   /// Mint a delete (tombstone) mutation targeting an action.
   public static func deleteAction(
-    _ actionID: SharedUtilities.EntityID<Action>, id: SharedUtilities.EntityID<Mutation> = .generate(),
-    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+    _ actionID: SharedUtilities.EntityID<Action>,
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
       id: id, entityID: actionID.rawValue, entityKind: .action, author: author,
@@ -199,8 +200,8 @@ extension Mutation {
   /// Mint a create-project mutation. `entityID`/`entityKind` are derived from
   /// the snapshot so the envelope and payload can't disagree.
   public static func create(
-    _ project: Project, id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
-    timestamp: Date = currentDate(), sequence: Int? = nil
+    _ project: Project, id: SharedUtilities.EntityID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
       id: id, entityID: project.id.rawValue, entityKind: .project, author: author,
@@ -220,8 +221,9 @@ extension Mutation {
 
   /// Mint a delete (tombstone) mutation targeting a project.
   public static func deleteProject(
-    _ projectID: SharedUtilities.EntityID<Project>, id: SharedUtilities.EntityID<Mutation> = .generate(),
-    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+    _ projectID: SharedUtilities.EntityID<Project>,
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
       id: id, entityID: projectID.rawValue, entityKind: .project, author: author,
@@ -264,8 +266,9 @@ extension Mutation {
   /// keeps its UUID and re-materializes as a project. The envelope names the
   /// *source* kind, `.action` — the entity as it currently exists.
   public static func convertToProject(
-    _ actionID: SharedUtilities.EntityID<Action>, id: SharedUtilities.EntityID<Mutation> = .generate(),
-    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+    _ actionID: SharedUtilities.EntityID<Action>,
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
       id: id, entityID: actionID.rawValue, entityKind: .action, author: author,
@@ -276,8 +279,9 @@ extension Mutation {
   /// keeps its UUID and re-materializes as an action. The envelope names the
   /// *source* kind, `.project` — the entity as it currently exists.
   public static func convertToAction(
-    _ projectID: SharedUtilities.EntityID<Project>, id: SharedUtilities.EntityID<Mutation> = .generate(),
-    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+    _ projectID: SharedUtilities.EntityID<Project>,
+    id: SharedUtilities.EntityID<Mutation> = .generate(), author: DeviceID = .local,
+    timestamp: Date = currentDate(), sequence: Int? = nil
   ) -> Mutation {
     Mutation(
       id: id, entityID: projectID.rawValue, entityKind: .project, author: author,

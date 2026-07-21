@@ -111,13 +111,10 @@ import UrgencyEngine
   /// (DO-95 — see ``isEngageEligible(_:projectsByID:)``).
   public var engageActions: [Action] {
     let projectsByID = Dictionary(
-      projectRecords.lazy.map { ($0.id, $0.project) },
-      uniquingKeysWith: { first, _ in first }
-    )
-    return actionRecords.lazy
-      .map(\.action)
-      .filter { isEngageEligible($0, projectsByID: projectsByID) }
-      .sortedByUrgency(now: date.now, scorer: scorer)
+      projectRecords.lazy.map { ($0.id, $0.project) }, uniquingKeysWith: { first, _ in first })
+    return actionRecords.lazy.map(\.action).filter {
+      isEngageEligible($0, projectsByID: projectsByID)
+    }.sortedByUrgency(now: date.now, scorer: scorer)
   }
 
   /// This action's total urgency at `now`, using the user's current
@@ -316,7 +313,8 @@ public struct ListView: View {
   /// ``AppFeature/AppModel/selectedActionID`` so a row click drives the
   /// inline fields panel.
   public init(
-    model: ListModel = ListModel(), selection: Binding<SharedUtilities.EntityID<Action>?> = .constant(nil)
+    model: ListModel = ListModel(),
+    selection: Binding<SharedUtilities.EntityID<Action>?> = .constant(nil)
   ) {
     _model = State(wrappedValue: model)
     _selection = selection

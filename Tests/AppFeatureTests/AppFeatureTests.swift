@@ -74,8 +74,9 @@ struct AppFeatureTests {
           .success(
             PushResponse(
               accepted: [],
-              rejected: [RejectedMutation(id: EntityID<Mutation>.generate(), reason: .unknownEntity)],
-              cursor: .initial))
+              rejected: [
+                RejectedMutation(id: EntityID<Mutation>.generate(), reason: .unknownEntity)
+              ], cursor: .initial))
         ],
         pullResponses: [
           .success(PullResponse(mutations: [], cursor: .initial)),

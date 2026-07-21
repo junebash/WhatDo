@@ -68,7 +68,9 @@ import SwiftUI
         ContainerPickerRow(
           node: .project(SharedUtilities.EntityID(rawValue: project.id)), title: project.title,
           depth: depth, isOnHold: project.status == .onHold)
-      ] + projectRows(under: .project(SharedUtilities.EntityID(rawValue: project.id)), depth: depth + 1)
+      ]
+        + projectRows(
+          under: .project(SharedUtilities.EntityID(rawValue: project.id)), depth: depth + 1)
     }
   }
 }

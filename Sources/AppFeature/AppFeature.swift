@@ -303,35 +303,34 @@ public struct AppView: View {
         onCapture: model.presentCapture, onCreateContainer: model.presentContainerCreate
       ).navigationSplitViewColumnWidth(248)
     } detail: {
-      content
-        .toolbar {
-          // DO-31: the app-chrome capture affordance (PRD §8.7). Attached to
-          // `content` — outside the `selectedView` switch — so it renders on
-          // every top-level surface (engage/planning/inbox/review) through one
-          // declaration, and, because SwiftUI toolbars *compose* rather than
-          // replace, it survives as Planning/Review later add their own
-          // screen-level toolbars. Deliberately carries NO `.keyboardShortcut`:
-          // ⌘N is already owned by `WhatDoApp`'s `CommandGroup(replacing:
-          // .newItem)`, and a second registration of the same chord would be a
-          // duplicate/ambiguous binding — the shortcut is surfaced only in
-          // `.help`. Re-entry is a no-op inside `presentCapture()`, so the
-          // button needs no `.disabled` gate.
-          ToolbarItem(placement: .navigation) {
-            Button(action: model.presentCapture) {
-              Label("Capture", systemImage: "square.and.pencil")
-            }.help("Capture (⌘N)")
-          }
-          ToolbarItem {
-            Button {
-              model.isInspectorPresented.toggle()
-            } label: {
-              Image(systemName: "info.circle")
-            }.help("Toggle inspector")
-          }
-        }.inspector(isPresented: $model.isInspectorPresented) {
-          InspectorView(action: model.selectedAction, fieldsModel: model.actionFields)
-            .inspectorColumnWidth(372)
+      content.toolbar {
+        // DO-31: the app-chrome capture affordance (PRD §8.7). Attached to
+        // `content` — outside the `selectedView` switch — so it renders on
+        // every top-level surface (engage/planning/inbox/review) through one
+        // declaration, and, because SwiftUI toolbars *compose* rather than
+        // replace, it survives as Planning/Review later add their own
+        // screen-level toolbars. Deliberately carries NO `.keyboardShortcut`:
+        // ⌘N is already owned by `WhatDoApp`'s `CommandGroup(replacing:
+        // .newItem)`, and a second registration of the same chord would be a
+        // duplicate/ambiguous binding — the shortcut is surfaced only in
+        // `.help`. Re-entry is a no-op inside `presentCapture()`, so the
+        // button needs no `.disabled` gate.
+        ToolbarItem(placement: .navigation) {
+          Button(action: model.presentCapture) {
+            Label("Capture", systemImage: "square.and.pencil")
+          }.help("Capture (⌘N)")
         }
+        ToolbarItem {
+          Button {
+            model.isInspectorPresented.toggle()
+          } label: {
+            Image(systemName: "info.circle")
+          }.help("Toggle inspector")
+        }
+      }.inspector(isPresented: $model.isInspectorPresented) {
+        InspectorView(action: model.selectedAction, fieldsModel: model.actionFields)
+          .inspectorColumnWidth(372)
+      }
     }.task { await model.syncOnActivate() }.onChange(of: scenePhase) { _, newPhase in
       guard newPhase == .active else { return }
       Task { await model.syncOnActivate() }

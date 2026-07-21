@@ -15,10 +15,8 @@ import URLRouting
 /// Collects the whole body into memory (bounded by `context.maxUploadSize`),
 /// which is appropriate for a push/pull payload but not a general-purpose
 /// streaming conversion.
-func requestData(
-  for request: Request,
-  context: some RequestContext
-) async throws -> URLRequestData {
+func requestData(for request: Request, context: some RequestContext) async throws -> URLRequestData
+{
   var data = URLRequestData()
   data.method = request.method.rawValue
   data.path = request.uri.path.split(separator: "/")[...]

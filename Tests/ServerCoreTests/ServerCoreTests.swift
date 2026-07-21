@@ -20,7 +20,8 @@ import Testing
   private static let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
   private static func sampleAction(_ n: UInt8, title: String) -> Action {
-    Action(id: EntityID<Action>(rawValue: uuid(n)), title: title, priority: .high, createdAt: fixedDate)
+    Action(
+      id: EntityID<Action>(rawValue: uuid(n)), title: title, priority: .high, createdAt: fixedDate)
   }
 
   /// Print `route` through the shared `syncRouter` into the (uri, method, body)
@@ -85,8 +86,10 @@ import Testing
     let first = Self.sampleAction(3, title: "First")
     let second = Self.sampleAction(4, title: "Second")
     let mutations = [
-      Mutation.create(first, id: EntityID<Mutation>(rawValue: Self.uuid(13)), timestamp: Self.fixedDate),
-      Mutation.create(second, id: EntityID<Mutation>(rawValue: Self.uuid(14)), timestamp: Self.fixedDate),
+      Mutation.create(
+        first, id: EntityID<Mutation>(rawValue: Self.uuid(13)), timestamp: Self.fixedDate),
+      Mutation.create(
+        second, id: EntityID<Mutation>(rawValue: Self.uuid(14)), timestamp: Self.fixedDate),
     ]
     let request = try Self.httpRequest(for: .push(PushRequest(mutations: mutations)))
 

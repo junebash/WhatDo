@@ -22,7 +22,8 @@ import Testing
   private static let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
   private static func sampleAction(_ n: UInt8, title: String) -> Action {
-    Action(id: EntityID<Action>(rawValue: uuid(n)), title: title, priority: .high, createdAt: fixedDate)
+    Action(
+      id: EntityID<Action>(rawValue: uuid(n)), title: title, priority: .high, createdAt: fixedDate)
   }
 
   private static func baseURL(port: Int?) throws -> URL {

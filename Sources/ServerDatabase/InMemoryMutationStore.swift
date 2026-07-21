@@ -25,9 +25,9 @@ public actor InMemoryMutationStore: MutationStore {
     }
   }
 
-  @discardableResult public func appendBatch(
-    _ mutations: [Mutation]
-  ) async throws -> BatchAppendResult {
+  @discardableResult public func appendBatch(_ mutations: [Mutation]) async throws
+    -> BatchAppendResult
+  {
     // No `await` inside the loop, so the actor runs the whole batch without
     // interleaving another task's append — the in-memory analogue of the
     // server's single ordered transaction.
@@ -181,7 +181,9 @@ public actor InMemoryMutationStore: MutationStore {
 
   public func materializedProjects() async throws -> [Project] { state.liveProjects }
 
-  public func materializedProject(id: EntityID<Project>) async throws -> Project? { state.projects[id] }
+  public func materializedProject(id: EntityID<Project>) async throws -> Project? {
+    state.projects[id]
+  }
 
   public func materializedAreas() async throws -> [Area] { state.liveAreas }
 
