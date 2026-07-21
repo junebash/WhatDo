@@ -377,21 +377,33 @@ extension PlanningModel {
     private func exclusion(for action: Action) -> PlanningExclusion {
       if action.status == .backlog { return .notEngageStatus(.backlog) }
       if let deferDate = action.deferDate, deferDate > now { return .deferred(until: deferDate) }
-      let directlyBlocked = !blocksLinks.blockedBy(.action(action.id)).isEmpty
+      // Terminality must match the gate exactly: a completed blocker whose
+      // BlocksLink row is still live no longer holds `action` (see
+      // ``Availability/countsAsActiveBlocker``), so link-existence alone would
+      // wrongly mask the real reason (e.g. an on-hold ancestor) as "blocked."
+      let directlyBlocked = blocksLinks.blockedBy(.action(action.id)).contains {
+        Availability.countsAsActiveBlocker($0, actionsByID: actionsByID, projectsByID: projectsByID)
+      }
       if directlyBlocked { return .blocked(by: blockerTitle(for: action)) }
       return .inactiveAncestor
     }
 
     /// The title of the live blocker holding `action`, if any — the caption in
     /// a ``PlanningExclusion/blocked(by:)`` row. Best-effort first blocker: the
-    /// earliest-created live incoming ``SharedModels/BlocksLink`` whose source
-    /// still resolves against the captured live-entity maps. `nil` for a
-    /// dangling link (blocker's row gone), which reads as a bare "blocked."
+    /// earliest-created incoming ``SharedModels/BlocksLink`` whose source still
+    /// *counts as an active blocker* (live and non-terminal — the same
+    /// ``Availability/countsAsActiveBlocker`` test ``exclusion(for:)`` gates on,
+    /// so the two can never name a blocker the gate has already discounted).
+    /// `nil` when no incoming link still counts, which reads as a bare
+    /// "blocked."
     private func blockerTitle(for action: Action) -> String? {
       let incoming = blocksLinks.filter { $0.to == .action(action.id) }.sorted {
         $0.createdAt < $1.createdAt
       }
-      for link in incoming {
+      for link in incoming
+      where Availability.countsAsActiveBlocker(
+        link.from, actionsByID: actionsByID, projectsByID: projectsByID)
+      {
         switch link.from {
         case .action(let id): if let blocker = actionsByID[id] { return blocker.title }
         case .project(let id): if let blocker = projectsByID[id] { return blocker.title }

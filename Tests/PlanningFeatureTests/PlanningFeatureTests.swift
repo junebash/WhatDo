@@ -220,6 +220,64 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     )
   }
 
+  @Test(
+    "a completed blocker no longer counts: an on-hold-ancestor action reads as paused, not blocked")
+  func completedBlockerDoesNotMaskInactiveAncestor() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Work")
+    let onHold = Project(title: "Paused", status: .onHold, parent: .area(area.id))
+    // The blocker has completed, but its BlocksLink row is deliberately left
+    // live (no cascade-delete for links) — the terminality rule is what must
+    // stop it counting.
+    let blocker = Action(title: "Draft the spec", status: .done, parent: .area(area.id))
+    let blocked = Action(title: "Build the thing", status: .toDo, parent: .project(onHold.id))
+    let link = BlocksLink(from: .action(blocker.id), to: .action(blocked.id))
+    try await database.write { db in
+      try upsert(db, area)
+      try upsert(db, onHold)
+      try upsert(db, blocker)
+      try upsert(db, blocked)
+      try BlocksLinkRecord.upsert { BlocksLinkRecord(link) }.execute(db)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    // The real reason is the on-hold ancestor; the resolved blocker must not
+    // hijack the caption the way link-existence alone would.
+    #expect(model.actionEngagement(titled: "Build the thing") == .excluded(.inactiveAncestor))
+  }
+
+  @Test("with one resolved and one live blocker, the caption names the live blocker")
+  func namesTheStillActiveBlocker() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Work")
+    // The resolved blocker's link is created EARLIER, so a first-chronological
+    // pick that ignores terminality would wrongly name it.
+    let resolved = Action(title: "Already done", status: .done, parent: .area(area.id))
+    let live = Action(title: "Still pending", status: .toDo, parent: .area(area.id))
+    let blocked = Action(title: "Build the thing", status: .toDo, parent: .area(area.id))
+    let resolvedLink = BlocksLink(
+      from: .action(resolved.id), to: .action(blocked.id), createdAt: planningTestNow)
+    let liveLink = BlocksLink(
+      from: .action(live.id), to: .action(blocked.id),
+      createdAt: planningTestNow.addingTimeInterval(60))
+    try await database.write { db in
+      try upsert(db, area)
+      try upsert(db, resolved)
+      try upsert(db, live)
+      try upsert(db, blocked)
+      try BlocksLinkRecord.upsert { BlocksLinkRecord(resolvedLink) }.execute(db)
+      try BlocksLinkRecord.upsert { BlocksLinkRecord(liveLink) }.execute(db)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    #expect(
+      model.actionEngagement(titled: "Build the thing") == .excluded(.blocked(by: "Still pending")))
+  }
+
   // MARK: Parity with Engage
 
   @Test(

@@ -124,10 +124,15 @@ public enum Availability {
   /// directions, so the two can never silently diverge (DO-46: "match
   /// Availability.swift's semantics exactly, don't fork the rules").
   ///
-  /// `internal`, not `private`: ``UrgencyEngine/BlockingTerm`` lives in a
-  /// sibling file within this same module and must reuse this exact
-  /// predicate rather than re-deriving it.
-  static func countsAsActiveBlocker(
+  /// `public`, not `private`: two callers must reuse this exact predicate
+  /// rather than re-deriving it and risk drifting from the gate of record.
+  /// ``UrgencyEngine/BlockingTerm`` lives in a sibling file within this same
+  /// module; ``PlanningFeature``'s exclusion-caption logic lives in another
+  /// module entirely, and needs the identical "does this blocker still count"
+  /// test both to decide whether a Planning row reads as blocked-vs-paused and
+  /// to name the blocker actually holding it — a terminal (completed) blocker
+  /// whose ``SharedModels/BlocksLink`` row is still live must count for neither.
+  public static func countsAsActiveBlocker(
     _ endpoint: BlocksEndpoint, actionsByID: [EntityID<Action>: Action],
     projectsByID: [EntityID<Project>: Project]
   ) -> Bool {
