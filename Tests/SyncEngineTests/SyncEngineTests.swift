@@ -160,7 +160,8 @@ import Testing
         ])
       #expect(outcome.didRollBack)
       #expect(
-        outcome.rejectionMessage == "\"Rejected\" was rolled back: references a deleted item.")
+        outcome.rejectionMessage
+          == "\"Rejected\" was rolled back: references an item that's no longer available.")
     }
 
     // The rejected action is gone; the accepted one survives from authoritative

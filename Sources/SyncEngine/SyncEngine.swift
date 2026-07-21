@@ -237,7 +237,12 @@ extension SyncRejectionReason {
   fileprivate var userDescription: String {
     switch self {
     case .cycle: return "would create a cycle"
-    case .tombstonedReference: return "references a deleted item"
+    // Not always literally "deleted": a same-id convert (action→project) vacates
+    // the old kind's slot, so a reference naming the entity by its OLD kind reads
+    // as absent to the kind-keyed reference check and is rejected here even
+    // though the entity is alive under the new kind. "No longer available" stays
+    // accurate for both that case and the common genuinely-deleted one.
+    case .tombstonedReference: return "references an item that's no longer available"
     case .unknownEntity: return "targets an unknown item"
     case .malformedOperation: return "was not a valid change"
     case .missingParent: return "needs a parent unless it is in Triage"
