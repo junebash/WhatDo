@@ -106,7 +106,8 @@ public struct TagPickerButton: View {
             }.buttonStyle(.plain).padding(.horizontal, 8).padding(.vertical, 6)
           }
           if matches.isEmpty && !showsCreateRow {
-            Text("No tags found.").font(.caption).foregroundStyle(.secondary).padding(8)
+            Text(alreadyAppliedMatch != nil ? "Already added." : "No tags found.").font(.caption)
+              .foregroundStyle(.secondary).padding(8)
           }
         }
       }.frame(maxHeight: 200)
@@ -132,6 +133,21 @@ public struct TagPickerButton: View {
   private var showsCreateRow: Bool {
     !trimmedQuery.isEmpty
       && !tags.contains { $0.name.localizedCaseInsensitiveCompare(trimmedQuery) == .orderedSame }
+  }
+
+  /// The already-applied (excluded) tag whose name exactly matches the typed
+  /// query, if any. `matches` filters `excluding` out before matching, so an
+  /// exact hit here never shows up in `matches` and (since the name already
+  /// exists) never trips `showsCreateRow` either — the empty-results branch
+  /// needs this to tell "you already added this" apart from "this doesn't
+  /// exist," which the plain `matches`/`showsCreateRow` pair can't
+  /// distinguish on its own.
+  private var alreadyAppliedMatch: Tag? {
+    guard !trimmedQuery.isEmpty else { return nil }
+    return tags.first {
+      excluding.contains($0.id)
+        && $0.name.localizedCaseInsensitiveCompare(trimmedQuery) == .orderedSame
+    }
   }
 
   private func select(_ tag: Tag) {
