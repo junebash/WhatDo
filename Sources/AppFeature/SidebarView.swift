@@ -6,18 +6,32 @@
 // are separate, parked issues this view does not anticipate.
 import ListFeature
 import SharedModels
+import SharedMutations
 import SharedUtilities
 import SwiftUI
 
 /// The left rail: the Capture button, the four-item Views group bound to
-/// ``AppModel/selectedView``, the read-only Areas + Projects tree, and the
-/// bottom-left sync indicator.
+/// ``AppModel/selectedView``, the Areas + Projects tree (DO-92, browsable and,
+/// since DO-22, tap-to-select), and the bottom-left sync indicator.
 struct SidebarView: View {
   @Binding var selectedView: SidebarDestination
   var sidebar: SidebarModel
   var list: ListModel
+
+  /// The container currently shown in the inspector (DO-22), so the tree can
+  /// highlight the selected row — mirrors ``ListFeature/ListView``'s
+  /// selection binding one level up (a plain read, not a `@Binding`: the
+  /// write path is ``onSelectContainer``, routed back through
+  /// ``AppFeature/AppModel/selectedContainerNode`` so a tap can also clear
+  /// the mutually-exclusive action selection).
+  var selectedContainerNode: ContainerNode?
+
   var onCapture: () -> Void
   var onCreateContainer: (ContainerCreateModel.Kind) -> Void
+
+  /// Fired when a tree row is tapped — DO-22's browsing entry point into the
+  /// inspector's container detail.
+  var onSelectContainer: (ContainerNode) -> Void
 
   var body: some View {
     VStack(spacing: 0) {
@@ -27,8 +41,9 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 20) {
           ViewsSection(selectedView: $selectedView)
           ContainerTreeSection(
-            rows: sidebar.containerTree, onCreateContainer: onCreateContainer,
-            onSetProjectStatus: sidebar.setProjectStatus)
+            rows: sidebar.containerTree, selection: selectedContainerNode,
+            onCreateContainer: onCreateContainer, onSetProjectStatus: sidebar.setProjectStatus,
+            onSelect: onSelectContainer)
         }.padding(.vertical, 12)
       }
 
@@ -112,15 +127,19 @@ private struct SidebarNavRow: View {
   }
 }
 
-/// The Areas + Projects tree. Rows stay display-only (no tap-to-select/rename —
-/// DO-94); the section header carries the DO-93 "+" menu ("New Area…" / "New
-/// Project…", opening ``ContainerCreateSheet`` via
-/// ``AppFeature/AppModel/presentContainerCreate(_:)``), and project rows carry
-/// the DO-95 on-hold ⇄ active toggle via a right-click context menu.
+/// The Areas + Projects tree. The section header carries the DO-93 "+" menu
+/// ("New Area…" / "New Project…", opening ``ContainerCreateSheet`` via
+/// ``AppFeature/AppModel/presentContainerCreate(_:)``); a row tap selects it,
+/// driving the DO-22 inspector's container detail; project rows also carry
+/// the DO-95 on-hold ⇄ active toggle via a right-click context menu
+/// (duplicated, not replaced, by DO-22's inspector-side toggle — a quick
+/// right-click stays faster than opening the inspector for this one gesture).
 private struct ContainerTreeSection: View {
   let rows: [ContainerTreeRow]
+  let selection: ContainerNode?
   let onCreateContainer: (ContainerCreateModel.Kind) -> Void
   let onSetProjectStatus: (ProjectStatusCategory, SharedUtilities.EntityID<Project>) -> Void
+  let onSelect: (ContainerNode) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -142,7 +161,9 @@ private struct ContainerTreeSection: View {
       } else {
         VStack(alignment: .leading, spacing: 2) {
           ForEach(rows) { row in
-            ContainerTreeRowView(row: row, onSetProjectStatus: onSetProjectStatus)
+            ContainerTreeRowView(
+              row: row, isSelected: row.node == selection, onSetProjectStatus: onSetProjectStatus,
+              onSelect: onSelect)
           }
         }
       }
@@ -152,24 +173,40 @@ private struct ContainerTreeSection: View {
 
 private struct ContainerTreeRowView: View {
   let row: ContainerTreeRow
+  let isSelected: Bool
   let onSetProjectStatus: (ProjectStatusCategory, SharedUtilities.EntityID<Project>) -> Void
+  let onSelect: (ContainerNode) -> Void
 
   var body: some View {
-    HStack(spacing: 8) {
-      Image(systemName: row.kind == .area ? "hexagon" : "shippingbox").foregroundStyle(
-        row.isOnHold ? .tertiary : .secondary
-      ).frame(width: 16)
-      Text(row.title).foregroundStyle(row.isOnHold ? .tertiary : .primary)
-      Spacer()
-    }.padding(.vertical, 4).padding(.leading, 12 + CGFloat(row.depth) * 14).padding(.trailing, 12)
-      .contextMenu { projectStatusMenu }
+    Button {
+      onSelect(row.node)
+    } label: {
+      HStack(spacing: 8) {
+        Image(systemName: row.kind == .area ? "hexagon" : "shippingbox").foregroundStyle(
+          row.isOnHold ? .tertiary : .secondary
+        ).frame(width: 16)
+        Text(row.title).foregroundStyle(row.isOnHold ? .tertiary : .primary)
+        Spacer()
+      }.padding(.vertical, 4).padding(.leading, 12 + CGFloat(row.depth) * 14).padding(.trailing, 12)
+        .contentShape(Rectangle())
+    }.buttonStyle(.plain)
+      // Selection highlight mirrors `SidebarNavRow`'s tint + leading bar, so
+      // the two selectable-row treatments in this rail read as one system.
+      .background(alignment: .leading) {
+        if isSelected {
+          RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.12))
+          Rectangle().fill(Color.accentColor).frame(width: 2)
+        }
+      }.contextMenu { projectStatusMenu }
   }
 
   /// The DO-95 on-hold ⇄ active toggle, populated only for project rows —
   /// area rows get an empty menu, so SwiftUI shows no context menu on them at
-  /// all (area lifecycle is out of scope here). The single item's verb flips
-  /// on `row.isOnHold` rather than always showing both, so the menu never
-  /// offers the no-op of "Activate" on an already-active project.
+  /// all (area lifecycle status here is out of scope; DO-22's inspector
+  /// carries the Area equivalent instead — see `ContainerDetail.swift`). The
+  /// single item's verb flips on `row.isOnHold` rather than always showing
+  /// both, so the menu never offers the no-op of "Activate" on an
+  /// already-active project.
   @ViewBuilder private var projectStatusMenu: some View {
     if row.kind == .project, let projectID = row.projectID {
       if row.isOnHold {

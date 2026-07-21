@@ -35,7 +35,7 @@ import Testing
       model.containerTree == [
         ContainerTreeRow(
           id: "area-\(area.id.rawValue.uuidString)", title: "Health", kind: .area, depth: 0,
-          isOnHold: false, projectID: nil)
+          isOnHold: false, node: .area(area.id))
       ])
   }
 
@@ -174,6 +174,24 @@ import Testing
     let projectRow = try #require(model.containerTree.first { $0.kind == .project })
     #expect(areaRow.projectID == nil)
     #expect(projectRow.projectID == project.id)
+  }
+
+  // MARK: - Row identity (DO-22 selection)
+
+  @Test("containerTree rows carry the ContainerNode a tap-to-select would target")
+  func containerTreeRowsCarryNode() async throws {
+    let area = Area(title: "Health")
+    let project = Project(title: "Run a 5k", status: .active, parent: .area(area.id))
+    try insert(area)
+    try insert(project)
+
+    let model = SidebarModel()
+    try await model.load()
+
+    let areaRow = try #require(model.containerTree.first { $0.kind == .area })
+    let projectRow = try #require(model.containerTree.first { $0.kind == .project })
+    #expect(areaRow.node == .area(area.id))
+    #expect(projectRow.node == .project(project.id))
   }
 }
 

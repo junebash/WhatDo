@@ -81,7 +81,8 @@ import SyncEngine
       [
         ContainerTreeRow(
           id: "area-\(area.id.uuidString)", title: area.title, kind: .area, depth: depth,
-          isOnHold: area.status == .onHold, projectID: nil)
+          isOnHold: area.status == .onHold, node: .area(SharedUtilities.EntityID(rawValue: area.id))
+        )
       ] + areaRows(under: area.id, depth: depth + 1)
         + projectRows(under: .area(SharedUtilities.EntityID(rawValue: area.id)), depth: depth + 1)
     }
@@ -95,7 +96,7 @@ import SyncEngine
         ContainerTreeRow(
           id: "project-\(project.id.uuidString)", title: project.title, kind: .project,
           depth: depth, isOnHold: project.status == .onHold,
-          projectID: SharedUtilities.EntityID(rawValue: project.id))
+          node: .project(SharedUtilities.EntityID(rawValue: project.id)))
       ]
         + projectRows(
           under: .project(SharedUtilities.EntityID(rawValue: project.id)), depth: depth + 1)
@@ -104,8 +105,10 @@ import SyncEngine
 }
 
 /// One row of the flattened Areas + Projects tree: enough to render an
-/// indented, dimmed-when-on-hold list row, and nothing else — no selection
-/// state, no counts (see file header).
+/// indented, dimmed-when-on-hold, selectable list row (DO-22) — no counts
+/// (see file header; those are computed for the *selected* row only, by
+/// ``AppFeature/AppModel/selectedContainerChildCounts``, not carried on every
+/// row here).
 public struct ContainerTreeRow: Identifiable, Equatable, Sendable {
   public enum Kind: Equatable, Sendable { case area, project }
 
@@ -115,11 +118,22 @@ public struct ContainerTreeRow: Identifiable, Equatable, Sendable {
   public let depth: Int
   public let isOnHold: Bool
 
-  /// The typed project id for a `.project` row — the toggle target (DO-95).
-  /// `nil` for `.area` rows (areas have no on-hold toggle in DO-95; area
-  /// lifecycle is out of scope — see Half B non-goal). Carried rather than
-  /// re-parsed from `id` so the context menu writes a real `EntityID<Project>`.
-  public let projectID: SharedUtilities.EntityID<Project>?
+  /// This row's identity in the containment graph — DO-22's tap-to-select
+  /// target (``AppFeature/AppModel/selectedContainerNode``) and, for a
+  /// `.project` row, the DO-95 on-hold toggle's write target via
+  /// ``projectID``. The single source of truth for "which entity is this
+  /// row", so selection and the toggle can never name a different entity than
+  /// the row that was actually clicked.
+  public let node: SharedMutations.ContainerNode
+
+  /// The typed project id for a `.project` row — the DO-95 on-hold toggle
+  /// target. `nil` for `.area` rows (areas have no on-hold toggle in the
+  /// sidebar's context menu; DO-22 adds an equivalent gesture to the
+  /// inspector instead — see `ContainerDetail.swift`). Derived from ``node``
+  /// rather than stored separately, so the two can't disagree.
+  public var projectID: SharedUtilities.EntityID<Project>? {
+    if case .project(let id) = node { return id } else { return nil }
+  }
 }
 
 /// The bottom-left sync indicator's tri-state status (DO-106), derived from
