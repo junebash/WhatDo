@@ -524,7 +524,13 @@ public struct ActionFieldsView: View {
   private func commitDueDate() {
     let value: Date? = dueEnabled ? dueDateDraft : nil
     guard value != action.dueDate else { return }
-    if !model.setDueDate(value, for: action.id) {
+    if model.setDueDate(value, for: action.id) {
+      // A successful disable clears the draft too, not just the toggle — the
+      // same session's later re-enable (no fresh `.id(action.id)` remount in
+      // between) would otherwise silently resurrect the just-cleared date
+      // rather than seed the sensible default a first-time enable gets.
+      if !dueEnabled { dueDateDraft = .now }
+    } else {
       dueEnabled = action.dueDate != nil
       dueDateDraft = action.dueDate ?? .now
     }
@@ -533,7 +539,9 @@ public struct ActionFieldsView: View {
   private func commitDeferDate() {
     let value: Date? = deferEnabled ? deferDateDraft : nil
     guard value != action.deferDate else { return }
-    if !model.setDeferDate(value, for: action.id) {
+    if model.setDeferDate(value, for: action.id) {
+      if !deferEnabled { deferDateDraft = .now }
+    } else {
       deferEnabled = action.deferDate != nil
       deferDateDraft = action.deferDate ?? .now
     }
@@ -542,7 +550,9 @@ public struct ActionFieldsView: View {
   private func commitPlannedDate() {
     let value: Date? = plannedEnabled ? plannedDateDraft : nil
     guard value != action.plannedDate else { return }
-    if !model.setPlannedDate(value, for: action.id) {
+    if model.setPlannedDate(value, for: action.id) {
+      if !plannedEnabled { plannedDateDraft = .now }
+    } else {
       plannedEnabled = action.plannedDate != nil
       plannedDateDraft = action.plannedDate ?? .now
     }
