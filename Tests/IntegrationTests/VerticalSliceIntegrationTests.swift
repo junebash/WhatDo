@@ -211,6 +211,10 @@ import Testing
     let planned = Date(timeIntervalSince1970: 1_700_050_000)
     let timeAvailable = 1_800
     let coefficient = 2.5
+    // Distinct from `coefficient` so a column-order slip in either
+    // `decodeProject`/`decodeArea` (or a copy-paste that reads the wrong
+    // row's value) would show up as a mismatch rather than a lucky match.
+    let areaCoefficient = 1.75
 
     // Minted outside `withClientStack`'s scope (it needs to exist before either
     // client stands up, to be shared across both closures below), so `.uuid`
@@ -218,14 +222,15 @@ import Testing
     // .generate()` defaults go through `@Dependency(\.uuid)` (see
     // `SharedUtilities/EntityID.swift`), which has no test implementation and
     // fails outside any `withDependencies` scope.
-    let (project, action) = withDependencies {
+    let (area, project, action) = withDependencies {
       $0.uuid = UUIDGenerator { UUID() }
-    } operation: { () -> (Project, Action) in
+    } operation: { () -> (Area, Project, Action) in
+      let area = Area(title: "P7 scalars area [\(runToken)]", createdAt: createdAt)
       let project = Project(title: "P7 scalars container [\(runToken)]", createdAt: createdAt)
       let action = Action(
         title: "P7 scalars action [\(runToken)]", status: .toDo, parent: .project(project.id),
         createdAt: createdAt)
-      return (project, action)
+      return (area, project, action)
     }
 
     // ---------------------------------------------------------------------
@@ -236,6 +241,7 @@ import Testing
       @Dependency(\.syncEngine) var syncEngine
       @Dependency(\.databaseClient) var databaseClient
 
+      try databaseClient.enqueue(.create(area))
       try databaseClient.enqueue(.create(project))
       try databaseClient.enqueue(.create(action))
       try databaseClient.enqueue(
@@ -247,9 +253,11 @@ import Testing
           ]))
       try databaseClient.enqueue(
         .setProjectFields(project.id, [.projectUrgencyCoefficient(coefficient)]))
+      try databaseClient.enqueue(
+        .setAreaFields(area.id, [.areaUrgencyCoefficient(areaCoefficient)]))
 
       let outcome = try await syncEngine.sync()
-      #expect(outcome.accepted == 4)
+      #expect(outcome.accepted == 6)
       #expect(outcome.rejections.isEmpty)
       #expect(try databaseClient.pendingMutations().isEmpty)
     }
@@ -284,6 +292,16 @@ import Testing
         try ProjectRecord.where { $0.id.eq(project.id.rawValue) }.fetchOne($0)
       }
       #expect(pulledProject?.project.urgencyCoefficient == coefficient)
+
+      // The area analogue: exercises `PostgresMutationStore`'s area-specific
+      // `insertArea`/`applyAreaField(.urgencyCoefficient:)`/`decodeArea` path,
+      // which is distinct SQL from the project path asserted above and
+      // otherwise has zero live-Postgres coverage (only the in-memory store
+      // and local SQLite exercise it).
+      let pulledArea = try await database.read {
+        try AreaRecord.where { $0.id.eq(area.id.rawValue) }.fetchOne($0)
+      }
+      #expect(pulledArea?.area.urgencyCoefficient == areaCoefficient)
     }
 
     // Clean up this run's temporary stores.
