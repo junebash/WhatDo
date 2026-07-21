@@ -338,6 +338,131 @@ import Testing
     #expect(sorted.map(\.title) == ["just captured", "filed, low priority"])
   }
 
+  // MARK: DO-45 — specific-node coefficient inheritance
+
+  @Test("an action inherits its immediate parent area's coefficient")
+  func inheritsFromImmediateParentArea() {
+    let area = Area(title: "Health", createdAt: Self.now, urgencyCoefficient: 3)
+    let action = Action(title: "Run", parent: .area(area.id), createdAt: Self.now)
+    let context = UrgencyContext(action: action, areasByID: [area.id: area])
+
+    let result = InheritanceTerm().term(for: context, now: Self.now)
+    #expect(result.contribution == 3)
+    #expect(result.detail == "inherited from area Health (+3.0)")
+  }
+
+  @Test("an action inherits its immediate parent project's coefficient")
+  func inheritsFromImmediateParentProject() {
+    let project = Project(title: "Launch", createdAt: Self.now, urgencyCoefficient: 2.5)
+    let action = Action(title: "Ship", parent: .project(project.id), createdAt: Self.now)
+    let context = UrgencyContext(action: action, projectsByID: [project.id: project])
+
+    let result = InheritanceTerm().term(for: context, now: Self.now)
+    #expect(result.contribution == 2.5)
+    #expect(result.detail == "inherited from project Launch (+2.5)")
+  }
+
+  @Test("the max ancestor coefficient wins across a multi-level chain")
+  func maxCombineAcrossMultiLevelChain() {
+    // grandparent area (coefficient 1) — parent area (coefficient 5) — action.
+    // The nearer, smaller coefficient must NOT win; max picks the farther,
+    // larger one.
+    let grandparent = Area(title: "Distant, high", createdAt: Self.now, urgencyCoefficient: 5)
+    let parent = Area(
+      title: "Near, low", parent: grandparent.id, createdAt: Self.now, urgencyCoefficient: 1)
+    let action = Action(title: "Leaf", parent: .area(parent.id), createdAt: Self.now)
+    let context = UrgencyContext(
+      action: action, areasByID: [parent.id: parent, grandparent.id: grandparent])
+
+    let result = InheritanceTerm().term(for: context, now: Self.now)
+    #expect(result.contribution == 5)
+    #expect(result.detail == "inherited from area Distant, high (+5.0)")
+  }
+
+  @Test("a project-then-area chain combines coefficients from both kinds")
+  func combinesAcrossProjectAndAreaChain() {
+    let area = Area(title: "Health", createdAt: Self.now, urgencyCoefficient: 2)
+    let project = Project(
+      title: "Marathon training", parent: .area(area.id), createdAt: Self.now, urgencyCoefficient: 6
+    )
+    let action = Action(title: "Long run", parent: .project(project.id), createdAt: Self.now)
+    let context = UrgencyContext(
+      action: action, areasByID: [area.id: area], projectsByID: [project.id: project])
+
+    let result = InheritanceTerm().term(for: context, now: Self.now)
+    #expect(result.contribution == 6)
+    #expect(result.detail == "inherited from project Marathon training (+6.0)")
+  }
+
+  @Test("ties under max-combine break toward the nearest ancestor")
+  func tiesBreakTowardNearestAncestor() {
+    let grandparent = Area(title: "Distant", createdAt: Self.now, urgencyCoefficient: 4)
+    let parent = Area(
+      title: "Near", parent: grandparent.id, createdAt: Self.now, urgencyCoefficient: 4)
+    let action = Action(title: "Leaf", parent: .area(parent.id), createdAt: Self.now)
+    let context = UrgencyContext(
+      action: action, areasByID: [parent.id: parent, grandparent.id: grandparent])
+
+    let result = InheritanceTerm().term(for: context, now: Self.now)
+    #expect(result.contribution == 4)
+    #expect(result.detail == "inherited from area Near (+4.0)")
+  }
+
+  @Test("no inherited coefficient when no ancestor has one set")
+  func noInheritedCoefficientWhenNoneSet() {
+    let area = Area(title: "Health", createdAt: Self.now)  // urgencyCoefficient defaults nil
+    let action = Action(title: "Run", parent: .area(area.id), createdAt: Self.now)
+    let context = UrgencyContext(action: action, areasByID: [area.id: area])
+
+    let result = InheritanceTerm().term(for: context, now: Self.now)
+    #expect(result.contribution == 0)
+    #expect(result.detail == "no inherited coefficient")
+  }
+
+  @Test("a Triage action with no parent inherits nothing") func noParentInheritsNothing() {
+    let action = Action(title: "Bare capture", createdAt: Self.now)
+    let context = UrgencyContext(action: action)
+
+    let result = InheritanceTerm().term(for: context, now: Self.now)
+    #expect(result.contribution == 0)
+  }
+
+  @Test("a corrupt cycle in the chain does not hang the walk") func cycleDoesNotHang() {
+    // Two projects that (illegally, per the mutation layer's invariants)
+    // point at each other. The walk must stop, not loop forever.
+    let idA = EntityID<Project>(rawValue: UUID())
+    let idB = EntityID<Project>(rawValue: UUID())
+    let projectA = Project(
+      id: idA, title: "A", parent: .project(idB), createdAt: Self.now, urgencyCoefficient: 1)
+    let projectB = Project(
+      id: idB, title: "B", parent: .project(idA), createdAt: Self.now, urgencyCoefficient: 2)
+    let action = Action(title: "Cycled", parent: .project(idA), createdAt: Self.now)
+    let context = UrgencyContext(action: action, projectsByID: [idA: projectA, idB: projectB])
+
+    let result = InheritanceTerm().term(for: context, now: Self.now)
+    // Both coefficients were seen before the cycle guard stopped the walk;
+    // max still picks correctly rather than hanging or crashing.
+    #expect(result.contribution == 2)
+  }
+
+  @Test("setting a coefficient on an ancestor raises the descendant action's total urgency")
+  func inheritanceRaisesTotalUrgency() {
+    let scorer = UrgencyScorer.standard()
+    let area = Area(title: "Health", createdAt: Self.now, urgencyCoefficient: 3)
+    let uncoefficiented = Area(title: "Unweighted", createdAt: Self.now)
+    let boosted = Action(
+      title: "boosted", status: .toDo, parent: .area(area.id), createdAt: Self.now)
+    let plain = Action(
+      title: "plain", status: .toDo, parent: .area(uncoefficiented.id), createdAt: Self.now)
+    let context = UrgencyContext(
+      action: boosted, areasByID: [area.id: area, uncoefficiented.id: uncoefficiented])
+    let plainContext = UrgencyContext(
+      action: plain, areasByID: [area.id: area, uncoefficiented.id: uncoefficiented])
+
+    #expect(
+      scorer.score(for: context, now: Self.now) > scorer.score(for: plainContext, now: Self.now))
+  }
+
   @Test("equal scores break ties deterministically by id") func tiesBreakById() {
     let a = Action(
       id: EntityID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000001") ?? UUID()),

@@ -351,24 +351,160 @@ public struct TriageModifierTerm: UrgencyTermProviding, Sendable, Equatable {
   }
 }
 
+/// One ancestor's specific-node coefficient (PRD §8.3), as resolved by
+/// ``InheritanceTerm``'s chain walk. Internal: nothing outside this term
+/// needs to see the intermediate per-ancestor list, only the combined
+/// winner it produces.
+struct InheritedCoefficientSource: Sendable, Equatable {
+  /// Human-readable identity of the source node, already naming its kind and
+  /// title — e.g. `"area Health"`, `"project Launch"` — so the term itself
+  /// need not re-derive "area" vs. "project" prose from an enum case.
+  var label: String
+
+  /// The node's own `urgencyCoefficient`.
+  var coefficient: Double
+
+  /// Steps from the scored action up to this node (1 = immediate parent).
+  /// Used only to break coefficient ties deterministically — see
+  /// ``InheritanceTerm/combine(_:)``.
+  var distance: Int
+}
+
+/// The specific-node coefficient inheritance term (PRD §8.3, DO-45).
+///
+/// A particular Area or Project may carry its own `urgencyCoefficient`
+/// (fields landed in DO-85). This term walks the scored action's single
+/// containment chain to root — Model B has exactly one parent per node, so
+/// this is a linear ascent, never a DAG search — collecting every ancestor
+/// that has one set, and combines them with **max**: the highest applicable
+/// ancestor coefficient wins (PRD §12; sum/override are deferred, user-
+/// configurable combine rules are a later feature). The breakdown names the
+/// winning source node, e.g. `"inherited from area Health (+3.0)"`.
+///
+/// The walk reads only ``UrgencyContext/areasByID``/``projectsByID`` — maps
+/// the caller resolves once from synced state and hands in. Left empty (the
+/// ``UrgencyContext/init(action:areasByID:projectsByID:)`` default), the
+/// term finds no ancestors and contributes nothing; it never crashes or
+/// throws for missing chain data, since an unwired caller is a normal,
+/// expected state (e.g. every call site before this ticket's integration
+/// lands).
+public struct InheritanceTerm: UrgencyTermProviding, Sendable, Equatable {
+  public init() {}
+
+  public func term(for context: UrgencyContext, now: Date) -> UrgencyTerm {
+    guard let winner = Self.combine(Self.ancestorCoefficients(for: context)) else {
+      return UrgencyTerm(
+        name: "inheritance", coefficient: 0, magnitude: 0, detail: "no inherited coefficient")
+    }
+    return UrgencyTerm(
+      name: "inheritance", coefficient: winner.coefficient, magnitude: 1,
+      detail: "inherited from \(winner.label) (\(Self.formattedSigned(winner.coefficient)))")
+  }
+
+  /// Ascend `context.action`'s containment chain to root, collecting every
+  /// ancestor's `urgencyCoefficient` where set. A cursor that can point at
+  /// either an area or a project unifies the two legs of the walk — an
+  /// action's parent may be either kind, and from a project the chain can
+  /// keep climbing through more projects before reaching an area, while an
+  /// area's chain only ever climbs through more areas (PRD §8.1 containment
+  /// rules).
+  ///
+  /// A visited-id guard stops (returning whatever was collected so far)
+  /// rather than looping forever if the chain is corrupt — this should be
+  /// structurally impossible under the mutation layer's cycle-prevention
+  /// invariants, but a derived, recomputed-every-tick engine must never hang
+  /// on bad input (Ousterhout: define errors out of existence).
+  static func ancestorCoefficients(for context: UrgencyContext) -> [InheritedCoefficientSource] {
+    enum Cursor {
+      case area(EntityID<Area>)
+      case project(EntityID<Project>)
+    }
+
+    var cursor: Cursor?
+    switch context.action.parent {
+    case .area(let id): cursor = .area(id)
+    case .project(let id): cursor = .project(id)
+    case nil: cursor = nil
+    }
+
+    var sources: [InheritedCoefficientSource] = []
+    var visited: Set<UUID> = []
+    var distance = 1
+    while let current = cursor {
+      switch current {
+      case .area(let id):
+        guard visited.insert(id.rawValue).inserted, let area = context.areasByID[id] else {
+          return sources
+        }
+        if let coefficient = area.urgencyCoefficient {
+          sources.append(
+            InheritedCoefficientSource(
+              label: "area \(area.title)", coefficient: coefficient, distance: distance))
+        }
+        cursor = area.parent.map(Cursor.area)
+
+      case .project(let id):
+        guard visited.insert(id.rawValue).inserted, let project = context.projectsByID[id] else {
+          return sources
+        }
+        if let coefficient = project.urgencyCoefficient {
+          sources.append(
+            InheritedCoefficientSource(
+              label: "project \(project.title)", coefficient: coefficient, distance: distance))
+        }
+        switch project.parent {
+        case .area(let parentID): cursor = .area(parentID)
+        case .project(let parentID): cursor = .project(parentID)
+        case nil: cursor = nil
+        }
+      }
+      distance += 1
+    }
+    return sources
+  }
+
+  /// Max-combine (PRD §8.3/§12): the highest coefficient wins. Ties break by
+  /// **nearest ancestor** (smallest distance) — the most specific override
+  /// applies, the same intuition as last-writer-wins at the closest scope —
+  /// so the winner is deterministic regardless of the chain's traversal
+  /// order.
+  static func combine(_ sources: [InheritedCoefficientSource]) -> InheritedCoefficientSource? {
+    sources.max { lhs, rhs in
+      if lhs.coefficient != rhs.coefficient { return lhs.coefficient < rhs.coefficient }
+      return lhs.distance > rhs.distance
+    }
+  }
+
+  /// Formats a coefficient with an explicit sign, e.g. `"+3.0"` / `"-1.0"`,
+  /// for the "(+3.0)" half of the breakdown text.
+  private static func formattedSigned(_ value: Double) -> String {
+    let magnitude = abs(value).formatted(.number.precision(.fractionLength(1)))
+    return value < 0 ? "-\(magnitude)" : "+\(magnitude)"
+  }
+}
+
 /// The urgency scorer: an ordered list of term providers, summed into a total
 /// score. The default configuration is
-/// ``standard(priority:age:due:planned:triage:)`` — later issues grow its
-/// parameter list rather than replacing the type.
+/// ``standard(priority:age:due:planned:triage:inheritance:)`` — later issues
+/// grow its parameter list rather than replacing the type.
 public struct UrgencyScorer: Sendable {
   public var termProviders: [any UrgencyTermProviding]
 
   public init(termProviders: [any UrgencyTermProviding]) { self.termProviders = termProviders }
 
   /// The full landed term set: priority, age-from-available, due-date
-  /// proximity (DO-49), planned-date (DO-48), and the inbox/Triage modifier
-  /// (DO-44). Each parameter defaults to that term's own defaults, so callers
-  /// only override the coefficients they're tuning.
+  /// proximity (DO-49), planned-date (DO-48), the inbox/Triage modifier
+  /// (DO-44), and specific-node coefficient inheritance (DO-45). Each
+  /// parameter defaults to that term's own defaults, so callers only
+  /// override the coefficients they're tuning.
   public static func standard(
     priority: PriorityTerm = PriorityTerm(), age: AgeTerm = AgeTerm(),
     due: DueDateTerm = DueDateTerm(), planned: PlannedDateTerm = PlannedDateTerm(),
-    triage: TriageModifierTerm = TriageModifierTerm()
-  ) -> UrgencyScorer { UrgencyScorer(termProviders: [priority, age, due, planned, triage]) }
+    triage: TriageModifierTerm = TriageModifierTerm(),
+    inheritance: InheritanceTerm = InheritanceTerm()
+  ) -> UrgencyScorer {
+    UrgencyScorer(termProviders: [priority, age, due, planned, triage, inheritance])
+  }
 
   /// The full, per-term breakdown for `context` at `now` — the trace the
   /// engage detail view will eventually surface (PRD §8.3 "show its work").
