@@ -780,6 +780,48 @@ import UrgencyEngine
     #expect(ledger.rows.first { $0.term.name == "blocking" }?.isZero == false)
   }
 
+  @Test(
+    "a synced term-knob (not priority) reaches both models identically — DO-43 follow-up wiring")
+  func ledgerAndEngageRowAgreeOnSyncedTermKnob() async throws {
+    // The DO-43 follow-up's own regression target: ``ledgerTotalMatchesEngageRowUrgency``
+    // above only exercises the priority/inheritance/tags/blocking inputs that
+    // predate this ticket. This seeds a *non-priority* term knob — the
+    // due-date coefficient, via ``DatabaseClient/CoefficientConfigRecord`` —
+    // and proves two things a wiring bug could break independently: (a) the
+    // tuned value actually reached ``UrgencyEngine/DueDateTerm`` rather than
+    // silently falling back to its built-in default, and (b) both
+    // ``ActionFieldsModel/ledger(for:)`` and ``ListFeature/ListModel/urgency(for:)``
+    // agree on the resulting total for the same seeded world — the same
+    // parity discipline, extended to the knobs DO-43 landed but nothing
+    // wired until now.
+    let tunedDueCoefficient = DueDateTerm.defaultCoefficient + 100
+    try insertCoefficientConfig(dueCoefficient: tunedDueCoefficient)
+    // 3 days out — inside `DueDateTerm`'s default 14-day horizon, so the
+    // term's magnitude (and therefore its contribution) is nonzero and the
+    // tuned coefficient's effect is actually observable.
+    let dueDate = Date(timeIntervalSince1970: 1_000_000 + 3 * 86_400)
+    let action = Action(title: "Has a due date", status: .toDo, dueDate: dueDate)
+    try insert(action)
+
+    let fieldsModel = ActionFieldsModel()
+    let listModel = ListFeature.ListModel()
+    try await fieldsModel.load()
+    try await listModel.load()
+
+    let ledger = fieldsModel.ledger(for: action)
+    let dueRow = try #require(ledger.rows.first { $0.term.name == "due" })
+
+    // The tuned coefficient actually reached the term — not silently
+    // defaulted (which would make this whole test vacuous).
+    #expect(dueRow.term.coefficient == tunedDueCoefficient)
+    #expect(dueRow.term.coefficient != DueDateTerm.defaultCoefficient)
+    #expect(!dueRow.isZero)
+
+    // Parity: both scoring surfaces total the exact same score for the exact
+    // same synced knob.
+    #expect(ledger.total == listModel.urgency(for: action))
+  }
+
   @Test("a zero-contribution row (no due date) is still present and flagged, dimmed not hidden")
   func ledgerKeepsZeroContributionRowsVisible() async throws {
     let action = try seedTriageAction(title: "No due date set")
@@ -886,6 +928,19 @@ import UrgencyEngine
   @Dependency(\.defaultDatabase) var database
   try database.write { db in
     try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }.execute(db)
+  }
+}
+
+/// Write the singleton ``DatabaseClient/CoefficientConfigRecord`` row straight
+/// into the client store with a tuned due-date coefficient — the DO-43
+/// follow-up parity test's "synced non-priority knob" input, mirroring
+/// ``insertCoefficient(_:value:)`` for the term-knob half of the coefficient
+/// config, without going through ``SyncEngine``.
+@MainActor private func insertCoefficientConfig(dueCoefficient: Double) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in
+    try CoefficientConfigRecord.upsert { CoefficientConfigRecord(dueCoefficient: dueCoefficient) }
+      .execute(db)
   }
 }
 

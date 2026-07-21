@@ -36,6 +36,13 @@
 // feeding every scoring/gating call site, never a second, divergent
 // resolution of the same synced inputs.
 //
+// The DO-43 follow-up wires the rest of the synced coefficient config — the
+// due/planned/triage/blocking term knobs, not only per-priority — into
+// ``scorer``: each is read reactively off ``coefficientConfigRecords`` and
+// merged over ``UrgencyEngine``'s own default, so a knob tuned on another
+// device actually reorders this list, the same way a priority coefficient
+// already does.
+//
 // DO-98 adopts exactly one ``DesignSystem`` component here — ``ActionRow``'s
 // urgency readout is a real ``UrgencyScore`` rather than a plain `Text` — as
 // this ticket's required "at least one real surface," kept deliberately
@@ -78,6 +85,17 @@ import UrgencyEngine
 
   /// The user-set per-priority urgency multipliers, observed reactively.
   @ObservationIgnored @FetchAll public var coefficientRecords: [CoefficientRecord]
+
+  /// The synced term-knob half of the coefficient config (DO-43 follow-up) —
+  /// due/planned/triage/blocking overrides, observed reactively via the same
+  /// `@FetchAll` mechanism as ``coefficientRecords`` so a peer device tuning a
+  /// knob (a pulled ``DatabaseClient/CoefficientConfigRecord`` row change)
+  /// reactively recomputes ``scorer``/``engageActions``, exactly like a
+  /// priority-coefficient edit already does. Zero or one rows — the singleton
+  /// query ``DatabaseClient/CoefficientConfigRecord/current``, never a plain
+  /// `database.read` (that would not observe).
+  @ObservationIgnored @FetchAll(CoefficientConfigRecord.current) public
+    var coefficientConfigRecords: [CoefficientConfigRecord]
 
   /// Live (non-tombstoned) projects, observed reactively — half of the
   /// ancestor-chain data ``UrgencyEngine/Availability``'s "every ancestor
@@ -230,12 +248,49 @@ import UrgencyEngine
   /// none has been set yet.
   public func coefficient(for priority: Priority) -> Double { priorityCoefficients[priority] ?? 0 }
 
-  /// The urgency scorer built from the user's current coefficients, falling back
-  /// to the engine defaults for any level the user hasn't tuned.
+  /// The urgency scorer built from the synced coefficient config (DO-43
+  /// follow-up), each knob merged over ``UrgencyEngine``'s own default the
+  /// instant the user hasn't set it — never silently zero, and never a
+  /// hardcoded default masking a synced override. Mirrors
+  /// ``AppFeature/ActionFieldsModel``'s identically-shaped private property
+  /// exactly, so the two agree on a score for the same seeded world — the
+  /// parity test in `AppFeatureTests` exists to catch the two constructions
+  /// drifting apart.
   private var scorer: UrgencyScorer {
-    .standard(priority: PriorityTerm(coefficients: priorityCoefficients))
+    let snapshot = coefficientConfigSnapshot
+    return .standard(
+      priority: PriorityTerm(coefficients: priorityCoefficients),
+      due: DueDateTerm(coefficient: snapshot.dueCoefficient ?? DueDateTerm.defaultCoefficient),
+      planned: PlannedDateTerm(
+        coefficient: snapshot.plannedCoefficient ?? PlannedDateTerm.defaultCoefficient,
+        baseBoost: snapshot.plannedBaseBoost ?? PlannedDateTerm.defaultBaseBoost,
+        growthPerDayReceded: snapshot.plannedGrowthPerDay
+          ?? PlannedDateTerm.defaultGrowthPerDayReceded,
+        cap: snapshot.plannedCap ?? PlannedDateTerm.defaultCap),
+      triage: TriageModifierTerm(
+        coefficient: snapshot.triageModifierCoefficient ?? TriageModifierTerm.defaultCoefficient),
+      blocking: BlockingTerm(
+        coefficient: snapshot.blockingMagnitudeCoefficient ?? BlockingTerm.defaultCoefficient))
   }
 
+  /// The whole synced coefficient config (DO-43), assembled fresh from
+  /// ``coefficientRecords``/``coefficientConfigRecords`` on every read — the
+  /// same two tables ``DatabaseClient/coefficientConfigSnapshot(in:)`` folds
+  /// together, but resolved through this model's own reactive `@FetchAll`
+  /// state rather than a one-off `database.read`, so a synced change actually
+  /// invalidates this model's Observation-tracked derived state (that
+  /// accessor exists for non-reactive callers — see its own doc comment).
+  private var coefficientConfigSnapshot: CoefficientConfigSnapshot {
+    CoefficientConfigSnapshot(
+      priorityRecords: coefficientRecords, configRow: coefficientConfigRecords.first)
+  }
+
+  /// The coefficient (a raw dictionary, not the full snapshot type) this
+  /// model's own ``coefficient(for:)`` display accessor and ``scorer`` share
+  /// — kept as its own property (rather than reading
+  /// ``coefficientConfigSnapshot/priorityCoefficients`` at each call site)
+  /// since ``coefficient(for:)`` predates DO-43 and both read sites already
+  /// agreed on this exact merge.
   private var priorityCoefficients: [Priority: Double] {
     var result = PriorityTerm.defaultCoefficients
     for record in coefficientRecords { result[record.priority] = record.value }
@@ -354,6 +409,7 @@ import UrgencyEngine
   public func load() async throws {
     try await $actionRecords.load()
     try await $coefficientRecords.load()
+    try await $coefficientConfigRecords.load()
     try await $projectRecords.load()
     try await $areaRecords.load()
     try await $blocksLinkRecords.load()

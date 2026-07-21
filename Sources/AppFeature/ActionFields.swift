@@ -105,6 +105,14 @@ import UrgencyEngine
   /// ``scorer``.
   @ObservationIgnored @FetchAll public var coefficientRecords: [CoefficientRecord]
 
+  /// The synced term-knob half of the coefficient config (DO-43 follow-up) —
+  /// the other half of ``scorer``, mirroring ``ListFeature/ListModel``'s
+  /// identically-shaped property exactly (see that type's doc for why this is
+  /// a reactive `@FetchAll`, not the non-reactive
+  /// ``DatabaseClient/coefficientConfigSnapshot(in:)`` accessor).
+  @ObservationIgnored @FetchAll(CoefficientConfigRecord.current) public
+    var coefficientConfigRecords: [CoefficientConfigRecord]
+
   /// Live (non-tombstoned) areas — half of the ancestor-chain data
   /// ``UrgencyEngine/InheritanceTerm`` needs to walk the selected action's
   /// containment chain.
@@ -150,6 +158,7 @@ import UrgencyEngine
     try await $energyOptionRecords.load()
     try await $tagMembershipRecords.load()
     try await $coefficientRecords.load()
+    try await $coefficientConfigRecords.load()
     try await $areaRecords.load()
     try await $projectRecords.load()
     try await $actionRecords.load()
@@ -186,13 +195,37 @@ import UrgencyEngine
     UrgencyLedger(context: context(for: action), now: date.now, scorer: scorer)
   }
 
-  /// The urgency scorer built from the user's current coefficients, falling
-  /// back to the engine defaults for any level the user hasn't tuned —
-  /// mirrors ``ListFeature/ListModel``'s identically-shaped private property
-  /// exactly, so the two produce the same scorer for the same
-  /// ``coefficientRecords``.
+  /// The urgency scorer built from the synced coefficient config (DO-43
+  /// follow-up), each knob merged over ``UrgencyEngine``'s own default the
+  /// instant the user hasn't set it — mirrors ``ListFeature/ListModel``'s
+  /// identically-shaped private property exactly, so the two produce the
+  /// same scorer for the same ``coefficientRecords``/``coefficientConfigRecords``.
+  /// The parity test in `AppFeatureTests` (``ledgerTotalMatchesEngageRowUrgency``)
+  /// is what actually proves these two hand-written constructions haven't
+  /// drifted apart — see ``context(for:)``'s doc.
   private var scorer: UrgencyScorer {
-    .standard(priority: PriorityTerm(coefficients: priorityCoefficients))
+    let snapshot = coefficientConfigSnapshot
+    return .standard(
+      priority: PriorityTerm(coefficients: priorityCoefficients),
+      due: DueDateTerm(coefficient: snapshot.dueCoefficient ?? DueDateTerm.defaultCoefficient),
+      planned: PlannedDateTerm(
+        coefficient: snapshot.plannedCoefficient ?? PlannedDateTerm.defaultCoefficient,
+        baseBoost: snapshot.plannedBaseBoost ?? PlannedDateTerm.defaultBaseBoost,
+        growthPerDayReceded: snapshot.plannedGrowthPerDay
+          ?? PlannedDateTerm.defaultGrowthPerDayReceded,
+        cap: snapshot.plannedCap ?? PlannedDateTerm.defaultCap),
+      triage: TriageModifierTerm(
+        coefficient: snapshot.triageModifierCoefficient ?? TriageModifierTerm.defaultCoefficient),
+      blocking: BlockingTerm(
+        coefficient: snapshot.blockingMagnitudeCoefficient ?? BlockingTerm.defaultCoefficient))
+  }
+
+  /// The whole synced coefficient config (DO-43), assembled fresh from
+  /// ``coefficientRecords``/``coefficientConfigRecords`` on every read —
+  /// mirrors ``ListFeature/ListModel``'s identically-named private property.
+  private var coefficientConfigSnapshot: CoefficientConfigSnapshot {
+    CoefficientConfigSnapshot(
+      priorityRecords: coefficientRecords, configRow: coefficientConfigRecords.first)
   }
 
   private var priorityCoefficients: [Priority: Double] {
