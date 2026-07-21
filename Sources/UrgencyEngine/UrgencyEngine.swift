@@ -322,22 +322,53 @@ public struct PlannedDateTerm: UrgencyTermProviding, Sendable, Equatable {
   }
 }
 
+/// The inbox/Triage urgency modifier (PRD §8.3, DO-44).
+///
+/// Status does not feed urgency directly (PRD §8.4) — the engine's entire
+/// status-driven effect is visibility gating elsewhere, never a term. This
+/// modifier is the **one deliberate exception's mechanism**, and it is
+/// narrowly scoped: it fires only on the `.triage` category, never on any
+/// other status, so a captured-but-unprocessed item surfaces prominently
+/// rather than silently dying in the inbox, without smuggling status in as a
+/// general-purpose urgency signal for To Do/Backlog/Done/Cancelled.
+public struct TriageModifierTerm: UrgencyTermProviding, Sendable, Equatable {
+  /// The user-configurable modifier applied while `status == .triage`.
+  public var coefficient: Double
+
+  /// T-INB placeholder: comfortably above ``PriorityTerm/defaultCoefficients``'s
+  /// `.high` (6), so a bare, unprocessed capture outranks even a filed
+  /// high-priority item of similar age until it's clarified — the "surfaces
+  /// prominently" requirement. Exact value is design-time tuning (DO-104).
+  public static let defaultCoefficient: Double = 8
+
+  public init(coefficient: Double = Self.defaultCoefficient) { self.coefficient = coefficient }
+
+  public func term(for context: UrgencyContext, now: Date) -> UrgencyTerm {
+    let inTriage = context.action.status == .triage
+    return UrgencyTerm(
+      name: "triage", coefficient: coefficient, magnitude: inTriage ? 1 : 0,
+      detail: inTriage ? "in Triage — needs processing" : "not in Triage")
+  }
+}
+
 /// The urgency scorer: an ordered list of term providers, summed into a total
-/// score. The default configuration is ``standard(priority:age:due:planned:)``
-/// — later issues grow its parameter list rather than replacing the type.
+/// score. The default configuration is
+/// ``standard(priority:age:due:planned:triage:)`` — later issues grow its
+/// parameter list rather than replacing the type.
 public struct UrgencyScorer: Sendable {
   public var termProviders: [any UrgencyTermProviding]
 
   public init(termProviders: [any UrgencyTermProviding]) { self.termProviders = termProviders }
 
   /// The full landed term set: priority, age-from-available, due-date
-  /// proximity (DO-49), and planned-date (DO-48). Each parameter defaults to
-  /// that term's own defaults, so callers only override the coefficients
-  /// they're tuning.
+  /// proximity (DO-49), planned-date (DO-48), and the inbox/Triage modifier
+  /// (DO-44). Each parameter defaults to that term's own defaults, so callers
+  /// only override the coefficients they're tuning.
   public static func standard(
     priority: PriorityTerm = PriorityTerm(), age: AgeTerm = AgeTerm(),
-    due: DueDateTerm = DueDateTerm(), planned: PlannedDateTerm = PlannedDateTerm()
-  ) -> UrgencyScorer { UrgencyScorer(termProviders: [priority, age, due, planned]) }
+    due: DueDateTerm = DueDateTerm(), planned: PlannedDateTerm = PlannedDateTerm(),
+    triage: TriageModifierTerm = TriageModifierTerm()
+  ) -> UrgencyScorer { UrgencyScorer(termProviders: [priority, age, due, planned, triage]) }
 
   /// The full, per-term breakdown for `context` at `now` — the trace the
   /// engage detail view will eventually surface (PRD §8.3 "show its work").

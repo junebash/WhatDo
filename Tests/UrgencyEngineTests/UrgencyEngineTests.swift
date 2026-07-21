@@ -53,11 +53,16 @@ import Testing
   }
 
   @Test("urgency sums every term's weighted contribution") func urgencySumsContributions() {
+    // Isolate to priority + age: an explicit non-triage status keeps the
+    // (later-added, DO-44) default-on triage modifier out of this sum, and a
+    // zero triage coefficient belt-and-suspenders the isolation regardless.
     let scorer = UrgencyScorer.standard(
       priority: PriorityTerm(coefficients: [.none: 0, .high: 10]),
-      age: AgeTerm(coefficientPerDay: 2))
+      age: AgeTerm(coefficientPerDay: 2), triage: TriageModifierTerm(coefficient: 0))
     let createdAt = Self.now.addingTimeInterval(-5 * 86400)
-    let action = Action(title: "urgent", priority: .high, createdAt: createdAt)
+    let action = Action(
+      title: "urgent", status: .toDo, priority: .high,
+      parent: .area(EntityID<Area>(rawValue: UUID())), createdAt: createdAt)
 
     let score = urgency(for: action, now: Self.now, scorer: scorer)
     #expect(abs(score - (10 + 2 * 5)) < 0.0001)
@@ -284,6 +289,53 @@ import Testing
     #expect(scorer.score(for: onDay, now: Self.now) > scorer.score(for: before, now: Self.now))
     // Grows further the day after.
     #expect(scorer.score(for: receded, now: Self.now) > scorer.score(for: onDay, now: Self.now))
+  }
+
+  // MARK: DO-44 — inbox/Triage urgency modifier
+
+  @Test("triage modifier applies its coefficient while status is triage")
+  func triageModifierAppliesInTriage() {
+    let term = TriageModifierTerm(coefficient: 8)
+    let action = Action(title: "captured", status: .triage, createdAt: Self.now)
+
+    let result = term.term(for: action, now: Self.now)
+    #expect(result.contribution == 8)
+    #expect(result.detail == "in Triage — needs processing")
+  }
+
+  @Test("triage modifier is silent for every non-triage status") func triageModifierNonTriage() {
+    let term = TriageModifierTerm(coefficient: 8)
+    let statuses: [ActionStatusCategory] = [.backlog, .toDo, .done, .cancelled]
+
+    for status in statuses {
+      let action = Action(
+        title: "filed", status: status, parent: .area(EntityID<Area>(rawValue: UUID())),
+        createdAt: Self.now)
+      let result = term.term(for: action, now: Self.now)
+      #expect(result.contribution == 0, "status \(status) should not carry the triage modifier")
+      #expect(result.detail == "not in Triage")
+    }
+  }
+
+  @Test("the triage modifier's coefficient is configurable") func triageModifierConfigurable() {
+    let defaultTerm = TriageModifierTerm()
+    #expect(defaultTerm.coefficient == TriageModifierTerm.defaultCoefficient)
+
+    let tuned = TriageModifierTerm(coefficient: 100)
+    let action = Action(title: "captured", status: .triage, createdAt: Self.now)
+    #expect(tuned.term(for: action, now: Self.now).contribution == 100)
+  }
+
+  @Test("a triage action ranks prominently against an equivalent non-triage one")
+  func triageActionRanksProminently() {
+    let scorer = UrgencyScorer.standard()
+    let captured = Action(title: "just captured", status: .triage, createdAt: Self.now)
+    let filed = Action(
+      title: "filed, low priority", status: .toDo, parent: .area(EntityID<Area>(rawValue: UUID())),
+      createdAt: Self.now)
+
+    let sorted = [filed, captured].sortedByUrgency(now: Self.now, scorer: scorer)
+    #expect(sorted.map(\.title) == ["just captured", "filed, low priority"])
   }
 
   @Test("equal scores break ties deterministically by id") func tiesBreakById() {
