@@ -549,11 +549,11 @@ import Testing
   func areaUrgencyCoefficientNilClear() {
     let log: [Mutation] = [
       .create(
-        Self.area(1, title: "Work", createdAt: Self.t0), id: Self.mutationID(1),
-        timestamp: Self.t0, sequence: 1),
+        Self.area(1, title: "Work", createdAt: Self.t0), id: Self.mutationID(1), timestamp: Self.t0,
+        sequence: 1),
       .setAreaFields(
-        Self.areaID(1), [.areaUrgencyCoefficient(1.75)], id: Self.mutationID(2),
-        timestamp: Self.t0, sequence: 2),
+        Self.areaID(1), [.areaUrgencyCoefficient(1.75)], id: Self.mutationID(2), timestamp: Self.t0,
+        sequence: 2),
     ]
     let area = WorldState.materialize(log).areas[Self.areaID(1)]
     #expect(area?.urgencyCoefficient == 1.75)

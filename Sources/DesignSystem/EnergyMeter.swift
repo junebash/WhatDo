@@ -17,10 +17,8 @@ public struct EnergyMeter: View {
           index < level.filledBarCount ? level.color : DesignTokens.Color.borderStrong
         ).frame(width: 3, height: 8)
       }
-    }
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Energy")
-    .accessibilityValue(level.label)
+    }.accessibilityElement(children: .ignore).accessibilityLabel("Energy").accessibilityValue(
+      level.label)
   }
 }
 

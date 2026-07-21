@@ -31,10 +31,8 @@ public struct PriorityFlag: View {
             index < filledBarCount ? color : DesignTokens.Color.borderStrong
           ).frame(width: 3, height: Self.barHeights[index])
         }
-      }
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel("Priority")
-      .accessibilityValue(priority.rawValue.capitalized)
+      }.accessibilityElement(children: .ignore).accessibilityLabel("Priority").accessibilityValue(
+        priority.rawValue.capitalized)
     }
   }
 

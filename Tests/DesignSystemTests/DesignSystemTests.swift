@@ -78,10 +78,10 @@ import Testing
   // comma-decimal under fr_FR/de_DE-style ambient locales.
   @Test(
     "UrgencyScore's format style renders one decimal place with a literal '.', regardless of ambient locale",
-    arguments: [(24.4, "24.4"), (1234.4, "1234.4")])
-  func urgencyScoreFormatIsLocaleInvariant(score: Double, expected: String) {
-    #expect(score.formatted(UrgencyScore.scoreFormat) == expected)
-  }
+    arguments: [(24.4, "24.4"), (1234.4, "1234.4")]) func urgencyScoreFormatIsLocaleInvariant(
+      score: Double, expected: String
+    )
+  { #expect(score.formatted(UrgencyScore.scoreFormat) == expected) }
 
   // MARK: UrgencyHeat provisional bucketing
 

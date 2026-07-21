@@ -46,9 +46,8 @@ public struct UrgencyScore: View {
   /// this promise.
   // `internal`, not `private`, so DesignSystemTests can pin the exact
   // formatted string against a locale-dependent regression.
-  static let scoreFormat = FloatingPointFormatStyle<Double>.number.precision(
-    .fractionLength(1)
-  ).grouping(.never).locale(Locale(identifier: "en_US_POSIX"))
+  static let scoreFormat = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))
+    .grouping(.never).locale(Locale(identifier: "en_US_POSIX"))
 }
 
 #Preview("UrgencyScore") {
