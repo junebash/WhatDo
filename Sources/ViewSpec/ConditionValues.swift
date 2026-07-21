@@ -38,11 +38,12 @@ public struct SetMatch<Value: Codable & Equatable & Sendable & Hashable>: Codabl
   }
 
   /// Matches a candidate that carries a **set** of values for this field
-  /// (tags): `.anyOf` is satisfied by any overlap, `.noneOf` requires no
-  /// overlap at all — including the case where the candidate has no values,
-  /// which trivially satisfies both operators' "absence" reading is only
-  /// true for `.noneOf` (an empty candidate set never overlaps, so `.anyOf`
-  /// with a non-empty `values` list correctly reports no match).
+  /// (tags): `.anyOf` is satisfied by any overlap, `.noneOf` by no overlap
+  /// at all. An empty candidate set (no tags) never overlaps anything, so
+  /// it trivially satisfies `.noneOf` and just as trivially fails `.anyOf`
+  /// against a non-empty `values` list — there is nothing "absent-but-
+  /// matching" about `.anyOf` here, unlike the optional-value overload
+  /// above.
   func matches(_ candidateValues: Set<Value>) -> Bool {
     let matchValues = Set(values)
     switch op {
