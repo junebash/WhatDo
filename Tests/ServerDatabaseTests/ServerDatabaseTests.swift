@@ -285,6 +285,39 @@ import Testing
     }
   }
 
+  /// The exact scenario ``materializesConcurrentTagMembership()``'s own doc
+  /// comment says is unexercised: **one** shared membership row, deleted by
+  /// two devices independently. A hard reject on the second delete would roll
+  /// back that device's already-successful optimistic untag and surface a
+  /// spurious "references a deleted item" error — the OR-set idempotent no-op
+  /// carve-out on ``MutationValidation/existenceReason(_:targetStatus:)``
+  /// exists to prevent exactly that.
+  @Test(
+    "Deleting the same tag-membership row from two devices is an idempotent no-op, not a reject")
+  func deletingSameTagMembershipRowTwiceIsIdempotent() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let action = Self.action(title: "renew passport")
+      let tag = Self.tag(name: "@errands")
+      _ = try await store.append(.create(action))
+      _ = try await store.append(.create(tag))
+
+      let shared = Self.membership(actionID: action.id, tagID: tag.id)
+      _ = try await store.append(.create(shared))
+
+      // Device A's delete tombstones the row.
+      _ = try await store.append(.deleteTagMembership(shared.id))
+
+      // Device B's independent delete of the identical row must not throw —
+      // it's accepted as a no-op, not rejected as a tombstoned reference.
+      let secondDelete = try await store.append(.deleteTagMembership(shared.id))
+      #expect(secondDelete.sequence != nil)
+
+      let tail = try await store.mutations(since: .initial)
+      #expect(WorldState.materialize(tail).tagIDs(for: action.id).isEmpty)
+    }
+  }
+
   // MARK: In-memory store — energy options (DO-52)
 
   @Test("energy-option mutations push, order, materialize, and pull round-trip")
@@ -1112,6 +1145,323 @@ struct ServerDatabasePostgresTests {
         try await store.materializeDirect(.create(action, id: EntityID<Mutation>(rawValue: UUID())))
 
         #expect(try await store.materializedAction(id: action.id) == nil)
+      }
+    }
+  }
+
+  // MARK: Field-content coverage for the five new entities (DO-53/DO-52/DO-51)
+
+  // The hand-written SQL in `upsertTag`/`upsertTagMembership`/`upsertEnergyOption`/
+  // `upsertBlocksLink`/`upsertRelatesToLink` (PostgresMutationStore.swift) had no
+  // test reading the actual `tags`/`tag_memberships`/`energy_options`/
+  // `blocks_links`/`relates_to_links` columns back out: the server's pull path
+  // serves the raw `mutation_log` JSON verbatim and never queries these
+  // projection tables, and no `materializedTag(id:)`-style protocol accessor
+  // exists (nothing in production reads one yet). These tests query the columns
+  // directly — the same tables `upsertX`/`applyXField` actually write — so a
+  // wrong column, a broken `WHERE tombstoned = false` guard, or wrong JSONB
+  // endpoint encoding would fail here even though it's invisible to every other
+  // test in this file (which all read back through the reference `WorldState`
+  // fold of the pulled log, not through Postgres's own materialization).
+
+  @Test("Postgres: tag field content (name, coefficient) round-trips through the tags table")
+  func postgresTagFieldContentRoundTrips() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // A genuinely random id (not `.generate()`, which under this suite's
+        // `withFrozenClock` `.incrementing` uuid dependency would be
+        // deterministic and collide with this same test's own row from a
+        // prior run against a dirty DB) — see the other Postgres tests'
+        // "fresh random id" convention.
+        let tag = SharedModels.Tag(
+          id: EntityID<SharedModels.Tag>(rawValue: UUID()), name: "@errands \(UUID())",
+          coefficient: 1.5)
+        _ = try await store.append(.create(tag, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(
+          .setTagFields(
+            tag.id, [.tagName("@renamed \(UUID())"), .tagCoefficient(2.5)],
+            id: EntityID<Mutation>(rawValue: UUID())))
+
+        let rows = try await client.query(
+          "SELECT name, coefficient, tombstoned FROM tags WHERE id = \(tag.id.rawValue)",
+          logger: Self.logger)
+        var fetched: (name: String, coefficient: Double, tombstoned: Bool)?
+        for try await row in rows { fetched = try row.decode((String, Double, Bool).self) }
+        let (name, coefficient, tombstoned) = try #require(fetched)
+        #expect(name.hasPrefix("@renamed"))
+        #expect(coefficient == 2.5)
+        #expect(tombstoned == false)
+
+        _ = try await store.append(.deleteTag(tag.id, id: EntityID<Mutation>(rawValue: UUID())))
+        let afterDelete = try await client.query(
+          "SELECT tombstoned FROM tags WHERE id = \(tag.id.rawValue)", logger: Self.logger)
+        var deletedTombstoned = false
+        for try await row in afterDelete { deletedTombstoned = try row.decode(Bool.self) }
+        #expect(deletedTombstoned)
+      }
+    }
+  }
+
+  @Test("Postgres: energy-option field content (name, sortIndex) round-trips")
+  func postgresEnergyOptionFieldContentRoundTrips() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // Fresh random id — see the comment in
+        // ``postgresTagFieldContentRoundTrips()``.
+        let option = EnergyOption(
+          id: EntityID<EnergyOption>(rawValue: UUID()), name: "High \(UUID())", sortIndex: 3)
+        _ = try await store.append(.create(option, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(
+          .setEnergyOptionFields(
+            option.id, [.energyOptionName("Peak \(UUID())"), .energyOptionSortIndex(9)],
+            id: EntityID<Mutation>(rawValue: UUID())))
+
+        let rows = try await client.query(
+          "SELECT name, sort_index, tombstoned FROM energy_options WHERE id = \(option.id.rawValue)",
+          logger: Self.logger)
+        var fetched: (name: String, sortIndex: Int64, tombstoned: Bool)?
+        for try await row in rows { fetched = try row.decode((String, Int64, Bool).self) }
+        let (name, sortIndex, tombstoned) = try #require(fetched)
+        #expect(name.hasPrefix("Peak"))
+        #expect(sortIndex == 9)
+        #expect(tombstoned == false)
+
+        _ = try await store.append(
+          .deleteEnergyOption(option.id, id: EntityID<Mutation>(rawValue: UUID())))
+        let afterDelete = try await client.query(
+          "SELECT tombstoned FROM energy_options WHERE id = \(option.id.rawValue)",
+          logger: Self.logger)
+        var deletedTombstoned = false
+        for try await row in afterDelete { deletedTombstoned = try row.decode(Bool.self) }
+        #expect(deletedTombstoned)
+      }
+    }
+  }
+
+  /// Also the fold-parity regression for finding #1 (DO-53): a *second* create
+  /// landing at the same **live** membership id must overwrite the row (last
+  /// write wins, matching `WorldState`/`DatabaseClient`), not silently keep the
+  /// first row's payload (the bug: `ON CONFLICT (id) DO NOTHING`). And,
+  /// separately, a tombstoned row must stay dead even under the new `DO UPDATE`
+  /// — the `WHERE tag_memberships.tombstoned = false` guard is what keeps a
+  /// live-duplicate overwrite from also resurrecting a terminal tombstone.
+  @Test("Postgres: tag-membership field content round-trips; a live duplicate id overwrites")
+  func postgresTagMembershipFieldContentRoundTrips() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        let actionOne = Action(id: EntityID<Action>(rawValue: UUID()), title: "one \(UUID())")
+        let actionTwo = Action(id: EntityID<Action>(rawValue: UUID()), title: "two \(UUID())")
+        let tagOne = SharedModels.Tag(
+          id: EntityID<SharedModels.Tag>(rawValue: UUID()), name: "tag one \(UUID())")
+        let tagTwo = SharedModels.Tag(
+          id: EntityID<SharedModels.Tag>(rawValue: UUID()), name: "tag two \(UUID())")
+        _ = try await store.append(.create(actionOne, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(actionTwo, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(tagOne, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(tagTwo, id: EntityID<Mutation>(rawValue: UUID())))
+
+        // A colliding id: the first create lands normally, then a second
+        // create at the *identical* membership id (a UUID collision, or a
+        // future non-deduped retry path) must overwrite — not be silently
+        // dropped. `EntityID.generate()` is deliberately *not* used here: it
+        // goes through this suite's `withFrozenClock` `.incrementing` uuid
+        // dependency, which would mint the same deterministic id on every
+        // re-run against a dirty DB and collide with this same test's own
+        // tombstoned row from a prior run.
+        let sharedID = EntityID<TagMembership>(rawValue: UUID())
+        let first = TagMembership(id: sharedID, actionID: actionOne.id, tagID: tagOne.id)
+        let second = TagMembership(id: sharedID, actionID: actionTwo.id, tagID: tagTwo.id)
+        _ = try await store.append(.create(first, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(second, id: EntityID<Mutation>(rawValue: UUID())))
+
+        let rows = try await client.query(
+          "SELECT action_id, tag_id, tombstoned FROM tag_memberships WHERE id = \(sharedID.rawValue)",
+          logger: Self.logger)
+        var fetched: (actionID: UUID, tagID: UUID, tombstoned: Bool)?
+        for try await row in rows { fetched = try row.decode((UUID, UUID, Bool).self) }
+        let (actionID, tagID, tombstoned) = try #require(fetched)
+        #expect(actionID == actionTwo.id.rawValue)
+        #expect(tagID == tagTwo.id.rawValue)
+        #expect(tombstoned == false)
+        // The reference fold agrees: last create at a live id wins.
+        let reference = WorldState.materialize([.create(first), .create(second)])
+        #expect(reference.tagMemberships[sharedID]?.actionID == actionTwo.id)
+        #expect(reference.tagMemberships[sharedID]?.tagID == tagTwo.id)
+
+        // Tombstone terminality survives the new overwrite-on-live path: once
+        // dead, a later create must not resurrect it (the `WHERE tombstoned =
+        // false` guard on the `DO UPDATE`, not just `ON CONFLICT` itself). The
+        // append path would reject this recreate as `tombstonedReference`
+        // before it ever reached the SQL (validation runs first), so this goes
+        // through `materializeDirect` — the same test seam
+        // ``deleteBeforeCreateIsTerminal()`` uses — to actually exercise the
+        // guard clause on the upsert itself.
+        _ = try await store.append(
+          .deleteTagMembership(sharedID, id: EntityID<Mutation>(rawValue: UUID())))
+        let third = TagMembership(id: sharedID, actionID: actionOne.id, tagID: tagOne.id)
+        try await store.materializeDirect(.create(third, id: EntityID<Mutation>(rawValue: UUID())))
+        let afterRecreate = try await client.query(
+          "SELECT tombstoned FROM tag_memberships WHERE id = \(sharedID.rawValue)",
+          logger: Self.logger)
+        var stillTombstoned = false
+        for try await row in afterRecreate { stillTombstoned = try row.decode(Bool.self) }
+        #expect(stillTombstoned)
+      }
+    }
+  }
+
+  /// Field-content coverage plus finding #1's fold-parity regression for
+  /// blocks links — mirroring
+  /// ``postgresTagMembershipFieldContentRoundTrips()``.
+  @Test("Postgres: blocks-link field content round-trips; a live duplicate id overwrites")
+  func postgresBlocksLinkFieldContentRoundTrips() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        let projectOne = Project(id: EntityID<Project>(rawValue: UUID()), title: "p1 \(UUID())")
+        let projectTwo = Project(id: EntityID<Project>(rawValue: UUID()), title: "p2 \(UUID())")
+        let actionOne = Action(id: EntityID<Action>(rawValue: UUID()), title: "a1 \(UUID())")
+        let actionTwo = Action(id: EntityID<Action>(rawValue: UUID()), title: "a2 \(UUID())")
+        _ = try await store.append(.create(projectOne, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(projectTwo, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(actionOne, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(actionTwo, id: EntityID<Mutation>(rawValue: UUID())))
+
+        // See ``postgresTagMembershipFieldContentRoundTrips()`` for why this
+        // is a real random id, not `.generate()`.
+        let sharedID = EntityID<BlocksLink>(rawValue: UUID())
+        let first = BlocksLink(
+          id: sharedID, from: .project(projectOne.id), to: .action(actionOne.id))
+        let second = BlocksLink(
+          id: sharedID, from: .project(projectTwo.id), to: .action(actionTwo.id))
+        _ = try await store.append(.create(first, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(second, id: EntityID<Mutation>(rawValue: UUID())))
+
+        let rows = try await client.query(
+          """
+          SELECT from_endpoint::text, to_endpoint::text, tombstoned FROM blocks_links
+          WHERE id = \(sharedID.rawValue)
+          """, logger: Self.logger)
+        var fetched: (fromText: String, toText: String, tombstoned: Bool)?
+        for try await row in rows { fetched = try row.decode((String, String, Bool).self) }
+        let (fromText, toText, tombstoned) = try #require(fetched)
+        let from: BlocksEndpoint? = try PostgresMutationStore.decodeJSONB(
+          fromText, context: "blocks link from")
+        let to: BlocksEndpoint? = try PostgresMutationStore.decodeJSONB(
+          toText, context: "blocks link to")
+        #expect(from == .project(projectTwo.id))
+        #expect(to == .action(actionTwo.id))
+        #expect(tombstoned == false)
+        let reference = WorldState.materialize([.create(first), .create(second)])
+        #expect(reference.blocksLinks[sharedID]?.from == .project(projectTwo.id))
+        #expect(reference.blocksLinks[sharedID]?.to == .action(actionTwo.id))
+
+        // See ``postgresTagMembershipFieldContentRoundTrips()`` for why this
+        // recreate goes through `materializeDirect` rather than the append
+        // path.
+        _ = try await store.append(
+          .deleteBlocksLink(sharedID, id: EntityID<Mutation>(rawValue: UUID())))
+        let third = BlocksLink(
+          id: sharedID, from: .project(projectOne.id), to: .action(actionOne.id))
+        try await store.materializeDirect(.create(third, id: EntityID<Mutation>(rawValue: UUID())))
+        let afterRecreate = try await client.query(
+          "SELECT tombstoned FROM blocks_links WHERE id = \(sharedID.rawValue)", logger: Self.logger
+        )
+        var stillTombstoned = false
+        for try await row in afterRecreate { stillTombstoned = try row.decode(Bool.self) }
+        #expect(stillTombstoned)
+      }
+    }
+  }
+
+  /// Field-content coverage plus finding #1's fold-parity regression for
+  /// relates-to links — mirroring
+  /// ``postgresBlocksLinkFieldContentRoundTrips()``.
+  @Test("Postgres: relates-to-link field content round-trips; a live duplicate id overwrites")
+  func postgresRelatesToLinkFieldContentRoundTrips() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        let areaOne = Area(id: EntityID<Area>(rawValue: UUID()), title: "a1 \(UUID())")
+        let areaTwo = Area(id: EntityID<Area>(rawValue: UUID()), title: "a2 \(UUID())")
+        let projectOne = Project(id: EntityID<Project>(rawValue: UUID()), title: "p1 \(UUID())")
+        let projectTwo = Project(id: EntityID<Project>(rawValue: UUID()), title: "p2 \(UUID())")
+        _ = try await store.append(.create(areaOne, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(areaTwo, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(projectOne, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(projectTwo, id: EntityID<Mutation>(rawValue: UUID())))
+
+        // See ``postgresTagMembershipFieldContentRoundTrips()`` for why this
+        // is a real random id, not `.generate()`.
+        let sharedID = EntityID<RelatesToLink>(rawValue: UUID())
+        let first = RelatesToLink(
+          id: sharedID, from: .area(areaOne.id), to: .project(projectOne.id))
+        let second = RelatesToLink(
+          id: sharedID, from: .area(areaTwo.id), to: .project(projectTwo.id))
+        _ = try await store.append(.create(first, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(second, id: EntityID<Mutation>(rawValue: UUID())))
+
+        let rows = try await client.query(
+          """
+          SELECT from_endpoint::text, to_endpoint::text, tombstoned FROM relates_to_links
+          WHERE id = \(sharedID.rawValue)
+          """, logger: Self.logger)
+        var fetched: (fromText: String, toText: String, tombstoned: Bool)?
+        for try await row in rows { fetched = try row.decode((String, String, Bool).self) }
+        let (fromText, toText, tombstoned) = try #require(fetched)
+        let from: RelatesToEndpoint? = try PostgresMutationStore.decodeJSONB(
+          fromText, context: "relates-to link from")
+        let to: RelatesToEndpoint? = try PostgresMutationStore.decodeJSONB(
+          toText, context: "relates-to link to")
+        #expect(from == .area(areaTwo.id))
+        #expect(to == .project(projectTwo.id))
+        #expect(tombstoned == false)
+        let reference = WorldState.materialize([.create(first), .create(second)])
+        #expect(reference.relatesToLinks[sharedID]?.from == .area(areaTwo.id))
+        #expect(reference.relatesToLinks[sharedID]?.to == .project(projectTwo.id))
+
+        // See ``postgresTagMembershipFieldContentRoundTrips()`` for why this
+        // recreate goes through `materializeDirect` rather than the append
+        // path.
+        _ = try await store.append(
+          .deleteRelatesToLink(sharedID, id: EntityID<Mutation>(rawValue: UUID())))
+        let third = RelatesToLink(
+          id: sharedID, from: .area(areaOne.id), to: .project(projectOne.id))
+        try await store.materializeDirect(.create(third, id: EntityID<Mutation>(rawValue: UUID())))
+        let afterRecreate = try await client.query(
+          "SELECT tombstoned FROM relates_to_links WHERE id = \(sharedID.rawValue)",
+          logger: Self.logger)
+        var stillTombstoned = false
+        for try await row in afterRecreate { stillTombstoned = try row.decode(Bool.self) }
+        #expect(stillTombstoned)
       }
     }
   }

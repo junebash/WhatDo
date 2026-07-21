@@ -690,6 +690,24 @@ import Testing
     #expect(state.tombstonedTags.contains(Self.tagID(1)))
   }
 
+  @Test("Delete before create is terminal for a tag, mirroring deleteBeforeCreateIsTerminal()")
+  func deleteBeforeCreateTagIsTerminal() {
+    // A `[delete X, create X]` log where X's tag was never created first — the
+    // fold-level idempotency contract (FU-06) extended to DO-53's Tag kind.
+    // See ``deleteBeforeCreateIsTerminal()`` (Action) for the full rationale;
+    // this locks the identical contract for every new kind the client and
+    // Postgres SQL folds must also match.
+    let log: [Mutation] = [
+      .deleteTag(Self.tagID(1), id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(
+        Self.tag(1, name: "reborn", createdAt: Self.t0), id: Self.mutationID(2), timestamp: Self.t0,
+        sequence: 2),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.tags[Self.tagID(1)] == nil)
+    #expect(state.tombstonedTags.contains(Self.tagID(1)))
+  }
+
   @Test("Tagging an action creates a link row; tagIDs(for:) reads it back")
   func tagMembershipCreateIsReadable() {
     let action = Self.actionID(1)
@@ -715,6 +733,24 @@ import Testing
     let state = WorldState.materialize(log)
     #expect(state.tagIDs(for: action).isEmpty)
     #expect(state.tombstonedTagMemberships.contains(membership.id))
+  }
+
+  @Test(
+    "Delete before create is terminal for a tag-membership row, mirroring deleteBeforeCreateIsTerminal()"
+  ) func deleteBeforeCreateTagMembershipIsTerminal() {
+    // See ``deleteBeforeCreateIsTerminal()`` (Action) for the full rationale;
+    // this locks the identical FU-06 contract for DO-53's TagMembership kind.
+    let action = Self.actionID(1)
+    let tag = Self.tagID(1)
+    let membership = Self.membership(1, actionID: action, tagID: tag, createdAt: Self.t0)
+    let log: [Mutation] = [
+      .deleteTagMembership(membership.id, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(membership, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.tagMemberships[membership.id] == nil)
+    #expect(state.tombstonedTagMemberships.contains(membership.id))
+    #expect(state.tagIDs(for: action).isEmpty)
   }
 
   /// DO-53's headline correctness requirement: "concurrent offline tag/untag
@@ -864,6 +900,23 @@ import Testing
   }
 
   @Test(
+    "Delete before create is terminal for an energy option, mirroring deleteBeforeCreateIsTerminal()"
+  ) func deleteBeforeCreateEnergyOptionIsTerminal() {
+    // See ``deleteBeforeCreateIsTerminal()`` (Action) for the full rationale;
+    // this locks the identical FU-06 contract for DO-52's EnergyOption kind.
+    let log: [Mutation] = [
+      .deleteEnergyOption(
+        Self.energyOptionID(1), id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(
+        Self.energyOption(1, name: "reborn", sortIndex: 0, createdAt: Self.t0),
+        id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.energyOptions[Self.energyOptionID(1)] == nil)
+    #expect(state.tombstonedEnergyOptions.contains(Self.energyOptionID(1)))
+  }
+
+  @Test(
     "liveEnergyOptions orders by sortIndex, then createdAt, then id — a stable tiebreak for a concurrent equal-index reorder"
   ) func liveEnergyOptionsOrdersWithStableTiebreak() {
     // Two options land at the same sortIndex — the shape an offline reorder
@@ -964,6 +1017,22 @@ import Testing
   }
 
   @Test(
+    "Delete before create is terminal for a blocks link, mirroring deleteBeforeCreateIsTerminal()")
+  func deleteBeforeCreateBlocksLinkIsTerminal() {
+    // See ``deleteBeforeCreateIsTerminal()`` (Action) for the full rationale;
+    // this locks the identical FU-06 contract for DO-51's BlocksLink kind.
+    let link = Self.blocksLink(
+      1, from: .project(Self.projectID(1)), to: .action(Self.actionID(1)), createdAt: Self.t0)
+    let log: [Mutation] = [
+      .deleteBlocksLink(link.id, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(link, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.blocksLinks[link.id] == nil)
+    #expect(state.tombstonedBlocksLinks.contains(link.id))
+  }
+
+  @Test(
     "BlocksLink covers every legal endpoint combination: project-project, project-action, action-project, action-action"
   ) func blocksLinkEveryLegalEndpointCombination() {
     let p1 = Self.projectID(1)
@@ -1001,6 +1070,22 @@ import Testing
     #expect(afterDelete.tombstonedRelatesToLinks.contains(link.id))
   }
 
+  @Test(
+    "Delete before create is terminal for a relates-to link, mirroring deleteBeforeCreateIsTerminal()"
+  ) func deleteBeforeCreateRelatesToLinkIsTerminal() {
+    // See ``deleteBeforeCreateIsTerminal()`` (Action) for the full rationale;
+    // this locks the identical FU-06 contract for DO-51's RelatesToLink kind.
+    let link = Self.relatesToLink(
+      1, from: .area(Self.areaID(1)), to: .project(Self.projectID(1)), createdAt: Self.t0)
+    let log: [Mutation] = [
+      .deleteRelatesToLink(link.id, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(link, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.relatesToLinks[link.id] == nil)
+    #expect(state.tombstonedRelatesToLinks.contains(link.id))
+  }
+
   @Test("createBlocksLink/createRelatesToLink are malformed against a mismatched entity kind")
   func linkMalformedOperations() {
     let blocksLink = Self.blocksLink(
@@ -1022,15 +1107,111 @@ import Testing
         == .malformedOperation)
   }
 
-  @Test("A delete against an unknown or tombstoned link is rejected") func linkExistenceReasons() {
+  @Test(
+    "A delete against an unknown link is rejected; a delete against an already-tombstoned link is an idempotent no-op"
+  ) func linkExistenceReasons() {
+    // Unlike action/project/area/tag/energyOption (where a write to a
+    // tombstoned entity is always terminal), a *second* delete of the same
+    // link row is accepted as a no-op rather than rejected — the OR-set
+    // "unlink from two devices" case documented on
+    // ``MutationValidation/existenceReason(_:targetStatus:)``.
     #expect(
       MutationValidation.reject(
         .deleteBlocksLink(Self.blocksLinkID(1), id: Self.mutationID(1), timestamp: Self.t0),
-        targetStatus: .tombstoned) == .tombstonedReference)
+        targetStatus: .tombstoned) == nil)
     #expect(
       MutationValidation.reject(
         .deleteRelatesToLink(Self.relatesToLinkID(1), id: Self.mutationID(2), timestamp: Self.t0),
+        targetStatus: .tombstoned) == nil)
+    #expect(
+      MutationValidation.reject(
+        .deleteBlocksLink(Self.blocksLinkID(2), id: Self.mutationID(3), timestamp: Self.t0),
         targetStatus: .unknown) == .unknownEntity)
+    #expect(
+      MutationValidation.reject(
+        .deleteRelatesToLink(Self.relatesToLinkID(2), id: Self.mutationID(4), timestamp: Self.t0),
+        targetStatus: .unknown) == .unknownEntity)
+  }
+
+  @Test(
+    "A delete against an unknown tag-membership row is rejected; against an already-tombstoned row it's an idempotent no-op"
+  ) func tagMembershipExistenceReasons() {
+    #expect(
+      MutationValidation.reject(
+        .deleteTagMembership(Self.membershipID(1), id: Self.mutationID(1), timestamp: Self.t0),
+        targetStatus: .tombstoned) == nil)
+    #expect(
+      MutationValidation.reject(
+        .deleteTagMembership(Self.membershipID(2), id: Self.mutationID(2), timestamp: Self.t0),
+        targetStatus: .unknown) == .unknownEntity)
+  }
+
+  /// The regression case ``MutationValidation/existenceReason(_:targetStatus:)``'s
+  /// OR-set carve-out exists for: two devices each independently delete the
+  /// *same* shared tag-membership row (the common case — no earlier
+  /// concurrent double-tag). The first delete tombstones it; the second
+  /// device's delete of the identical id must be accepted as a no-op, not
+  /// rejected — a hard reject here would roll back that device's already-
+  /// successful optimistic untag and surface a spurious "references a deleted
+  /// item" error (`SyncEngine`'s `rejectionMessage`), even though the tag was
+  /// in fact removed and the next pull converges to the same untagged state.
+  /// Mirrors ``materializesConcurrentTagMembership()`` in
+  /// ServerDatabaseTests.swift, but for the same-row (not distinct-row) case
+  /// that test's own doc comment says is unexercised.
+  @Test("Deleting the same tag-membership row twice (two devices, one shared row) is idempotent")
+  func sameRowDoubleDeleteIsIdempotent() {
+    let action = Self.actionID(1)
+    let tag = Self.tagID(1)
+    let shared = Self.membership(1, actionID: action, tagID: tag, createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(shared, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      // Device A's delete lands and tombstones the row.
+      .deleteTagMembership(shared.id, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+    let afterFirstDelete = WorldState.materialize(log)
+    #expect(afterFirstDelete.tombstonedTagMemberships.contains(shared.id))
+
+    // Device B's independent delete of the identical row, evaluated against
+    // that already-tombstoned state, must be accepted rather than rejected.
+    let secondDelete = Mutation.deleteTagMembership(
+      shared.id, id: Self.mutationID(3), timestamp: Self.t0)
+    #expect(MutationValidation.reject(secondDelete, targetStatus: .tombstoned) == nil)
+
+    // Replaying it changes nothing: the row stays tombstoned, once.
+    let reconciled = WorldState.materialize(
+      log + [
+        .deleteTagMembership(shared.id, id: Self.mutationID(3), timestamp: Self.t0, sequence: 3)
+      ])
+    #expect(reconciled.tagIDs(for: action).isEmpty)
+    #expect(reconciled.tombstonedTagMemberships == [shared.id])
+  }
+
+  /// The blocksLink/relatesToLink analogue of ``sameRowDoubleDeleteIsIdempotent()``:
+  /// unlinking the same relationship from two devices deletes the identical
+  /// row id twice, and the second delete must be a no-op, not a rejection.
+  @Test("Deleting the same blocks-link/relates-to-link row twice is idempotent")
+  func sameLinkRowDoubleDeleteIsIdempotent() {
+    let link = Self.blocksLink(
+      1, from: .project(Self.projectID(1)), to: .action(Self.actionID(1)), createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(link, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .deleteBlocksLink(link.id, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+    #expect(WorldState.materialize(log).tombstonedBlocksLinks.contains(link.id))
+    let secondDelete = Mutation.deleteBlocksLink(
+      link.id, id: Self.mutationID(3), timestamp: Self.t0)
+    #expect(MutationValidation.reject(secondDelete, targetStatus: .tombstoned) == nil)
+
+    let relatesLink = Self.relatesToLink(
+      1, from: .area(Self.areaID(1)), to: .project(Self.projectID(1)), createdAt: Self.t0)
+    let relatesLog: [Mutation] = [
+      .create(relatesLink, id: Self.mutationID(4), timestamp: Self.t0, sequence: 1),
+      .deleteRelatesToLink(relatesLink.id, id: Self.mutationID(5), timestamp: Self.t0, sequence: 2),
+    ]
+    #expect(WorldState.materialize(relatesLog).tombstonedRelatesToLinks.contains(relatesLink.id))
+    let secondRelatesDelete = Mutation.deleteRelatesToLink(
+      relatesLink.id, id: Self.mutationID(6), timestamp: Self.t0)
+    #expect(MutationValidation.reject(secondRelatesDelete, targetStatus: .tombstoned) == nil)
   }
 
   // MARK: Project/Area wire round-trip & field keys (JB-273)
