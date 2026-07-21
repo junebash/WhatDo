@@ -81,12 +81,62 @@ let project = Project(
       sources: ["App/iOS/Sources/**"],
       entitlements: .file(path: "App/iOS/Resources/WhatDo.entitlements"),
       dependencies: [
-        .package(product: "AppFeature")
+        .package(product: "AppFeature"),
+        // DO-12: embed the Share Extension into the iOS app's `PlugIns`.
+        // Declaring it as a dependency of the host app is what makes Tuist
+        // copy + sign the `.appex` into the app bundle; without this the
+        // extension builds but never ships inside the app.
+        .target(name: "WhatDoShareExtension"),
       ],
       settings: .settings(base: [
         // Mirrors the macOS target's settings block — see its comment for
         // why each of these three lines is required (the same team/signing
         // pitfall applies to every target in this project, not just `WhatDo`).
+        "DEVELOPMENT_TEAM": "22X3GA956P",
+        "CODE_SIGN_STYLE": "Automatic",
+        "CODE_SIGN_IDENTITY": "Apple Development"
+      ])
+    ),
+    .target(
+      // DO-12 (roadmap P15): the Share Extension. Accepts shared text/URLs and
+      // writes a Triage action into the SAME App-Group store the iOS app reads
+      // (DO-13/DO-16), offline-first — the app syncs it up later. Links only
+      // `CaptureFeature` (+ transitive `SyncEngine`) and `DatabaseClient`, not
+      // the whole client stack, to stay inside an extension's memory ceiling
+      // (DO-100). Its own bundle id — a suffix of the host app's, as iOS
+      // requires for an embedded extension — but the identical App Group.
+      name: "WhatDoShareExtension",
+      destinations: .iOS,
+      product: .appExtension,
+      bundleId: "com.junebash.WhatDo.iOS.Share",
+      deploymentTargets: .iOS("26.0"),
+      infoPlist: .extendingDefault(with: [
+        "CFBundleDisplayName": "WhatDo",
+        "NSExtension": [
+          "NSExtensionPointIdentifier": "com.apple.share-services",
+          // Module-qualified on purpose: a bare `ShareViewController` won't
+          // resolve at launch and the extension silently fails to appear.
+          "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).ShareViewController",
+          "NSExtensionAttributes": [
+            // Offer WhatDo in the share sheet only for the content it can
+            // actually capture: selected text, a web URL, or a web page.
+            "NSExtensionActivationRule": [
+              "NSExtensionActivationSupportsText": true,
+              "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
+              "NSExtensionActivationSupportsWebPageWithMaxCount": 1,
+            ]
+          ],
+        ],
+      ]),
+      sources: ["App/iOS/ShareExtension/Sources/**"],
+      entitlements: .file(path: "App/iOS/ShareExtension/Resources/ShareExtension.entitlements"),
+      dependencies: [
+        .package(product: "CaptureFeature"),
+        .package(product: "DatabaseClient"),
+      ],
+      settings: .settings(base: [
+        // Every target in this project needs the same team/signing block —
+        // see the macOS `WhatDo` target's comment for the A9CHM3ED66 trap.
         "DEVELOPMENT_TEAM": "22X3GA956P",
         "CODE_SIGN_STYLE": "Automatic",
         "CODE_SIGN_IDENTITY": "Apple Development"

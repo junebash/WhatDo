@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- DO-12: the Share Extension writes captured items into the SAME
+	     on-disk App-Group store the iOS app (DO-16) and macOS app read, so it
+	     MUST carry the identical App Group membership — that shared container
+	     is the whole mechanism by which an offline capture reaches the app.
+	     Same reasoning as the app's own entitlements file (App/iOS/Resources):
+	     no App-Sandbox key (macOS-only), no network-client key (iOS gates
+	     network via ATS, not an entitlement); the extension never talks to the
+	     network anyway — it only enqueues into the outbox for the app to sync. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.junebash.WhatDo</string>
+	</array>
+</dict>
+</plist>
