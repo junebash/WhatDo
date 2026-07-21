@@ -863,6 +863,51 @@ import ViewSpec
     }
   }
 
+  // MARK: DO-19: cascade delete via per-child tombstone mutations
+
+  /// PRD §8.10: "Deleting a container cascades: all descendants are deleted
+  /// recursively, propagated as individual per-child tombstone mutations."
+  /// ``SharedMutations/CascadeDelete`` mints the per-entity deletes; pushing
+  /// them through `appendBatch` tombstones every descendant and the container
+  /// itself, and — since a tombstone is terminal — a later write against any
+  /// of them is rejected exactly like any other post-delete write.
+  @Test("appendBatch, fed CascadeDelete's mutations, tombstones every descendant and the container")
+  func appendBatchCascadeDeletesEveryDescendant() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let project = Self.project(title: "P")
+      let child = Action(
+        id: .generate(), title: "child", status: .toDo, parent: .project(project.id))
+      let subProject = Project(
+        id: EntityID<Project>(rawValue: UUID()), title: "sub", status: .done,
+        parent: .project(project.id))
+      _ = try await store.append(.create(project, id: Self.mutationID(1)))
+      _ = try await store.append(.create(child, id: Self.mutationID(2)))
+      _ = try await store.append(.create(subProject, id: Self.mutationID(3)))
+
+      let state = WorldState.materialize([
+        .create(project, sequence: 1), .create(child, sequence: 2),
+        .create(subProject, sequence: 3),
+      ])
+      let cascade = CascadeDelete.mutations(deleting: .project(project.id), in: state)
+      #expect(cascade.count == 3)
+
+      let result = try await store.appendBatch(cascade)
+      #expect(result.rejected.isEmpty)
+      #expect(result.accepted.count == 3)
+
+      #expect(try await store.materializedProject(id: project.id) == nil)
+      #expect(try await store.materializedAction(id: child.id) == nil)
+      #expect(try await store.materializedProject(id: subProject.id) == nil)
+
+      // Terminal: a later write against any tombstoned descendant is refused.
+      let staleWrite = Mutation.setActionFields(child.id, [.title("too late")])
+      let staleResult = try await store.appendBatch([staleWrite])
+      #expect(
+        staleResult.rejected == [RejectedAppend(id: staleWrite.id, reason: .tombstonedReference)])
+    }
+  }
+
   /// FU-02: the containment pass must also refuse a non-Triage action whose
   /// *resulting parent* is a tombstoned container — "re-parenting under a
   /// deleted subtree" (PRD §8.10). At the server, the parent's delete can order
@@ -2036,6 +2081,60 @@ struct ServerDatabasePostgresTests {
         #expect(try await store.materializedProject(id: project.id)?.status == .done)
         #expect(try await store.materializedProject(id: subProject.id)?.status == .cancelled)
         #expect(try await store.materializedAction(id: grandchild.id)?.status == .cancelled)
+      }
+    }
+  }
+
+  /// PRD §8.10/DO-19 against real Postgres: ``SharedMutations/CascadeDelete``'s
+  /// per-child tombstones, pushed through `appendBatch`, remove a project, its
+  /// direct action, and a nested sub-project all in one push. Fresh random ids
+  /// so this re-runs against a dirty DB.
+  @Test("Postgres: appendBatch, fed CascadeDelete's mutations, tombstones a whole subtree")
+  func cascadeDeletesSubtree() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        let project = Project(id: EntityID<Project>(rawValue: UUID()), title: "P \(UUID())")
+        let child = Action(
+          id: EntityID<Action>(rawValue: UUID()), title: "child \(UUID())", status: .toDo,
+          parent: .project(project.id))
+        let subProject = Project(
+          id: EntityID<Project>(rawValue: UUID()), title: "sub \(UUID())", status: .done,
+          parent: .project(project.id))
+        _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(child, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(subProject, id: EntityID<Mutation>(rawValue: UUID())))
+
+        let state = WorldState.materialize([
+          .create(project, sequence: 1), .create(child, sequence: 2),
+          .create(subProject, sequence: 3),
+        ])
+        // Mint the cascade's own mutation ids from a genuinely random
+        // generator, not the outer `withFrozenClock` incrementing one: the
+        // incrementing generator is deterministic (0, 1, 2, …), and this test
+        // re-runs against a dirty, persistent DB — a deterministic id would
+        // collide with a leftover row from an earlier run and be silently
+        // treated as an idempotent retry (no-op) rather than actually
+        // tombstoning anything, exactly like every other id in this test.
+        let cascade = withDependencies {
+          $0.uuid = UUIDGenerator { UUID() }
+        } operation: {
+          CascadeDelete.mutations(deleting: .project(project.id), in: state)
+        }
+        #expect(cascade.count == 3)
+
+        let result = try await store.appendBatch(cascade)
+        #expect(result.rejected.isEmpty)
+        #expect(result.accepted.count == 3)
+
+        #expect(try await store.materializedProject(id: project.id) == nil)
+        #expect(try await store.materializedAction(id: child.id) == nil)
+        #expect(try await store.materializedProject(id: subProject.id) == nil)
       }
     }
   }

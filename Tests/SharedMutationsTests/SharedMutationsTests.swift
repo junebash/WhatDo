@@ -3078,6 +3078,52 @@ import ViewSpec
         toDone, targetStatus: .live, hasNonTerminalDescendant: { _ in false }) == nil)
   }
 
+  // MARK: - CascadeDelete (PRD §8.10, DO-19)
+
+  @Test(
+    "CascadeDelete.mutations mints one delete per live descendant, regardless of its own status, plus the target last"
+  ) func cascadeDeleteMintsPerChildTombstones() {
+    var a1 = Self.action(1, title: "A1", createdAt: Self.t0)
+    a1.status = .toDo
+    a1.parent = .project(Self.projectID(1))
+
+    var p2 = Self.project(2, title: "P2", createdAt: Self.t0)
+    p2.status = .done  // already terminal — still cascades.
+    p2.parent = .project(Self.projectID(1))
+
+    var state = WorldState()
+    state.actions = [a1.id: a1]
+    state.projects = [
+      Self.projectID(1): Self.project(1, title: "P1", createdAt: Self.t0), p2.id: p2,
+    ]
+
+    let mutations = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      CascadeDelete.mutations(deleting: .project(Self.projectID(1)), in: state, timestamp: Self.t0)
+    }
+
+    #expect(mutations.count == 3)
+    #expect(mutations.allSatisfy { if case .delete = $0.operation { true } else { false } })
+    // Descendants first, target last.
+    let targetedIDs = mutations.map(\.entityID)
+    #expect(Set(targetedIDs[0..<2]) == [a1.id.rawValue, p2.id.rawValue])
+    #expect(targetedIDs.last == Self.projectID(1).rawValue)
+  }
+
+  @Test("CascadeDelete.mutations on a childless container mints exactly its own delete")
+  func cascadeDeleteChildlessIsJustTheTarget() {
+    let state = WorldState(areas: [Self.areaID(1): Self.area(1, title: "A", createdAt: Self.t0)])
+    let mutations = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      CascadeDelete.mutations(deleting: .area(Self.areaID(1)), in: state, timestamp: Self.t0)
+    }
+    #expect(mutations.count == 1)
+    #expect(mutations[0].entityID == Self.areaID(1).rawValue)
+    #expect(mutations[0].entityKind == .area)
+  }
+
   // MARK: - CascadeResolution ("Cancel remaining N", PRD §8.4, DO-39)
 
   @Test(
