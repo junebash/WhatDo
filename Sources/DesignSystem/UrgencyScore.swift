@@ -39,10 +39,16 @@ public struct UrgencyScore: View {
   }
 
   /// One decimal place, no grouping separator — "24.4", never "24,4" or a
-  /// rounded-away "24".
-  private static let scoreFormat = FloatingPointFormatStyle<Double>.number.precision(
+  /// rounded-away "24". Locale is pinned to `en_US_POSIX` rather than left to
+  /// the ambient locale: `.grouping(.never)` only suppresses the thousands
+  /// separator, not the decimal point, so without a pinned locale a
+  /// comma-decimal locale (fr_FR, de_DE, …) would render "24,4" and break
+  /// this promise.
+  // `internal`, not `private`, so DesignSystemTests can pin the exact
+  // formatted string against a locale-dependent regression.
+  static let scoreFormat = FloatingPointFormatStyle<Double>.number.precision(
     .fractionLength(1)
-  ).grouping(.never)
+  ).grouping(.never).locale(Locale(identifier: "en_US_POSIX"))
 }
 
 #Preview("UrgencyScore") {

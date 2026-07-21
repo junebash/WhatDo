@@ -21,12 +21,14 @@ extension DesignTokens.Color {
   public static let triageBg = SwiftUI.Color.adaptive(
     light: SwiftUI.Color(hex: 0xFAF1DD), dark: SwiftUI.Color(hex: 0xE3A53F, opacity: 0.16))
 
-  public static let backlogFg = SwiftUI.Color.adaptive(light: zinc600, dark: zinc400)
+  public static let backlogFg = SwiftUI.Color.adaptive(
+    light: SwiftUI.Color(hex: 0x6B6F78), dark: zinc400)
   public static let backlogBg = SwiftUI.Color.adaptive(
     light: SwiftUI.Color(hex: 0xF1F1F3), dark: zinc400.opacity(0.16))
 
   public static let todoFg = SwiftUI.Color.adaptive(light: indigo600, dark: indigo400)
-  public static let todoBg = SwiftUI.Color.adaptive(light: indigo100, dark: indigo400.opacity(0.16))
+  public static let todoBg = SwiftUI.Color.adaptive(
+    light: SwiftUI.Color(hex: 0xECEDFF), dark: indigo400.opacity(0.16))
 
   public static let activeFg = SwiftUI.Color.adaptive(
     light: SwiftUI.Color(hex: 0x0E9A5E), dark: SwiftUI.Color(hex: 0x34C281))

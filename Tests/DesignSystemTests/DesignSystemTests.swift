@@ -69,6 +69,20 @@ import Testing
     )
   { #expect(level.filledBarCount == expectedCount) }
 
+  // MARK: UrgencyScore formatting
+
+  // Pins the locale-independence promise in UrgencyScore's doc comment
+  // ("never '24,4'"): `.grouping(.never)` alone only suppresses the
+  // thousands separator, not the decimal point, so without an explicit
+  // `.locale(en_US_POSIX)` this format style silently renders a
+  // comma-decimal under fr_FR/de_DE-style ambient locales.
+  @Test(
+    "UrgencyScore's format style renders one decimal place with a literal '.', regardless of ambient locale",
+    arguments: [(24.4, "24.4"), (1234.4, "1234.4")])
+  func urgencyScoreFormatIsLocaleInvariant(score: Double, expected: String) {
+    #expect(score.formatted(UrgencyScore.scoreFormat) == expected)
+  }
+
   // MARK: UrgencyHeat provisional bucketing
 
   // Pins the boundary behavior of the provisional score→heat bucketer, so a

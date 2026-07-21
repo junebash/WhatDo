@@ -32,6 +32,9 @@ public struct PriorityFlag: View {
           ).frame(width: 3, height: Self.barHeights[index])
         }
       }
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel("Priority")
+      .accessibilityValue(priority.rawValue.capitalized)
     }
   }
 
