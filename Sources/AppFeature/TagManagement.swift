@@ -98,9 +98,19 @@ public struct TagManagementRow: Identifiable, Equatable, Sendable {
   @ObservationIgnored @FetchAll(TagRecord.live) public var tagRecords: [TagRecord]
 
   /// Live (non-tombstoned) tag-membership rows across every action —
-  /// `rows`'s only source for ``TagManagementRow/usageCount``.
+  /// `rows`'s source for ``TagManagementRow/usageCount``, filtered against
+  /// ``actionRecords`` before collapsing (see `rows`'s comment): a
+  /// membership row survives an action delete untouched (only the
+  /// `ActionRecord` itself is tombstoned — see this file's header), so this
+  /// query alone cannot tell a still-tagged live action from a tagged,
+  /// now-deleted one.
   @ObservationIgnored @FetchAll(TagMembershipRecord.live) public var tagMembershipRecords:
     [TagMembershipRecord]
+
+  /// Live (non-tombstoned) actions — the join `rows` needs to exclude
+  /// memberships whose action was deleted out from under them. Mirrors
+  /// `ActionFieldsModel/actionRecords`.
+  @ObservationIgnored @FetchAll(ActionRecord.live) public var actionRecords: [ActionRecord]
 
   /// The last local-write failure, surfaced inline (PRD §8.10: never silent,
   /// never thrown to the UI).
@@ -110,17 +120,23 @@ public struct TagManagementRow: Identifiable, Equatable, Sendable {
 
   public init() {}
 
-  /// Force both reactive queries to reload synchronously — tests / warm-up,
+  /// Force every reactive query to reload synchronously — tests / warm-up,
   /// mirrors `ActionFieldsModel/load()`.
   public func load() async throws {
     try await $tagRecords.load()
     try await $tagMembershipRecords.load()
+    try await $actionRecords.load()
   }
 
   /// The full tag list, one row per live tag, in ``tagRecords``' order.
   public var rows: [TagManagementRow] {
-    tagRecords.map { record in
-      let actionIDs = Set(tagMembershipRecords.filter { $0.tagID == record.id }.map(\.actionID))
+    // Computed once per `rows` evaluation, not once per tag, since every
+    // tag's filter reuses the identical live-action set.
+    let liveActionIDs = Set(actionRecords.map(\.id))
+    return tagRecords.map { record in
+      let actionIDs = Set(
+        tagMembershipRecords.filter { $0.tagID == record.id && liveActionIDs.contains($0.actionID) }
+          .map(\.actionID))
       return TagManagementRow(tag: record.tag, usageCount: actionIDs.count)
     }
   }
@@ -344,12 +360,15 @@ private struct TagManagementRowView: View {
   }
 
   private func commitName() {
+    guard nameDraft != row.tag.name else { return }
     if !model.rename(row.tag.id, to: nameDraft) { nameDraft = row.tag.name }
   }
 
   private func commitCoefficientDraft() {
     guard coefficientDraft != row.tag.coefficient else { return }
-    model.setCoefficient(row.tag.id, to: coefficientDraft)
+    if !model.setCoefficient(row.tag.id, to: coefficientDraft) {
+      coefficientDraft = row.tag.coefficient
+    }
   }
 
   /// The stepper's write path — always computed off ``coefficientDraft``,

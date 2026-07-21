@@ -585,6 +585,24 @@ import Testing
     #expect(result.detail == "blocking Project Migration")
   }
 
+  @Test("direct case: multiple blocked targets are joined in deterministic sorted order")
+  func blockingTermDirectMultipleTargetsSorted() {
+    let zebra = Action(title: "Zebra task", status: .toDo, createdAt: Self.now)
+    let apple = Action(title: "Apple task", status: .toDo, createdAt: Self.now)
+    let blocker = Action(title: "Blocker", createdAt: Self.now)
+    let context = UrgencyContext(
+      action: blocker, actionsByID: [zebra.id: zebra, apple.id: apple],
+      blocksLinks: [
+        // Deliberately inserted in "wrong" (reverse-alphabetical) order to
+        // prove the output doesn't just mirror input/fetch order.
+        BlocksLink(from: .action(blocker.id), to: .action(zebra.id), createdAt: Self.now),
+        BlocksLink(from: .action(blocker.id), to: .action(apple.id), createdAt: Self.now),
+      ])
+
+    let result = BlockingTerm().term(for: context, now: Self.now)
+    #expect(result.detail == "blocking Action Apple task, Action Zebra task")
+  }
+
   @Test("blocking a terminal (done) action no longer earns the boost")
   func blockingTermIgnoresTerminalTarget() {
     let doneTarget = Action(title: "Already done", status: .done, createdAt: Self.now)
@@ -633,6 +651,30 @@ import Testing
     let result = BlockingTerm(coefficient: 5).term(for: context, now: Self.now)
     #expect(result.contribution == 5)
     #expect(result.detail == "blocking Project Migration, which blocks Action Downstream (+5.0)")
+  }
+
+  @Test("propagated case: multiple blocked targets are joined in deterministic sorted order")
+  func blockingTermPropagatedMultipleTargetsSorted() {
+    let zebra = Action(title: "Zebra task", status: .toDo, createdAt: Self.now)
+    let apple = Action(title: "Apple task", status: .toDo, createdAt: Self.now)
+    let blockingProject = Project(title: "Migration", status: .active, createdAt: Self.now)
+    let action = Action(
+      title: "Do the work", status: .toDo, parent: .project(blockingProject.id), createdAt: Self.now
+    )
+    let context = UrgencyContext(
+      action: action, projectsByID: [blockingProject.id: blockingProject],
+      actionsByID: [zebra.id: zebra, apple.id: apple],
+      blocksLinks: [
+        // Deliberately inserted in "wrong" (reverse-alphabetical) order to
+        // prove the output doesn't just mirror input/fetch order.
+        BlocksLink(from: .project(blockingProject.id), to: .action(zebra.id), createdAt: Self.now),
+        BlocksLink(from: .project(blockingProject.id), to: .action(apple.id), createdAt: Self.now),
+      ])
+
+    let result = BlockingTerm(coefficient: 5).term(for: context, now: Self.now)
+    #expect(
+      result.detail
+        == "blocking Project Migration, which blocks Action Apple task, Action Zebra task (+5.0)")
   }
 
   @Test("propagated case: reaches transitively through a nested sub-project")

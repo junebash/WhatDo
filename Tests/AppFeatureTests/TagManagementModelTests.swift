@@ -69,6 +69,23 @@ import Testing
     #expect(row.usageCount == 2)
   }
 
+  @Test(
+    "rows' usageCount excludes a live TagMembership whose action has since been deleted — deleting an action only tombstones the ActionRecord, never the membership (see file header)"
+  ) func rowsUsageCountExcludesDeletedActionsMembership() async throws {
+    let tag = try seedTag(name: "@errands")
+    let liveAction = try seedAction(title: "Buy milk")
+    let deletedAction = try seedAction(title: "Ghost task", tombstoned: true)
+    _ = try seedTagMembership(action: liveAction, tag: tag)
+    // The deleted action's membership row is itself still live — only the
+    // ActionRecord it points at is tombstoned.
+    _ = try seedTagMembership(action: deletedAction, tag: tag)
+    let model = TagManagementModel()
+    try await model.load()
+
+    let row = try #require(model.rows.first { $0.tag.id == tag.id })
+    #expect(row.usageCount == 1)
+  }
+
   // MARK: createTag
 
   @Test("createTag mints exactly one createTag mutation and the row materializes")
@@ -297,10 +314,12 @@ import Testing
   return tag
 }
 
-@MainActor private func seedAction(title: String) throws -> Action {
+@MainActor private func seedAction(title: String, tombstoned: Bool = false) throws -> Action {
   @Dependency(\.defaultDatabase) var database
   let action = Action(title: title)
-  try database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
+  try database.write { db in
+    try ActionRecord.upsert { ActionRecord(action, tombstoned: tombstoned) }.execute(db)
+  }
   return action
 }
 

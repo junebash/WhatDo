@@ -764,8 +764,18 @@ import UrgencyEngine
 
     let ledger = fieldsModel.ledger(for: action)
     #expect(ledger.total == listModel.urgency(for: action))
-    // Both new entity terms actually contributed — guards against the
-    // parity above passing because BOTH models dropped the same input.
+    // All four seeded inputs actually contributed — guards against the
+    // parity above passing because BOTH models dropped the same input (e.g.
+    // both `context(for:)` implementations independently regressing their
+    // `priorityCoefficients`/`areasByID` merge would still agree with each
+    // other on a wrong-but-equal total with no row-level check).
+    //
+    // priority: `.low`'s tuned coefficient (10, seeded above) times
+    // `PriorityTerm`'s always-1 magnitude.
+    #expect(ledger.rows.first { $0.term.name == "priority" }?.contribution == 10)
+    // inheritance: Health's `urgencyCoefficient` (3, seeded above) times
+    // `InheritanceTerm`'s always-1 magnitude when a winning ancestor exists.
+    #expect(ledger.rows.first { $0.term.name == "inheritance" }?.contribution == 3)
     #expect(ledger.rows.first { $0.term.name == "tags" }?.isZero == false)
     #expect(ledger.rows.first { $0.term.name == "blocking" }?.isZero == false)
   }

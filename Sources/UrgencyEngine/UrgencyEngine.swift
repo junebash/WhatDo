@@ -653,7 +653,11 @@ public struct BlockingTerm: UrgencyTermProviding, Sendable, Equatable {
         $0, actionsByID: context.actionsByID, projectsByID: context.projectsByID)
     }
     guard !targets.isEmpty else { return nil }
-    let names = targets.map { label(for: $0, context: context) }.joined(separator: ", ")
+    // Sorted for a deterministic breakdown string regardless of
+    // `blocksLinks` fetch/iteration order — same rationale as
+    // `TagCoefficientTerm.contributingTags`, since this text is asserted
+    // on by fixtures (DO-96).
+    let names = targets.map { label(for: $0, context: context) }.sorted().joined(separator: ", ")
     return "blocking \(names)"
   }
 
@@ -683,7 +687,9 @@ public struct BlockingTerm: UrgencyTermProviding, Sendable, Equatable {
           $0, actionsByID: context.actionsByID, projectsByID: context.projectsByID)
       }
       if !targets.isEmpty {
-        let names = targets.map { label(for: $0, context: context) }.joined(separator: ", ")
+        // Sorted for the same determinism reason as the direct case above.
+        let names = targets.map { label(for: $0, context: context) }.sorted().joined(
+          separator: ", ")
         return
           "blocking Project \(project.title), which blocks \(names) (\(formattedSigned(coefficient)))"
       }
