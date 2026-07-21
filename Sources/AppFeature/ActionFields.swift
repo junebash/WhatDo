@@ -9,18 +9,30 @@
 // CaptureModel/ClarifyModel/ContainerCreateModel there is no draft to protect:
 // the panel is persistent, not modal.
 //
+// DO-23 expands this into the full action inspector: the three dates
+// (defer/due/planned, clearable), time-available (bucketed per T-TIME —
+// see ``TimeAvailableBucket``), energy (a live ``SharedModels/EnergyOption``
+// picker), and tags (a minimal chips row backed by ``TagPickerButton``,
+// TagPicker.swift — full tag management is DO-20's scope, not this file's).
+// Status was already a full-``ActionStatusCategory`` picker as of DO-94; DO-23
+// only refactors its selection off a manual `Binding(get:set:)` (see below).
+//
 // Deliberately NOT named `Inspector*` — that identifier is reserved for the
 // P10 urgency ledger (see InspectorView.swift's doc comment). This file
 // supplies the field-grid section InspectorView hosts.
 
 import ContainerPickerFeature
+import DatabaseClient
 import Dependencies
+import DesignSystem
 import Foundation
+import SQLiteData
 import SharedModels
 import SharedMutations
 import SharedUtilities
 import SwiftUI
 import SyncEngine
+import Tagged
 
 // MARK: - Model
 
@@ -52,6 +64,29 @@ import SyncEngine
   /// never thrown to the UI).
   public var errorMessage: String?
 
+  /// Live (non-tombstoned) tags, in the same stable order the server
+  /// materializer uses (creation time, then id) — feeds
+  /// ``TagPickerButton``'s search list in the Tags section.
+  @ObservationIgnored @FetchAll(TagRecord.live) public var tagRecords: [TagRecord]
+
+  /// Live (non-tombstoned) energy options, in display order (ascending
+  /// `sortIndex`) — feeds the Energy picker. May be empty until DO-114 seeds
+  /// the default High/Medium/Low set, or until the user creates their own;
+  /// ``ActionFieldsView`` renders an explicit empty state rather than a
+  /// picker with nothing in it.
+  @ObservationIgnored @FetchAll(EnergyOptionRecord.live) public var energyOptionRecords:
+    [EnergyOptionRecord]
+
+  /// Live (non-tombstoned) tag-membership rows across **every** action, not
+  /// scoped to the selected one — mirroring how
+  /// ``AppFeature/ContainerDetailModel``'s child counts are computed against
+  /// already-fetched full arrays rather than a per-selection query, which is
+  /// cheap at this dataset's size and keeps this model's fetch set static
+  /// across selection changes (no re-subscribe per action). ``tagIDs(for:)``
+  /// filters it down to one action's rows.
+  @ObservationIgnored @FetchAll(TagMembershipRecord.live) public var tagMembershipRecords:
+    [TagMembershipRecord]
+
   @ObservationIgnored @Dependency(\.syncEngine) private var syncEngine
 
   public init() { self.picker = ContainerPickerModel() }
@@ -68,8 +103,29 @@ import SyncEngine
     picker.selection = currentParent.map(ContainerNode.init)
   }
 
-  /// Force the picker's tree to reload synchronously (tests / warm-up).
-  public func load() async throws { try await picker.load() }
+  /// Force every reactive query (the picker's tree, tags, energy options, tag
+  /// memberships) to reload synchronously — tests / warm-up.
+  public func load() async throws {
+    try await picker.load()
+    try await $tagRecords.load()
+    try await $energyOptionRecords.load()
+    try await $tagMembershipRecords.load()
+  }
+
+  /// The distinct set of tags `actionID` currently carries — the read side of
+  /// ``SharedModels/TagMembership``'s OR-set discipline: every live
+  /// membership row naming `actionID`, collapsed to `tagID`s, so a concurrent
+  /// double-add reads back as one membership. Mirrors
+  /// ``SharedMutations/WorldState/tagIDs(for:)`` at the client's materialized
+  /// (record) layer rather than the reference `WorldState` layer.
+  public func tagIDs(for actionID: SharedUtilities.EntityID<Action>) -> Set<
+    SharedUtilities.EntityID<Tag>
+  > {
+    Set(
+      tagMembershipRecords.filter { $0.actionID == actionID.rawValue }.map {
+        SharedUtilities.EntityID<Tag>(rawValue: $0.tagID)
+      })
+  }
 
   // MARK: Field writes (each immediate, no staging)
 
@@ -102,6 +158,111 @@ import SyncEngine
   @discardableResult public func setParent(
     _ parent: ActionParent, for id: SharedUtilities.EntityID<Action>
   ) -> Bool { write(.setActionFields(id, [.parent(parent)])) }
+
+  // MARK: Dates (DO-23 — all three are independently clearable to nil)
+
+  /// Set (or clear) an action's hard deadline.
+  @discardableResult public func setDueDate(_ date: Date?, for id: SharedUtilities.EntityID<Action>)
+    -> Bool
+  { write(.setActionFields(id, [.dueDate(date)])) }
+
+  /// Set (or clear) an action's available/defer date.
+  @discardableResult public func setDeferDate(
+    _ date: Date?, for id: SharedUtilities.EntityID<Action>
+  ) -> Bool { write(.setActionFields(id, [.deferDate(date)])) }
+
+  /// Set (or clear) an action's soft "do this when" date.
+  @discardableResult public func setPlannedDate(
+    _ date: Date?, for id: SharedUtilities.EntityID<Action>
+  ) -> Bool { write(.setActionFields(id, [.plannedDate(date)])) }
+
+  // MARK: Time available (T-TIME — see TimeAvailableBucket)
+
+  /// Set (or clear) an action's estimated effort. `bucket == nil` clears the
+  /// field; otherwise writes that bucket's canonical ``TimeAvailableBucket/seconds``
+  /// value — see that type's doc for why a *write* always lands on a bucket
+  /// boundary even though the stored field keeps full-precision `Int` seconds.
+  @discardableResult public func setTimeAvailable(
+    _ bucket: TimeAvailableBucket?, for id: SharedUtilities.EntityID<Action>
+  ) -> Bool { write(.setActionFields(id, [.timeAvailable(bucket?.seconds)])) }
+
+  // MARK: Energy
+
+  /// Set (or clear) the energy option an action is tagged with.
+  @discardableResult public func setEnergy(
+    _ energyID: SharedUtilities.EntityID<EnergyOption>?, for id: SharedUtilities.EntityID<Action>
+  ) -> Bool { write(.setActionFields(id, [.energy(energyID)])) }
+
+  // MARK: Tags (DO-23 — OR-set add/remove; see SharedModels/TagMembership)
+
+  /// Attach an existing tag to `actionID`. Mints a fresh membership row only
+  /// if this model's local projection (``tagIDs(for:)``) shows no live row
+  /// for this exact pair already — the optimization
+  /// ``SharedModels/TagMembership``'s doc licenses (a duplicate live row
+  /// would be harmless but wasteful, not incorrect); a no-op returns `true`
+  /// since the action ends up tagged either way, which is what the caller
+  /// actually asked for.
+  @discardableResult public func addTag(_ tag: Tag, to actionID: SharedUtilities.EntityID<Action>)
+    -> Bool
+  {
+    guard !tagIDs(for: actionID).contains(tag.id) else { return true }
+    return write(.create(TagMembership(actionID: actionID, tagID: tag.id)))
+  }
+
+  /// Resolve-or-create: attach `name` as a tag, reusing a live tag whose name
+  /// matches case-insensitively rather than minting a duplicate-named tag.
+  /// This is the model-layer half of ``TagPickerButton``'s inline-create
+  /// affordance — the view only decides *whether* to render "Create…" (a
+  /// presentation nicety); this is what actually keeps the tag set
+  /// duplicate-free against a race between that render and the tap (a tag
+  /// with the same name created elsewhere in between). Blank/whitespace-only
+  /// names are a no-op, mirroring ``setTitle(_:for:)``.
+  ///
+  /// Two mutations when a new tag is actually needed — create the tag, then
+  /// the membership — mirroring ``commitCreateContainer(for:)``'s
+  /// create-then-file shape: the first write's failure short-circuits before
+  /// attempting the second.
+  @discardableResult public func createAndAddTag(
+    named name: String, for actionID: SharedUtilities.EntityID<Action>
+  ) -> Bool {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return false }
+    if let existing = tagRecords.first(where: {
+      $0.name.localizedCaseInsensitiveCompare(trimmed) == .orderedSame
+    }) {
+      return addTag(existing.tag, to: actionID)
+    }
+    let tag = Tag(name: trimmed)
+    guard write(.create(tag)) else { return false }
+    return addTag(tag, to: actionID)
+  }
+
+  /// Detach a tag from `actionID` — the "untag" half of the OR-set discipline
+  /// ``SharedModels/TagMembership`` documents: deletes **every** live
+  /// membership row this model currently knows for the `(actionID, tagID)`
+  /// pair, not just one, so a peer device's independently-added row can never
+  /// survive a user's explicit "remove this tag" gesture. Returns `true` iff
+  /// every delete it attempted succeeded (vacuously `true` when there was
+  /// nothing live to remove). ``errorMessage`` is left set to the first
+  /// failure encountered, not clobbered by a later row's success — `write(_:)`
+  /// alone would let a trailing success null it back out even though an
+  /// earlier row's delete failed.
+  @discardableResult public func removeTag(
+    _ tagID: SharedUtilities.EntityID<Tag>, from actionID: SharedUtilities.EntityID<Action>
+  ) -> Bool {
+    let rows = tagMembershipRecords.filter {
+      $0.actionID == actionID.rawValue && $0.tagID == tagID.rawValue
+    }
+    var firstFailureMessage: String?
+    for row in rows {
+      let membershipID = SharedUtilities.EntityID<TagMembership>(rawValue: row.id)
+      if !write(.deleteTagMembership(membershipID)), firstFailureMessage == nil {
+        firstFailureMessage = errorMessage
+      }
+    }
+    if let firstFailureMessage { errorMessage = firstFailureMessage }
+    return firstFailureMessage == nil
+  }
 
   // MARK: Inline container creation (DO-93 — duplicated from ClarifyModel)
 
@@ -163,10 +324,41 @@ public struct ActionFieldsView: View {
   @State private var titleDraft: String
   @FocusState private var titleFocused: Bool
 
+  /// A local draft rather than a `Binding(get:set:)` over `action.status`
+  /// (repo standard, DO-108): seeded once at init (mirrors `titleDraft`) and
+  /// committed via `.onChange`, which also re-derives the guard
+  /// `Binding(get:set:)` got for free by reading `action.status` on every
+  /// render — see the commit helper below for the trace.
+  @State private var statusDraft: ActionStatusCategory
+
+  // Each date is two `@State` halves (an enabled toggle + a draft value)
+  // rather than one `Date?` — `DatePicker` has no optional-`Date` selection,
+  // and bridging one with a synthesized `Binding<Date>` is exactly the banned
+  // `Binding(get:set:)` shape. `OptionalDateField` below composes the pair.
+  @State private var dueEnabled: Bool
+  @State private var dueDateDraft: Date
+  @State private var deferEnabled: Bool
+  @State private var deferDateDraft: Date
+  @State private var plannedEnabled: Bool
+  @State private var plannedDateDraft: Date
+
+  @State private var timeAvailableDraft: TimeAvailableBucket?
+  @State private var energyDraft: SharedUtilities.EntityID<EnergyOption>?
+
   public init(action: Action, model: ActionFieldsModel) {
     self.action = action
     self.model = model
     _titleDraft = State(initialValue: action.title)
+    _statusDraft = State(initialValue: action.status)
+    _dueEnabled = State(initialValue: action.dueDate != nil)
+    _dueDateDraft = State(initialValue: action.dueDate ?? .now)
+    _deferEnabled = State(initialValue: action.deferDate != nil)
+    _deferDateDraft = State(initialValue: action.deferDate ?? .now)
+    _plannedEnabled = State(initialValue: action.plannedDate != nil)
+    _plannedDateDraft = State(initialValue: action.plannedDate ?? .now)
+    _timeAvailableDraft = State(
+      initialValue: action.timeAvailable.map(TimeAvailableBucket.init(nearestTo:)))
+    _energyDraft = State(initialValue: action.energy)
   }
 
   public var body: some View {
@@ -196,14 +388,19 @@ public struct ActionFieldsView: View {
         }
 
         Section("Status") {
-          Picker(
-            "Status",
-            selection: Binding(get: { action.status }, set: { model.setStatus($0, for: action.id) })
-          ) {
+          // The solid ``StatusPill`` mirrors DO-22's ``ContainerDetailView``
+          // Status section: a glanceable read of the *live* status (reads
+          // through `action`, never `statusDraft`, so it never shows an
+          // optimistic pick that a rejection is about to revert) sitting
+          // above the picker that changes it.
+          StatusPill(StatusStyle(action.status), variant: .solid)
+          Picker("Status", selection: $statusDraft) {
             ForEach(ActionStatusCategory.allCases, id: \.self) { status in
               Text(status.displayName).tag(status)
             }
-          }.labelsHidden().pickerStyle(.inline)
+          }.labelsHidden().pickerStyle(.inline).onChange(of: statusDraft) { _, newValue in
+            commitStatus(newValue)
+          }
           if action.parent == nil {
             Text("Set a container below before moving this out of Triage.").font(.caption)
               .foregroundStyle(.secondary)
@@ -225,6 +422,74 @@ public struct ActionFieldsView: View {
           }
         }
 
+        Section("Dates") {
+          OptionalDateField(label: "Defer until", enabled: $deferEnabled, date: $deferDateDraft)
+            .onChange(of: deferEnabled) { _, _ in commitDeferDate() }.onChange(of: deferDateDraft) {
+              _, _ in commitDeferDate()
+            }
+          OptionalDateField(label: "Due", enabled: $dueEnabled, date: $dueDateDraft).onChange(
+            of: dueEnabled
+          ) { _, _ in commitDueDate() }.onChange(of: dueDateDraft) { _, _ in commitDueDate() }
+          OptionalDateField(label: "Planned", enabled: $plannedEnabled, date: $plannedDateDraft)
+            .onChange(of: plannedEnabled) { _, _ in commitPlannedDate() }.onChange(
+              of: plannedDateDraft
+            ) { _, _ in commitPlannedDate() }
+        }
+
+        Section("Time Available") {
+          Picker("Time Available", selection: $timeAvailableDraft) {
+            Text("Not set").tag(TimeAvailableBucket?.none)
+            ForEach(TimeAvailableBucket.allCases) { bucket in
+              Text(bucket.label).tag(Optional(bucket))
+            }
+          }.labelsHidden().pickerStyle(.inline).onChange(of: timeAvailableDraft) { _, newValue in
+            commitTimeAvailable(newValue)
+          }
+        }
+
+        Section("Energy") {
+          if model.energyOptionRecords.isEmpty {
+            // DO-114 seeds the default High/Medium/Low set; until then (or
+            // until the user creates their own via DO-20's future management
+            // UI), there is nothing to pick — an empty Picker would silently
+            // suggest energy can't be set at all rather than "not yet
+            // configured."
+            Text("No energy levels configured yet.").font(.caption).foregroundStyle(.secondary)
+          } else {
+            Picker("Energy", selection: $energyDraft) {
+              Text("Not set").tag(SharedUtilities.EntityID<EnergyOption>?.none)
+              ForEach(model.energyOptionRecords) { record in
+                Text(record.name).tag(
+                  Optional(SharedUtilities.EntityID<EnergyOption>(rawValue: record.id)))
+              }
+            }.labelsHidden().pickerStyle(.inline).onChange(of: energyDraft) { _, newValue in
+              commitEnergy(newValue)
+            }
+          }
+        }
+
+        Section("Tags") {
+          let appliedIDs = model.tagIDs(for: action.id)
+          let appliedTags = model.tagRecords.map(\.tag).filter { appliedIDs.contains($0.id) }
+
+          if appliedTags.isEmpty {
+            Text("No tags yet.").font(.caption).foregroundStyle(.secondary)
+          } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+              HStack(spacing: 6) {
+                ForEach(appliedTags) { tag in
+                  TagChip(name: tag.name) { model.removeTag(tag.id, from: action.id) }
+                }
+              }
+            }
+          }
+
+          TagPickerButton(
+            tags: model.tagRecords.map(\.tag), excluding: appliedIDs,
+            onSelect: { model.addTag($0, to: action.id) },
+            onCreate: { model.createAndAddTag(named: $0, for: action.id) })
+        }
+
         if let errorMessage = model.errorMessage {
           Section { Text(errorMessage).font(.callout).foregroundStyle(.red) }
         }
@@ -236,6 +501,71 @@ public struct ActionFieldsView: View {
   /// real title rather than leave the field showing text that never saved.
   private func commitTitle() {
     if !model.setTitle(titleDraft, for: action.id) { titleDraft = action.title }
+  }
+
+  /// Commit a status pick. Traced for the parentless-Triage reject: pick
+  /// Backlog → `setStatus` rejects → `statusDraft` reverts to `.triage` →
+  /// `.onChange` re-fires with `newValue == action.status` → the guard
+  /// returns before writing again, so the revert itself never re-triggers a
+  /// write (the same no-double-write shape `commitDueDate`/etc. below share).
+  private func commitStatus(_ newValue: ActionStatusCategory) {
+    guard newValue != action.status else { return }
+    if !model.setStatus(newValue, for: action.id) { statusDraft = action.status }
+  }
+
+  private func commitDueDate() {
+    let value: Date? = dueEnabled ? dueDateDraft : nil
+    guard value != action.dueDate else { return }
+    if !model.setDueDate(value, for: action.id) {
+      dueEnabled = action.dueDate != nil
+      dueDateDraft = action.dueDate ?? .now
+    }
+  }
+
+  private func commitDeferDate() {
+    let value: Date? = deferEnabled ? deferDateDraft : nil
+    guard value != action.deferDate else { return }
+    if !model.setDeferDate(value, for: action.id) {
+      deferEnabled = action.deferDate != nil
+      deferDateDraft = action.deferDate ?? .now
+    }
+  }
+
+  private func commitPlannedDate() {
+    let value: Date? = plannedEnabled ? plannedDateDraft : nil
+    guard value != action.plannedDate else { return }
+    if !model.setPlannedDate(value, for: action.id) {
+      plannedEnabled = action.plannedDate != nil
+      plannedDateDraft = action.plannedDate ?? .now
+    }
+  }
+
+  private func commitTimeAvailable(_ newValue: TimeAvailableBucket?) {
+    let currentBucket = action.timeAvailable.map(TimeAvailableBucket.init(nearestTo:))
+    guard newValue != currentBucket else { return }
+    if !model.setTimeAvailable(newValue, for: action.id) { timeAvailableDraft = currentBucket }
+  }
+
+  private func commitEnergy(_ newValue: SharedUtilities.EntityID<EnergyOption>?) {
+    guard newValue != action.energy else { return }
+    if !model.setEnergy(newValue, for: action.id) { energyDraft = action.energy }
+  }
+}
+
+/// One clearable date row: a toggle that shows/hides a native `DatePicker`.
+/// Both halves are plain `@State`-backed `Binding`s the caller owns — no
+/// `Binding(get:set:)` bridging an optional `Date` here (repo standard,
+/// DO-108); "did this actually change, and should a rejected write revert
+/// it" is the caller's `.onChange` + commit-function pair, not a synthesized
+/// get/set closure on this view.
+private struct OptionalDateField: View {
+  let label: String
+  @Binding var enabled: Bool
+  @Binding var date: Date
+
+  var body: some View {
+    Toggle(label, isOn: $enabled)
+    if enabled { DatePicker(label, selection: $date, displayedComponents: [.date]).labelsHidden() }
   }
 }
 
@@ -250,6 +580,67 @@ extension ActionStatusCategory {
     case .toDo: return "To Do"
     case .done: return "Done"
     case .cancelled: return "Cancelled"
+    }
+  }
+}
+
+// MARK: - Time-available bucketing (T-TIME)
+
+/// Human-friendly buckets over ``SharedModels/Action/timeAvailable``'s
+/// full-precision-seconds field — the display/edit granularity T-TIME asks
+/// for (DO-23). A *pick* always writes the bucket's own canonical ``seconds``
+/// value, never arbitrary precision; reading a stored value back for display
+/// uses ``init(nearestTo:)``, which only decides which row renders
+/// pre-selected and never itself writes anything.
+///
+/// Six buckets (5m/15m/30m/1h/2h/4h+) rather than a free-form duration
+/// field: T-TIME asks for "human-friendly buckets," and an unbounded field
+/// would just be the underlying `Int` seconds again with extra steps. `4h+`
+/// is deliberately open-ended (writes a flat 4 hours) rather than growing
+/// more buckets — anything past "a big chunk of a day" stops being a
+/// meaningfully different *available* window for engage filtering purposes.
+public enum TimeAvailableBucket: CaseIterable, Sendable, Equatable, Hashable, Identifiable {
+  case fiveMinutes, fifteenMinutes, thirtyMinutes, oneHour, twoHours, fourHoursPlus
+
+  public var id: Self { self }
+
+  /// The canonical seconds value a pick of this bucket writes.
+  public var seconds: Int {
+    switch self {
+    case .fiveMinutes: return 5 * 60
+    case .fifteenMinutes: return 15 * 60
+    case .thirtyMinutes: return 30 * 60
+    case .oneHour: return 60 * 60
+    case .twoHours: return 2 * 60 * 60
+    case .fourHoursPlus: return 4 * 60 * 60
+    }
+  }
+
+  public var label: String {
+    switch self {
+    case .fiveMinutes: return "5 min"
+    case .fifteenMinutes: return "15 min"
+    case .thirtyMinutes: return "30 min"
+    case .oneHour: return "1 hr"
+    case .twoHours: return "2 hr"
+    case .fourHoursPlus: return "4 hr+"
+    }
+  }
+
+  /// The bucket a raw seconds value displays as: an exact match on
+  /// ``seconds`` when there is one (the common case — every write into this
+  /// field goes through a bucket pick today, so a stored value is already
+  /// exactly one bucket's `seconds`), otherwise the closest bucket by
+  /// absolute difference. Exists for a value written by some future/other
+  /// path (a natural-language duration parser, an import) that may not land
+  /// exactly on a boundary; `fourHoursPlus` naturally wins the tiebreak for
+  /// any value at or beyond it, since it is the largest finite case.
+  public init(nearestTo seconds: Int) {
+    if let exact = Self.allCases.first(where: { $0.seconds == seconds }) {
+      self = exact
+    } else {
+      self =
+        Self.allCases.min { abs($0.seconds - seconds) < abs($1.seconds - seconds) } ?? .fiveMinutes
     }
   }
 }

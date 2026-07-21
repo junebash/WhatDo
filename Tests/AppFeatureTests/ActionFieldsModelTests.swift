@@ -6,19 +6,25 @@ import SharedModels
 import SharedMutations
 import SharedUtilities
 import SyncEngine
+import Tagged
 import Testing
 
 @testable import AppFeature
 @testable import ContainerPickerFeature
 @testable import DatabaseClient
 
-/// ``ActionFieldsModel`` tests (DO-94): each field write is immediate and
-/// independent (no Clarify-style batching), the DO-93 inline-create-and-file
-/// sub-session, and ``ActionFieldsModel/reset(currentParent:)``. Mirrors
-/// ``ClarifyModelTests``'s traits and read-back idiom: seed prerequisite
-/// entities by writing straight to the store (so `pendingMutations()` reflects
-/// only what ``ActionFieldsModel`` itself produced), then read back the
-/// MATERIALIZED row to prove the write's effect.
+/// ``ActionFieldsModel`` tests (DO-94, extended DO-23): each field write is
+/// immediate and independent (no Clarify-style batching), the DO-93
+/// inline-create-and-file sub-session, and
+/// ``ActionFieldsModel/reset(currentParent:)``. Mirrors ``ClarifyModelTests``'s
+/// traits and read-back idiom: seed prerequisite entities by writing straight
+/// to the store (so `pendingMutations()` reflects only what
+/// ``ActionFieldsModel`` itself produced), then read back the MATERIALIZED row
+/// to prove the write's effect.
+///
+/// DO-23 adds: the three dates, time-available (via ``TimeAvailableBucket``),
+/// energy, and tags (add/create-and-add/remove, including the OR-set
+/// multi-row untag case — see ``SharedModels/TagMembership``).
 @MainActor
 @Suite(
   .dependency(\.uuid, .incrementing),
@@ -314,16 +320,394 @@ import Testing
 
     #expect(model.picker.selection == nil)
   }
+
+  // MARK: setDueDate / setDeferDate / setPlannedDate (DO-23)
+
+  @Test("setDueDate writes exactly one setActionFields([.dueDate]) and the row updates")
+  func setDueDateWrites() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ActionFieldsModel()
+    let due = Date(timeIntervalSince1970: 2_000_000)
+
+    #expect(model.setDueDate(due, for: action.id) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields mutation")
+      return
+    }
+    #expect(changes == [.dueDate(due)])
+
+    let row = try #require(
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+    #expect(row.dueDate == due)
+  }
+
+  @Test("setDueDate(nil) clears a previously-set due date") func setDueDateClears() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let action = try seedTriageAction(
+      title: "Needs filing", dueDate: Date(timeIntervalSince1970: 2_000_000))
+    let model = ActionFieldsModel()
+
+    #expect(model.setDueDate(nil, for: action.id) == true)
+
+    let row = try #require(
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+    #expect(row.dueDate == nil)
+  }
+
+  @Test("setDeferDate writes exactly one setActionFields([.deferDate]) and the row updates")
+  func setDeferDateWrites() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ActionFieldsModel()
+    let deferDateValue = Date(timeIntervalSince1970: 2_000_000)
+
+    #expect(model.setDeferDate(deferDateValue, for: action.id) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields mutation")
+      return
+    }
+    #expect(changes == [.deferDate(deferDateValue)])
+
+    let row = try #require(
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+    #expect(row.deferDate == deferDateValue)
+  }
+
+  @Test("setDeferDate(nil) clears a previously-set defer date") func setDeferDateClears()
+    async throws
+  {
+    @Dependency(\.defaultDatabase) var database
+    let action = try seedTriageAction(
+      title: "Needs filing", deferDate: Date(timeIntervalSince1970: 2_000_000))
+    let model = ActionFieldsModel()
+
+    #expect(model.setDeferDate(nil, for: action.id) == true)
+
+    let row = try #require(
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+    #expect(row.deferDate == nil)
+  }
+
+  @Test("setPlannedDate writes exactly one setActionFields([.plannedDate]) and the row updates")
+  func setPlannedDateWrites() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ActionFieldsModel()
+    let planned = Date(timeIntervalSince1970: 2_000_000)
+
+    #expect(model.setPlannedDate(planned, for: action.id) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields mutation")
+      return
+    }
+    #expect(changes == [.plannedDate(planned)])
+
+    let row = try #require(
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+    #expect(row.plannedDate == planned)
+  }
+
+  @Test("setPlannedDate(nil) clears a previously-set planned date") func setPlannedDateClears()
+    async throws
+  {
+    @Dependency(\.defaultDatabase) var database
+    let action = try seedTriageAction(
+      title: "Needs filing", plannedDate: Date(timeIntervalSince1970: 2_000_000))
+    let model = ActionFieldsModel()
+
+    #expect(model.setPlannedDate(nil, for: action.id) == true)
+
+    let row = try #require(
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+    #expect(row.plannedDate == nil)
+  }
+
+  // MARK: setTimeAvailable (T-TIME, DO-23)
+
+  @Test(
+    "setTimeAvailable writes the bucket's canonical seconds as setActionFields([.timeAvailable]) and the row updates"
+  ) func setTimeAvailableWrites() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ActionFieldsModel()
+
+    #expect(model.setTimeAvailable(.thirtyMinutes, for: action.id) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields mutation")
+      return
+    }
+    #expect(changes == [.timeAvailable(30 * 60)])
+
+    let row = try #require(
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+    #expect(row.timeAvailable == 30 * 60)
+  }
+
+  @Test("setTimeAvailable(nil) clears a previously-set time-available value")
+  func setTimeAvailableClears() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let action = try seedTriageAction(title: "Needs filing", timeAvailable: 30 * 60)
+    let model = ActionFieldsModel()
+
+    #expect(model.setTimeAvailable(nil, for: action.id) == true)
+
+    let row = try #require(
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+    #expect(row.timeAvailable == nil)
+  }
+
+  // MARK: setEnergy (DO-23)
+
+  @Test("setEnergy writes exactly one setActionFields([.energy]) and the row updates")
+  func setEnergyWrites() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    @Dependency(\.defaultDatabase) var database
+    let energyOption = try seedEnergyOption(name: "High", sortIndex: 0)
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ActionFieldsModel()
+
+    #expect(model.setEnergy(energyOption.id, for: action.id) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields mutation")
+      return
+    }
+    #expect(changes == [.energy(energyOption.id)])
+
+    let row = try #require(
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+    #expect(row.energy == energyOption.id.rawValue)
+  }
+
+  @Test("setEnergy(nil) clears a previously-set energy option") func setEnergyClears() async throws
+  {
+    @Dependency(\.defaultDatabase) var database
+    let energyOption = try seedEnergyOption(name: "High", sortIndex: 0)
+    let action = try seedTriageAction(title: "Needs filing", energy: energyOption.id)
+    let model = ActionFieldsModel()
+
+    #expect(model.setEnergy(nil, for: action.id) == true)
+
+    let row = try #require(
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+    #expect(row.energy == nil)
+  }
+
+  // MARK: Tags — tagIDs / addTag / createAndAddTag / removeTag (DO-23)
+
+  @Test("tagIDs(for:) reflects only the live membership rows naming the action")
+  func tagIDsReflectsLiveMemberships() async throws {
+    let tag = try seedTag(name: "@errands")
+    let otherTag = try seedTag(name: "@calls")
+    let action = try seedTriageAction(title: "Needs filing")
+    let otherAction = try seedTriageAction(title: "Someone else's")
+    _ = try seedTagMembership(action: action, tag: tag)
+    _ = try seedTagMembership(action: otherAction, tag: otherTag)
+    let model = ActionFieldsModel()
+    try await model.load()
+
+    #expect(model.tagIDs(for: action.id) == [tag.id])
+  }
+
+  @Test("addTag mints exactly one createTagMembership and tagIDs(for:) includes it")
+  func addTagWritesMembership() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    let tag = try seedTag(name: "@errands")
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ActionFieldsModel()
+    try await model.load()
+
+    #expect(model.addTag(tag, to: action.id) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .createTagMembership(let membership) = mutations[0].operation else {
+      Issue.record("expected a createTagMembership mutation")
+      return
+    }
+    #expect(membership.actionID == action.id)
+    #expect(membership.tagID == tag.id)
+  }
+
+  @Test(
+    "addTag is a no-op — returns true without writing — when the local projection already shows a live membership for the pair"
+  ) func addTagAlreadyTaggedIsNoOp() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    let tag = try seedTag(name: "@errands")
+    let action = try seedTriageAction(title: "Needs filing")
+    _ = try seedTagMembership(action: action, tag: tag)
+    let model = ActionFieldsModel()
+    try await model.load()
+
+    #expect(model.addTag(tag, to: action.id) == true)
+
+    #expect(try databaseClient.pendingMutations().isEmpty)
+  }
+
+  @Test(
+    "createAndAddTag(named:) on a brand-new name writes createTag then createTagMembership referencing it"
+  ) func createAndAddTagMintsNewTag() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ActionFieldsModel()
+    try await model.load()
+
+    #expect(model.createAndAddTag(named: "@errands", for: action.id) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 2)
+    guard case .createTag(let tag) = mutations[0].operation else {
+      Issue.record("expected the first mutation to be createTag")
+      return
+    }
+    #expect(tag.name == "@errands")
+    guard case .createTagMembership(let membership) = mutations[1].operation else {
+      Issue.record("expected the second mutation to be createTagMembership")
+      return
+    }
+    #expect(membership.tagID == tag.id)
+    #expect(membership.actionID == action.id)
+  }
+
+  @Test(
+    "createAndAddTag(named:) resolves an existing tag by case-insensitive name instead of minting a duplicate"
+  ) func createAndAddTagResolvesExistingTag() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    let existing = try seedTag(name: "@Errands")
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ActionFieldsModel()
+    try await model.load()
+
+    #expect(model.createAndAddTag(named: "@errands", for: action.id) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .createTagMembership(let membership) = mutations[0].operation else {
+      Issue.record("expected a single createTagMembership mutation, no createTag")
+      return
+    }
+    #expect(membership.tagID == existing.id)
+  }
+
+  @Test("createAndAddTag(named:) on a blank/whitespace-only name is a no-op")
+  func createAndAddTagBlankIsNoOp() throws {
+    @Dependency(\.databaseClient) var databaseClient
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ActionFieldsModel()
+
+    #expect(model.createAndAddTag(named: "   ", for: action.id) == false)
+
+    #expect(try databaseClient.pendingMutations().isEmpty)
+  }
+
+  @Test("removeTag deletes the one live membership row for the pair")
+  func removeTagDeletesSingleRow() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    let tag = try seedTag(name: "@errands")
+    let action = try seedTriageAction(title: "Needs filing")
+    _ = try seedTagMembership(action: action, tag: tag)
+    let model = ActionFieldsModel()
+    try await model.load()
+
+    #expect(model.removeTag(tag.id, from: action.id) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    #expect(mutations[0].operation == .delete)
+  }
+
+  @Test(
+    "removeTag deletes EVERY live membership row for the pair, not just one — the OR-set discipline that survives two devices independently tagging the same pair"
+  ) func removeTagDeletesAllLiveRowsForThePair() async throws {
+    @Dependency(\.databaseClient) var databaseClient
+    let tag = try seedTag(name: "@errands")
+    let action = try seedTriageAction(title: "Needs filing")
+    let first = try seedTagMembership(action: action, tag: tag)
+    let second = try seedTagMembership(action: action, tag: tag)
+    #expect(first.id != second.id)
+    let model = ActionFieldsModel()
+    try await model.load()
+
+    #expect(model.removeTag(tag.id, from: action.id) == true)
+
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 2)
+    #expect(mutations.allSatisfy { $0.operation == .delete })
+    let deletedIDs = Set(mutations.map(\.entityID))
+    #expect(deletedIDs == [first.id.rawValue, second.id.rawValue])
+  }
+
+  @Test("removeTag on a pair with no live membership is a vacuous no-op, returns true")
+  func removeTagWithNoLiveMembershipIsNoOp() throws {
+    @Dependency(\.databaseClient) var databaseClient
+    let tag = try seedTag(name: "@errands")
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ActionFieldsModel()
+
+    #expect(model.removeTag(tag.id, from: action.id) == true)
+
+    #expect(try databaseClient.pendingMutations().isEmpty)
+  }
+}
+
+// MARK: - TimeAvailableBucket (T-TIME, DO-23)
+
+@Suite struct TimeAvailableBucketTests {
+  @Test("every bucket's own seconds value maps back to itself exactly") func exactSecondsRoundTrip()
+  {
+    for bucket in TimeAvailableBucket.allCases {
+      #expect(TimeAvailableBucket(nearestTo: bucket.seconds) == bucket)
+    }
+  }
+
+  @Test("a seconds value between two buckets snaps to the nearer one")
+  func nearestFallbackPicksCloserBucket() {
+    // 20 min is 5 min from 15 min and 10 min from 30 min — nearer to 15 min.
+    #expect(TimeAvailableBucket(nearestTo: 20 * 60) == .fifteenMinutes)
+    // 10 min is 5 min from both 5 min and 15 min — `min` keeps the first
+    // encountered on a tie, which is `.fiveMinutes` (allCases declaration
+    // order).
+    #expect(TimeAvailableBucket(nearestTo: 10 * 60) == .fiveMinutes)
+  }
+
+  @Test("any value at or beyond the top bucket maps to fourHoursPlus")
+  func largeValueMapsToTopBucket() {
+    #expect(TimeAvailableBucket(nearestTo: 8 * 60 * 60) == .fourHoursPlus)
+    #expect(TimeAvailableBucket(nearestTo: 100 * 60 * 60) == .fourHoursPlus)
+  }
 }
 
 // MARK: - Seed helpers (direct DB writes, bypassing SyncEngine so
 // pendingMutations() reflects only what ActionFieldsModel itself produces)
 
-@MainActor private func seedTriageAction(title: String, parent: ActionParent? = nil) throws
-  -> Action
-{
+@MainActor private func seedTriageAction(
+  title: String, parent: ActionParent? = nil, dueDate: Date? = nil, deferDate: Date? = nil,
+  plannedDate: Date? = nil, timeAvailable: Int? = nil,
+  energy: SharedUtilities.EntityID<EnergyOption>? = nil
+) throws -> Action {
   @Dependency(\.defaultDatabase) var database
-  let action = Action(title: title, status: .triage, parent: parent)
+  let action = Action(
+    title: title, status: .triage, parent: parent, dueDate: dueDate, deferDate: deferDate,
+    plannedDate: plannedDate, timeAvailable: timeAvailable, energy: energy)
   try database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
   return action
 }
@@ -340,4 +724,34 @@ import Testing
   let project = Project(title: title)
   try database.write { db in try ProjectRecord.upsert { ProjectRecord(project) }.execute(db) }
   return project
+}
+
+// `SharedModels.Tag` is qualified below — bare `Tag` is ambiguous against
+// `Testing.Tag` (Swift Testing's own test-tagging type), which this file's
+// `import Testing` also brings into scope.
+@MainActor private func seedTag(name: String) throws -> SharedModels.Tag {
+  @Dependency(\.defaultDatabase) var database
+  let tag = SharedModels.Tag(name: name)
+  try database.write { db in try TagRecord.upsert { TagRecord(tag) }.execute(db) }
+  return tag
+}
+
+@MainActor private func seedEnergyOption(name: String, sortIndex: Int) throws -> EnergyOption {
+  @Dependency(\.defaultDatabase) var database
+  let option = EnergyOption(name: name, sortIndex: sortIndex)
+  try database.write { db in
+    try EnergyOptionRecord.upsert { EnergyOptionRecord(option) }.execute(db)
+  }
+  return option
+}
+
+@MainActor private func seedTagMembership(action: Action, tag: SharedModels.Tag) throws
+  -> TagMembership
+{
+  @Dependency(\.defaultDatabase) var database
+  let membership = TagMembership(actionID: action.id, tagID: tag.id)
+  try database.write { db in
+    try TagMembershipRecord.upsert { TagMembershipRecord(membership) }.execute(db)
+  }
+  return membership
 }
