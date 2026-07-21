@@ -306,6 +306,19 @@ extension WorldState {
   /// Route a tombstone to the projection for its ``EntityKind``. Switching
   /// exhaustively means adding a kind adds one arm here (the compiler flags the
   /// gap); existing kinds' logic is untouched.
+  ///
+  /// Tombstoning by id only: nothing here reaches into rows that *reference*
+  /// the deleted entity. Deleting a Tag leaves any live ``TagMembership`` row
+  /// naming it in place (``tagIDs(for:)`` keeps returning the dead tag's id);
+  /// deleting an ``EnergyOption`` leaves any ``Action/energy`` still pointing
+  /// at it; deleting a Project/Action leaves any ``BlocksLink``/``RelatesToLink``
+  /// endpoint naming it "live" per ``liveBlocksLinks``/``liveRelatesToLinks``.
+  /// This is today's actual (unintentional) behavior, pinned by the
+  /// characterization tests in SharedMutationsTests.swift (search
+  /// "dangling reference") — not an endorsed design. Deciding what *should*
+  /// happen (cascade the tombstone, reject the delete while live references
+  /// exist, or something else) is DO-113's call, not this function's; don't
+  /// invent that semantics here.
   private mutating func applyDelete(entityID: UUID, kind: EntityKind) {
     switch kind {
     case .action:

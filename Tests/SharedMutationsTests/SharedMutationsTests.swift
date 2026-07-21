@@ -1214,6 +1214,101 @@ import Testing
     #expect(MutationValidation.reject(secondRelatesDelete, targetStatus: .tombstoned) == nil)
   }
 
+  // MARK: Dangling references on delete (characterization only — DO-113 owns the real semantics)
+
+  // `WorldState.applyDelete` (WorldState.swift) tombstones an entity purely by
+  // id; it never touches rows elsewhere that *reference* that id. These tests
+  // pin today's actual behavior — a dangling reference simply persists and
+  // reads back as if the referenced entity were still live — so a future
+  // change to it is a deliberate, visible diff here, not a silent regression.
+  // They are **not** an endorsement: deciding what should happen (cascade the
+  // tombstone, reject the delete while a live reference exists, or something
+  // else) is DO-113's design decision, out of scope for this pass. See the
+  // doc comment on `WorldState.applyDelete` for the same pointer.
+
+  @Test(
+    "Characterization (DO-113 owns real semantics): deleting a tag leaves its memberships in place, and tagIDs(for:) keeps resolving the dead tag"
+  ) func danglingTagMembershipAfterTagDeleteIsUnvalidated() {
+    let action = Self.actionID(1)
+    let tag = Self.tag(1, name: "doomed", createdAt: Self.t0)
+    let membership = Self.membership(1, actionID: action, tagID: tag.id, createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(tag, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(membership, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .deleteTag(tag.id, id: Self.mutationID(3), timestamp: Self.t0, sequence: 3),
+    ]
+    let state = WorldState.materialize(log)
+    // The tag is gone...
+    #expect(state.tags[tag.id] == nil)
+    #expect(state.tombstonedTags.contains(tag.id))
+    // ...but the membership row survives untouched, and the read side still
+    // resolves the action as tagged with the now-dead tag id.
+    #expect(state.tagMemberships[membership.id] != nil)
+    #expect(state.tagIDs(for: action) == [tag.id])
+  }
+
+  @Test(
+    "Characterization (DO-113 owns real semantics): deleting an energy option leaves an action's energy reference pointing at it"
+  ) func danglingEnergyReferenceAfterEnergyOptionDeleteIsUnvalidated() {
+    let option = Self.energyOption(1, name: "doomed", sortIndex: 0, createdAt: Self.t0)
+    let action = Self.action(1, title: "task", createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(option, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(action, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .setActionFields(
+        action.id, [.energy(option.id)], id: Self.mutationID(3), timestamp: Self.t0, sequence: 3),
+      .deleteEnergyOption(option.id, id: Self.mutationID(4), timestamp: Self.t0, sequence: 4),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.energyOptions[option.id] == nil)
+    #expect(state.tombstonedEnergyOptions.contains(option.id))
+    // The action's energy field still names the now-dead option.
+    #expect(state.actions[action.id]?.energy == option.id)
+  }
+
+  @Test(
+    "Characterization (DO-113 owns real semantics): deleting a blocked/blocking entity leaves the blocks-link endpoint resolvable"
+  ) func danglingBlocksLinkEndpointAfterEntityDeleteIsUnvalidated() {
+    let blocker = Self.project(1, title: "blocker project", createdAt: Self.t0)
+    let blocked = Self.action(1, title: "blocked action", createdAt: Self.t0)
+    let link = Self.blocksLink(
+      1, from: .project(blocker.id), to: .action(blocked.id), createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(blocker, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(blocked, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .create(link, id: Self.mutationID(3), timestamp: Self.t0, sequence: 3),
+      // Delete the *blocker project* out from under the still-live link.
+      .deleteProject(blocker.id, id: Self.mutationID(4), timestamp: Self.t0, sequence: 4),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.projects[blocker.id] == nil)
+    #expect(state.tombstonedProjects.contains(blocker.id))
+    // The link row is untouched: it's still "live" and the adjacency queries
+    // still resolve it, even though one endpoint no longer exists.
+    #expect(state.liveBlocksLinks == [link])
+    #expect(state.liveBlocksLinks.blocking(from: .project(blocker.id)) == [.action(blocked.id)])
+    #expect(state.liveBlocksLinks.blockedBy(.action(blocked.id)) == [.project(blocker.id)])
+  }
+
+  @Test(
+    "Characterization (DO-113 owns real semantics): deleting a related entity leaves the relates-to-link endpoint resolvable"
+  ) func danglingRelatesToLinkEndpointAfterEntityDeleteIsUnvalidated() {
+    let area = Self.area(1, title: "health", createdAt: Self.t0)
+    let project = Self.project(1, title: "marathon training", createdAt: Self.t0)
+    let link = Self.relatesToLink(
+      1, from: .area(area.id), to: .project(project.id), createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(area, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(project, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .create(link, id: Self.mutationID(3), timestamp: Self.t0, sequence: 3),
+      .deleteArea(area.id, id: Self.mutationID(4), timestamp: Self.t0, sequence: 4),
+    ]
+    let state = WorldState.materialize(log)
+    #expect(state.areas[area.id] == nil)
+    #expect(state.tombstonedAreas.contains(area.id))
+    #expect(state.liveRelatesToLinks == [link])
+  }
+
   // MARK: Project/Area wire round-trip & field keys (JB-273)
 
   @Test("Project and area ops round-trip through the shared JSON coders")
