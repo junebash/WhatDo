@@ -335,6 +335,114 @@ import Testing
     }
     #expect(row.parent == .area(areaID))
   }
+
+  // MARK: selectedParentIsOnHold (DO-105)
+
+  // --- The two cases DO-105 names explicitly: an existing On Hold project
+  // picked from the tree, and a clarify-created project (defaults On Hold
+  // per Project.init, mirroring convertToProject's own "starts On Hold").
+  // Each expect-false counterpart also asserts the row is actually loaded
+  // (not just absent from an empty tree), so a forgotten `load()` can't make
+  // the assertion pass for the wrong reason.
+
+  @Test("selectedParentIsOnHold is false before any selection")
+  func selectedParentIsOnHoldFalseWithNoSelection() throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ClarifyModel(action: action)
+
+    #expect(model.selectedParentIsOnHold == false)
+  }
+
+  @Test("selectedParentIsOnHold is true when the picked EXISTING project is On Hold")
+  func selectedParentIsOnHoldTrueForExistingOnHoldProject() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    // Project.init defaults to .onHold (PRD §8.4) — no explicit status needed.
+    let project = try seedProject(title: "Q3 launch")
+    let model = ClarifyModel(action: action)
+    try await model.load()
+    model.picker.selection = .project(project.id)
+
+    #expect(model.selectedParentIsOnHold == true)
+  }
+
+  @Test("selectedParentIsOnHold is false when the picked EXISTING project is Active")
+  func selectedParentIsOnHoldFalseForExistingActiveProject() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    let project = try seedProject(title: "Q3 launch", status: .active)
+    let model = ClarifyModel(action: action)
+    try await model.load()
+    model.picker.selection = .project(project.id)
+
+    // Guards against a vacuously-passing false (e.g. an unloaded/empty tree).
+    #expect(model.picker.rows.contains { $0.node == .project(project.id) })
+    #expect(model.selectedParentIsOnHold == false)
+  }
+
+  @Test("selectedParentIsOnHold is true when the picked EXISTING area is On Hold")
+  func selectedParentIsOnHoldTrueForExistingOnHoldArea() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    let area = try seedArea(title: "Someday", status: .onHold)
+    let model = ClarifyModel(action: action)
+    try await model.load()
+    model.picker.selection = .area(area.id)
+
+    #expect(model.selectedParentIsOnHold == true)
+  }
+
+  @Test("selectedParentIsOnHold is false when the picked EXISTING area is Active")
+  func selectedParentIsOnHoldFalseForExistingActiveArea() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    // Area.init defaults to .active (PRD §8.4).
+    let area = try seedArea(title: "Health")
+    let model = ClarifyModel(action: action)
+    try await model.load()
+    model.picker.selection = .area(area.id)
+
+    #expect(model.picker.rows.contains { $0.node == .area(area.id) })
+    #expect(model.selectedParentIsOnHold == false)
+  }
+
+  @Test(
+    "selectedParentIsOnHold is true after inline-creating a Project — DO-93's create defaults On Hold, same as convertToProject"
+  ) func selectedParentIsOnHoldTrueAfterCreatingProjectInline() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ClarifyModel(action: action)
+    model.beginCreateContainer(.project)
+    model.containerCreate?.title = "New initiative"
+    model.commitCreateContainer()
+    try await model.picker.load()
+
+    #expect(model.selectedParentIsOnHold == true)
+  }
+
+  @Test("selectedParentIsOnHold is false after inline-creating an Area — Area.init defaults Active")
+  func selectedParentIsOnHoldFalseAfterCreatingAreaInline() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ClarifyModel(action: action)
+    model.beginCreateContainer(.area)
+    model.containerCreate?.title = "Health"
+    model.commitCreateContainer()
+    try await model.picker.load()
+
+    #expect(model.picker.rows.contains { $0.node == model.picker.selection })
+    #expect(model.selectedParentIsOnHold == false)
+  }
+
+  // --- Non-blocking: the caption informs, it never gates the commit itself
+  // (DO-105's explicit "Done when" criterion). Mirrors convertToProject,
+  // which starts On Hold unconditionally and has never blocked commit.
+  @Test("an On Hold parent does not block commit — canCommit and commit() both succeed")
+  func onHoldParentDoesNotBlockCommit() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    let project = try seedProject(title: "Q3 launch")
+    let model = ClarifyModel(action: action)
+    try await model.load()
+    model.picker.selection = .project(project.id)
+
+    #expect(model.selectedParentIsOnHold == true)
+    #expect(model.canCommit == true)
+    #expect(model.commit() == true)
+  }
 }
 
 // MARK: - Seed helpers (direct DB writes, bypassing SyncEngine so
@@ -347,16 +455,19 @@ import Testing
   return action
 }
 
-@MainActor private func seedArea(title: String) throws -> Area {
+@MainActor private func seedArea(title: String, status: AreaStatusCategory = .active) throws -> Area
+{
   @Dependency(\.defaultDatabase) var database
-  let area = Area(title: title)
+  let area = Area(title: title, status: status)
   try database.write { db in try AreaRecord.upsert { AreaRecord(area) }.execute(db) }
   return area
 }
 
-@MainActor private func seedProject(title: String) throws -> Project {
+@MainActor private func seedProject(title: String, status: ProjectStatusCategory = .onHold) throws
+  -> Project
+{
   @Dependency(\.defaultDatabase) var database
-  let project = Project(title: title)
+  let project = Project(title: title, status: status)
   try database.write { db in try ProjectRecord.upsert { ProjectRecord(project) }.execute(db) }
   return project
 }

@@ -62,6 +62,28 @@ import SyncEngine
   /// is a legal entity needing no parent (Project.init defaults parent: nil).
   public var canCommit: Bool { convertToProject || picker.selection != nil }
 
+  /// Whether the picked container is itself On Hold (DO-105, PRD §8.4/§8.5).
+  /// Plain-filing into an On Hold parent graduates the action out of Triage —
+  /// the inbox stops showing it — while the engage gate's ancestor check
+  /// (§8.5: every ancestor project/area must be Active) keeps it out of
+  /// engage too, so the item goes silently invisible on EVERY surface with
+  /// no feedback. Reads `picker.rows` — the same `isOnHold` flag that already
+  /// dims a row in the tree — rather than snapshotting the selection at pick
+  /// time, so a freshly `commitCreateContainer()`-minted Project (which
+  /// defaults to On Hold, same as convertToProject below) is caught the
+  /// instant the picker's live query reflects it, with no special-casing of
+  /// "existing vs. just-created" container. `false` for `nil` selection.
+  ///
+  /// Deliberately the container's OWN status only, not its full ancestor
+  /// chain — matching the convert-to-project warning's equally simple
+  /// "starts On Hold" scope. A parent that's Active but sits under an On Hold
+  /// grandparent is the identical bug one level up; flagged, not fixed, here
+  /// (see design doc / DO-105 follow-up).
+  public var selectedParentIsOnHold: Bool {
+    guard let selection = picker.selection else { return false }
+    return picker.rows.first { $0.node == selection }?.isOnHold ?? false
+  }
+
   /// Force the picker's tree to reload synchronously (tests, and the host's
   /// session-start warm-up).
   public func load() async throws { try await picker.load() }
@@ -183,6 +205,18 @@ public struct ClarifyView: View {
           model: model.picker, onCreateNew: model.beginCreateContainer,
           onDoubleClickCommit: { if model.canCommit { onCommit() } }
         ).frame(height: 260)
+
+        // Non-blocking — informs, never disables Clarify/Convert (DO-105):
+        // an On Hold parent is a legal, common filing target (e.g. staging
+        // items under a not-yet-activated project), so this is a caption, not
+        // a confirmation gate. Independent of the convert caption below: the
+        // two describe different facts (this container's status vs. the
+        // about-to-be-converted project's own status) and are equally true,
+        // and non-contradictory, when both fire at once.
+        if model.selectedParentIsOnHold {
+          Text("On Hold — this item will be hidden everywhere until the container is activated.")
+            .font(.caption).foregroundStyle(.secondary)
+        }
 
         Toggle("Convert to Project", isOn: $model.convertToProject)
         if model.convertToProject {
