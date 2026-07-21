@@ -1,10 +1,11 @@
 // ListFeature
 //
 // The bare "engage list" surface of the vertical slice (PRD §8.11) — a plain
-// SwiftUI `List`, deliberately *not* the design-system UI. It proves the loop is
-// observable from the top: a locally-minted action shows up immediately,
-// urgency-sorted; a user-set coefficient reorders the list; and "Sync now"
-// drives the ``SyncEngine`` round-trip.
+// SwiftUI `List`, still mostly *not* the design-system UI (that full rebuild
+// is DO-107's job). It proves the loop is observable from the top: a
+// locally-minted action shows up immediately, urgency-sorted; a user-set
+// coefficient reorders the list; and "Sync now" drives the ``SyncEngine``
+// round-trip.
 //
 // ``ListModel`` is an `@Observable` model that reads the materialized store
 // reactively (`@FetchAll` over ``DatabaseClient``'s ``ActionRecord`` /
@@ -16,10 +17,17 @@
 // DO-95 adds a second engage gate alongside urgency ranking: an action is
 // visible only if every project in its containment chain is Active (see
 // ``isEngageEligible(_:projectsByID:)``, below ``ListModel``).
+//
+// DO-98 adopts exactly one ``DesignSystem`` component here — ``ActionRow``'s
+// urgency readout is a real ``UrgencyScore`` rather than a plain `Text` — as
+// this ticket's required "at least one real surface," kept deliberately
+// narrow so DO-107's later full rebuild has a clean surface to work from
+// rather than a partially-restyled one.
 
 import ApiClient
 import DatabaseClient
 import Dependencies
+import DesignSystem
 import Foundation
 import SQLiteData
 import SharedAPI
@@ -403,11 +411,15 @@ private struct ActionRow: View {
 
   var body: some View {
     HStack {
-      VStack(alignment: .leading) {
-        Text(action.title)
-        Text("urgency \(urgency, format: urgencyFormat)").font(.caption).foregroundStyle(.secondary)
-      }
+      Text(action.title)
       Spacer()
+      // DO-98: the design-tokens engage row shows a right-aligned, heat-
+      // colored UrgencyScore rather than a plain number — see
+      // `DesignSystem/UrgencyScore.swift`. `provisionalScore` buckets this
+      // slice's raw score into a heat color with the module's documented
+      // placeholder thresholds (real, coefficient-aware thresholds are a
+      // later ticket); the number itself is still the exact score.
+      UrgencyScore(provisionalScore: urgency)
       Picker("Priority", selection: priority) {
         ForEach(Priority.allCases, id: \.self) { priority in
           Text(priority.rawValue.capitalized).tag(priority)
