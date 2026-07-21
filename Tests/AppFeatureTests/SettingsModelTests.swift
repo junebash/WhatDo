@@ -220,10 +220,40 @@ import UrgencyEngine
     #expect(changes == [.energyOptionName("Very High")])
   }
 
-  @Test("delete mints a tombstoning mutation targeting the energy option")
-  func deleteEnergyOptionWrites() async throws {
+  @Test("delete clears every referencing action's energy field before tombstoning the option")
+  func deleteEnergyOptionCascadesClearThenTombstone() async throws {
+    let option = try seedEnergyOption(name: "High", sortIndex: 0)
+    let user = try seedAction(title: "Ship it", energy: option.id)
+    let model = SettingsModel()
+    try await model.load()
+
+    #expect(model.delete(option.id) == true)
+
+    @Dependency(\.databaseClient) var databaseClient
+    let mutations = try databaseClient.pendingMutations()
+    // The DO-113 ReferenceCascade batch: the referencing action's energy clear
+    // first, then the option's own tombstone — the clear must precede the
+    // delete so no action is ever left pointing at a dead option id.
+    #expect(mutations.count == 2)
+    #expect(mutations[0].entityID == user.id.rawValue)
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields energy-clear as the first mutation")
+      return
+    }
+    #expect(changes == [.energy(nil)])
+    guard case .delete = mutations[1].operation else {
+      Issue.record("expected the option's own delete as the last mutation")
+      return
+    }
+    #expect(mutations[1].entityID == option.id.rawValue)
+    #expect(mutations[1].entityKind == .energyOption)
+  }
+
+  @Test("delete of an unreferenced option mints only its own tombstone")
+  func deleteUnreferencedEnergyOptionTombstonesOnly() async throws {
     let option = try seedEnergyOption(name: "High", sortIndex: 0)
     let model = SettingsModel()
+    try await model.load()
 
     #expect(model.delete(option.id) == true)
 
@@ -320,4 +350,13 @@ import UrgencyEngine
     try EnergyOptionRecord.upsert { EnergyOptionRecord(option, tombstoned: tombstoned) }.execute(db)
   }
   return option
+}
+
+@MainActor private func seedAction(
+  title: String, energy: SharedUtilities.EntityID<EnergyOption>? = nil
+) throws -> Action {
+  @Dependency(\.defaultDatabase) var database
+  let action = Action(title: title, status: .triage, energy: energy)
+  try database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
+  return action
 }

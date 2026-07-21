@@ -158,6 +158,13 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
   @ObservationIgnored @FetchAll(EnergyOptionRecord.live) public var energyOptionRecords:
     [EnergyOptionRecord]
 
+  /// Live (non-tombstoned) actions — fetched solely so ``delete(_:)`` can mint
+  /// the ``SharedMutations/ReferenceCascade`` batch that clears every action's
+  /// ``SharedModels/Action/energy`` field before tombstoning the option it
+  /// names (the energy-option analogue of `TagManagementModel/actionRecords`'
+  /// membership-cleanup role). Nothing else on this screen reads it.
+  @ObservationIgnored @FetchAll(ActionRecord.live) public var actionRecords: [ActionRecord]
+
   /// The last local-write failure, surfaced inline (PRD §8.10: never silent,
   /// never thrown to the UI).
   public var errorMessage: String?
@@ -172,6 +179,7 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
     try await $coefficientRecords.load()
     try await $coefficientConfigRecords.load()
     try await $energyOptionRecords.load()
+    try await $actionRecords.load()
   }
 
   // MARK: Coefficient knobs
@@ -300,14 +308,33 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
     return movedWrote && neighborWrote
   }
 
-  /// Tombstone `optionID`. No confirmation-copy caveat to state here the way
-  /// `TagManagementModel/delete(_:)` must (DO-113's tag-membership gap has no
-  /// energy-option analogue: `ActionRecord/energy` is a bare nullable
-  /// reference, not a link-row membership, so deleting the referenced option
-  /// simply leaves that column pointing at a dead id — the same "chip stops
-  /// rendering" outcome, but with no separate row to leave behind).
-  @discardableResult public func delete(_ optionID: SharedUtilities.EntityID<EnergyOption>) -> Bool
-  { write(.deleteEnergyOption(optionID)) }
+  /// Delete `optionID` with DO-113 reference cleanup: every live action whose
+  /// ``SharedModels/Action/energy`` names it has that field cleared to `nil`
+  /// first, then the option itself is tombstoned — the
+  /// ``SharedMutations/ReferenceCascade`` batch, minted against a throwaway
+  /// ``SharedMutations/WorldState`` holding just the actions this model already
+  /// fetches, exactly as `TagManagementModel/delete(_:)` does for membership
+  /// rows.
+  ///
+  /// The cleanup is not cosmetic: `energy` renders through
+  /// `ActionFields.swift`'s inspector Picker, whose only rows are `nil`
+  /// ("Not set") and the *live* options — an action left pointing at a deleted
+  /// option matches neither, so SwiftUI would show a blank, unlabeled control
+  /// rather than the "same as never set" state a bare tombstone would imply.
+  /// Clearing the field to `nil` is what actually delivers that "never set"
+  /// outcome. Writes go through the same optimistic per-mutation path as
+  /// everything else; a failure mid-batch stops and surfaces, leaving the
+  /// remaining rows live and retryable.
+  @discardableResult public func delete(_ optionID: SharedUtilities.EntityID<EnergyOption>) -> Bool {
+    var state = WorldState()
+    state.actions = Dictionary(
+      actionRecords.lazy.map { ($0.action.id, $0.action) },
+      uniquingKeysWith: { first, _ in first })
+    for mutation in ReferenceCascade.mutations(deletingEnergyOption: optionID, in: state) {
+      guard write(mutation) else { return false }
+    }
+    return true
+  }
 
   @discardableResult private func write(_ mutation: Mutation) -> Bool {
     do {
@@ -445,6 +472,20 @@ private struct CoefficientKnobRowView: View {
       }
       Button("Reset", action: resetToDefault).buttonStyle(.borderless).disabled(!row.isOverridden)
     }.padding(.vertical, DesignTokens.Spacing.space1)
+      // Re-seed the local draft when the underlying knob changes beneath an
+      // *unfocused* control. `State(initialValue:)` in `init` seeds `draft`
+      // only on first mount — SwiftUI keeps the `@State` storage across the
+      // reconstructions this row's stable identity (`row.id`) causes, so a
+      // sibling window, a peer device's sync, or a server-confirmed write that
+      // moves `row.value` would otherwise leave `draft` (and every `commit`/
+      // `adjust` computed off it) stale, silently clobbering that other write
+      // on the next Stepper tap. The `!valueFocused` guard is what keeps this
+      // from stomping the value the user is actively typing: while the field
+      // has focus the draft is theirs, and the reactive refresh waits until
+      // they commit or blur.
+      .onChange(of: row.value) { _, newValue in
+        if !valueFocused { draft = newValue }
+      }
   }
 
   private func commit() {
@@ -525,7 +566,7 @@ private struct EnergyOptionRowView: View {
         Button("Cancel", role: .cancel) {}
       } message: {
         Text(
-          "Actions carrying this energy option will keep pointing at it; they'll just stop showing it once it's gone. This can't be undone."
+          "Actions carrying this energy option will have their energy cleared. This can't be undone."
         )
       }
     }
