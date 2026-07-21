@@ -17,6 +17,7 @@ import Dependencies
 import Foundation
 import InboxFeature
 import ListFeature
+import SeedDefaults
 import SharedAPI
 import SharedModels
 import SharedMutations
@@ -299,6 +300,21 @@ extension DependencyValues {
   /// of the banner message, same as a per-mutation reject.
   public func syncOnActivate() async { await list.syncNow() }
 
+  /// Seed the shipped-default entities (DO-114: the Today preset, the default
+  /// energy-option set) if this store hasn't seen them yet — see
+  /// ``SeedDefaults/seedIfNeeded()`` for the idempotency contract. The
+  /// launch `.task` in ``AppView`` calls this *after* ``syncOnActivate()``,
+  /// deliberately: a device joining an existing account needs that pull to
+  /// materialize the account's real Today/energy rows first, so the "have I
+  /// already got this id" check below finds them and skips re-seeding rather
+  /// than racing a duplicate create in ahead of the account's own data (see
+  /// ``SeedDefaults/seedIfNeeded()``'s doc for the residual two-fresh-device
+  /// race this ordering does *not* close). `try?` for the same reason
+  /// ``syncOnActivate()`` never throws to its caller: seeding is idempotent,
+  /// so a transient local-store failure here just retries harmlessly on the
+  /// next launch/foreground.
+  public func seedDefaultsIfNeeded() { try? SeedDefaults.seedIfNeeded() }
+
   /// Open the DO-28 clarify session for `action` — the
   /// ``InboxFeature/InboxView`` `onClarify` target. A no-op while any sheet is
   /// already up (``destination`` non-nil): the window hosts one sheet at a time,
@@ -448,9 +464,20 @@ public struct AppView: View {
           containerDetailModel: model.containerDetail
         ).inspectorColumnWidth(372)
       }
-    }.task { await model.syncOnActivate() }.onChange(of: scenePhase) { _, newPhase in
+    }.task {
+      // DO-114: seed strictly after the sync pass, never before or
+      // concurrently — see ``AppFeature/AppModel/seedDefaultsIfNeeded()``'s
+      // doc for why the ordering matters (a device joining an existing
+      // account must see the account's real seeded rows before deciding
+      // whether it needs to mint its own).
+      await model.syncOnActivate()
+      model.seedDefaultsIfNeeded()
+    }.onChange(of: scenePhase) { _, newPhase in
       guard newPhase == .active else { return }
-      Task { await model.syncOnActivate() }
+      Task {
+        await model.syncOnActivate()
+        model.seedDefaultsIfNeeded()
+      }
     }.overlay(alignment: .bottom) {
       if let message = model.bannerMessage {
         SyncBanner(message: message) {

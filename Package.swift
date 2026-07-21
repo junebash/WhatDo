@@ -34,6 +34,7 @@ let package = Package(
     .library(name: "InboxFeature", targets: ["InboxFeature"]),
     .library(name: "ContainerPickerFeature", targets: ["ContainerPickerFeature"]),
     .library(name: "AppFeature", targets: ["AppFeature"]),
+    .library(name: "SeedDefaults", targets: ["SeedDefaults"]),
     .library(name: "ServerDatabase", targets: ["ServerDatabase"]),
     .library(name: "ServerCore", targets: ["ServerCore"]),
     .executable(name: "server", targets: ["server"]),
@@ -151,10 +152,17 @@ let package = Package(
       name: "AppFeature",
       dependencies: [
         "ApiClient", "CaptureFeature", "ContainerPickerFeature", "DatabaseClient", "DesignSystem",
-        "InboxFeature", "ListFeature", "SharedAPI", "SharedModels", "SharedMutations", "SyncEngine",
-        "SharedUtilities", "UrgencyEngine",
+        "InboxFeature", "ListFeature", "SeedDefaults", "SharedAPI", "SharedModels",
+        "SharedMutations", "SyncEngine", "SharedUtilities", "UrgencyEngine",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
+      ]),
+    .target(
+      name: "SeedDefaults",
+      dependencies: [
+        "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities", "ViewSpec",
+        .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
       ]),
 
     // The DO-91 multi-writer spike: a standalone CLI that opens the client
@@ -293,6 +301,14 @@ let package = Package(
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Clocks", package: "swift-clocks"),
+      ]),
+    .testTarget(
+      name: "SeedDefaultsTests",
+      dependencies: [
+        "SeedDefaults", "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
+        "ViewSpec", .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
       ]),
     .testTarget(
       name: "ServerDatabaseTests",
