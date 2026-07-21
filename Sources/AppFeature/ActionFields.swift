@@ -114,6 +114,16 @@ import UrgencyEngine
   /// data described on ``areaRecords``.
   @ObservationIgnored @FetchAll(ProjectRecord.live) public var projectRecords: [ProjectRecord]
 
+  /// Live (non-tombstoned) actions — ``UrgencyEngine/BlockingTerm`` resolves
+  /// blocker→blocked titles (and the propagated project→descendant walk)
+  /// against the full action table, same as ``ListFeature/ListModel``.
+  @ObservationIgnored @FetchAll(ActionRecord.live) public var actionRecords: [ActionRecord]
+
+  /// Live (non-tombstoned) blocks links — the edge set
+  /// ``UrgencyEngine/BlockingTerm`` scores from.
+  @ObservationIgnored @FetchAll(BlocksLinkRecord.live) public var blocksLinkRecords:
+    [BlocksLinkRecord]
+
   @ObservationIgnored @Dependency(\.syncEngine) private var syncEngine
   @ObservationIgnored @Dependency(\.date) private var date
 
@@ -142,6 +152,8 @@ import UrgencyEngine
     try await $coefficientRecords.load()
     try await $areaRecords.load()
     try await $projectRecords.load()
+    try await $actionRecords.load()
+    try await $blocksLinkRecords.load()
   }
 
   /// The distinct set of tags `actionID` currently carries — the read side of
@@ -204,11 +216,30 @@ import UrgencyEngine
       uniquingKeysWith: { first, _ in first })
   }
 
-  /// Wraps `action` with the resolved ancestor maps so ``ledger(for:)``
-  /// scores against the same chain data ``ListFeature/ListModel`` does for
-  /// its engage-row readout.
+  /// Every live action keyed by id — ``UrgencyEngine/BlockingTerm``'s lookup
+  /// table for blocked-entity titles and the propagated project walk.
+  private var actionsByID: [SharedUtilities.EntityID<Action>: Action] {
+    Dictionary(
+      actionRecords.lazy.map { ($0.action.id, $0.action) }, uniquingKeysWith: { first, _ in first })
+  }
+
+  /// Every live tag keyed by id — ``UrgencyEngine/TagCoefficientTerm``'s
+  /// coefficient/name lookup.
+  private var tagsByID: [SharedUtilities.EntityID<Tag>: Tag] {
+    Dictionary(tagRecords.lazy.map { ($0.tag.id, $0.tag) }, uniquingKeysWith: { first, _ in first })
+  }
+
+  /// Wraps `action` with the resolved ancestor/blocking/tag maps so
+  /// ``ledger(for:)`` scores against the same data ``ListFeature/ListModel``
+  /// does for its engage-row readout — every argument here must stay in
+  /// lockstep with that model's `context(for:)`, or the inspector total
+  /// drifts from the engage row (the parity test in AppFeatureTests exists
+  /// to catch exactly that).
   private func context(for action: Action) -> UrgencyContext {
-    UrgencyContext(action: action, areasByID: areasByID, projectsByID: projectsByID)
+    UrgencyContext(
+      action: action, areasByID: areasByID, projectsByID: projectsByID, actionsByID: actionsByID,
+      blocksLinks: blocksLinkRecords.map(\.link), tagsByID: tagsByID,
+      tagMemberships: tagMembershipRecords.map(\.membership))
   }
 
   // MARK: Field writes (each immediate, no staging)

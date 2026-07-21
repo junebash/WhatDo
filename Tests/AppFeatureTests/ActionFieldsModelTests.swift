@@ -737,24 +737,37 @@ import UrgencyEngine
   @Test(
     "ledger total matches ListModel's engage-row urgency for the same seeded world — single source of truth, not two independent scorer copies"
   ) func ledgerTotalMatchesEngageRowUrgency() async throws {
-    // Both non-trivial scoring inputs at once: a user-tuned priority
-    // coefficient (exercises `coefficientRecords` wiring) and an inherited
-    // area coefficient (exercises `areaRecords`/ancestor-map wiring). Either
-    // alone could pass with a subtly wrong copy of the construction logic
-    // that happens to agree at the all-defaults case; both together do not.
+    // Every non-trivial scoring input at once: a user-tuned priority
+    // coefficient (exercises `coefficientRecords` wiring), an inherited
+    // area coefficient (`areaRecords`/ancestor-map wiring), a weighted tag
+    // membership (DO-47's `tagRecords`/`tagMembershipRecords` wiring), and a
+    // direct blocks link (DO-46's `actionRecords`/`blocksLinkRecords`
+    // wiring). Any subset alone could pass with a subtly wrong copy of the
+    // construction logic that happens to agree at the all-defaults case;
+    // all together do not.
     try insertCoefficient(.low, value: 10)
     let area = Area(title: "Health", urgencyCoefficient: 3)
     try insert(area)
     let action = Action(
       title: "Boosted low-priority action", status: .toDo, priority: .low, parent: .area(area.id))
     try insert(action)
+    let tag = try seedTag(name: "errands", coefficient: 1.5)
+    _ = try seedTagMembership(action: action, tag: tag)
+    let blocked = Action(title: "Blocked downstream", status: .toDo, parent: .area(area.id))
+    try insert(blocked)
+    try seedBlocksLink(from: .action(action.id), to: .action(blocked.id))
 
     let fieldsModel = ActionFieldsModel()
     let listModel = ListFeature.ListModel()
     try await fieldsModel.load()
     try await listModel.load()
 
-    #expect(fieldsModel.ledger(for: action).total == listModel.urgency(for: action))
+    let ledger = fieldsModel.ledger(for: action)
+    #expect(ledger.total == listModel.urgency(for: action))
+    // Both new entity terms actually contributed — guards against the
+    // parity above passing because BOTH models dropped the same input.
+    #expect(ledger.rows.first { $0.term.name == "tags" }?.isZero == false)
+    #expect(ledger.rows.first { $0.term.name == "blocking" }?.isZero == false)
   }
 
   @Test("a zero-contribution row (no due date) is still present and flagged, dimmed not hidden")
@@ -869,11 +882,19 @@ import UrgencyEngine
 // `SharedModels.Tag` is qualified below — bare `Tag` is ambiguous against
 // `Testing.Tag` (Swift Testing's own test-tagging type), which this file's
 // `import Testing` also brings into scope.
-@MainActor private func seedTag(name: String) throws -> SharedModels.Tag {
+@MainActor private func seedTag(name: String, coefficient: Double = 0) throws -> SharedModels.Tag {
   @Dependency(\.defaultDatabase) var database
-  let tag = SharedModels.Tag(name: name)
+  let tag = SharedModels.Tag(name: name, coefficient: coefficient)
   try database.write { db in try TagRecord.upsert { TagRecord(tag) }.execute(db) }
   return tag
+}
+
+/// Write a blocks link straight into the client store — the parity test's
+/// "blocking contribution" input for ``UrgencyEngine/BlockingTerm``.
+@MainActor private func seedBlocksLink(from: BlocksEndpoint, to: BlocksEndpoint) throws {
+  @Dependency(\.defaultDatabase) var database
+  let link = BlocksLink(from: from, to: to)
+  try database.write { db in try BlocksLinkRecord.upsert { BlocksLinkRecord(link) }.execute(db) }
 }
 
 @MainActor private func seedEnergyOption(name: String, sortIndex: Int) throws -> EnergyOption {
