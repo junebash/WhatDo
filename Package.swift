@@ -28,6 +28,7 @@ let package = Package(
     .library(name: "ApiClient", targets: ["ApiClient"]),
     .library(name: "SyncEngine", targets: ["SyncEngine"]),
     .library(name: "UrgencyEngine", targets: ["UrgencyEngine"]),
+    .library(name: "ViewSpec", targets: ["ViewSpec"]),
     .library(name: "ListFeature", targets: ["ListFeature"]),
     .library(name: "CaptureFeature", targets: ["CaptureFeature"]),
     .library(name: "InboxFeature", targets: ["InboxFeature"]),
@@ -105,6 +106,13 @@ let package = Package(
       ]),
     .target(
       name: "UrgencyEngine",
+      dependencies: [
+        "SharedModels", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "Tagged", package: "swift-tagged"),
+      ]),
+    .target(
+      name: "ViewSpec",
       dependencies: [
         "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
@@ -230,6 +238,13 @@ let package = Package(
       name: "UrgencyEngineTests",
       dependencies: [
         "UrgencyEngine", "SharedModels", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+      ]),
+    .testTarget(
+      name: "ViewSpecTests",
+      dependencies: [
+        "ViewSpec", "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
       ]),
