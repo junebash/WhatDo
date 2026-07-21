@@ -9,7 +9,17 @@ import Foundation
 public indirect enum JSONValue: Codable, Equatable, Sendable, Hashable {
   case null
   case bool(Bool)
-  case number(Double)
+  // `Decimal`, not `Double`: this carries an unrecognized condition's payload
+  // verbatim (see ``RawCondition``'s doc comment), and a `Double` cannot
+  // represent every integer a future condition might legitimately carry (a
+  // raw millisecond/nanosecond timestamp, an ID-shaped number) — e.g.
+  // `9007199254740993` (2^53 + 1) silently decodes and re-encodes as
+  // `9007199254740992` through `Double`. `Decimal` round-trips that value
+  // exactly. This does not achieve strict byte-for-byte textual identity for
+  // every input (scientific-notation literals like `1e21` still re-encode in
+  // expanded form), only that the numeric value and structure survive —
+  // see ``Condition``'s encode comment.
+  case number(Decimal)
   case string(String)
   case array([JSONValue])
   case object([String: JSONValue])
@@ -20,7 +30,7 @@ public indirect enum JSONValue: Codable, Equatable, Sendable, Hashable {
       self = .null
     } else if let value = try? container.decode(Bool.self) {
       self = .bool(value)
-    } else if let value = try? container.decode(Double.self) {
+    } else if let value = try? container.decode(Decimal.self) {
       self = .number(value)
     } else if let value = try? container.decode(String.self) {
       self = .string(value)

@@ -94,7 +94,7 @@ import Testing
             field: "futureField", payload: .object(["op": .string("weird"), "n": .number(2)]))))
   }
 
-  @Test("an unrecognized condition round-trips byte-for-byte, never dropped")
+  @Test("an unrecognized condition round-trips, never dropped")
   func unrecognizedConditionRoundTrips() throws {
     let json = #"{"futureField":{"n":2,"op":"weird"}}"#
     let decoded = try JSONDecoder.whatDo.decode(Condition.self, from: Data(json.utf8))
@@ -102,7 +102,25 @@ import Testing
     // `.sortedKeys` output formatting means the re-encoded bytes are
     // deterministic even though this module never preserved the *original*
     // key order — the payload's semantic content (every key and value) is
-    // what must survive, and that's what this equality proves.
+    // what must survive, and that's what this equality proves. This
+    // fixture's number (`2`) happens to also be byte-identical after
+    // round-tripping, but that's incidental to small integers, not a
+    // guarantee for every payload — see `largeIntegerPayloadRoundTripsExactly`
+    // below for a case where the *value* survives but the literal text
+    // could not (a `Double`-backed carrier would corrupt the value itself).
+    #expect(String(data: reencoded, encoding: .utf8) == json)
+  }
+
+  @Test("a payload number beyond 2^53 survives round-tripping exactly, not lossily through Double")
+  func largeIntegerPayloadRoundTripsExactly() throws {
+    // 2^53 + 1 — the smallest integer a `Double` cannot represent exactly.
+    // Decoded and re-encoded through a `Double`-backed `JSONValue.number`,
+    // this silently becomes `9007199254740992` (off by one, no error raised)
+    // — exactly the corruption `JSONValue.number(Decimal)` exists to rule
+    // out for a forward-compat payload this build cannot otherwise validate.
+    let json = #"{"futureField":{"n":9007199254740993}}"#
+    let decoded = try JSONDecoder.whatDo.decode(Condition.self, from: Data(json.utf8))
+    let reencoded = try JSONEncoder.whatDo.encode(decoded)
     #expect(String(data: reencoded, encoding: .utf8) == json)
   }
 

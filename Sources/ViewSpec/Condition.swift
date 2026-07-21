@@ -123,9 +123,13 @@ extension Condition: Codable {
   public func encode(to encoder: Encoder) throws {
     switch self {
     case .unknown(let raw):
-      // Re-emit the exact `{field: payload}` shape it was decoded from, so
-      // an unrecognized condition round-trips byte-for-byte rather than
-      // being silently dropped (DO-99 §4.2 call-out 4).
+      // Re-emit the `{field: payload}` shape it was decoded from, so an
+      // unrecognized condition round-trips rather than being silently
+      // dropped (DO-99 §4.2 call-out 4). "Round-trips" means the payload's
+      // numeric value and structure survive intact (see ``JSONValue``'s
+      // `.number` case) — not a guarantee of byte-identical re-encoded text
+      // for every input; e.g. `.sortedKeys` re-orders object keys, and a
+      // scientific-notation numeral re-encodes in expanded form.
       var container = encoder.container(keyedBy: DynamicCodingKey.self)
       try container.encode(raw.payload, forKey: DynamicCodingKey(stringValue: raw.field))
     default:
