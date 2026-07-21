@@ -212,10 +212,21 @@ import Testing
     let timeAvailable = 1_800
     let coefficient = 2.5
 
-    let project = Project(title: "P7 scalars container [\(runToken)]", createdAt: createdAt)
-    let action = Action(
-      title: "P7 scalars action [\(runToken)]", status: .toDo, parent: .project(project.id),
-      createdAt: createdAt)
+    // Minted outside `withClientStack`'s scope (it needs to exist before either
+    // client stands up, to be shared across both closures below), so `.uuid`
+    // needs its own explicit override here — the entity initializers' `id: =
+    // .generate()` defaults go through `@Dependency(\.uuid)` (see
+    // `SharedUtilities/EntityID.swift`), which has no test implementation and
+    // fails outside any `withDependencies` scope.
+    let (project, action) = withDependencies {
+      $0.uuid = UUIDGenerator { UUID() }
+    } operation: { () -> (Project, Action) in
+      let project = Project(title: "P7 scalars container [\(runToken)]", createdAt: createdAt)
+      let action = Action(
+        title: "P7 scalars action [\(runToken)]", status: .toDo, parent: .project(project.id),
+        createdAt: createdAt)
+      return (project, action)
+    }
 
     // ---------------------------------------------------------------------
     // Instance A — create a project and an action, set every P7 scalar field,
