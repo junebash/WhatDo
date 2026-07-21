@@ -1,0 +1,298 @@
+import Dependencies
+import DependenciesTestSupport
+import Foundation
+import SQLiteData
+import SharedModels
+import SharedMutations
+import SharedUtilities
+import Testing
+
+@testable import DatabaseClient
+@testable import ListFeature
+@testable import PlanningFeature
+
+/// The suite's pinned clock. File-scope (not a static member of the suite)
+/// because a `@Suite` attribute referencing its own type's static member is a
+/// circular macro reference.
+private let planningTestNow = Date(timeIntervalSince1970: 1_000_000)
+private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
+
+@MainActor
+@Suite(
+  .dependency(\.uuid, .incrementing), .dependency(\.date, .constant(planningTestNow)),
+  .dependencies { try $0.bootstrapDatabase() }) struct PlanningFeatureTests
+{
+
+  // MARK: Tree shape
+
+  @Test("an empty store yields no rows") func emptyStore() async throws {
+    let model = PlanningModel()
+    try await model.load()
+    #expect(model.rows.isEmpty)
+  }
+
+  @Test("the outline nests areas, projects, and actions with increasing depth")
+  func nestsWithDepth() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let health = Area(title: "Health")
+    let fitness = Project(title: "Fitness", status: .active, parent: .area(health.id))
+    let run = Action(title: "Go for a run", status: .toDo, parent: .project(fitness.id))
+
+    try await database.write { db in
+      try upsert(db, health)
+      try upsert(db, fitness)
+      try upsert(db, run)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    #expect(
+      model.rows.map { ($0.content.testTitle, $0.depth) }.map { "\($0.0)@\($0.1)" } == [
+        "Health@0", "Fitness@1", "Go for a run@2",
+      ])
+  }
+
+  @Test("areas sort before projects, and both before actions, within a container")
+  func siblingOrder() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let home = Area(title: "Home")
+    let subArea = Area(title: "Kitchen", parent: home.id)
+    let project = Project(title: "Remodel", status: .active, parent: .area(home.id))
+    let action = Action(title: "Buy paint", status: .toDo, parent: .area(home.id))
+
+    try await database.write { db in
+      try upsert(db, home)
+      try upsert(db, project)
+      try upsert(db, action)
+      try upsert(db, subArea)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    #expect(model.rows.map { $0.content.testTitle } == ["Home", "Kitchen", "Remodel", "Buy paint"])
+  }
+
+  @Test("collapsing a container hides its descendants but keeps the container row")
+  func collapseHidesDescendants() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let health = Area(title: "Health")
+    let action = Action(title: "Stretch", status: .toDo, parent: .area(health.id))
+    try await database.write { db in
+      try upsert(db, health)
+      try upsert(db, action)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+    #expect(model.rows.count == 2)
+
+    model.toggleExpansion(.area(health.id))
+    #expect(model.rows.map { $0.content.testTitle } == ["Health"])
+    #expect(model.rows.first?.isExpanded == false)
+    #expect(model.rows.first?.hasChildren == true)
+  }
+
+  // MARK: Available lens
+
+  @Test("the Available lens prunes excluded actions and now-empty containers")
+  func availableLensPrunes() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let health = Area(title: "Health")
+    let backlogProject = Project(title: "Someday", status: .active, parent: .area(health.id))
+    let backlog = Action(
+      title: "Learn to ski", status: .backlog, parent: .project(backlogProject.id))
+    let ready = Action(title: "Stretch", status: .toDo, parent: .area(health.id))
+
+    try await database.write { db in
+      try upsert(db, health)
+      try upsert(db, backlogProject)
+      try upsert(db, backlog)
+      try upsert(db, ready)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    // All shows the whole structure.
+    #expect(
+      Set(model.rows.map { $0.content.testTitle }) == [
+        "Health", "Someday", "Learn to ski", "Stretch",
+      ])
+
+    model.filter = .available
+    // The backlog action and its now-empty project drop; the ready action and
+    // its still-populated area stay.
+    #expect(model.rows.map { $0.content.testTitle } == ["Health", "Stretch"])
+  }
+
+  // MARK: Engagement verdicts
+
+  @Test("an available To-do action shows a live urgency score") func availableShowsScore()
+    async throws
+  {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Work")
+    let action = Action(title: "Ship it", status: .toDo, parent: .area(area.id))
+    try await database.write { db in
+      try upsert(db, area)
+      try upsert(db, action)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    let engagement = try #require(model.actionEngagement(titled: "Ship it"))
+    #expect(engagement.testScore != nil)
+  }
+
+  @Test("a deferred To-do action is excluded with a defers reason") func deferredExcluded()
+    async throws
+  {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Work")
+    let action = Action(
+      title: "Later", status: .toDo, parent: .area(area.id), deferDate: planningTestFuture)
+    try await database.write { db in
+      try upsert(db, area)
+      try upsert(db, action)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    #expect(
+      model.actionEngagement(titled: "Later") == .excluded(.deferred(until: planningTestFuture)))
+  }
+
+  @Test("a Backlog action is excluded with a status reason") func backlogExcluded() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Work")
+    let action = Action(title: "Someday", status: .backlog, parent: .area(area.id))
+    try await database.write { db in
+      try upsert(db, area)
+      try upsert(db, action)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    #expect(model.actionEngagement(titled: "Someday") == .excluded(.notEngageStatus(.backlog)))
+  }
+
+  @Test("a To-do action under an on-hold project is excluded as an inactive ancestor")
+  func inactiveAncestorExcluded() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Work")
+    let onHold = Project(title: "Paused", status: .onHold, parent: .area(area.id))
+    let action = Action(title: "Blocked by hold", status: .toDo, parent: .project(onHold.id))
+    try await database.write { db in
+      try upsert(db, area)
+      try upsert(db, onHold)
+      try upsert(db, action)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    #expect(model.actionEngagement(titled: "Blocked by hold") == .excluded(.inactiveAncestor))
+  }
+
+  @Test("a blocked To-do action names its live blocker") func blockedNamesBlocker() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Work")
+    let blocker = Action(title: "Draft the spec", status: .toDo, parent: .area(area.id))
+    let blocked = Action(title: "Build the thing", status: .toDo, parent: .area(area.id))
+    let link = BlocksLink(from: .action(blocker.id), to: .action(blocked.id))
+    try await database.write { db in
+      try upsert(db, area)
+      try upsert(db, blocker)
+      try upsert(db, blocked)
+      try BlocksLinkRecord.upsert { BlocksLinkRecord(link) }.execute(db)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    #expect(
+      model.actionEngagement(titled: "Build the thing") == .excluded(.blocked(by: "Draft the spec"))
+    )
+  }
+
+  // MARK: Parity with Engage
+
+  @Test(
+    "a Planning row's urgency score matches ListModel's engage-row urgency for the same world — one scorer, two surfaces"
+  ) func scoreParityWithEngage() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Health", urgencyCoefficient: 3)
+    let project = Project(title: "Fitness", status: .active, parent: .area(area.id))
+    let action = Action(title: "Run", status: .toDo, priority: .high, parent: .project(project.id))
+    try await database.write { db in
+      try upsert(db, area)
+      try upsert(db, project)
+      try upsert(db, action)
+    }
+
+    let planning = PlanningModel()
+    try await planning.load()
+    let listModel = ListModel()
+    try await listModel.load()
+
+    let planningScore = try requireScore(model: planning, titled: "Run")
+    #expect(planningScore == listModel.urgency(for: action))
+    // Guard against the parity holding only because both dropped the same
+    // input: Health's coefficient (3) must actually reach the score.
+    #expect(planningScore > 0)
+  }
+}
+
+// MARK: - Test helpers
+
+private func upsert(_ db: Database, _ area: Area) throws {
+  try AreaRecord.upsert { AreaRecord(area) }.execute(db)
+}
+
+private func upsert(_ db: Database, _ project: Project) throws {
+  try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
+}
+
+private func upsert(_ db: Database, _ action: Action) throws {
+  try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+}
+
+extension PlanningRowContent {
+  fileprivate var testTitle: String {
+    switch self {
+    case .area(let area): return area.title
+    case .project(let project): return project.title
+    case .action(let action, _): return action.title
+    }
+  }
+}
+
+extension ActionEngagement {
+  fileprivate var testScore: Double? {
+    if case .engageVisible(let score) = self { return score }
+    return nil
+  }
+}
+
+extension PlanningModel {
+  /// The engagement verdict of the (assumed unique) action row with `title`,
+  /// or `nil` if no such row is present in the current `rows`.
+  fileprivate func actionEngagement(titled title: String) -> ActionEngagement? {
+    for row in rows {
+      if case .action(let action, let engagement) = row.content, action.title == title {
+        return engagement
+      }
+    }
+    return nil
+  }
+}
+
+@MainActor private func requireScore(model: PlanningModel, titled title: String) throws -> Double {
+  let engagement = try #require(model.actionEngagement(titled: title))
+  return try #require(engagement.testScore)
+}

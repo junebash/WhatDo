@@ -17,6 +17,7 @@ import Dependencies
 import Foundation
 import InboxFeature
 import ListFeature
+import PlanningFeature
 import SeedDefaults
 import SharedAPI
 import SharedModels
@@ -100,6 +101,14 @@ extension DependencyValues {
   /// same dependency stack as ``list``/``sidebar``.
   public let inbox: InboxModel
 
+  /// The Planning outline (DO-36): the containment tree of Areas → Projects →
+  /// Actions, showing the deferred/blocked/on-hold structure Engage hides.
+  /// Composed from the same dependency stack as ``list``/``sidebar``/``inbox``;
+  /// it reuses the shell's existing inspector selection (``selectedActionID``/
+  /// ``selectedContainerNode``) rather than owning any of its own, so a row tap
+  /// opens the same inspector Engage and the sidebar already drive.
+  public let planning: PlanningModel
+
   /// The DO-20 tag-vocabulary management surface, hosted at
   /// ``SidebarDestination/tags``. Composed from the same dependency stack as
   /// ``list``/``sidebar``/``inbox``; unlike ``actionFields``/
@@ -118,9 +127,9 @@ extension DependencyValues {
   public let settings: SettingsModel
 
   /// Which top-level nav destination is showing in the content region.
-  /// ``SidebarDestination/engage`` and ``SidebarDestination/inbox`` host real
-  /// content; ``SidebarDestination/planning``/``SidebarDestination/review``
-  /// are still stubs.
+  /// ``SidebarDestination/engage``, ``SidebarDestination/inbox``,
+  /// ``SidebarDestination/planning`` (DO-36), and ``SidebarDestination/tags``
+  /// host real content; ``SidebarDestination/review`` is still a stub.
   public var selectedView: SidebarDestination = .engage
 
   /// Whether the inspector pane is open, toggled by the toolbar's (i) button
@@ -309,7 +318,8 @@ extension DependencyValues {
 
   public init(
     list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel(),
-    inbox: InboxModel = InboxModel(), actionFields: ActionFieldsModel = ActionFieldsModel(),
+    inbox: InboxModel = InboxModel(), planning: PlanningModel = PlanningModel(),
+    actionFields: ActionFieldsModel = ActionFieldsModel(),
     containerDetail: ContainerDetailModel = ContainerDetailModel(),
     tagManagement: TagManagementModel = TagManagementModel(),
     settings: SettingsModel = SettingsModel()
@@ -317,10 +327,39 @@ extension DependencyValues {
     self.list = list
     self.sidebar = sidebar
     self.inbox = inbox
+    self.planning = planning
     self.actionFields = actionFields
     self.containerDetail = containerDetail
     self.tagManagement = tagManagement
     self.settings = settings
+  }
+
+  /// The shell's current inspector selection projected onto Planning's node
+  /// identity, for row highlighting — the read-side counterpart to
+  /// ``selectPlanningNode(_:)``. Resolves whichever of the two mutually-
+  /// exclusive selections (action or container) is live; a selected action that
+  /// isn't in the Planning tree (a Triage item selected from Inbox) simply
+  /// highlights nothing here, which is correct.
+  public var planningSelection: PlanningNodeID? {
+    if let selectedActionID { return .action(selectedActionID) }
+    switch selectedContainerNode {
+    case .area(let id): return .area(id)
+    case .project(let id): return .project(id)
+    case nil: return nil
+    }
+  }
+
+  /// Route a Planning row tap to the shell's existing inspector selection: a
+  /// container node selects the container, an action node selects the action.
+  /// Both properties already own the mutual-exclusion and inspector-reveal
+  /// behavior (see their `didSet`s), so Planning adds no selection concept of
+  /// its own — it just names which existing target a row points at.
+  public func selectPlanningNode(_ id: PlanningNodeID) {
+    switch id {
+    case .area(let areaID): selectedContainerNode = .area(areaID)
+    case .project(let projectID): selectedContainerNode = .project(projectID)
+    case .action(let actionID): selectedActionID = actionID
+    }
   }
 
   /// Run one sync pass. Called on launch and whenever the app returns to the
@@ -559,10 +598,11 @@ public struct AppView: View {
 
   /// The main content region: the real ``ListFeature`` engage list for
   /// ``SidebarDestination/engage``, the real ``InboxFeature`` Inbox list for
-  /// ``SidebarDestination/inbox``, the DO-20 tag-management surface for
+  /// ``SidebarDestination/inbox``, the DO-36 ``PlanningFeature`` outline for
+  /// ``SidebarDestination/planning``, the DO-20 tag-management surface for
   /// ``SidebarDestination/tags``, and the DO-21 Settings surface for
   /// ``SidebarDestination/settings``; a bare placeholder for the not-yet-filed
-  /// Planning/Review surfaces.
+  /// Review surface.
   @ViewBuilder private var content: some View {
     switch model.selectedView {
     case .engage: ListView(model: model.list, selection: $model.selectedActionID)
@@ -571,7 +611,11 @@ public struct AppView: View {
         model: model.inbox, onClarify: model.beginClarify, selection: $model.selectedActionID)
     case .tags: TagManagementView(model: model.tagManagement)
     case .settings: SettingsView(model: model.settings)
-    case .planning, .review:
+    case .planning:
+      PlanningView(
+        model: model.planning, selectedID: model.planningSelection,
+        onSelect: model.selectPlanningNode)
+    case .review:
       ContentUnavailableView(
         model.selectedView.title, systemImage: model.selectedView.systemImage,
         description: Text("Coming soon."))
