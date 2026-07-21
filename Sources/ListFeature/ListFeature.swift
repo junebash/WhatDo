@@ -317,7 +317,13 @@ import ViewSpec
     let result = evaluate(
       view: activeView, candidates: scored.map(\.candidate), scores: scores, now: now,
       visibility: { candidate, _ in visibleIDs.contains(candidate.id) })
-    return result.flattened.map(\.action)
+    // Dedupe by id: `.tag` grouping emits a candidate once per tag it
+    // carries, and this flat consumer feeds a SwiftUI `ForEach` keyed by
+    // `Action.id` — duplicate ids there drop/glitch rows and desync the
+    // delete-by-index mapping. First appearance wins. (Rendering the grouped
+    // structure itself is the DO-99 engage UI's job, not this flat list's.)
+    var seen = Set<SharedUtilities.EntityID<Action>>()
+    return result.flattened.compactMap { seen.insert($0.action.id).inserted ? $0.action : nil }
   }
 
   // MARK: Presets & active View (DO-37)

@@ -838,6 +838,45 @@ import ViewSpec
     }
   }
 
+  /// The nested-intermediate case the ordering contract exists for: cancelling
+  /// a non-terminal sub-project is itself a terminal transition, so the
+  /// resolve batch must cancel the sub-project's own descendants *before* the
+  /// sub-project — ``SharedMutations/CascadeResolution`` emits deepest-first
+  /// for exactly this reason. Pushes the builder's real output through
+  /// `appendBatch` (not just asserting on the returned set), so a regression
+  /// to parent-before-child order fails here as a rejection.
+  @Test(
+    "CascadeResolution's batch resolves a 2-level tree (sub-project with live action) with zero rejections"
+  ) func cascadeResolutionBatchResolvesNestedIntermediates() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let p1 = Self.project(title: "P1")
+      var p2 = Self.project(title: "P2")
+      p2.status = .active
+      p2.parent = .project(p1.id)
+      let a3 = Action(id: .generate(), title: "leaf", status: .toDo, parent: .project(p2.id))
+      _ = try await store.append(.create(p1, id: Self.mutationID(0xB1)))
+      _ = try await store.append(.create(p2, id: Self.mutationID(0xB2)))
+      _ = try await store.append(.create(a3, id: Self.mutationID(0xB3)))
+
+      var state = WorldState()
+      state.projects = [p1.id: p1, p2.id: p2]
+      state.actions = [a3.id: a3]
+
+      let resolve = CascadeResolution.resolveRemainingMutations(
+        for: .project(p1.id), in: state, timestamp: Date(timeIntervalSince1970: 0))
+      let terminal = Mutation.setProjectFields(
+        p1.id, [.projectStatus(.done)], id: Self.mutationID(0xB4))
+      let result = try await store.appendBatch(resolve + [terminal])
+
+      #expect(result.rejected.isEmpty)
+      #expect(result.accepted.count == resolve.count + 1)
+      #expect(try await store.materializedProject(id: p1.id)?.status == .done)
+      #expect(try await store.materializedProject(id: p2.id)?.status == .cancelled)
+      #expect(try await store.materializedAction(id: a3.id)?.status == .cancelled)
+    }
+  }
+
   /// The area analogue: Retiring an area with a live non-terminal sub-area is
   /// refused, mirroring the project case — the descendant walk recurses
   /// through nested areas, not just one level.

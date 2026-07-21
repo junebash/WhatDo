@@ -47,7 +47,15 @@ public enum CascadeResolution {
     for node: ContainerNode, in state: WorldState, author: DeviceID = .local,
     timestamp: Date = currentDate()
   ) -> [Mutation] {
-    state.liveDescendants(of: node).filter { !$0.isTerminal }.map {
+    // Deepest-first ordering is load-bearing: cancelling a non-terminal
+    // intermediate container is itself a terminal transition, and
+    // `appendBatch` validates each entry against state folded from the
+    // batch's earlier entries — so every container's descendants must be
+    // resolved *before* that container's own cancel appears. The pre-order
+    // walk places every ancestor before all of its descendants, and `filter`
+    // preserves relative order, so reversing the filtered list yields a
+    // valid children-before-parents order.
+    state.liveDescendants(of: node).filter { !$0.isTerminal }.reversed().map {
       resolveMutation(for: $0, author: author, timestamp: timestamp)
     }
   }
