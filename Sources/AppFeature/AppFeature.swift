@@ -302,18 +302,37 @@ extension DependencyValues {
 
   /// Seed the shipped-default entities (DO-114: the Today preset, the default
   /// energy-option set) if this store hasn't seen them yet — see
-  /// ``SeedDefaults/seedIfNeeded()`` for the idempotency contract. The
-  /// launch `.task` in ``AppView`` calls this *after* ``syncOnActivate()``,
-  /// deliberately: a device joining an existing account needs that pull to
-  /// materialize the account's real Today/energy rows first, so the "have I
-  /// already got this id" check below finds them and skips re-seeding rather
-  /// than racing a duplicate create in ahead of the account's own data (see
-  /// ``SeedDefaults/seedIfNeeded()``'s doc for the residual two-fresh-device
-  /// race this ordering does *not* close). `try?` for the same reason
-  /// ``syncOnActivate()`` never throws to its caller: seeding is idempotent,
-  /// so a transient local-store failure here just retries harmlessly on the
-  /// next launch/foreground.
+  /// ``SeedDefaults/seedIfNeeded()`` for the idempotency contract. `try?` for
+  /// the same reason ``syncOnActivate()`` never throws to its caller: seeding
+  /// is idempotent, so a transient local-store failure here just retries
+  /// harmlessly on the next call.
+  ///
+  /// **Not a standalone call site.** Nothing calls this directly except
+  /// ``syncThenSeedOnActivate()`` below — kept `public` only so it stays
+  /// independently unit-testable, not as an invitation to call it out of
+  /// order. See that method's doc for why the order is load-bearing.
   public func seedDefaultsIfNeeded() { try? SeedDefaults.seedIfNeeded() }
+
+  /// Run one sync pass, then seed — in that order, always together. This is
+  /// the one call site ``AppView``'s launch `.task` and foreground
+  /// `onChange(of: scenePhase)` both use, so the ordering constraint below
+  /// lives in exactly one place instead of being copy-pasted (and
+  /// potentially drifted) across both.
+  ///
+  /// **The order is load-bearing, not incidental.** Seeding *before* sync
+  /// would let a device joining an *existing* account push its own default
+  /// `create(Today)` ahead of ever learning the account already has a real
+  /// (possibly renamed) Today — and per ``SeedDefaults/seedIfNeeded()``'s
+  /// doc, every fold upserts a live duplicate-id create unconditionally, so
+  /// that default would land on the server and silently clobber the
+  /// account's actual preset. Running the pull first means the local
+  /// "have I already got this id" check that guards seeding sees the
+  /// account's real row and skips re-seeding entirely. See
+  /// ``AppFeatureTests`` for the regression test pinning this ordering.
+  public func syncThenSeedOnActivate() async {
+    await syncOnActivate()
+    seedDefaultsIfNeeded()
+  }
 
   /// Open the DO-28 clarify session for `action` — the
   /// ``InboxFeature/InboxView`` `onClarify` target. A no-op while any sheet is
@@ -465,19 +484,14 @@ public struct AppView: View {
         ).inspectorColumnWidth(372)
       }
     }.task {
-      // DO-114: seed strictly after the sync pass, never before or
-      // concurrently — see ``AppFeature/AppModel/seedDefaultsIfNeeded()``'s
-      // doc for why the ordering matters (a device joining an existing
-      // account must see the account's real seeded rows before deciding
-      // whether it needs to mint its own).
-      await model.syncOnActivate()
-      model.seedDefaultsIfNeeded()
+      // DO-114: one shared method, not two inline copies of "sync then
+      // seed" — see ``AppFeature/AppModel/syncThenSeedOnActivate()``'s doc
+      // for why the ordering is load-bearing and must not drift between
+      // this launch call site and the foreground one below.
+      await model.syncThenSeedOnActivate()
     }.onChange(of: scenePhase) { _, newPhase in
       guard newPhase == .active else { return }
-      Task {
-        await model.syncOnActivate()
-        model.seedDefaultsIfNeeded()
-      }
+      Task { await model.syncThenSeedOnActivate() }
     }.overlay(alignment: .bottom) {
       if let message = model.bannerMessage {
         SyncBanner(message: message) {

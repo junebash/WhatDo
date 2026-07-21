@@ -297,7 +297,7 @@ let package = Package(
       dependencies: [
         "AppFeature", "ApiClient", "ContainerPickerFeature", "DatabaseClient", "ListFeature",
         "SharedAPI", "SharedModels", "SharedMutations", "SharedUtilities", "SyncEngine",
-        "UrgencyEngine", .product(name: "Dependencies", package: "swift-dependencies"),
+        "UrgencyEngine", "ViewSpec", .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Clocks", package: "swift-clocks"),

@@ -11,6 +11,7 @@ import SharedMutations
 import SharedUtilities
 import SyncEngine
 import Testing
+import ViewSpec
 
 @testable import AppFeature
 
@@ -63,6 +64,50 @@ struct AppFeatureTests {
 
       let banner = try #require(model.bannerMessage)
       #expect(banner.contains("Synced"))
+    }
+  }
+
+  @Test(
+    """
+    DO-114: syncThenSeedOnActivate runs sync BEFORE seed — a device joining an existing \
+    account never pushes a default Today ahead of learning the account's own (renamed) one
+    """) func seedRunsAfterSyncSoAnExistingAccountsPresetIsNeverClobbered() async throws
+  {
+    // Simulate joining an account that already has a customized Today, seeded
+    // from another device before this one ever ran.
+    let accountsToday = Preset(
+      id: Preset.todayID, name: "Renamed by another device", view: .today, sortIndex: 0,
+      isSeeded: true)
+    var createAccountsToday = Mutation.create(accountsToday)
+    createAccountsToday.sequence = 1
+
+    try await withDependencies {
+      $0.apiClient = .mock(pullResponses: [
+        .success(
+          PullResponse(mutations: [createAccountsToday], cursor: PullCursor(lastSequence: 1)))
+      ])
+    } operation: {
+      let model = AppModel()
+
+      await model.syncThenSeedOnActivate()
+
+      @Dependency(\.defaultDatabase) var database
+      @Dependency(\.databaseClient) var databaseClient
+
+      // The account's real Today survived untouched...
+      let preset = try await database.read { db in
+        try PresetRecord.find(Preset.todayID.rawValue).fetchOne(db)
+      }
+      #expect(preset?.name == "Renamed by another device")
+
+      // ...because seeding saw it already there and never queued a default
+      // create to clobber it. (If sync ran AFTER seed instead, this would
+      // fail: a default `createPreset` would sit in the outbox.)
+      let pending = try databaseClient.pendingMutations()
+      #expect(
+        !pending.contains {
+          if case .createPreset = $0.operation { return true } else { return false }
+        })
     }
   }
 
