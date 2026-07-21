@@ -183,27 +183,28 @@ private struct ContainerTreeRowView: View {
   }
 }
 
-/// The bottom-left sync indicator: a solid green dot (the design system's
-/// only filled dot) plus a short status word. Reads ``ListModel/lastSyncedAt``
-/// rather than ``ListModel/syncSummary`` — the summary is a *transient* banner
-/// message that auto-clears a few seconds after a successful sync (and clears
+/// The bottom-left sync indicator: a filled dot (the design system's only
+/// filled dot) plus a short status word, both driven by the single
+/// ``SyncIndicatorStatus`` computed below (DO-106) so they can never disagree
+/// — see that type's doc comment for the bug this replaced. Reads
+/// ``ListModel/lastSyncedAt``/``ListModel/lastErrorMessage`` rather than
+/// ``ListModel/syncSummary`` — the summary is a *transient* banner message
+/// that auto-clears a few seconds after a successful sync (and clears
 /// immediately if the user dismisses the root banner), so deriving a
 /// persistent indicator from it would regress to "Not yet synced" moments
-/// after every real sync. `lastSyncedAt` is the model's actual persistent
-/// sync-status field and never auto-clears.
+/// after every real sync. `lastSyncedAt`/`lastErrorMessage` are the model's
+/// actual persistent sync-status fields and never auto-clear.
 private struct SyncIndicator: View {
   var list: ListModel
 
-  private var statusText: String {
-    if list.lastErrorMessage != nil { return "Sync error" }
-    if list.lastSyncedAt != nil { return "Synced" }
-    return "Not yet synced"
+  private var status: SyncIndicatorStatus {
+    SyncIndicatorStatus(lastErrorMessage: list.lastErrorMessage, lastSyncedAt: list.lastSyncedAt)
   }
 
   var body: some View {
     HStack(spacing: 6) {
-      Circle().fill(Color.green).frame(width: 6, height: 6)
-      Text(statusText).font(.caption).foregroundStyle(.secondary)
+      Circle().fill(status.dotColor).frame(width: 6, height: 6)
+      Text(status.text).font(.caption).foregroundStyle(.secondary)
       Spacer()
     }.padding(12)
   }

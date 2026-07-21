@@ -22,6 +22,7 @@ import SQLiteData
 import SharedModels
 import SharedMutations
 import SharedUtilities
+import SwiftUI
 import SyncEngine
 
 @MainActor @Observable public final class SidebarModel {
@@ -64,8 +65,9 @@ import SyncEngine
   /// *general* (sets any category, not a hard-coded flip): the view decides the
   /// toggle direction from the row's current state, so this same intent serves a
   /// fuller status control in P16 (DO-40) without change.
-  public func setProjectStatus(_ status: ProjectStatusCategory, for id: SharedUtilities.EntityID<Project>)
-  {
+  public func setProjectStatus(
+    _ status: ProjectStatusCategory, for id: SharedUtilities.EntityID<Project>
+  ) {
     do {
       try syncEngine.write(.setProjectFields(id, [.projectStatus(status)]))
       errorMessage = nil
@@ -94,7 +96,9 @@ import SyncEngine
           id: "project-\(project.id.uuidString)", title: project.title, kind: .project,
           depth: depth, isOnHold: project.status == .onHold,
           projectID: SharedUtilities.EntityID(rawValue: project.id))
-      ] + projectRows(under: .project(SharedUtilities.EntityID(rawValue: project.id)), depth: depth + 1)
+      ]
+        + projectRows(
+          under: .project(SharedUtilities.EntityID(rawValue: project.id)), depth: depth + 1)
     }
   }
 }
@@ -116,4 +120,62 @@ public struct ContainerTreeRow: Identifiable, Equatable, Sendable {
   /// lifecycle is out of scope — see Half B non-goal). Carried rather than
   /// re-parsed from `id` so the context menu writes a real `EntityID<Project>`.
   public let projectID: SharedUtilities.EntityID<Project>?
+}
+
+/// The bottom-left sync indicator's tri-state status (DO-106), derived from
+/// ``ListFeature/ListModel``'s two *persistent* sync fields
+/// (``ListFeature/ListModel/lastErrorMessage``,
+/// ``ListFeature/ListModel/lastSyncedAt``) — never the transient
+/// ``ListFeature/ListModel/syncSummary`` banner; see `SidebarView.SyncIndicator`'s
+/// doc comment for why that field is the wrong source.
+///
+/// Before DO-106 the indicator's dot color and status word were each
+/// hard-coded/derived separately (a permanently-green `Circle` next to an
+/// independently-computed `statusText`), so they could silently disagree —
+/// which is exactly what shipped: a solid green dot next to "Sync error."
+/// Folding both into one enum, with `text` and `dotColor` as computed
+/// properties of the *same* case, makes that class of bug unrepresentable:
+/// there is only one place status is decided, and the view reads `text` and
+/// `dotColor` off the identical value.
+public enum SyncIndicatorStatus: Equatable, Sendable {
+  /// No sync attempt has completed this session.
+  case notYetSynced
+  /// The most recent sync pass completed with no transport error.
+  case synced
+  /// A local write or sync pass failed and no later success has superseded
+  /// it.
+  case error
+
+  /// An outstanding error outranks a stale `lastSyncedAt` from an earlier,
+  /// since-superseded success: the indicator reports the *current* status,
+  /// not "has this ever worked."
+  public init(lastErrorMessage: String?, lastSyncedAt: Date?) {
+    if lastErrorMessage != nil {
+      self = .error
+    } else if lastSyncedAt != nil {
+      self = .synced
+    } else {
+      self = .notYetSynced
+    }
+  }
+
+  /// The short status word shown next to the dot.
+  public var text: String {
+    switch self {
+    case .notYetSynced: "Not yet synced"
+    case .synced: "Synced"
+    case .error: "Sync error"
+    }
+  }
+
+  /// The dot's fill color: gray before the first sync, green once synced, red
+  /// on error — matching the inline error text's `.red` elsewhere in the
+  /// sidebar (`SidebarView`'s project-status-toggle error banner).
+  public var dotColor: Color {
+    switch self {
+    case .notYetSynced: .gray
+    case .synced: .green
+    case .error: .red
+    }
+  }
 }

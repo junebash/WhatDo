@@ -6,6 +6,7 @@ import SQLiteData
 import SharedModels
 import SharedMutations
 import SharedUtilities
+import SwiftUI
 import SyncEngine
 import Testing
 
@@ -173,6 +174,42 @@ import Testing
     let projectRow = try #require(model.containerTree.first { $0.kind == .project })
     #expect(areaRow.projectID == nil)
     #expect(projectRow.projectID == project.id)
+  }
+}
+
+/// DO-106: ``SyncIndicatorStatus`` is a pure function of the two raw fields —
+/// no database, no dependencies — so this suite constructs it directly rather
+/// than reusing the `SidebarModelTests` fixture machinery above.
+@Suite struct SyncIndicatorStatusTests {
+  @Test("no sync yet is gray with \"Not yet synced\"") func notYetSynced() {
+    let status = SyncIndicatorStatus(lastErrorMessage: nil, lastSyncedAt: nil)
+    #expect(status == .notYetSynced)
+    #expect(status.text == "Not yet synced")
+    #expect(status.dotColor == .gray)
+  }
+
+  @Test("a completed sync with no error is green with \"Synced\"") func synced() {
+    let status = SyncIndicatorStatus(lastErrorMessage: nil, lastSyncedAt: Date())
+    #expect(status == .synced)
+    #expect(status.text == "Synced")
+    #expect(status.dotColor == .green)
+  }
+
+  @Test("an outstanding error is red with \"Sync error\", even with no prior sync")
+  func errorWithNoPriorSync() {
+    let status = SyncIndicatorStatus(lastErrorMessage: "boom", lastSyncedAt: nil)
+    #expect(status == .error)
+    #expect(status.text == "Sync error")
+    #expect(status.dotColor == .red)
+  }
+
+  @Test(
+    "an outstanding error outranks a prior successful sync — the dot reflects current status, not history"
+  ) func errorOutranksPriorSuccess() {
+    let status = SyncIndicatorStatus(lastErrorMessage: "boom", lastSyncedAt: Date())
+    #expect(status == .error)
+    #expect(status.text == "Sync error")
+    #expect(status.dotColor == .red)
   }
 }
 
