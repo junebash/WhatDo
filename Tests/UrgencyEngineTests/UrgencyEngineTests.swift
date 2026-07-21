@@ -197,6 +197,95 @@ import Testing
     #expect(sorted.map(\.title) == ["due soon", "undated"])
   }
 
+  // MARK: DO-48 — planned-date three-phase term
+
+  @Test("planned term is silent (zero magnitude) before the planned day")
+  func plannedTermSilentBeforeDay() {
+    let term = PlannedDateTerm()
+    let plannedDate = Self.now.addingTimeInterval(5 * 86400)
+    let action = Action(title: "future plan", plannedDate: plannedDate, createdAt: Self.now)
+
+    let result = term.term(for: action, now: Self.now)
+    #expect(result.magnitude == 0)
+    #expect(result.detail == "planned in 5 days")
+  }
+
+  @Test("planned term applies the flat base boost on the planned day, any time of day")
+  func plannedTermBaseBoostOnDay() {
+    let term = PlannedDateTerm(baseBoost: 3)
+    // Later the same UTC calendar day as `Self.now` (13:46:40 UTC) — still
+    // "on the day" despite `plannedDate` landing after `now`.
+    let laterSameDay = Self.now.addingTimeInterval(6 * 3600)
+    let action = Action(title: "today's plan", plannedDate: laterSameDay, createdAt: Self.now)
+
+    let result = term.term(for: action, now: Self.now)
+    #expect(result.magnitude == 3)
+    #expect(result.detail == "planned today")
+  }
+
+  @Test("planned term applies the base boost for the entire planned day, from its own start")
+  func plannedTermBaseBoostFromStartOfDay() {
+    let term = PlannedDateTerm(baseBoost: 3)
+    // Earlier the same UTC calendar day — `now` has already passed the exact
+    // `plannedDate` instant, but it's still that calendar day.
+    let earlierSameDay = Self.now.addingTimeInterval(-6 * 3600)
+    let action = Action(title: "today's plan", plannedDate: earlierSameDay, createdAt: Self.now)
+
+    #expect(term.term(for: action, now: Self.now).magnitude == 3)
+  }
+
+  @Test("planned term grows monotonically for each day it recedes unfulfilled")
+  func plannedTermGrowsAfterDay() {
+    let term = PlannedDateTerm(baseBoost: 3, growthPerDayReceded: 0.5, cap: 100)
+    let fiveDaysAgo = Self.now.addingTimeInterval(-5 * 86400)
+    let tenDaysAgo = Self.now.addingTimeInterval(-10 * 86400)
+    let fiveAction = Action(title: "5 days receded", plannedDate: fiveDaysAgo, createdAt: Self.now)
+    let tenAction = Action(title: "10 days receded", plannedDate: tenDaysAgo, createdAt: Self.now)
+
+    let fiveResult = term.term(for: fiveAction, now: Self.now)
+    let tenResult = term.term(for: tenAction, now: Self.now)
+    #expect(abs(fiveResult.magnitude - 5.5) < 0.0001)  // 3 + 0.5*5
+    #expect(fiveResult.detail == "planned 5 days ago")
+    #expect(tenResult.magnitude > fiveResult.magnitude)
+  }
+
+  @Test("planned term's receded growth is capped, however long it goes unfulfilled")
+  func plannedTermGrowthIsCapped() {
+    let term = PlannedDateTerm(baseBoost: 3, growthPerDayReceded: 0.5, cap: 10)
+    let wayOverdue = Self.now.addingTimeInterval(-100 * 86400)
+    let action = Action(title: "long-abandoned plan", plannedDate: wayOverdue, createdAt: Self.now)
+
+    #expect(term.term(for: action, now: Self.now).magnitude == 10)
+  }
+
+  @Test("planned term contributes nothing when the action has no planned date")
+  func plannedTermNoPlannedDate() {
+    let term = PlannedDateTerm()
+    let action = Action(title: "unplanned", createdAt: Self.now)
+
+    let result = term.term(for: action, now: Self.now)
+    #expect(result.magnitude == 0)
+    #expect(result.detail == "no planned date")
+  }
+
+  @Test("urgency is unchanged before the planned day, jumps on it, and grows after")
+  func plannedTermThreePhaseAcceptance() {
+    let scorer = UrgencyScorer.standard(planned: PlannedDateTerm(baseBoost: 5))
+    let before = Action(
+      title: "not yet", plannedDate: Self.now.addingTimeInterval(2 * 86400), createdAt: Self.now)
+    let unplanned = Action(title: "no plan at all", createdAt: Self.now)
+    let onDay = Action(title: "today", plannedDate: Self.now, createdAt: Self.now)
+    let receded = Action(
+      title: "slipped", plannedDate: Self.now.addingTimeInterval(-1 * 86400), createdAt: Self.now)
+
+    // Silent: identical to an action with no planned date at all.
+    #expect(scorer.score(for: before, now: Self.now) == scorer.score(for: unplanned, now: Self.now))
+    // Jumps on the day.
+    #expect(scorer.score(for: onDay, now: Self.now) > scorer.score(for: before, now: Self.now))
+    // Grows further the day after.
+    #expect(scorer.score(for: receded, now: Self.now) > scorer.score(for: onDay, now: Self.now))
+  }
+
   @Test("equal scores break ties deterministically by id") func tiesBreakById() {
     let a = Action(
       id: EntityID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000001") ?? UUID()),

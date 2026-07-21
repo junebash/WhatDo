@@ -219,21 +219,125 @@ public struct DueDateTerm: UrgencyTermProviding, Sendable, Equatable {
   }
 }
 
+/// The planned-date term (PRD §8.3, resolves Q-PD, DO-48).
+///
+/// A **locked three-phase shape** (only the constants are open, T-PD):
+/// **silent** while `now`'s calendar day is before the planned day —
+/// planning's job is to keep work out of the way until its day, so this term
+/// must not leak urgency early — then a flat **base boost** for the entirety
+/// of the planned day however far into it `now` lands, then **monotonic,
+/// capped growth** for every day it recedes into the past unfulfilled, so a
+/// perpetually-reslipped plan doesn't runaway to infinity the way an overdue
+/// due date deliberately does.
+///
+/// Planned date **never gates availability** (unlike defer) — this term is
+/// its entire effect on the engine; an action with a past planned date stays
+/// exactly as available as one with none.
+///
+/// Day membership is computed on a fixed UTC Gregorian calendar rather than
+/// the host's local time zone, so "on the day" is a deterministic function of
+/// the stored `Date` alone — independent of which device/timezone evaluates
+/// it. Notable for anyone building fixtures against this term: a
+/// `plannedDate` at 23:00 UTC and one at 01:00 UTC the same UTC day are both
+/// "on the day," even though they might read as different local calendar
+/// days somewhere with a large offset.
+public struct PlannedDateTerm: UrgencyTermProviding, Sendable, Equatable {
+  /// The user-configurable weight applied to the phase magnitude.
+  public var coefficient: Double
+
+  /// Magnitude for the entire planned day (phase 2).
+  public var baseBoost: Double
+
+  /// Magnitude added per day the plan recedes unfulfilled past its day
+  /// (phase 3), before the cap is applied.
+  public var growthPerDayReceded: Double
+
+  /// The ceiling phase-3 magnitude can never exceed, however long the plan
+  /// goes unfulfilled — the "capped" half of "monotonic, capped growth."
+  public var cap: Double
+
+  /// T-PD placeholders — the three-phase shape itself is locked by the PRD;
+  /// only these values are design-time tuning, DO-104 to follow.
+  public static let defaultCoefficient: Double = 1
+  public static let defaultBaseBoost: Double = 3
+  public static let defaultGrowthPerDayReceded: Double = 0.5
+  public static let defaultCap: Double = 10
+
+  public init(
+    coefficient: Double = Self.defaultCoefficient, baseBoost: Double = Self.defaultBaseBoost,
+    growthPerDayReceded: Double = Self.defaultGrowthPerDayReceded, cap: Double = Self.defaultCap
+  ) {
+    self.coefficient = coefficient
+    self.baseBoost = baseBoost
+    self.growthPerDayReceded = growthPerDayReceded
+    self.cap = cap
+  }
+
+  public func term(for context: UrgencyContext, now: Date) -> UrgencyTerm {
+    guard let plannedDate = context.action.plannedDate else {
+      return UrgencyTerm(
+        name: "planned", coefficient: coefficient, magnitude: 0, detail: "no planned date")
+    }
+
+    let dayOffset = Self.calendarDayOffset(from: plannedDate, to: now)
+    let magnitude: Double
+    let detail: String
+    if dayOffset < 0 {
+      // Phase 1: silent. Still reports a trace (at zero magnitude) so the
+      // breakdown can show the plan is queued rather than absent.
+      magnitude = 0
+      let daysAway = -dayOffset
+      detail = "planned in \(daysAway) \(dayNoun(daysAway))"
+    } else if dayOffset == 0 {
+      // Phase 2: the base boost, flat for the whole day.
+      magnitude = baseBoost
+      detail = "planned today"
+    } else {
+      // Phase 3: monotonic growth from the base boost, capped.
+      magnitude = min(cap, baseBoost + growthPerDayReceded * Double(dayOffset))
+      detail = "planned \(dayOffset) \(dayNoun(dayOffset)) ago"
+    }
+
+    return UrgencyTerm(
+      name: "planned", coefficient: coefficient, magnitude: magnitude, detail: detail)
+  }
+
+  /// A fixed UTC Gregorian calendar, deliberately independent of the host's
+  /// local time zone — see the type's doc comment.
+  private static let utcCalendar: Calendar = {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC") ?? TimeZone(secondsFromGMT: 0) ?? .current
+    return calendar
+  }()
+
+  /// Whole calendar days between `date`'s day and `now`'s day (UTC),
+  /// positive when `now` is later. Both ends are truncated to their day's
+  /// start first, so this answers "how many day-boundaries apart," not "how
+  /// many 24-hour periods apart" — the distinction that makes "on the day"
+  /// span the full day regardless of what time `date` carries.
+  static func calendarDayOffset(from date: Date, to now: Date) -> Int {
+    let day = utcCalendar.startOfDay(for: date)
+    let today = utcCalendar.startOfDay(for: now)
+    return utcCalendar.dateComponents([.day], from: day, to: today).day ?? 0
+  }
+}
+
 /// The urgency scorer: an ordered list of term providers, summed into a total
-/// score. The default configuration is ``standard(priority:age:due:)`` —
-/// later issues grow its parameter list rather than replacing the type.
+/// score. The default configuration is ``standard(priority:age:due:planned:)``
+/// — later issues grow its parameter list rather than replacing the type.
 public struct UrgencyScorer: Sendable {
   public var termProviders: [any UrgencyTermProviding]
 
   public init(termProviders: [any UrgencyTermProviding]) { self.termProviders = termProviders }
 
-  /// The full landed term set: priority, age-from-available, and due-date
-  /// proximity (DO-49). Each parameter defaults to that term's own defaults,
-  /// so callers only override the coefficients they're tuning.
+  /// The full landed term set: priority, age-from-available, due-date
+  /// proximity (DO-49), and planned-date (DO-48). Each parameter defaults to
+  /// that term's own defaults, so callers only override the coefficients
+  /// they're tuning.
   public static func standard(
     priority: PriorityTerm = PriorityTerm(), age: AgeTerm = AgeTerm(),
-    due: DueDateTerm = DueDateTerm()
-  ) -> UrgencyScorer { UrgencyScorer(termProviders: [priority, age, due]) }
+    due: DueDateTerm = DueDateTerm(), planned: PlannedDateTerm = PlannedDateTerm()
+  ) -> UrgencyScorer { UrgencyScorer(termProviders: [priority, age, due, planned]) }
 
   /// The full, per-term breakdown for `context` at `now` — the trace the
   /// engage detail view will eventually surface (PRD §8.3 "show its work").
