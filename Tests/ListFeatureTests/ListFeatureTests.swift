@@ -1,3 +1,4 @@
+import ApiClient
 import Clocks
 import Dependencies
 import DependenciesTestSupport
@@ -262,6 +263,37 @@ struct ListFeatureTests {
       await clock.advance(by: .seconds(4))
       await model.pendingSummaryDismiss?.value
       #expect(model.syncSummary == nil)
+    }
+  }
+
+  @Test("the live transport error (ApiClientError.transport) reads as offline, not a hard failure")
+  func apiClientTransportErrorIsOffline() async throws {
+    // The production path never throws a bare URLError to syncNow: the live
+    // ApiClient flattens it into ApiClientError.transport, which SyncEngine
+    // propagates unchanged. This is the representative production case.
+    try await withDependencies {
+      $0.continuousClock = TestClock()
+      $0.syncEngine.sync = { throw ApiClientError.transport("Could not connect to the server.") }
+    } operation: {
+      let model = ListModel()
+      await model.syncNow()
+
+      #expect(model.syncSummary == "Offline — not synced yet.")
+      #expect(model.pendingSummaryDismiss != nil)  // quiet: auto-dismisses
+    }
+  }
+
+  @Test("a non-transient server error keeps the persistent 'Sync failed' banner")
+  func serverErrorStaysPersistent() async throws {
+    try await withDependencies {
+      $0.continuousClock = TestClock()
+      $0.syncEngine.sync = { throw ApiClientError.server(status: 500, body: "boom") }
+    } operation: {
+      let model = ListModel()
+      await model.syncNow()
+
+      #expect(model.syncSummary?.hasPrefix("Sync failed") == true)
+      #expect(model.pendingSummaryDismiss == nil)  // persistent: no auto-dismiss
     }
   }
 

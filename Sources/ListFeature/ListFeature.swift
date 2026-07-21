@@ -509,9 +509,10 @@ import ViewSpec
   ///
   /// **DO-119 — failure is classified, not blanket "Sync failed."** A clean
   /// round-trip clears any suppressed failure class (so the next real failure
-  /// surfaces) and shows an auto-dismissing success. A URLError connectivity
-  /// failure (server unreachable / offline) is a *quiet, auto-dismissing*
-  /// "Offline — last synced …" notice, not the persistent alarm the old
+  /// surfaces) and shows an auto-dismissing success. A transport failure
+  /// (server unreachable / offline — ``ApiClient/ApiClientError/transport``,
+  /// or a raw `URLError`) is a *quiet, auto-dismissing* "Offline — last
+  /// synced …" notice, not the persistent alarm the old
   /// catch-all raised for every error alike. Server rejections and any other
   /// (non-transient) error keep the persistent banner. Every failure path
   /// routes through ``surface(_:message:autoDismiss:)``, which will not
@@ -571,10 +572,20 @@ import ViewSpec
     .timedOut, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff,
   ]
 
-  /// Classify a thrown sync error. A thrown error is never a server rejection
-  /// (those come back in the ``SyncOutcome``, not as a throw), so this yields
-  /// only ``SyncFailureClass/offline`` or ``SyncFailureClass/otherError``.
+  /// Classify a thrown sync error. A thrown error is never a *server*
+  /// rejection (a per-mutation reject comes back in the ``SyncOutcome``, not
+  /// as a throw; an HTTP-level ``ApiClient/ApiClientError/server`` rejection is
+  /// non-transient), so this yields only ``SyncFailureClass/offline`` or
+  /// ``SyncFailureClass/otherError``.
+  ///
+  /// The live ``ApiClient`` flattens a `URLSession` `URLError` into
+  /// ``ApiClient/ApiClientError/transport`` — "the request never reached the
+  /// server" — before it ever reaches here, and ``SyncEngine`` propagates that
+  /// unchanged, so `.transport` is the real production offline signal. The
+  /// raw-`URLError` branch is retained for a direct throw (a test injecting one,
+  /// or any future path that doesn't flatten) so the two stay in agreement.
   private static func classify(_ error: Error) -> SyncFailureClass {
+    if case ApiClientError.transport = error { return .offline }
     if let urlError = error as? URLError, offlineURLErrorCodes.contains(urlError.code) {
       return .offline
     }
