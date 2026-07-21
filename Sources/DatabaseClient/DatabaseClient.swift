@@ -190,6 +190,7 @@ extension DatabaseClient {
         try ProjectRecord.delete().execute(db)
         try AreaRecord.delete().execute(db)
         try CoefficientRecord.delete().execute(db)
+        try CoefficientConfigRecord.delete().execute(db)
         try TagRecord.delete().execute(db)
         try TagMembershipRecord.delete().execute(db)
         try EnergyOptionRecord.delete().execute(db)
@@ -594,10 +595,9 @@ extension DatabaseClient {
     _ change: FieldChange, entityID: UUID, kind: EntityKind, into db: Database
   ) throws {
     switch change.routed {
-    case .coefficient(let priority, let value):
+    case .coefficientConfig(let field):
       guard kind == .coefficientConfig else { return }
-      try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }.execute(
-        db)
+      try applyCoefficientConfigField(field, into: db)
 
     case .action(let field):
       guard kind == .action else { return }
@@ -618,6 +618,71 @@ extension DatabaseClient {
     case .energyOption(let field):
       guard kind == .energyOption else { return }
       try applyEnergyOptionField(field, optionID: entityID, into: db)
+    }
+  }
+
+  // MARK: - Coefficient-config projection (DO-43)
+
+  /// Apply one coefficient-config field write. Per-priority writes go straight
+  /// to ``CoefficientRecord`` (unchanged since the vertical slice, one row per
+  /// priority — never clobbers another level). Every other knob lives as its
+  /// own column on the singleton ``CoefficientConfigRecord`` row, so it is
+  /// applied as a targeted per-column `UPDATE` after ensuring the row exists —
+  /// **never** a full-row upsert, which would silently reset every
+  /// already-set knob back to `nil` on each new field write (a `dueCoefficient`
+  /// write must never clobber an earlier `plannedCap`). Mirrors
+  /// ``SharedMutations/WorldState/applyCoefficientConfigField(_:)``: this
+  /// entity has no create lifecycle, so a field's first write is what brings
+  /// it into existence.
+  private static func applyCoefficientConfigField(
+    _ field: FieldChange.CoefficientConfigField, into db: Database
+  ) throws {
+    switch field {
+    case .priority(let priority, let value):
+      try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }.execute(
+        db)
+
+    case .due(let value):
+      try ensureCoefficientConfigRow(in: db)
+      try CoefficientConfigRecord.current.update { $0.dueCoefficient = #bind(value) }.execute(db)
+
+    case .plannedCoefficient(let value):
+      try ensureCoefficientConfigRow(in: db)
+      try CoefficientConfigRecord.current.update { $0.plannedCoefficient = #bind(value) }.execute(
+        db)
+
+    case .plannedBaseBoost(let value):
+      try ensureCoefficientConfigRow(in: db)
+      try CoefficientConfigRecord.current.update { $0.plannedBaseBoost = #bind(value) }.execute(db)
+
+    case .plannedGrowthPerDay(let value):
+      try ensureCoefficientConfigRow(in: db)
+      try CoefficientConfigRecord.current.update { $0.plannedGrowthPerDay = #bind(value) }.execute(
+        db)
+
+    case .plannedCap(let value):
+      try ensureCoefficientConfigRow(in: db)
+      try CoefficientConfigRecord.current.update { $0.plannedCap = #bind(value) }.execute(db)
+
+    case .triageModifier(let value):
+      try ensureCoefficientConfigRow(in: db)
+      try CoefficientConfigRecord.current.update { $0.triageModifierCoefficient = #bind(value) }
+        .execute(db)
+
+    case .blockingMagnitude(let value):
+      try ensureCoefficientConfigRow(in: db)
+      try CoefficientConfigRecord.current.update { $0.blockingMagnitudeCoefficient = #bind(value) }
+        .execute(db)
+    }
+  }
+
+  /// Insert the all-`nil` singleton coefficient-config row if this is the
+  /// first term-knob write the client has ever folded. Idempotent — a later
+  /// call when the row already exists is a no-op — so every field write can
+  /// call it unconditionally before its targeted column `UPDATE`.
+  private static func ensureCoefficientConfigRow(in db: Database) throws {
+    if try CoefficientConfigRecord.current.fetchOne(db) == nil {
+      try CoefficientConfigRecord.upsert { CoefficientConfigRecord() }.execute(db)
     }
   }
 

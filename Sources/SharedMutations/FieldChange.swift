@@ -79,6 +79,39 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// independently last-written field.
   case coefficient(Priority, Double)
 
+  /// Set the ``UrgencyEngine/DueDateTerm`` coefficient (DO-43). Lives on the
+  /// coefficient-config entity, mirroring ``coefficient(_:_:)`` but with no
+  /// per-priority key — there is exactly one due-date coefficient.
+  case dueCoefficient(Double)
+
+  /// Set the ``UrgencyEngine/PlannedDateTerm`` coefficient (DO-43).
+  case plannedCoefficient(Double)
+
+  /// Set the ``UrgencyEngine/PlannedDateTerm`` base boost — the magnitude a
+  /// planned date acquires the instant it recedes into the past unfulfilled
+  /// (DO-43).
+  case plannedBaseBoost(Double)
+
+  /// Set the ``UrgencyEngine/PlannedDateTerm`` per-day growth rate applied
+  /// while a planned date keeps receding into the past unfulfilled (DO-43).
+  case plannedGrowthPerDay(Double)
+
+  /// Set the ``UrgencyEngine/PlannedDateTerm`` cap — the ceiling the receded-
+  /// magnitude growth never exceeds (DO-43).
+  case plannedCap(Double)
+
+  /// Set the ``UrgencyEngine/TriageModifierTerm`` coefficient — the flat boost
+  /// an unprocessed Triage capture carries (DO-43).
+  case triageModifierCoefficient(Double)
+
+  /// Set the blocking-magnitude coefficient: how strongly being the blocker in
+  /// a live ``SharedModels/BlocksLink`` raises the blocked entity's urgency.
+  /// Reserved for DO-46, which defines and consumes the term this coefficient
+  /// feeds — stored and synced now so the settings surface (P12) has a single
+  /// consolidated coefficient config to build against, but no
+  /// ``UrgencyEngine`` term reads it yet (DO-43).
+  case blockingMagnitudeCoefficient(Double)
+
   /// Set a project's title.
   case projectTitle(String)
 
@@ -144,6 +177,13 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     case .timeAvailable: return "timeAvailable"
     case .energy: return "energy"
     case .coefficient(let priority, _): return "coefficient.\(priority.rawValue)"
+    case .dueCoefficient: return "dueCoefficient"
+    case .plannedCoefficient: return "plannedCoefficient"
+    case .plannedBaseBoost: return "plannedBaseBoost"
+    case .plannedGrowthPerDay: return "plannedGrowthPerDay"
+    case .plannedCap: return "plannedCap"
+    case .triageModifierCoefficient: return "triageModifierCoefficient"
+    case .blockingMagnitudeCoefficient: return "blockingMagnitudeCoefficient"
     case .projectTitle: return "title"
     case .projectStatus: return "status"
     case .projectParent: return "parent"
@@ -220,6 +260,24 @@ extension FieldChange {
     case sortIndex(Int)
   }
 
+  /// A coefficient-config-owned field write, unwrapped from its flat wire case
+  /// (DO-43). Every case here writes one independently last-writer-wins field
+  /// on the single, well-known-id coefficient-config entity (see
+  /// ``SharedMutations/CoefficientConfig``); ``priority`` is further keyed by
+  /// ``SharedModels/Priority`` (mirroring ``TagField``/``AreaField``'s
+  /// per-kind grouping), the rest are singletons.
+  public enum CoefficientConfigField: Sendable, Equatable, Hashable {
+    case priority(Priority, Double)
+    case due(Double)
+    case plannedCoefficient(Double)
+    case plannedBaseBoost(Double)
+    case plannedGrowthPerDay(Double)
+    case plannedCap(Double)
+    case triageModifier(Double)
+    /// Reserved for DO-46 (see ``FieldChange/blockingMagnitudeCoefficient(_:)``).
+    case blockingMagnitude(Double)
+  }
+
   /// A field write grouped by the kind that owns it.
   public enum Routed: Sendable {
     case action(ActionField)
@@ -227,7 +285,7 @@ extension FieldChange {
     case area(AreaField)
     case tag(TagField)
     case energyOption(EnergyOptionField)
-    case coefficient(Priority, Double)
+    case coefficientConfig(CoefficientConfigField)
 
     /// The one ``EntityKind`` this field write is meaningful against — derived
     /// from the grouping itself, so the routing and the owning kind can never
@@ -242,7 +300,7 @@ extension FieldChange {
       case .area: return .area
       case .tag: return .tag
       case .energyOption: return .energyOption
-      case .coefficient: return .coefficientConfig
+      case .coefficientConfig: return .coefficientConfig
       }
     }
   }
@@ -262,7 +320,16 @@ extension FieldChange {
     case .plannedDate(let value): return .action(.plannedDate(value))
     case .timeAvailable(let value): return .action(.timeAvailable(value))
     case .energy(let value): return .action(.energy(value))
-    case .coefficient(let priority, let value): return .coefficient(priority, value)
+    case .coefficient(let priority, let value):
+      return .coefficientConfig(.priority(priority, value))
+    case .dueCoefficient(let value): return .coefficientConfig(.due(value))
+    case .plannedCoefficient(let value): return .coefficientConfig(.plannedCoefficient(value))
+    case .plannedBaseBoost(let value): return .coefficientConfig(.plannedBaseBoost(value))
+    case .plannedGrowthPerDay(let value): return .coefficientConfig(.plannedGrowthPerDay(value))
+    case .plannedCap(let value): return .coefficientConfig(.plannedCap(value))
+    case .triageModifierCoefficient(let value): return .coefficientConfig(.triageModifier(value))
+    case .blockingMagnitudeCoefficient(let value):
+      return .coefficientConfig(.blockingMagnitude(value))
     case .projectTitle(let value): return .project(.title(value))
     case .projectStatus(let value): return .project(.status(value))
     case .projectParent(let value): return .project(.parent(value))

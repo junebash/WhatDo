@@ -343,6 +343,32 @@ import Testing
     }
   }
 
+  // MARK: In-memory store — coefficient-config term knobs (DO-43)
+
+  // Unlike every other entity in this suite, the coefficient config has no
+  // create/delete lifecycle — its first `setFields` write brings a field into
+  // existence — so this round-trip skips straight to `setCoefficientConfigFields`.
+  // Postgres never materializes it into a table (no existence check needs
+  // one, no GET reads it — see `PostgresMutationStore.apply`'s `.coefficientConfig`
+  // no-op), so the only server-side contract to pin is that the log accepts,
+  // orders, and pulls it back byte-for-byte like any other mutation.
+  @Test("coefficient-config term-knob mutations push, order, and pull round-trip")
+  func materializesCoefficientConfigKnobs() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+
+      let created = try await store.append(
+        .setCoefficientConfigFields([.dueCoefficient(0.5), .plannedCap(10.0)]))
+      _ = try await store.append(.setCoefficientConfigFields([.plannedCap(12.0)]))
+
+      let tail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      let state = WorldState.materialize(tail)
+      #expect(state.coefficientConfig.dueCoefficient == 0.5)
+      #expect(state.coefficientConfig.plannedCap == 12.0)
+    }
+  }
+
   // MARK: In-memory store — relationship links (DO-51)
 
   @Test("blocks-link mutations push, order, materialize, and pull round-trip; delete is terminal")

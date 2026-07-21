@@ -189,6 +189,61 @@ import Testing
       ])
   }
 
+  // MARK: Coefficient-config term knobs (DO-43)
+
+  @Test("Setting one term knob never clobbers an already-set sibling knob")
+  func coefficientConfigKnobsDoNotClobberEachOther() async throws {
+    // Regression for the singleton-row trap: a naive full-row upsert on each
+    // field write would silently reset every other already-set knob back to
+    // nil. Two separate mutations, each touching one different knob — both
+    // must survive.
+    try databaseClient.enqueue(.setCoefficientConfigFields([.dueCoefficient(0.5)]))
+    try databaseClient.enqueue(.setCoefficientConfigFields([.plannedCap(10.0)]))
+
+    let row = try await database.read { try CoefficientConfigRecord.current.fetchOne($0) }
+    #expect(row?.dueCoefficient == 0.5)
+    #expect(row?.plannedCap == 10.0)
+  }
+
+  @Test("Every DO-43 term knob materializes into the singleton coefficientConfig row")
+  func coefficientConfigKnobsMaterialize() async throws {
+    try databaseClient.enqueue(
+      .setCoefficientConfigFields([
+        .dueCoefficient(0.5), .plannedCoefficient(1.0), .plannedBaseBoost(3.0),
+        .plannedGrowthPerDay(0.5), .plannedCap(10.0), .triageModifierCoefficient(8.0),
+        .blockingMagnitudeCoefficient(2.0),
+      ]))
+
+    let row = try await database.read { try CoefficientConfigRecord.current.fetchOne($0) }
+    #expect(
+      row
+        == CoefficientConfigRecord(
+          dueCoefficient: 0.5, plannedCoefficient: 1.0, plannedBaseBoost: 3.0,
+          plannedGrowthPerDay: 0.5, plannedCap: 10.0, triageModifierCoefficient: 8.0,
+          blockingMagnitudeCoefficient: 2.0))
+  }
+
+  @Test("An overwritten term knob still reads back the latest value")
+  func coefficientConfigKnobOverwrite() async throws {
+    try databaseClient.enqueue(.setCoefficientConfigFields([.dueCoefficient(0.5)]))
+    try databaseClient.enqueue(.setCoefficientConfigFields([.dueCoefficient(0.75)]))
+
+    let row = try await database.read { try CoefficientConfigRecord.current.fetchOne($0) }
+    #expect(row?.dueCoefficient == 0.75)
+  }
+
+  @Test(
+    "coefficientConfigSnapshot assembles the two materialized coefficient tables into one value")
+  func coefficientConfigSnapshotAssembly() async throws {
+    try databaseClient.enqueue(.setCoefficient(.high, to: 2.5))
+    try databaseClient.enqueue(.setCoefficientConfigFields([.dueCoefficient(0.5)]))
+
+    let snapshot = try await database.read { try DatabaseClient.coefficientConfigSnapshot(in: $0) }
+    #expect(snapshot.priorityCoefficients[.high] == 2.5)
+    #expect(snapshot.dueCoefficient == 0.5)
+    #expect(snapshot.plannedCap == nil)
+  }
+
   // MARK: Tags & tag membership (DO-53)
 
   @Test("Tag create/setFields/delete round-trips through the SQLite fold")

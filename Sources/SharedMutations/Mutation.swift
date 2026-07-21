@@ -470,4 +470,21 @@ extension Mutation {
       timestamp: timestamp, operation: .setFields([.coefficient(priority, value)]),
       sequence: sequence)
   }
+
+  /// Mint a set-fields mutation targeting the coefficient-config entity with
+  /// any of the DO-43 term knobs (``FieldChange/dueCoefficient(_:)``,
+  /// ``FieldChange/plannedCoefficient(_:)``, etc.) — the general batch
+  /// entrypoint for that entity, mirroring ``setTagFields(_:_:id:author:timestamp:sequence:)``
+  /// and ``setEnergyOptionFields(_:_:id:author:timestamp:sequence:)``.
+  /// ``setCoefficient(_:to:id:author:timestamp:sequence:)`` remains the
+  /// dedicated convenience for the one field (priority) that carries a
+  /// per-key argument beyond a bare value.
+  public static func setCoefficientConfigFields(
+    _ changes: [FieldChange], id: SharedUtilities.EntityID<Mutation> = .generate(),
+    author: DeviceID = .local, timestamp: Date = currentDate(), sequence: Int? = nil
+  ) -> Mutation {
+    Mutation(
+      id: id, entityID: CoefficientConfig.entityID, entityKind: .coefficientConfig, author: author,
+      timestamp: timestamp, operation: .setFields(changes), sequence: sequence)
+  }
 }

@@ -13,6 +13,64 @@ public enum CoefficientConfig {
   public static let entityID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xC0, 0xEF))
 }
 
+/// A snapshot of every synced urgency coefficient knob (DO-43), raw and
+/// default-free — `nil`/empty means "the user hasn't set this," never "use
+/// zero." This is the whole coefficient-config entity assembled into one
+/// value, so a caller (test, or the UrgencyEngine-wiring follow-up) reads one
+/// clean thing instead of re-deriving it field-by-field from ``WorldState``
+/// or the client's materialized tables.
+///
+/// Deliberately carries no defaults and no merge logic: resolving a `nil`
+/// field against the engine's built-in default (``UrgencyEngine/DueDateTerm/defaultCoefficient``
+/// and its siblings) is the consuming layer's job, exactly as
+/// `ListModel.priorityCoefficients` already merges `priorityCoefficients`
+/// with `PriorityTerm.defaultCoefficients` today — this module has no
+/// `UrgencyEngine` dependency and must not gain one just to know a default
+/// number.
+public struct CoefficientConfigSnapshot: Sendable, Equatable {
+  /// The user's per-priority urgency multipliers, as last written. Absence of
+  /// a key means unset, mirroring ``WorldState/coefficients``.
+  public var priorityCoefficients: [Priority: Double]
+
+  /// The ``UrgencyEngine/DueDateTerm`` coefficient override.
+  public var dueCoefficient: Double?
+
+  /// The ``UrgencyEngine/PlannedDateTerm`` coefficient override.
+  public var plannedCoefficient: Double?
+
+  /// The ``UrgencyEngine/PlannedDateTerm`` base-boost override.
+  public var plannedBaseBoost: Double?
+
+  /// The ``UrgencyEngine/PlannedDateTerm`` per-day growth-rate override.
+  public var plannedGrowthPerDay: Double?
+
+  /// The ``UrgencyEngine/PlannedDateTerm`` cap override.
+  public var plannedCap: Double?
+
+  /// The ``UrgencyEngine/TriageModifierTerm`` coefficient override.
+  public var triageModifierCoefficient: Double?
+
+  /// The blocking-magnitude coefficient override. Reserved for DO-46 — no
+  /// ``UrgencyEngine`` term reads this yet.
+  public var blockingMagnitudeCoefficient: Double?
+
+  public init(
+    priorityCoefficients: [Priority: Double] = [:], dueCoefficient: Double? = nil,
+    plannedCoefficient: Double? = nil, plannedBaseBoost: Double? = nil,
+    plannedGrowthPerDay: Double? = nil, plannedCap: Double? = nil,
+    triageModifierCoefficient: Double? = nil, blockingMagnitudeCoefficient: Double? = nil
+  ) {
+    self.priorityCoefficients = priorityCoefficients
+    self.dueCoefficient = dueCoefficient
+    self.plannedCoefficient = plannedCoefficient
+    self.plannedBaseBoost = plannedBaseBoost
+    self.plannedGrowthPerDay = plannedGrowthPerDay
+    self.plannedCap = plannedCap
+    self.triageModifierCoefficient = triageModifierCoefficient
+    self.blockingMagnitudeCoefficient = blockingMagnitudeCoefficient
+  }
+}
+
 /// The materialized projection an ordered mutation log replays into — the pure,
 /// in-memory "current state of the world" per the append-only log (PRD §8.10).
 ///
@@ -32,6 +90,43 @@ public struct WorldState: Sendable, Equatable {
 
   /// The user's per-priority urgency multipliers, as last written.
   public var coefficients: [Priority: Double]
+
+  // MARK: Coefficient-config term knobs (DO-43)
+  //
+  // Every field below lives on the same single, well-known-id coefficient-
+  // config entity as `coefficients` — see ``CoefficientConfig``. Each is
+  // `nil` until the user explicitly sets it, exactly like
+  // ``SharedModels/Project/urgencyCoefficient``/``SharedModels/Area/urgencyCoefficient``:
+  // this module stores only what the user overrode, never a resolved value,
+  // so it has no reason to depend on `UrgencyEngine` (which owns every
+  // term's built-in default). ``coefficientConfig`` below is the one
+  // accessor that hands a caller the whole raw set at once.
+
+  /// The ``UrgencyEngine/DueDateTerm`` coefficient override, or `nil` if unset.
+  public var dueCoefficient: Double?
+
+  /// The ``UrgencyEngine/PlannedDateTerm`` coefficient override, or `nil` if
+  /// unset.
+  public var plannedCoefficient: Double?
+
+  /// The ``UrgencyEngine/PlannedDateTerm`` base-boost override, or `nil` if
+  /// unset.
+  public var plannedBaseBoost: Double?
+
+  /// The ``UrgencyEngine/PlannedDateTerm`` per-day growth-rate override, or
+  /// `nil` if unset.
+  public var plannedGrowthPerDay: Double?
+
+  /// The ``UrgencyEngine/PlannedDateTerm`` cap override, or `nil` if unset.
+  public var plannedCap: Double?
+
+  /// The ``UrgencyEngine/TriageModifierTerm`` coefficient override, or `nil`
+  /// if unset.
+  public var triageModifierCoefficient: Double?
+
+  /// The blocking-magnitude coefficient override, or `nil` if unset. Reserved
+  /// for DO-46 — see ``FieldChange/blockingMagnitudeCoefficient(_:)``.
+  public var blockingMagnitudeCoefficient: Double?
 
   /// Live (non-tombstoned) projects, keyed by id.
   public var projects: [EntityID<Project>: Project]
@@ -87,10 +182,13 @@ public struct WorldState: Sendable, Equatable {
 
   public init(
     actions: [EntityID<Action>: Action] = [:], tombstonedActions: Set<EntityID<Action>> = [],
-    coefficients: [Priority: Double] = [:], projects: [EntityID<Project>: Project] = [:],
-    tombstonedProjects: Set<EntityID<Project>> = [], areas: [EntityID<Area>: Area] = [:],
-    tombstonedAreas: Set<EntityID<Area>> = [], tags: [EntityID<Tag>: Tag] = [:],
-    tombstonedTags: Set<EntityID<Tag>> = [],
+    coefficients: [Priority: Double] = [:], dueCoefficient: Double? = nil,
+    plannedCoefficient: Double? = nil, plannedBaseBoost: Double? = nil,
+    plannedGrowthPerDay: Double? = nil, plannedCap: Double? = nil,
+    triageModifierCoefficient: Double? = nil, blockingMagnitudeCoefficient: Double? = nil,
+    projects: [EntityID<Project>: Project] = [:], tombstonedProjects: Set<EntityID<Project>> = [],
+    areas: [EntityID<Area>: Area] = [:], tombstonedAreas: Set<EntityID<Area>> = [],
+    tags: [EntityID<Tag>: Tag] = [:], tombstonedTags: Set<EntityID<Tag>> = [],
     tagMemberships: [EntityID<TagMembership>: TagMembership] = [:],
     tombstonedTagMemberships: Set<EntityID<TagMembership>> = [],
     energyOptions: [EntityID<EnergyOption>: EnergyOption] = [:],
@@ -103,6 +201,13 @@ public struct WorldState: Sendable, Equatable {
     self.actions = actions
     self.tombstonedActions = tombstonedActions
     self.coefficients = coefficients
+    self.dueCoefficient = dueCoefficient
+    self.plannedCoefficient = plannedCoefficient
+    self.plannedBaseBoost = plannedBaseBoost
+    self.plannedGrowthPerDay = plannedGrowthPerDay
+    self.plannedCap = plannedCap
+    self.triageModifierCoefficient = triageModifierCoefficient
+    self.blockingMagnitudeCoefficient = blockingMagnitudeCoefficient
     self.projects = projects
     self.tombstonedProjects = tombstonedProjects
     self.areas = areas
@@ -183,6 +288,19 @@ public struct WorldState: Sendable, Equatable {
       if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
       return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
     }
+  }
+
+  /// The whole synced coefficient config assembled into one raw, default-free
+  /// value (DO-43) — the reference-materializer counterpart to the client's
+  /// ``DatabaseClient/coefficientConfigSnapshot(in:)`` accessor; the two must
+  /// always agree (see the parity tests).
+  public var coefficientConfig: CoefficientConfigSnapshot {
+    CoefficientConfigSnapshot(
+      priorityCoefficients: coefficients, dueCoefficient: dueCoefficient,
+      plannedCoefficient: plannedCoefficient, plannedBaseBoost: plannedBaseBoost,
+      plannedGrowthPerDay: plannedGrowthPerDay, plannedCap: plannedCap,
+      triageModifierCoefficient: triageModifierCoefficient,
+      blockingMagnitudeCoefficient: blockingMagnitudeCoefficient)
   }
 
   /// Live blocks links, as an array — the collection
@@ -374,13 +492,32 @@ extension WorldState {
   /// write cannot reach the wrong projection by construction.
   private mutating func apply(_ change: FieldChange, entityID: UUID) {
     switch change.routed {
-    case .coefficient(let priority, let value): coefficients[priority] = value
+    case .coefficientConfig(let field): applyCoefficientConfigField(field)
     case .action(let field): applyActionField(field, id: EntityID<Action>(rawValue: entityID))
     case .project(let field): applyProjectField(field, id: EntityID<Project>(rawValue: entityID))
     case .area(let field): applyAreaField(field, id: EntityID<Area>(rawValue: entityID))
     case .tag(let field): applyTagField(field, id: EntityID<Tag>(rawValue: entityID))
     case .energyOption(let field):
       applyEnergyOptionField(field, id: EntityID<EnergyOption>(rawValue: entityID))
+    }
+  }
+
+  // MARK: - Coefficient-config projection (DO-43)
+
+  /// Apply one coefficient-config field write. Unlike every other projection's
+  /// applier, this one never guards on "has the entity been created yet" —
+  /// the coefficient config has no create lifecycle (see ``CoefficientConfig``),
+  /// so its first `setFields` write is what brings each field into existence.
+  private mutating func applyCoefficientConfigField(_ field: FieldChange.CoefficientConfigField) {
+    switch field {
+    case .priority(let priority, let value): coefficients[priority] = value
+    case .due(let value): dueCoefficient = value
+    case .plannedCoefficient(let value): plannedCoefficient = value
+    case .plannedBaseBoost(let value): plannedBaseBoost = value
+    case .plannedGrowthPerDay(let value): plannedGrowthPerDay = value
+    case .plannedCap(let value): plannedCap = value
+    case .triageModifier(let value): triageModifierCoefficient = value
+    case .blockingMagnitude(let value): blockingMagnitudeCoefficient = value
     }
   }
 

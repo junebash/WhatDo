@@ -449,6 +449,88 @@ extension RelatesToLinkRecord {
   }
 }
 
+// MARK: - CoefficientConfigRecord (DO-43)
+
+/// The materialized term-knob half of the coefficient config (PRD §8.2/§8.3;
+/// DO-43) — the per-priority half stays in ``CoefficientRecord`` (one row per
+/// ``SharedModels/Priority``, unchanged since the vertical slice). This is a
+/// **singleton row**, always addressed by ``SharedMutations/CoefficientConfig/entityID``:
+/// every column is nullable and `nil` means "the user hasn't set this," so a
+/// reader must merge against ``UrgencyEngine``'s per-term defaults itself —
+/// see ``coefficientConfigSnapshot(in:)`` for the assembled, still-default-free
+/// value both this table and ``CoefficientRecord`` fold into.
+@Table("coefficientConfig") public struct CoefficientConfigRecord: Identifiable, Equatable, Sendable
+{
+  @Column(primaryKey: true) public var id: UUID
+  public var dueCoefficient: Double?
+  public var plannedCoefficient: Double?
+  public var plannedBaseBoost: Double?
+  public var plannedGrowthPerDay: Double?
+  public var plannedCap: Double?
+  public var triageModifierCoefficient: Double?
+  public var blockingMagnitudeCoefficient: Double?
+
+  public init(
+    id: UUID = CoefficientConfig.entityID, dueCoefficient: Double? = nil,
+    plannedCoefficient: Double? = nil, plannedBaseBoost: Double? = nil,
+    plannedGrowthPerDay: Double? = nil, plannedCap: Double? = nil,
+    triageModifierCoefficient: Double? = nil, blockingMagnitudeCoefficient: Double? = nil
+  ) {
+    self.id = id
+    self.dueCoefficient = dueCoefficient
+    self.plannedCoefficient = plannedCoefficient
+    self.plannedBaseBoost = plannedBaseBoost
+    self.plannedGrowthPerDay = plannedGrowthPerDay
+    self.plannedCap = plannedCap
+    self.triageModifierCoefficient = triageModifierCoefficient
+    self.blockingMagnitudeCoefficient = blockingMagnitudeCoefficient
+  }
+}
+
+extension CoefficientConfigRecord {
+  /// The singleton row, keyed at the well-known id — the query descriptor a
+  /// reactive `@FetchOne` call site uses, mirroring ``PullCursorRecord/singletonID``'s
+  /// fixed-key convention.
+  public static let current = CoefficientConfigRecord.where { $0.id.eq(CoefficientConfig.entityID) }
+}
+
+extension CoefficientConfigSnapshot {
+  /// Assemble the snapshot from the client's two materialized coefficient
+  /// tables — the one place that hides the per-priority/per-term-knob table
+  /// split from every caller, so a reader (test, or the UrgencyEngine-wiring
+  /// follow-up) reads one clean value instead of two tables. Pure: no I/O of
+  /// its own, so a caller supplies whatever `@FetchAll`/`@FetchOne` (or a
+  /// one-off `database.read`) already fetched.
+  public init(priorityRecords: [CoefficientRecord], configRow: CoefficientConfigRecord?) {
+    var priorities: [Priority: Double] = [:]
+    for record in priorityRecords { priorities[record.priority] = record.value }
+    self.init(
+      priorityCoefficients: priorities, dueCoefficient: configRow?.dueCoefficient,
+      plannedCoefficient: configRow?.plannedCoefficient,
+      plannedBaseBoost: configRow?.plannedBaseBoost,
+      plannedGrowthPerDay: configRow?.plannedGrowthPerDay, plannedCap: configRow?.plannedCap,
+      triageModifierCoefficient: configRow?.triageModifierCoefficient,
+      blockingMagnitudeCoefficient: configRow?.blockingMagnitudeCoefficient)
+  }
+}
+
+extension DatabaseClient {
+  /// Reads the whole synced coefficient config as one raw, default-free
+  /// snapshot (DO-43) — the accessor the UrgencyEngine-wiring follow-up reads
+  /// instead of juggling ``CoefficientRecord``/``CoefficientConfigRecord``
+  /// itself, mirroring how ``ListFeature``'s `ListModel` already merges
+  /// `CoefficientRecord` with `PriorityTerm.defaultCoefficients` for priority
+  /// alone today. Not a reactive query — a plain synchronous read, for a
+  /// call site (like scorer construction) that isn't already inside a
+  /// `@FetchAll`/`@FetchOne`-observed view model.
+  public static func coefficientConfigSnapshot(in db: Database) throws -> CoefficientConfigSnapshot
+  {
+    CoefficientConfigSnapshot(
+      priorityRecords: try CoefficientRecord.all.fetchAll(db),
+      configRow: try CoefficientConfigRecord.current.fetchOne(db))
+  }
+}
+
 // MARK: - OutboxRecord
 
 /// One locally-minted mutation awaiting server acknowledgement (PRD §8.10,
@@ -715,6 +797,23 @@ public enum WhatDoDatabase {
           "to" TEXT NOT NULL,
           "createdAt" TEXT NOT NULL,
           "tombstoned" INTEGER NOT NULL DEFAULT 0
+        ) STRICT
+        """
+      ).execute(db)
+    }
+    // Appended for DO-43 (coefficient-config term knobs beyond per-priority).
+    migrator.registerMigration("Create coefficientConfig") { db in
+      try #sql(
+        """
+        CREATE TABLE "coefficientConfig" (
+          "id" TEXT PRIMARY KEY NOT NULL,
+          "dueCoefficient" REAL,
+          "plannedCoefficient" REAL,
+          "plannedBaseBoost" REAL,
+          "plannedGrowthPerDay" REAL,
+          "plannedCap" REAL,
+          "triageModifierCoefficient" REAL,
+          "blockingMagnitudeCoefficient" REAL
         ) STRICT
         """
       ).execute(db)

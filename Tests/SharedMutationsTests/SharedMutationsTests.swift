@@ -388,6 +388,77 @@ import Testing
     #expect(FieldChange.timeAvailable(nil).fieldKey == "timeAvailable")
   }
 
+  // MARK: Coefficient-config term knobs (DO-43)
+
+  @Test("Every DO-43 term knob is an independent field under LWW, alongside priority")
+  func coefficientConfigKnobsAreIndependent() {
+    // A batch that sets several knobs plus a priority in one `setFields`, then
+    // a later batch overwriting only one knob — every other field (including
+    // the per-priority dictionary) must survive untouched, exactly like
+    // `coefficientsAreIndependent` above.
+    let log: [Mutation] = [
+      .setCoefficientConfigFields(
+        [
+          .coefficient(.high, 1.0), .dueCoefficient(0.5), .plannedCoefficient(1.0),
+          .plannedBaseBoost(3.0), .plannedGrowthPerDay(0.5), .plannedCap(10.0),
+          .triageModifierCoefficient(8.0), .blockingMagnitudeCoefficient(2.0),
+        ], id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .setCoefficientConfigFields(
+        [.plannedCap(12.0)], id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+
+    let state = WorldState.materialize(log)
+    let snapshot = state.coefficientConfig
+    #expect(snapshot.priorityCoefficients[.high] == 1.0)
+    #expect(snapshot.dueCoefficient == 0.5)
+    #expect(snapshot.plannedCoefficient == 1.0)
+    #expect(snapshot.plannedBaseBoost == 3.0)
+    #expect(snapshot.plannedGrowthPerDay == 0.5)
+    #expect(snapshot.plannedCap == 12.0)
+    #expect(snapshot.triageModifierCoefficient == 8.0)
+    #expect(snapshot.blockingMagnitudeCoefficient == 2.0)
+  }
+
+  @Test("An unset coefficient-config knob reads back nil, not a resolved default")
+  func coefficientConfigKnobDefaultsToNil() {
+    let state = WorldState.materialize([])
+    let snapshot = state.coefficientConfig
+    #expect(snapshot.dueCoefficient == nil)
+    #expect(snapshot.plannedCap == nil)
+    #expect(snapshot.blockingMagnitudeCoefficient == nil)
+    #expect(snapshot.priorityCoefficients.isEmpty)
+  }
+
+  @Test("Coefficient-config term-knob field keys are stable and un-namespaced")
+  func coefficientConfigFieldKeys() {
+    #expect(FieldChange.dueCoefficient(1).fieldKey == "dueCoefficient")
+    #expect(FieldChange.plannedCoefficient(1).fieldKey == "plannedCoefficient")
+    #expect(FieldChange.plannedBaseBoost(1).fieldKey == "plannedBaseBoost")
+    #expect(FieldChange.plannedGrowthPerDay(1).fieldKey == "plannedGrowthPerDay")
+    #expect(FieldChange.plannedCap(1).fieldKey == "plannedCap")
+    #expect(FieldChange.triageModifierCoefficient(1).fieldKey == "triageModifierCoefficient")
+    #expect(FieldChange.blockingMagnitudeCoefficient(1).fieldKey == "blockingMagnitudeCoefficient")
+  }
+
+  @Test("Every coefficient-config field routes to the coefficientConfig kind")
+  func coefficientConfigFieldsOwningKind() {
+    let changes: [FieldChange] = [
+      .coefficient(.none, 0), .dueCoefficient(0), .plannedCoefficient(0), .plannedBaseBoost(0),
+      .plannedGrowthPerDay(0), .plannedCap(0), .triageModifierCoefficient(0),
+      .blockingMagnitudeCoefficient(0),
+    ]
+    for change in changes { #expect(change.owningKind == .coefficientConfig, "\(change)") }
+  }
+
+  @Test("A setFields batch mixing a coefficient-config field into an action envelope is malformed")
+  func coefficientConfigFieldOnWrongEnvelopeIsMalformed() {
+    let mutation = Mutation(
+      id: Self.mutationID(1), entityID: Self.actionID(1).rawValue, entityKind: .action,
+      timestamp: Self.t0, operation: .setFields([.title("ok"), .dueCoefficient(0.5)]), sequence: nil
+    )
+    #expect(MutationValidation.malformedReason(mutation) == .malformedOperation)
+  }
+
   // MARK: Pull cursor
 
   @Test("PullCursor advances only past higher server sequences, ignoring unordered ones")

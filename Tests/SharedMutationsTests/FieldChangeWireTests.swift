@@ -24,6 +24,15 @@ import Testing
       .parent(.project(projectID))
     ), (#"{"coefficient":{"_0":"high","_1":1.5}}"#, .coefficient(.high, 1.5)),
     (#"{"timeAvailable":{"_0":1800}}"#, .timeAvailable(1_800)),
+    // DO-43 term knobs — new cases, but pinned from the start so a later edit
+    // can't silently respell one.
+    (#"{"dueCoefficient":{"_0":0.5}}"#, .dueCoefficient(0.5)),
+    (#"{"plannedCoefficient":{"_0":1}}"#, .plannedCoefficient(1)),
+    (#"{"plannedBaseBoost":{"_0":3}}"#, .plannedBaseBoost(3)),
+    (#"{"plannedGrowthPerDay":{"_0":0.5}}"#, .plannedGrowthPerDay(0.5)),
+    (#"{"plannedCap":{"_0":10}}"#, .plannedCap(10)),
+    (#"{"triageModifierCoefficient":{"_0":8}}"#, .triageModifierCoefficient(8)),
+    (#"{"blockingMagnitudeCoefficient":{"_0":2}}"#, .blockingMagnitudeCoefficient(2)),
     (#"{"projectTitle":{"_0":"Renovate"}}"#, .projectTitle("Renovate")),
     (#"{"projectStatus":{"_0":"onHold"}}"#, .projectStatus(.onHold)),
     (#"{"projectUrgencyCoefficient":{"_0":2.5}}"#, .projectUrgencyCoefficient(2.5)),
@@ -59,7 +68,15 @@ import Testing
           .title(""), .status(.triage), .priority(.low), .parent(nil), .dueDate(nil),
           .deferDate(nil), .plannedDate(nil), .timeAvailable(nil),
         ]
-      ), (.coefficientConfig, [.coefficient(.none, 0)]),
+      ),
+      (
+        .coefficientConfig,
+        [
+          .coefficient(.none, 0), .dueCoefficient(0), .plannedCoefficient(0), .plannedBaseBoost(0),
+          .plannedGrowthPerDay(0), .plannedCap(0), .triageModifierCoefficient(0),
+          .blockingMagnitudeCoefficient(0),
+        ]
+      ),
       (
         .project,
         [

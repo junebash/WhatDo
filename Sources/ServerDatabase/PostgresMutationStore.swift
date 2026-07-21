@@ -800,9 +800,14 @@ extension PostgresMutationStore {
     logger: Logger
   ) async throws {
     switch change.routed {
-    case .coefficient:
-      // The coefficient config is not materialized into `actions`; it stays in
-      // the log and is replayed by readers that need it (out of JB-256 scope).
+    case .coefficientConfig:
+      // The whole coefficient config — per-priority and the DO-43 term knobs
+      // alike — has no create/delete lifecycle (see
+      // ``SharedMutations/CoefficientConfig``), so no existence/tombstone
+      // check ever needs a materialized table for it, and no GET endpoint
+      // reads it server-side. It stays in `mutation_log` only and is replayed
+      // by a fresh client's initial full-log pull — the same out-of-JB-256-
+      // scope reasoning the original priority-only coefficient carried.
       return
 
     case .action(let field):
