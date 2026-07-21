@@ -737,13 +737,24 @@ public enum MutationValidation {
   /// rather than hanging it (mirroring ``cycleReason(_:currentAction:containerParent:)``).
   /// Parents are resolved **by raw id**, so a stale endpoint kind (a link minted
   /// against `.action(x)` before `x` converted to a project) still resolves to
-  /// whatever is live at that id. The search only visits links reachable from
-  /// the *changed* links (the new link, or those with an endpoint under the moved
-  /// target), and only reports a cycle that actually passes through a changed
-  /// link — so an unrelated stray cycle is never blamed on this mutation, and the
-  /// cost is proportional to the affected subgraph, not the whole world. Worst
-  /// case is `O(L² · D)` (L live links, D containment depth): `L` seeds, each a
-  /// reachability over up to `L` links, each edge test an `O(D)` memoized walk.
+  /// whatever is live at that id. The *detection* only visits links reachable
+  /// from the *changed* links (the new link, or those with an endpoint under the
+  /// moved target), and only reports a cycle that actually passes through a
+  /// changed link — so an unrelated stray cycle is never blamed on this mutation,
+  /// and the traversal is bounded by the affected subgraph, not the whole graph.
+  ///
+  /// Two distinct costs, both small in practice (L = live-link count, D =
+  /// containment depth):
+  /// - **Detection here**: a `createBlocksLink` is one seed, `O(L · D)`. A
+  ///   re-parent seeds every link with an endpoint at-or-below the moved target
+  ///   (up to `L` seeds), so `O(L² · D)` worst case; the `ancestorsOrSelf` cache
+  ///   keeps each walk from repeating.
+  /// - **The store's prefetch** (see `mayCloseBlocksCycle`): a triggering
+  ///   mutation reads *all* live links and the *whole* containment-parent map
+  ///   once — world-bounded, not subgraph-bounded — because the synchronous walk
+  ///   can't issue its own queries. That is the same tradeoff the containment
+  ///   cycle pass already makes with `containerParentMap`, and it is paid only on
+  ///   the rare mutation that can actually close a `blocks` cycle.
   ///
   /// `liveBlocksLinks` is the caller's materialized set of live `blocks` link
   /// rows; `containmentParent` maps a raw entity id to its containment parent
