@@ -961,6 +961,68 @@ import ViewSpec
     #expect(try databaseClient.pendingMutations().count == 4)
   }
 
+  // MARK: Reference integrity (DO-113/DO-18)
+
+  @Test("enqueue refuses a createTagMembership naming a locally-tombstoned tag")
+  func enqueueRejectsTagMembershipAgainstTombstonedTag() async throws {
+    let action = Action(title: "task")
+    let tag = Tag(name: "doomed")
+    try databaseClient.enqueue(.create(action))
+    try databaseClient.enqueue(.create(tag))
+    try databaseClient.enqueue(.deleteTag(tag.id))
+
+    let membership = TagMembership(actionID: action.id, tagID: tag.id)
+    #expect(throws: DatabaseClientError.rejected(.tombstonedReference)) {
+      try databaseClient.enqueue(.create(membership))
+    }
+    let live = try await database.read { try TagMembershipRecord.live.fetchAll($0) }
+    #expect(live.isEmpty)
+  }
+
+  @Test("enqueue refuses a createBlocksLink naming a locally-tombstoned endpoint")
+  func enqueueRejectsBlocksLinkAgainstTombstonedEndpoint() async throws {
+    let blocker = Project(title: "blocker")
+    let blocked = Action(title: "blocked")
+    try databaseClient.enqueue(.create(blocker))
+    try databaseClient.enqueue(.create(blocked))
+    try databaseClient.enqueue(.deleteProject(blocker.id))
+
+    let link = BlocksLink(from: .project(blocker.id), to: .action(blocked.id))
+    #expect(throws: DatabaseClientError.rejected(.tombstonedReference)) {
+      try databaseClient.enqueue(.create(link))
+    }
+    let live = try await database.read { try BlocksLinkRecord.live.fetchAll($0) }
+    #expect(live.isEmpty)
+  }
+
+  @Test("enqueue refuses writing an action's energy field to a locally-tombstoned option")
+  func enqueueRejectsEnergyAgainstTombstonedOption() async throws {
+    let action = Action(title: "task")
+    let option = EnergyOption(name: "doomed", sortIndex: 0)
+    try databaseClient.enqueue(.create(action))
+    try databaseClient.enqueue(.create(option))
+    try databaseClient.enqueue(.deleteEnergyOption(option.id))
+
+    #expect(throws: DatabaseClientError.rejected(.tombstonedReference)) {
+      try databaseClient.enqueue(.setActionFields(action.id, [.energy(option.id)]))
+    }
+    let materialized = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(materialized.first?.energy == nil)
+  }
+
+  @Test(
+    "enqueue tolerates a createTagMembership naming a tag not yet synced to this device — mirroring the parent-reference tolerance"
+  ) func enqueueToleratesAbsentReference() async throws {
+    let action = Action(title: "task")
+    try databaseClient.enqueue(.create(action))
+    let phantomTagID = EntityID<SharedModels.Tag>(rawValue: UUID())
+
+    // Not rejected: `rejectAbsentReference` stays permissive client-side, the
+    // same tolerance `enqueueToleratesAbsentParent()` exercises for a parent.
+    try databaseClient.enqueue(.create(TagMembership(actionID: action.id, tagID: phantomTagID)))
+    #expect(try databaseClient.pendingMutations().count == 2)
+  }
+
   @Test("enqueue tolerates a non-Triage action under a parent not yet synced to this device")
   func enqueueToleratesAbsentParent() async throws {
     // The server rejects an absent (`.unknown`) parent (FU-02), but the client

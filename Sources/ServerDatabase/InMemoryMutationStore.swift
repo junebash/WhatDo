@@ -69,8 +69,9 @@ public actor InMemoryMutationStore: MutationStore {
       liveBlocksLinks: MutationValidation.mayCloseBlocksCycle(mutation)
         ? state.liveBlocksLinks : [],
       containmentParent: { Self.containmentParent(of: $0, in: state) },
-      hasNonTerminalDescendant: { Self.hasNonTerminalDescendant(of: $0, in: state) })
-    {
+      hasNonTerminalDescendant: { Self.hasNonTerminalDescendant(of: $0, in: state) },
+      referencedStatus: { kind, id in status(for: kind, entityID: id) }, rejectAbsentReference: true
+    ) {
       return .rejected(reason)
     }
     var ordered = mutation

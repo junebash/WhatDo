@@ -947,6 +947,99 @@ import ViewSpec
     }
   }
 
+  // MARK: DO-113: reference-cascade delete + reference-integrity reject
+
+  /// DO-113's delete-side decision, exercised against the actual server store
+  /// (not just the reference `WorldState` fold): ``SharedMutations/ReferenceCascade``
+  /// splices its cleanup mutations into ``SharedMutations/CascadeDelete``'s own
+  /// batch, and the whole thing pushes through `appendBatch` as one accepted
+  /// push — the child action's tag membership and the container's own blocks
+  /// link are tombstoned right alongside the descendants themselves, so no
+  /// dangling reference survives replaying the store's own log.
+  @Test(
+    "appendBatch, fed CascadeDelete's mutations, also cleans up referencing tag memberships and blocks links (DO-113)"
+  ) func appendBatchCascadeDeleteCleansUpReferences() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let project = Self.project(title: "P")
+      let child = Action(
+        id: .generate(), title: "child", status: .toDo, parent: .project(project.id))
+      let tag = Self.tag(name: "context")
+      let membership = Self.membership(actionID: child.id, tagID: tag.id)
+      let outsider = Self.action(title: "outsider")
+      let blocks = Self.blocksLink(from: .project(project.id), to: .action(outsider.id))
+
+      _ = try await store.append(.create(project, id: Self.mutationID(1)))
+      _ = try await store.append(.create(child, id: Self.mutationID(2)))
+      _ = try await store.append(.create(tag, id: Self.mutationID(3)))
+      _ = try await store.append(.create(membership, id: Self.mutationID(4)))
+      _ = try await store.append(.create(outsider, id: Self.mutationID(5)))
+      _ = try await store.append(.create(blocks, id: Self.mutationID(6)))
+
+      let state = WorldState.materialize([
+        .create(project, sequence: 1), .create(child, sequence: 2), .create(tag, sequence: 3),
+        .create(membership, sequence: 4), .create(outsider, sequence: 5),
+        .create(blocks, sequence: 6),
+      ])
+      let cascade = CascadeDelete.mutations(deleting: .project(project.id), in: state)
+      // The child's own delete, its membership cleanup, the project's own
+      // blocks-link cleanup, and the project's own delete.
+      #expect(cascade.count == 4)
+
+      let result = try await store.appendBatch(cascade)
+      #expect(result.rejected.isEmpty)
+      #expect(result.accepted.count == 4)
+
+      // Replay the store's *own* log through the reference fold: no dangling
+      // reference survives — the invariant this whole decision exists to hold.
+      let log = try await store.mutations(since: .initial)
+      let finalState = WorldState.materialize(log)
+      #expect(finalState.tombstonedTagMemberships.contains(membership.id))
+      #expect(finalState.liveBlocksLinks.isEmpty)
+    }
+  }
+
+  /// DO-113's create-side decision (the other half of DO-18's "refs to
+  /// tombstoned entities"): a `createTagMembership` naming an already-dead tag
+  /// is refused, exactly like a create/setFields against a dead parent.
+  @Test("appendBatch rejects a createTagMembership referencing a tombstoned tag (DO-113/DO-18)")
+  func appendBatchRejectsTagMembershipAgainstTombstonedTag() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let action = Self.action(title: "a")
+      let tag = Self.tag(name: "doomed")
+      _ = try await store.append(.create(action, id: Self.mutationID(1)))
+      _ = try await store.append(.create(tag, id: Self.mutationID(2)))
+      _ = try await store.append(.deleteTag(tag.id, id: Self.mutationID(3)))
+
+      let membership = Self.membership(actionID: action.id, tagID: tag.id)
+      let create = Mutation.create(membership, id: Self.mutationID(4))
+      let result = try await store.appendBatch([create])
+      #expect(result.rejected == [RejectedAppend(id: create.id, reason: .tombstonedReference)])
+      #expect(result.accepted.isEmpty)
+    }
+  }
+
+  /// The `blocks`/`relates-to` link analogue: a `createBlocksLink` naming an
+  /// already-tombstoned endpoint is refused the same way.
+  @Test("appendBatch rejects a createBlocksLink referencing a tombstoned endpoint (DO-113/DO-18)")
+  func appendBatchRejectsBlocksLinkAgainstTombstonedEndpoint() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let blocker = Self.project(title: "blocker")
+      let blocked = Self.action(title: "blocked")
+      _ = try await store.append(.create(blocker, id: Self.mutationID(1)))
+      _ = try await store.append(.create(blocked, id: Self.mutationID(2)))
+      _ = try await store.append(.deleteProject(blocker.id, id: Self.mutationID(3)))
+
+      let link = Self.blocksLink(from: .project(blocker.id), to: .action(blocked.id))
+      let create = Mutation.create(link, id: Self.mutationID(4))
+      let result = try await store.appendBatch([create])
+      #expect(result.rejected == [RejectedAppend(id: create.id, reason: .tombstonedReference)])
+      #expect(result.accepted.isEmpty)
+    }
+  }
+
   /// FU-02: the containment pass must also refuse a non-Triage action whose
   /// *resulting parent* is a tombstoned container — "re-parenting under a
   /// deleted subtree" (PRD §8.10). At the server, the parent's delete can order
@@ -2174,6 +2267,109 @@ struct ServerDatabasePostgresTests {
         #expect(try await store.materializedProject(id: project.id) == nil)
         #expect(try await store.materializedAction(id: child.id) == nil)
         #expect(try await store.materializedProject(id: subProject.id) == nil)
+      }
+    }
+  }
+
+  /// DO-113's delete-side decision against real Postgres: the
+  /// ``SharedMutations/ReferenceCascade`` cleanup ``SharedMutations/CascadeDelete``
+  /// splices in pushes through `appendBatch` exactly like the container's own
+  /// per-descendant deletes — replaying the store's log back through the
+  /// reference fold shows no dangling reference. Fresh random ids so this
+  /// re-runs against a dirty DB.
+  @Test(
+    "Postgres: appendBatch, fed CascadeDelete's mutations, also cleans up referencing tag memberships and blocks links (DO-113)"
+  ) func cascadeDeleteCleansUpReferences() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        let project = Project(id: EntityID<Project>(rawValue: UUID()), title: "P \(UUID())")
+        let child = Action(
+          id: EntityID<Action>(rawValue: UUID()), title: "child \(UUID())", status: .toDo,
+          parent: .project(project.id))
+        let tag = SharedModels.Tag(id: EntityID(rawValue: UUID()), name: "context \(UUID())")
+        let membership = TagMembership(
+          id: EntityID(rawValue: UUID()), actionID: child.id, tagID: tag.id)
+        let outsider = Action(id: EntityID<Action>(rawValue: UUID()), title: "outsider \(UUID())")
+        let blocks = BlocksLink(
+          id: EntityID(rawValue: UUID()), from: .project(project.id), to: .action(outsider.id))
+
+        _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(child, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(tag, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(membership, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(outsider, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(blocks, id: EntityID<Mutation>(rawValue: UUID())))
+
+        let state = WorldState.materialize([
+          .create(project, sequence: 1), .create(child, sequence: 2), .create(tag, sequence: 3),
+          .create(membership, sequence: 4), .create(outsider, sequence: 5),
+          .create(blocks, sequence: 6),
+        ])
+        let cascade = withDependencies {
+          $0.uuid = UUIDGenerator { UUID() }
+        } operation: {
+          CascadeDelete.mutations(deleting: .project(project.id), in: state)
+        }
+        #expect(cascade.count == 4)
+
+        let result = try await store.appendBatch(cascade)
+        #expect(result.rejected.isEmpty)
+        #expect(result.accepted.count == 4)
+
+        #expect(try await store.materializedProject(id: project.id) == nil)
+        #expect(try await store.materializedAction(id: child.id) == nil)
+
+        // The membership and blocks-link cleanup pushed as ordinary deletes;
+        // a redundant delete against either is now the idempotent no-op every
+        // OR-set kind gives a second delete of an already-tombstoned row —
+        // proof the first one actually landed, without a materialized-tag-
+        // membership accessor on the store protocol to read back directly.
+        let redundantMembershipDelete = Mutation.deleteTagMembership(
+          membership.id, id: EntityID<Mutation>(rawValue: UUID()))
+        let redundantBlocksDelete = Mutation.deleteBlocksLink(
+          blocks.id, id: EntityID<Mutation>(rawValue: UUID()))
+        let redundant = try await store.appendBatch([
+          redundantMembershipDelete, redundantBlocksDelete,
+        ])
+        #expect(redundant.rejected.isEmpty)
+        #expect(redundant.accepted.count == 2)
+      }
+    }
+  }
+
+  /// DO-113's create-side decision against real Postgres: a `createBlocksLink`
+  /// naming an already-tombstoned endpoint is refused. Fresh random ids so
+  /// this re-runs against a dirty DB.
+  @Test(
+    "Postgres: appendBatch rejects a createBlocksLink referencing a tombstoned endpoint (DO-113/DO-18)"
+  ) func rejectsBlocksLinkAgainstTombstonedEndpoint() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        let blocker = Project(id: EntityID<Project>(rawValue: UUID()), title: "blocker \(UUID())")
+        let blocked = Action(id: EntityID<Action>(rawValue: UUID()), title: "blocked \(UUID())")
+        _ = try await store.append(.create(blocker, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(.create(blocked, id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(
+          .deleteProject(blocker.id, id: EntityID<Mutation>(rawValue: UUID())))
+
+        let link = BlocksLink(
+          id: EntityID(rawValue: UUID()), from: .project(blocker.id), to: .action(blocked.id))
+        let create = Mutation.create(link, id: EntityID<Mutation>(rawValue: UUID()))
+        let result = try await store.appendBatch([create])
+        #expect(result.rejected == [RejectedAppend(id: create.id, reason: .tombstonedReference)])
+        #expect(result.accepted.isEmpty)
       }
     }
   }

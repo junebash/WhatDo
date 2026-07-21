@@ -1483,21 +1483,24 @@ import ViewSpec
     #expect(MutationValidation.reject(secondRelatesDelete, targetStatus: .tombstoned) == nil)
   }
 
-  // MARK: Dangling references on delete (characterization only — DO-113 owns the real semantics)
+  // MARK: Dangling references on delete — DO-113's decision, pinned two ways
 
-  // `WorldState.applyDelete` (WorldState.swift) tombstones an entity purely by
-  // id; it never touches rows elsewhere that *reference* that id. These tests
-  // pin today's actual behavior — a dangling reference simply persists and
-  // reads back as if the referenced entity were still live — so a future
-  // change to it is a deliberate, visible diff here, not a silent regression.
-  // They are **not** an endorsement: deciding what should happen (cascade the
-  // tombstone, reject the delete while a live reference exists, or something
-  // else) is DO-113's design decision, out of scope for this pass. See the
-  // doc comment on `WorldState.applyDelete` for the same pointer.
+  // DO-113 decided: `WorldState.applyDelete` (WorldState.swift) stays
+  // tombstone-by-id-only *by design* — it never reaches into rows elsewhere
+  // that *reference* the deleted id — and the tests directly below still pin
+  // exactly that for a **bare** delete folded alone. That is not a stale
+  // characterization waiting on a future fix; it's the permanent shape of the
+  // fold under DO-113's chosen design (a mint-time cascade, not a fold
+  // change — see `WorldState.applyDelete`'s doc comment and
+  // `ReferenceCascade`'s). The *real* behavioral pin — "does the system as a
+  // whole leave a dangling reference" — lives in the
+  // `ReferenceCascade`/`referenceIntegrityReason` tests further below, which
+  // assert the cascade-minted batch (or a rejected create) is what actually
+  // holds the no-dangling-reference invariant.
 
   @Test(
-    "Characterization (DO-113 owns real semantics): deleting a tag leaves its memberships in place, and tagIDs(for:) keeps resolving the dead tag"
-  ) func danglingTagMembershipAfterTagDeleteIsUnvalidated() {
+    "A bare tag delete (no cascade batch) still leaves its memberships in place, and tagIDs(for:) keeps resolving the dead tag — WorldState.applyDelete stays tombstone-by-id-only by design (DO-113)"
+  ) func danglingTagMembershipAfterBareTagDeleteIsByDesign() {
     let action = Self.actionID(1)
     let tag = Self.tag(1, name: "doomed", createdAt: Self.t0)
     let membership = Self.membership(1, actionID: action, tagID: tag.id, createdAt: Self.t0)
@@ -1511,14 +1514,15 @@ import ViewSpec
     #expect(state.tags[tag.id] == nil)
     #expect(state.tombstonedTags.contains(tag.id))
     // ...but the membership row survives untouched, and the read side still
-    // resolves the action as tagged with the now-dead tag id.
+    // resolves the action as tagged with the now-dead tag id — because this
+    // log never minted the ReferenceCascade cleanup, only the bare delete.
     #expect(state.tagMemberships[membership.id] != nil)
     #expect(state.tagIDs(for: action) == [tag.id])
   }
 
   @Test(
-    "Characterization (DO-113 owns real semantics): deleting an energy option leaves an action's energy reference pointing at it"
-  ) func danglingEnergyReferenceAfterEnergyOptionDeleteIsUnvalidated() {
+    "A bare energy-option delete (no cascade batch) still leaves an action's energy reference pointing at it — by design (DO-113)"
+  ) func danglingEnergyReferenceAfterBareEnergyOptionDeleteIsByDesign() {
     let option = Self.energyOption(1, name: "doomed", sortIndex: 0, createdAt: Self.t0)
     let action = Self.action(1, title: "task", createdAt: Self.t0)
     let log: [Mutation] = [
@@ -1536,8 +1540,8 @@ import ViewSpec
   }
 
   @Test(
-    "Characterization (DO-113 owns real semantics): deleting a blocked/blocking entity leaves the blocks-link endpoint resolvable"
-  ) func danglingBlocksLinkEndpointAfterEntityDeleteIsUnvalidated() {
+    "A bare project delete (no cascade batch) still leaves the blocks-link endpoint resolvable — by design (DO-113)"
+  ) func danglingBlocksLinkEndpointAfterBareEntityDeleteIsByDesign() {
     let blocker = Self.project(1, title: "blocker project", createdAt: Self.t0)
     let blocked = Self.action(1, title: "blocked action", createdAt: Self.t0)
     let link = Self.blocksLink(
@@ -1560,8 +1564,8 @@ import ViewSpec
   }
 
   @Test(
-    "Characterization (DO-113 owns real semantics): deleting a related entity leaves the relates-to-link endpoint resolvable"
-  ) func danglingRelatesToLinkEndpointAfterEntityDeleteIsUnvalidated() {
+    "A bare area delete (no cascade batch) still leaves the relates-to-link endpoint resolvable — by design (DO-113)"
+  ) func danglingRelatesToLinkEndpointAfterBareEntityDeleteIsByDesign() {
     let area = Self.area(1, title: "health", createdAt: Self.t0)
     let project = Self.project(1, title: "marathon training", createdAt: Self.t0)
     let link = Self.relatesToLink(
@@ -1576,6 +1580,208 @@ import ViewSpec
     #expect(state.areas[area.id] == nil)
     #expect(state.tombstonedAreas.contains(area.id))
     #expect(state.liveRelatesToLinks == [link])
+  }
+
+  // MARK: ReferenceCascade — the delete-side half of DO-113's decision
+
+  @Test(
+    "ReferenceCascade.mutations(deletingTag:) cleans up the live membership, leaving no dangling reference"
+  ) func referenceCascadeCleansUpTagMembershipOnTagDelete() {
+    let action = Self.actionID(1)
+    let tag = Self.tag(1, name: "doomed", createdAt: Self.t0)
+    let membership = Self.membership(1, actionID: action, tagID: tag.id, createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(tag, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(membership, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+    ]
+    let state = WorldState.materialize(log)
+    let cascade = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      ReferenceCascade.mutations(deletingTag: tag.id, in: state, timestamp: Self.t0)
+    }
+    // The membership's own tombstone precedes the tag's.
+    #expect(cascade.count == 2)
+    #expect(cascade.first?.entityKind == .tagMembership)
+    #expect(cascade.last?.entityKind == .tag)
+
+    let final = WorldState.materialize(log + cascade)
+    #expect(final.tags[tag.id] == nil)
+    #expect(final.tombstonedTagMemberships.contains(membership.id))
+    #expect(final.tagIDs(for: action).isEmpty)
+  }
+
+  @Test(
+    "ReferenceCascade.mutations(deletingEnergyOption:) clears every referencing action's energy field"
+  ) func referenceCascadeClearsEnergyOnOptionDelete() {
+    let option = Self.energyOption(1, name: "doomed", sortIndex: 0, createdAt: Self.t0)
+    let action = Self.action(1, title: "task", createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(option, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(action, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .setActionFields(
+        action.id, [.energy(option.id)], id: Self.mutationID(3), timestamp: Self.t0, sequence: 3),
+    ]
+    let state = WorldState.materialize(log)
+    let cascade = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      ReferenceCascade.mutations(deletingEnergyOption: option.id, in: state, timestamp: Self.t0)
+    }
+    #expect(cascade.count == 2)
+
+    let final = WorldState.materialize(log + cascade)
+    #expect(final.energyOptions[option.id] == nil)
+    #expect(final.actions[action.id]?.energy == nil)
+  }
+
+  @Test(
+    "ReferenceCascade.mutations(deletingAction:) tombstones its memberships and blocks/relates links"
+  ) func referenceCascadeCleansUpLinksOnActionDelete() {
+    let action = Self.action(1, title: "leaf", createdAt: Self.t0)
+    let tag = Self.tag(1, name: "context", createdAt: Self.t0)
+    let membership = Self.membership(1, actionID: action.id, tagID: tag.id, createdAt: Self.t0)
+    let blockingProject = Self.project(1, title: "blocker", createdAt: Self.t0)
+    let blocksLink = Self.blocksLink(
+      1, from: .project(blockingProject.id), to: .action(action.id), createdAt: Self.t0)
+    let relatedArea = Self.area(1, title: "related", createdAt: Self.t0)
+    let relatesLink = Self.relatesToLink(
+      1, from: .action(action.id), to: .area(relatedArea.id), createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(action, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(tag, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .create(membership, id: Self.mutationID(3), timestamp: Self.t0, sequence: 3),
+      .create(blockingProject, id: Self.mutationID(4), timestamp: Self.t0, sequence: 4),
+      .create(blocksLink, id: Self.mutationID(5), timestamp: Self.t0, sequence: 5),
+      .create(relatedArea, id: Self.mutationID(6), timestamp: Self.t0, sequence: 6),
+      .create(relatesLink, id: Self.mutationID(7), timestamp: Self.t0, sequence: 7),
+    ]
+    let state = WorldState.materialize(log)
+    let cascade = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      ReferenceCascade.mutations(deletingAction: action.id, in: state, timestamp: Self.t0)
+    }
+    // membership + blocksLink + relatesLink cleanup, then the action's own delete.
+    #expect(cascade.count == 4)
+    #expect(cascade.last?.entityKind == .action)
+
+    let final = WorldState.materialize(log + cascade)
+    #expect(final.actions[action.id] == nil)
+    #expect(final.tombstonedTagMemberships.contains(membership.id))
+    #expect(final.liveBlocksLinks.isEmpty)
+    #expect(final.liveRelatesToLinks.isEmpty)
+  }
+
+  @Test(
+    "CascadeDelete.mutations(deleting:) splices ReferenceCascade cleanup in for the target project and every descendant"
+  ) func cascadeDeleteSplicesInReferenceCleanup() {
+    let project = Self.project(1, title: "container", createdAt: Self.t0)
+    let child = Action(
+      id: Self.actionID(1), title: "child", status: .toDo, parent: .project(project.id),
+      createdAt: Self.t0)
+    let tag = Self.tag(1, name: "context", createdAt: Self.t0)
+    let membership = Self.membership(1, actionID: child.id, tagID: tag.id, createdAt: Self.t0)
+    let outsideAction = Self.action(2, title: "outside", createdAt: Self.t0)
+    let blocksLink = Self.blocksLink(
+      1, from: .project(project.id), to: .action(outsideAction.id), createdAt: Self.t0)
+    let log: [Mutation] = [
+      .create(project, id: Self.mutationID(1), timestamp: Self.t0, sequence: 1),
+      .create(child, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
+      .create(tag, id: Self.mutationID(3), timestamp: Self.t0, sequence: 3),
+      .create(membership, id: Self.mutationID(4), timestamp: Self.t0, sequence: 4),
+      .create(outsideAction, id: Self.mutationID(5), timestamp: Self.t0, sequence: 5),
+      .create(blocksLink, id: Self.mutationID(6), timestamp: Self.t0, sequence: 6),
+    ]
+    let state = WorldState.materialize(log)
+    let cascade = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      CascadeDelete.mutations(deleting: .project(project.id), in: state, timestamp: Self.t0)
+    }
+
+    let final = WorldState.materialize(log + cascade)
+    #expect(final.projects[project.id] == nil)
+    #expect(final.actions[child.id] == nil)
+    // The child's tag membership and the project's own blocks link are both
+    // cleaned up as part of the same cascade — no dangling reference survives
+    // a container delete either.
+    #expect(final.tombstonedTagMemberships.contains(membership.id))
+    #expect(final.liveBlocksLinks.isEmpty)
+  }
+
+  // MARK: referenceIntegrityReason — the create-side half of DO-113's decision
+
+  @Test("Creating a tag membership against a tombstoned tag is rejected (DO-113/DO-18)")
+  func createTagMembershipAgainstTombstonedTagIsRejected() {
+    let membership = Self.membership(
+      1, actionID: Self.actionID(1), tagID: Self.tagID(1), createdAt: Self.t0)
+    let mutation = Mutation.create(membership, id: Self.mutationID(1), timestamp: Self.t0)
+    let reason = MutationValidation.reject(
+      mutation, targetStatus: .unknown,
+      referencedStatus: { kind, id in
+        kind == .tag && id == Self.tagID(1).rawValue ? .tombstoned : .live
+      })
+    #expect(reason == .tombstonedReference)
+  }
+
+  @Test("Creating a blocks link against a tombstoned endpoint is rejected (DO-113/DO-18)")
+  func createBlocksLinkAgainstTombstonedEndpointIsRejected() {
+    let link = Self.blocksLink(
+      1, from: .project(Self.projectID(1)), to: .action(Self.actionID(1)), createdAt: Self.t0)
+    let mutation = Mutation.create(link, id: Self.mutationID(1), timestamp: Self.t0)
+    let reason = MutationValidation.reject(
+      mutation, targetStatus: .unknown,
+      referencedStatus: { kind, id in
+        kind == .project && id == Self.projectID(1).rawValue ? .tombstoned : .live
+      })
+    #expect(reason == .tombstonedReference)
+  }
+
+  @Test("Creating a relates-to link against a tombstoned endpoint is rejected (DO-113/DO-18)")
+  func createRelatesToLinkAgainstTombstonedEndpointIsRejected() {
+    let link = Self.relatesToLink(
+      1, from: .area(Self.areaID(1)), to: .project(Self.projectID(1)), createdAt: Self.t0)
+    let mutation = Mutation.create(link, id: Self.mutationID(1), timestamp: Self.t0)
+    let reason = MutationValidation.reject(
+      mutation, targetStatus: .unknown,
+      referencedStatus: { kind, id in
+        kind == .area && id == Self.areaID(1).rawValue ? .tombstoned : .live
+      })
+    #expect(reason == .tombstonedReference)
+  }
+
+  @Test("Writing an action's energy field to a tombstoned option is rejected (DO-113/DO-18)")
+  func setEnergyFieldAgainstTombstonedOptionIsRejected() {
+    let mutation = Mutation.setActionFields(
+      Self.actionID(1), [.energy(Self.energyOptionID(1))], id: Self.mutationID(1),
+      timestamp: Self.t0)
+    let reason = MutationValidation.reject(
+      mutation, targetStatus: .live,
+      referencedStatus: { kind, id in
+        kind == .energyOption && id == Self.energyOptionID(1).rawValue ? .tombstoned : .live
+      })
+    #expect(reason == .tombstonedReference)
+  }
+
+  @Test(
+    "referenceIntegrityReason is permissive by default and only rejects an absent reference when rejectAbsentReference is true"
+  ) func referenceIntegrityReasonDefaultsPermissive() {
+    let membership = Self.membership(
+      1, actionID: Self.actionID(1), tagID: Self.tagID(1), createdAt: Self.t0)
+    let mutation = Mutation.create(membership, id: Self.mutationID(1), timestamp: Self.t0)
+    // Default closure ("everything referenced is live") and default
+    // rejectAbsentReference (false): accepted either way.
+    #expect(MutationValidation.referenceIntegrityReason(mutation) == nil)
+    #expect(
+      MutationValidation.referenceIntegrityReason(mutation, referencedStatus: { _, _ in .unknown })
+        == nil)
+    // Only the server's authoritative posture (rejectAbsentReference: true)
+    // refuses a reference the store has never seen.
+    #expect(
+      MutationValidation.referenceIntegrityReason(
+        mutation, referencedStatus: { _, _ in .unknown }, rejectAbsentReference: true)
+        == .tombstonedReference)
   }
 
   // MARK: Project/Area wire round-trip & field keys (JB-273)

@@ -48,13 +48,31 @@ public enum CascadeDelete {
   /// cascade, one wall-clock instant, one authoring device) — every mutation
   /// still gets its own freshly-generated ``Mutation/id``, so each is an
   /// independent, individually idempotent log entry.
+  ///
+  /// Each descendant's (and the target's own) tombstone is preceded by its
+  /// ``ReferenceCascade/mutations(cleaningReferencesTo:kind:in:author:timestamp:)``
+  /// cleanup — every live tag membership, `blocks`/`relates-to` link, or
+  /// energy reference naming that entity — so a container delete cascades
+  /// *two* things at once: DO-19's "every descendant gets tombstoned," and
+  /// DO-113's "nothing left behind references a tombstoned entity." Both are
+  /// mint-time cascades for the identical reason (the fold triplet stays
+  /// tombstone-by-id-only); doing them in one pass here means a deleted
+  /// project's own blocks links, and its actions' tag memberships, are
+  /// cleaned up in the same batch as the descendants themselves — a caller
+  /// never needs to separately think about "but what did the things inside
+  /// this container reference."
   public static func mutations(
     deleting node: ContainerNode, in state: WorldState, author: DeviceID = .local,
     timestamp: Date = currentDate()
   ) -> [Mutation] {
-    var mutations = state.liveDescendants(of: node).map {
-      deleteMutation(for: $0, author: author, timestamp: timestamp)
+    var mutations: [Mutation] = []
+    for descendant in state.liveDescendants(of: node) {
+      mutations += ReferenceCascade.mutations(
+        cleaningReferencesTo: descendant, in: state, author: author, timestamp: timestamp)
+      mutations.append(deleteMutation(for: descendant, author: author, timestamp: timestamp))
     }
+    mutations += ReferenceCascade.mutations(
+      cleaningReferencesTo: node, in: state, author: author, timestamp: timestamp)
     mutations.append(deleteMutation(for: node, author: author, timestamp: timestamp))
     return mutations
   }

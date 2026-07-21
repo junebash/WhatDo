@@ -562,12 +562,25 @@ extension WorldState {
   /// deleting an ``EnergyOption`` leaves any ``Action/energy`` still pointing
   /// at it; deleting a Project/Action leaves any ``BlocksLink``/``RelatesToLink``
   /// endpoint naming it "live" per ``liveBlocksLinks``/``liveRelatesToLinks``.
-  /// This is today's actual (unintentional) behavior, pinned by the
-  /// characterization tests in SharedMutationsTests.swift (search
-  /// "dangling reference") — not an endorsed design. Deciding what *should*
-  /// happen (cascade the tombstone, reject the delete while live references
-  /// exist, or something else) is DO-113's call, not this function's; don't
-  /// invent that semantics here.
+  ///
+  /// **This stays true by design (DO-113 decided, not merely deferred).** The
+  /// characterization tests in SharedMutationsTests.swift (search "dangling
+  /// reference") still pin exactly this behavior for a *bare* delete folded
+  /// alone — that is correct, permanent, and not a gap to someday close here.
+  /// DO-113's answer is a mint-time cascade, not a fold change: deleting an
+  /// entity mints its own extra cleanup mutations (tombstone the referencing
+  /// membership/link row, or clear the scalar field) *ahead of* the delete
+  /// itself — see ``ReferenceCascade`` for the full two-sided contract (its
+  /// create-side counterpart, rejecting a *fresh* reference to an
+  /// already-tombstoned entity, is
+  /// ``MutationValidation/referenceIntegrityReason(_:referencedStatus:rejectAbsentReference:)``).
+  /// Every entity delete a caller mints through ``ReferenceCascade`` or
+  /// ``CascadeDelete`` therefore never actually reaches this function without
+  /// its references already cleaned up in the same batch; a caller that mints
+  /// a bare `Mutation.deleteTag`/`.deleteAction`/etc. directly (bypassing
+  /// those helpers) is the one case that can still produce a dangling
+  /// reference — which is exactly what the characterization tests exercise on
+  /// purpose, to keep this function's own narrowness visible and pinned.
   private mutating func applyDelete(entityID: UUID, kind: EntityKind) {
     switch kind {
     case .action:

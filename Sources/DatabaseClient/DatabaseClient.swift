@@ -101,6 +101,25 @@ extension DatabaseClient {
         if let malformed = MutationValidation.malformedReason(mutation) {
           throw DatabaseClientError.rejected(malformed)
         }
+        // DO-113/DO-18: refuse minting a *fresh* reference to an
+        // already-tombstoned entity locally — a createTagMembership/
+        // createBlocksLink/createRelatesToLink whose endpoint is dead, or a
+        // setFields writing a tombstoned energy option — the create-side half
+        // of the dangling-reference decision (the delete-side half is
+        // ``SharedMutations/ReferenceCascade``, minted by the caller deleting
+        // the referenced entity). `rejectAbsentReference` stays `false`
+        // (permissive), mirroring the containment pass below: a reference to
+        // an entity that simply hasn't synced to this device yet must not
+        // spuriously block the write.
+        var referenceLookupError: (any Error)?
+        let referenceIntegrity = MutationValidation.referenceIntegrityReason(mutation) { kind, id in
+          do { return try referencedEntityStatus(of: kind, id: id, in: db) } catch {
+            referenceLookupError = error
+            return .unknown
+          }
+        }
+        if let referenceLookupError { throw referenceLookupError }
+        if let referenceIntegrity { throw DatabaseClientError.rejected(referenceIntegrity) }
         let currentAction = try currentActionContainment(mutation, in: db)
         var parentLookupError: (any Error)?
         let containment = MutationValidation.containmentReason(
@@ -328,6 +347,40 @@ extension DatabaseClient {
       }
 
     case .area: return false
+    }
+  }
+
+  /// The materialized status of one entity, per the local table for `kind` —
+  /// the lookup ``SharedMutations/MutationValidation/referenceIntegrityReason(_:referencedStatus:rejectAbsentReference:)``
+  /// (DO-113/DO-18) consults for the 0–2 entities a `createTagMembership`/
+  /// `createBlocksLink`/`createRelatesToLink`/energy write actually names. A
+  /// row with no local record is `.unknown` (the client tolerates a reference
+  /// that simply hasn't synced to this device yet — existence stays the
+  /// server's authoritative call, mirroring ``containerStatus(of:in:)``); a
+  /// tombstoned row is `.tombstoned`; a live row is `.live`. The three
+  /// link/membership kinds, presets, and the coefficient config are never
+  /// named by ``SharedMutations/MutationValidation/referencedEntities(_:)``,
+  /// so they fall through to the permissive default without a table to check.
+  static func referencedEntityStatus(of kind: EntityKind, id: UUID, in db: Database) throws
+    -> EntityStatus
+  {
+    switch kind {
+    case .action:
+      guard let record = try ActionRecord.find(id).fetchOne(db) else { return .unknown }
+      return record.tombstoned ? .tombstoned : .live
+    case .project:
+      guard let record = try ProjectRecord.find(id).fetchOne(db) else { return .unknown }
+      return record.tombstoned ? .tombstoned : .live
+    case .area:
+      guard let record = try AreaRecord.find(id).fetchOne(db) else { return .unknown }
+      return record.tombstoned ? .tombstoned : .live
+    case .tag:
+      guard let record = try TagRecord.find(id).fetchOne(db) else { return .unknown }
+      return record.tombstoned ? .tombstoned : .live
+    case .energyOption:
+      guard let record = try EnergyOptionRecord.find(id).fetchOne(db) else { return .unknown }
+      return record.tombstoned ? .tombstoned : .live
+    case .tagMembership, .blocksLink, .relatesToLink, .preset, .coefficientConfig: return .live
     }
   }
 }

@@ -56,13 +56,23 @@ public struct ActionContainment: Sendable, Equatable {
 /// can still be globally invalid once the server checks it against the
 /// materialized world.
 public enum MutationRejectionReason: Sendable, Equatable, Hashable {
-  /// The mutation references a non-live entity (PRD §8.10). Either it
-  /// *targets* an entity the server has already tombstoned, or — for a
-  /// non-Triage action write — it files (or leaves) the action under a
-  /// **parent** container that is not live: a tombstoned parent (re-parenting
-  /// under a deleted subtree) always, or — under authoritative server
-  /// validation only (`rejectAbsentParent`) — a parent the folder has never
-  /// seen at all. Both are references to a dead or dangling entity.
+  /// The mutation references a non-live entity (PRD §8.10). Three sources,
+  /// same verdict:
+  /// - It *targets* an entity the server has already tombstoned.
+  /// - For a non-Triage action write, it files (or leaves) the action under a
+  ///   **parent** container that is not live: a tombstoned parent
+  ///   (re-parenting under a deleted subtree) always, or — under
+  ///   authoritative server validation only (`rejectAbsentParent`) — a parent
+  ///   the folder has never seen at all.
+  /// - It mints a **fresh** reference naming a tombstoned entity — a
+  ///   `createTagMembership`/`createBlocksLink`/`createRelatesToLink` whose
+  ///   endpoint is dead, or a `setFields` writing ``FieldChange/energy(_:)``
+  ///   to a tombstoned option (DO-113, see
+  ///   ``referenceIntegrityReason(_:referencedStatus:rejectAbsentReference:)``)
+  ///   — or, under authoritative server validation only
+  ///   (`rejectAbsentReference`), one the folder has never seen at all.
+  ///
+  /// All three are references to a dead or dangling entity.
   case tombstonedReference
 
   /// A **live** entity of a different kind already occupies this id (FU-08) —
@@ -266,6 +276,20 @@ public enum MutationValidation {
   /// lookup for the one node ``terminalTransitionNode(_:)`` names. Defaults to
   /// permissive `false`, so a caller that hasn't threaded a real descendant walk
   /// through still compiles and keeps the pre-DO-39 (unchecked) result.
+  ///
+  /// `referencedStatus` and `rejectAbsentReference` feed the reference-integrity
+  /// pass (DO-113/DO-18, see
+  /// ``referenceIntegrityReason(_:referencedStatus:rejectAbsentReference:)``):
+  /// the caller's materialized status lookup for the entities a
+  /// `createTagMembership`/`createBlocksLink`/`createRelatesToLink`/energy
+  /// write names, keyed by `(EntityKind, UUID)` since a membership's two
+  /// endpoints are of *different* kinds. `referencedStatus` defaults to
+  /// permissive "everything referenced is live" and `rejectAbsentReference`
+  /// defaults to `false`, so a caller that hasn't threaded a real lookup
+  /// through still compiles and keeps the pre-DO-113 (unchecked) result; the
+  /// two server stores set `rejectAbsentReference` the same way they set
+  /// `rejectAbsentParent` — a reference the server has never seen must never
+  /// be sequenced.
   public static func reject(
     _ mutation: Mutation, targetStatus: EntityStatus, currentAction: ActionContainment? = nil,
     foreignStatus: (EntityKind) -> EntityStatus = { _ in .unknown },
@@ -273,12 +297,19 @@ public enum MutationValidation {
     parentStatus: (ContainerNode) -> EntityStatus = { _ in .live },
     rejectAbsentParent: Bool = false, hasLiveChildren: (ContainerNode) -> Bool = { _ in false },
     liveBlocksLinks: [BlocksLink] = [], containmentParent: (UUID) -> ContainerNode? = { _ in nil },
-    hasNonTerminalDescendant: (ContainerNode) -> Bool = { _ in false }
+    hasNonTerminalDescendant: (ContainerNode) -> Bool = { _ in false },
+    referencedStatus: (EntityKind, UUID) -> EntityStatus = { _, _ in .live },
+    rejectAbsentReference: Bool = false
   ) -> MutationRejectionReason? {
     if let malformed = malformedReason(mutation) { return malformed }
     if let existence = existenceReason(mutation, targetStatus: targetStatus) { return existence }
     if let kindConflict = kindOccupancyReason(mutation, foreignStatus: foreignStatus) {
       return kindConflict
+    }
+    if let referenceIntegrity = referenceIntegrityReason(
+      mutation, referencedStatus: referencedStatus, rejectAbsentReference: rejectAbsentReference)
+    {
+      return referenceIntegrity
     }
     if let containment = containmentReason(
       mutation, currentAction: currentAction, parentStatus: parentStatus,
@@ -446,6 +477,107 @@ public enum MutationValidation {
     case .createTag, .createTagMembership, .createEnergyOption, .createBlocksLink,
       .createRelatesToLink, .createPreset, .setFields, .delete:
       return nil
+    }
+  }
+
+  // MARK: - Reference integrity (DO-113/DO-18)
+
+  /// The DO-113/DO-18 reference-integrity verdict: `nil` unless `mutation`
+  /// mints a **fresh** reference — a `createTagMembership`/`createBlocksLink`/
+  /// `createRelatesToLink`'s endpoint, or a `setFields` writing
+  /// ``FieldChange/energy(_:)`` — naming an entity that is already
+  /// tombstoned, in which case ``MutationRejectionReason/tombstonedReference``:
+  /// the identical reason a containment write to a dead parent earns
+  /// (``containmentReason(_:currentAction:parentStatus:rejectAbsentParent:)``),
+  /// because §8.10's "no reference to a dead entity" rule applies uniformly
+  /// across every reference shape, not just containment's `parent` field.
+  ///
+  /// This is the **create-side** half of DO-113's two-sided decision (see
+  /// ``ReferenceCascade``'s doc for the full contract): a delete cascades to
+  /// clean up references that already existed at the time it ran, but it
+  /// cannot see a reference minted *after* it — e.g. two devices racing a tag
+  /// delete against a concurrent tag-and-write on a different device, ordered
+  /// delete-then-create at reconcile. Only a reject at the create itself
+  /// closes that race; a cascade re-run after the fact would have to notice
+  /// and revert someone else's already-accepted write, which nothing else in
+  /// this model ever does.
+  ///
+  /// `referencedStatus` is the caller's materialized "is this entity live"
+  /// lookup, keyed by `(EntityKind, UUID)` — a membership's two endpoints are
+  /// of *different* kinds, so (unlike `parentStatus`'s single `ContainerNode`
+  /// lookup) the kind must travel with the id. Consulted only for the
+  /// entities ``referencedEntities(_:)`` names — every other mutation issues
+  /// no lookup at all. `rejectAbsentReference` mirrors `rejectAbsentParent`:
+  /// promotes an *absent* (`.unknown`) reference from tolerated to rejected,
+  /// set by the two server stores (a reference the server has never seen must
+  /// never be sequenced) but left permissive by default so the client
+  /// tolerates a reference to an entity that simply hasn't synced to this
+  /// device yet.
+  public static func referenceIntegrityReason(
+    _ mutation: Mutation, referencedStatus: (EntityKind, UUID) -> EntityStatus = { _, _ in .live },
+    rejectAbsentReference: Bool = false
+  ) -> MutationRejectionReason? {
+    for reference in referencedEntities(mutation) {
+      switch referencedStatus(reference.kind, reference.id) {
+      case .tombstoned: return .tombstonedReference
+      case .unknown where rejectAbsentReference: return .tombstonedReference
+      case .live, .unknown: continue
+      }
+    }
+    return nil
+  }
+
+  /// Every entity `mutation` names as a live **reference** — as opposed to
+  /// the entity it *targets* (``Mutation/entityID``/``Mutation/entityKind``),
+  /// which the existence pass (``existenceReason(_:targetStatus:)``) already
+  /// covers. The lookup set ``referenceIntegrityReason(_:referencedStatus:rejectAbsentReference:)``
+  /// checks, and the set a store prefetches instead of a naive per-mutation
+  /// scan (mirroring ``relevantForeignKinds(_:)``'s role for the kind-occupancy
+  /// pass). Empty for every mutation that references nothing outside itself —
+  /// which is most of them: a plain `setFields` batch that doesn't touch
+  /// `energy`, a delete, a convert, or a create whose payload names no other
+  /// entity.
+  public static func referencedEntities(_ mutation: Mutation) -> [(kind: EntityKind, id: UUID)] {
+    switch mutation.operation {
+    case .createTagMembership(let membership):
+      return [(.action, membership.actionID.rawValue), (.tag, membership.tagID.rawValue)]
+
+    case .createBlocksLink(let link):
+      return [blocksEndpointReference(link.from), blocksEndpointReference(link.to)]
+
+    case .createRelatesToLink(let link):
+      return [relatesToEndpointReference(link.from), relatesToEndpointReference(link.to)]
+
+    case .setFields(let changes):
+      guard mutation.entityKind == .action else { return [] }
+      for change in changes {
+        guard case .energy(let optionID) = change, let optionID else { continue }
+        return [(.energyOption, optionID.rawValue)]
+      }
+      return []
+
+    case .createAction, .createProject, .createArea, .createTag, .createEnergyOption, .createPreset,
+      .delete, .convertToProject, .convertToAction:
+      return []
+    }
+  }
+
+  private static func blocksEndpointReference(_ endpoint: BlocksEndpoint) -> (
+    kind: EntityKind, id: UUID
+  ) {
+    switch endpoint {
+    case .project(let id): return (.project, id.rawValue)
+    case .action(let id): return (.action, id.rawValue)
+    }
+  }
+
+  private static func relatesToEndpointReference(_ endpoint: RelatesToEndpoint) -> (
+    kind: EntityKind, id: UUID
+  ) {
+    switch endpoint {
+    case .area(let id): return (.area, id.rawValue)
+    case .project(let id): return (.project, id.rawValue)
+    case .action(let id): return (.action, id.rawValue)
     }
   }
 

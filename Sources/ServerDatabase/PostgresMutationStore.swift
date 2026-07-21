@@ -382,6 +382,31 @@ public struct PostgresMutationStore: MutationStore {
     return false
   }
 
+  /// A prefetched map of every entity `mutation` names as a live **reference**
+  /// (DO-113/DO-18, see ``SharedMutations/MutationValidation/referencedEntities(_:)``),
+  /// keyed first by kind then by id — so
+  /// ``SharedMutations/MutationValidation/referenceIntegrityReason(_:referencedStatus:rejectAbsentReference:)``
+  /// can refuse a `createTagMembership`/`createBlocksLink`/`createRelatesToLink`/
+  /// energy write naming a tombstoned entity with a synchronous lookup. A
+  /// membership's two endpoints are of *different* kinds (an action and a
+  /// tag), unlike `containerParentMap`'s single-kind `ContainerNode` map, hence
+  /// the two-level keying. Issues 0 extra `SELECT`s for the overwhelming
+  /// majority of mutations (a plain action title edit, a delete, a convert) —
+  /// only the 0–2 entities a link/membership create or an energy write
+  /// actually names are ever queried.
+  private static func referencedEntityStatusMap(
+    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+  ) async throws -> [EntityKind: [UUID: EntityStatus]] {
+    let references = MutationValidation.referencedEntities(mutation)
+    guard !references.isEmpty else { return [:] }
+    var map: [EntityKind: [UUID: EntityStatus]] = [:]
+    for reference in references {
+      map[reference.kind, default: [:]][reference.id] = try await status(
+        for: reference.kind, entityID: reference.id, on: connection, logger: logger)
+    }
+    return map
+  }
+
   /// Whether the container `mutation` would move terminal (per
   /// ``SharedMutations/MutationValidation/terminalTransitionNode(_:)``) still
   /// has a live, non-terminal descendant, prefetched so
@@ -502,13 +527,17 @@ public struct PostgresMutationStore: MutationStore {
       for: mutation, on: connection, logger: logger)
     let nonTerminalDescendants = try await hasNonTerminalDescendantMap(
       for: mutation, on: connection, logger: logger)
+    let referencedStatuses = try await referencedEntityStatusMap(
+      for: mutation, on: connection, logger: logger)
     if let reason = MutationValidation.reject(
       mutation, targetStatus: status, currentAction: containment,
       foreignStatus: { foreignStatuses[$0] ?? .unknown }, containerParent: { containerParents[$0] },
       parentStatus: { parentStatuses[$0] ?? .unknown }, rejectAbsentParent: true,
       hasLiveChildren: { hasChildren[$0] ?? false }, liveBlocksLinks: blocksLinks,
       containmentParent: { containmentParents[$0] },
-      hasNonTerminalDescendant: { nonTerminalDescendants[$0] ?? false })
+      hasNonTerminalDescendant: { nonTerminalDescendants[$0] ?? false },
+      referencedStatus: { kind, id in referencedStatuses[kind]?[id] ?? .unknown },
+      rejectAbsentReference: true)
     {
       return .rejected(RejectedAppend(id: mutation.id, reason: reason))
     }

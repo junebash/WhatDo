@@ -10,6 +10,19 @@ public enum RelatesToEndpoint: Codable, Sendable, Equatable, Hashable {
   case area(EntityID<Area>)
   case project(EntityID<Project>)
   case action(EntityID<Action>)
+
+  /// The raw entity id this endpoint names, regardless of which kind it is —
+  /// mirroring ``BlocksEndpoint/id``. DO-113's reference-cascade delete
+  /// (`SharedMutations/ReferenceCascade`) compares a deleted entity's raw id
+  /// against every live link's endpoints without threading the endpoint's
+  /// kind through the walk.
+  public var id: UUID {
+    switch self {
+    case .area(let id): return id.rawValue
+    case .project(let id): return id.rawValue
+    case .action(let id): return id.rawValue
+    }
+  }
 }
 
 /// A typed "relates to" relationship between any two of {area, project,
