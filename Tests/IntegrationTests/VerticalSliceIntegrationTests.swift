@@ -172,4 +172,108 @@ import Testing
       }
     }
   }
+
+  /// DO-86: the P7 scalar-field batch (DO-83/84/85) round-trips through the
+  /// real push → order → pull loop the same way the slice's original fields
+  /// do above — this is the "through `just verify-slice` across two clients"
+  /// half of each of those tickets' done-whens, which a local-only test can't
+  /// prove (the reference `WorldState`/`DatabaseClient` fold coverage lives in
+  /// `SharedMutationsTests`/`DatabaseClientTests`; this is the one place the
+  /// server's Postgres fold for these fields gets exercised end-to-end).
+  ///
+  /// Asserted by fetching the materialized rows **by id** on client B, not by
+  /// reading through `AppModel.list.engageActions` — the engage projection is
+  /// a *visibility*-filtered view (and will become more so once DO-41/42
+  /// land), so coupling this assertion to it would make the test fragile to
+  /// unrelated engage work. `deferDate` is deliberately set in the past for
+  /// the same reason: a future defer date is exactly the kind of value a
+  /// later availability gate would hide.
+  @Test(
+    "P7 scalar fields (dates, timeAvailable, node coefficient) round-trip push → pull across two live clients",
+    .enabled(if: baseURL != nil)) func scalarFieldsRoundTrip() async throws
+  {
+    let baseURL = try #require(Self.baseURL)
+    let runToken = String(UUID().uuidString.prefix(8))
+    let dbPathA = "\(NSTemporaryDirectory())whatdo-integration-scalars-A-\(runToken).db"
+    let dbPathB = "\(NSTemporaryDirectory())whatdo-integration-scalars-B-\(runToken).db"
+
+    // Whole-second dates: `JSONEncoder.whatDo`'s ISO-8601 wire format round-trips
+    // millisecond precision, but this test's oracle is equality after a real
+    // Postgres `timestamptz` hop — pinning to whole seconds keeps every layer
+    // (wire, SQLite `TEXT`, Postgres `timestamptz`) agreeing exactly.
+    let due = Date(timeIntervalSince1970: 1_700_100_000)
+    let pastDefer = Date(timeIntervalSince1970: 1_600_000_000)
+    let planned = Date(timeIntervalSince1970: 1_700_050_000)
+    let timeAvailable = 1_800
+    let coefficient = 2.5
+
+    let project = Project(title: "P7 scalars container [\(runToken)]")
+    let action = Action(
+      title: "P7 scalars action [\(runToken)]", status: .toDo, parent: .project(project.id))
+
+    // ---------------------------------------------------------------------
+    // Instance A — create a project and an action, set every P7 scalar field,
+    // and push.
+    // ---------------------------------------------------------------------
+    try await withClientStack(databasePath: dbPathA, baseURL: baseURL) {
+      @Dependency(\.syncEngine) var syncEngine
+      @Dependency(\.databaseClient) var databaseClient
+
+      try databaseClient.enqueue(.create(project))
+      try databaseClient.enqueue(.create(action))
+      try databaseClient.enqueue(
+        .setActionFields(
+          action.id,
+          [
+            .dueDate(due), .deferDate(pastDefer), .plannedDate(planned),
+            .timeAvailable(timeAvailable),
+          ]))
+      try databaseClient.enqueue(
+        .setProjectFields(project.id, [.projectUrgencyCoefficient(coefficient)]))
+
+      let outcome = try await syncEngine.sync()
+      #expect(outcome.accepted == 4)
+      #expect(outcome.rejections.isEmpty)
+      #expect(try databaseClient.pendingMutations().isEmpty)
+    }
+
+    // ---------------------------------------------------------------------
+    // Second client — a brand-new store pulls the server-ordered log and
+    // must materialize every scalar field identically.
+    // ---------------------------------------------------------------------
+    try await withClientStack(databasePath: dbPathB, baseURL: baseURL) {
+      @Dependency(\.syncEngine) var syncEngine
+      @Dependency(\.defaultDatabase) var database
+
+      let outcome = try await syncEngine.sync()
+      #expect(outcome.rejections.isEmpty)
+
+      // The action as client B should materialize it: identical to what A
+      // created, plus the four scalar fields A wrote in a second mutation.
+      // Compared as the whole entity (not field-by-field) so a regression in
+      // any field A set — or one this test forgot to set — shows up here.
+      var expectedAction = action
+      expectedAction.dueDate = due
+      expectedAction.deferDate = pastDefer
+      expectedAction.plannedDate = planned
+      expectedAction.timeAvailable = timeAvailable
+
+      let pulledAction = try await database.read {
+        try ActionRecord.where { $0.id.eq(action.id.rawValue) }.fetchOne($0)
+      }
+      #expect(pulledAction?.action == expectedAction)
+
+      let pulledProject = try await database.read {
+        try ProjectRecord.where { $0.id.eq(project.id.rawValue) }.fetchOne($0)
+      }
+      #expect(pulledProject?.project.urgencyCoefficient == coefficient)
+    }
+
+    // Clean up this run's temporary stores.
+    for path in [dbPathA, dbPathB] {
+      for suffix in ["", "-wal", "-shm"] {
+        try? FileManager.default.removeItem(atPath: path + suffix)
+      }
+    }
+  }
 }
