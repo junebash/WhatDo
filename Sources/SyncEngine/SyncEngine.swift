@@ -243,6 +243,8 @@ extension SyncRejectionReason {
     case .missingParent: return "needs a parent unless it is in Triage"
     case .kindConflict: return "conflicts with an existing item of a different kind"
     case .wouldOrphanChildren: return "would orphan the items filed under it"
+    case .terminalRequiresResolvedDescendants:
+      return "can't complete while it still has unfinished items — cancel the remaining items first"
     case .other(let detail): return detail
     }
   }

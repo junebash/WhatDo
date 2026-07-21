@@ -2904,4 +2904,236 @@ import ViewSpec
     #expect(ContainerNode(ActionParent(project)) == project)
     #expect(ContainerNode(ActionParent(area)) == area)
   }
+
+  // MARK: - WorldState.liveDescendants (DO-39/DO-19 shared walk)
+
+  @Test(
+    "liveDescendants(of:) walks a project's actions and sub-projects, recursively, regardless of their own status"
+  ) func liveDescendantsWalksProjectSubtree() {
+    // P1 -> [action A1 (toDo), sub-project P2 (cancelled) -> [action A2 (toDo)]]
+    let a1 = Self.action(1, title: "A1", createdAt: Self.t0)
+    var a1Filed = a1
+    a1Filed.status = .toDo
+    a1Filed.parent = .project(Self.projectID(1))
+
+    var p2 = Self.project(2, title: "P2", createdAt: Self.t0)
+    p2.status = .cancelled
+    p2.parent = .project(Self.projectID(1))
+
+    var a2 = Self.action(2, title: "A2", createdAt: Self.t0)
+    a2.status = .toDo
+    a2.parent = .project(Self.projectID(2))
+
+    var state = WorldState()
+    state.actions = [a1Filed.id: a1Filed, a2.id: a2]
+    state.projects = [
+      Self.projectID(1): Self.project(1, title: "P1", createdAt: Self.t0), p2.id: p2,
+    ]
+
+    let descendants = state.liveDescendants(of: .project(Self.projectID(1)))
+    #expect(descendants.count == 3)
+    #expect(descendants.contains(.action(a1Filed.id, .toDo)))
+    #expect(descendants.contains(.project(p2.id, .cancelled)))
+    #expect(descendants.contains(.action(a2.id, .toDo)))
+  }
+
+  @Test(
+    "liveDescendants(of:) walks an area's direct actions/projects and nested sub-areas, recursively"
+  ) func liveDescendantsWalksAreaSubtree() {
+    // Area1 -> [action A1 (direct), project P1 -> [action A2], sub-area Area2 -> [action A3]]
+    var a1 = Self.action(1, title: "A1", createdAt: Self.t0)
+    a1.status = .toDo
+    a1.parent = .area(Self.areaID(1))
+
+    var p1 = Self.project(1, title: "P1", createdAt: Self.t0)
+    p1.status = .active
+    p1.parent = .area(Self.areaID(1))
+
+    var a2 = Self.action(2, title: "A2", createdAt: Self.t0)
+    a2.status = .backlog
+    a2.parent = .project(Self.projectID(1))
+
+    var area2 = Self.area(2, title: "Area2", createdAt: Self.t0)
+    area2.status = .active
+    area2.parent = Self.areaID(1)
+
+    var a3 = Self.action(3, title: "A3", createdAt: Self.t0)
+    a3.status = .triage
+    a3.parent = .area(Self.areaID(2))
+
+    var state = WorldState()
+    state.actions = [a1.id: a1, a2.id: a2, a3.id: a3]
+    state.projects = [p1.id: p1]
+    state.areas = [
+      Self.areaID(1): Self.area(1, title: "Area1", createdAt: Self.t0), area2.id: area2,
+    ]
+
+    let descendants = state.liveDescendants(of: .area(Self.areaID(1)))
+    #expect(descendants.count == 5)
+    #expect(descendants.contains(.action(a1.id, .toDo)))
+    #expect(descendants.contains(.project(p1.id, .active)))
+    #expect(descendants.contains(.action(a2.id, .backlog)))
+    #expect(descendants.contains(.area(area2.id, .active)))
+    #expect(descendants.contains(.action(a3.id, .triage)))
+  }
+
+  @Test("liveDescendants(of:) terminates on a corrupt stored containment cycle rather than looping")
+  func liveDescendantsGuardsAgainstCorruptCycle() {
+    // A stored cycle should never arise (the cycle pass prevents it), but the
+    // walk must not hang if one somehow does: the `visited` guard stops the
+    // walk the second time it would revisit a node (here, re-entering P1),
+    // so P2's own entry (found while descending from P1) still legitimately
+    // appears once before the guard trips.
+    var p1 = Self.project(1, title: "P1", createdAt: Self.t0)
+    p1.parent = .project(Self.projectID(2))
+    var p2 = Self.project(2, title: "P2", createdAt: Self.t0)
+    p2.parent = .project(Self.projectID(1))
+
+    var state = WorldState()
+    state.projects = [p1.id: p1, p2.id: p2]
+
+    let descendants = state.liveDescendants(of: .project(Self.projectID(1)))
+    #expect(descendants == [.project(p2.id, p2.status), .project(p1.id, p1.status)])
+  }
+
+  // MARK: - Terminal-requires-descendants-resolved (PRD §8.4, DO-39)
+
+  @Test(
+    "terminalTransitionNode(_:) names the node only for a setFields write that enters a terminal category"
+  ) func terminalTransitionNodeNamesOnlyTerminalEntries() {
+    let toDone = Mutation.setProjectFields(
+      Self.projectID(1), [.projectStatus(.done)], id: Self.mutationID(1), timestamp: Self.t0)
+    #expect(MutationValidation.terminalTransitionNode(toDone) == .project(Self.projectID(1)))
+
+    let toCancelled = Mutation.setProjectFields(
+      Self.projectID(1), [.projectStatus(.cancelled)], id: Self.mutationID(2), timestamp: Self.t0)
+    #expect(MutationValidation.terminalTransitionNode(toCancelled) == .project(Self.projectID(1)))
+
+    let toActive = Mutation.setProjectFields(
+      Self.projectID(1), [.projectStatus(.active)], id: Self.mutationID(3), timestamp: Self.t0)
+    #expect(MutationValidation.terminalTransitionNode(toActive) == nil)
+
+    let toRetired = Mutation.setAreaFields(
+      Self.areaID(1), [.areaStatus(.retired)], id: Self.mutationID(4), timestamp: Self.t0)
+    #expect(MutationValidation.terminalTransitionNode(toRetired) == .area(Self.areaID(1)))
+
+    let toOnHold = Mutation.setAreaFields(
+      Self.areaID(1), [.areaStatus(.onHold)], id: Self.mutationID(5), timestamp: Self.t0)
+    #expect(MutationValidation.terminalTransitionNode(toOnHold) == nil)
+
+    // An action is a leaf — never a node this check applies to, even
+    // completing/cancelling it.
+    let actionDone = Mutation.setActionFields(
+      Self.actionID(1), [.status(.done)], id: Self.mutationID(6), timestamp: Self.t0)
+    #expect(MutationValidation.terminalTransitionNode(actionDone) == nil)
+
+    // A create carries no descendants to resolve (nothing could reference an
+    // id that didn't exist before this mutation).
+    let create = Mutation.create(
+      Self.project(1, title: "P", createdAt: Self.t0), id: Self.mutationID(7), timestamp: Self.t0)
+    #expect(MutationValidation.terminalTransitionNode(create) == nil)
+
+    // A title write on the same batch's kind doesn't trigger it either.
+    let titleOnly = Mutation.setProjectFields(
+      Self.projectID(1), [.projectTitle("Renamed")], id: Self.mutationID(8), timestamp: Self.t0)
+    #expect(MutationValidation.terminalTransitionNode(titleOnly) == nil)
+  }
+
+  @Test(
+    "terminalDescendantsReason rejects a project's terminal transition while a non-terminal descendant lives, and accepts once resolved"
+  ) func terminalDescendantsReasonGatesProjectTransition() {
+    let toDone = Mutation.setProjectFields(
+      Self.projectID(1), [.projectStatus(.done)], id: Self.mutationID(1), timestamp: Self.t0)
+
+    #expect(
+      MutationValidation.terminalDescendantsReason(toDone, hasNonTerminalDescendant: { _ in true })
+        == .terminalRequiresResolvedDescendants)
+    #expect(
+      MutationValidation.terminalDescendantsReason(toDone, hasNonTerminalDescendant: { _ in false })
+        == nil)
+    // Permissive default when the caller hasn't threaded a real descendant walk.
+    #expect(MutationValidation.terminalDescendantsReason(toDone) == nil)
+  }
+
+  @Test("terminalDescendantsReason rejects an area's Retire while a non-terminal descendant lives")
+  func terminalDescendantsReasonGatesAreaTransition() {
+    let toRetired = Mutation.setAreaFields(
+      Self.areaID(1), [.areaStatus(.retired)], id: Self.mutationID(1), timestamp: Self.t0)
+    #expect(
+      MutationValidation.terminalDescendantsReason(
+        toRetired, hasNonTerminalDescendant: { $0 == .area(Self.areaID(1)) })
+        == .terminalRequiresResolvedDescendants)
+  }
+
+  @Test("reject(_:) wires the terminal-descendants pass in") func rejectAppliesTerminalDescendants()
+  {
+    let toDone = Mutation.setProjectFields(
+      Self.projectID(1), [.projectStatus(.done)], id: Self.mutationID(1), timestamp: Self.t0)
+    #expect(
+      MutationValidation.reject(
+        toDone, targetStatus: .live, hasNonTerminalDescendant: { _ in true })
+        == .terminalRequiresResolvedDescendants)
+    #expect(
+      MutationValidation.reject(
+        toDone, targetStatus: .live, hasNonTerminalDescendant: { _ in false }) == nil)
+  }
+
+  // MARK: - CascadeResolution ("Cancel remaining N", PRD §8.4, DO-39)
+
+  @Test(
+    "CascadeResolution.resolveRemainingMutations cancels every live non-terminal descendant and leaves already-terminal ones alone"
+  ) func cascadeResolutionCancelsOnlyNonTerminalDescendants() {
+    var a1 = Self.action(1, title: "A1", createdAt: Self.t0)
+    a1.status = .toDo
+    a1.parent = .project(Self.projectID(1))
+
+    var a2 = Self.action(2, title: "A2 already done", createdAt: Self.t0)
+    a2.status = .done
+    a2.parent = .project(Self.projectID(1))
+
+    var p2 = Self.project(2, title: "P2", createdAt: Self.t0)
+    p2.status = .active
+    p2.parent = .project(Self.projectID(1))
+
+    var state = WorldState()
+    state.actions = [a1.id: a1, a2.id: a2]
+    state.projects = [
+      Self.projectID(1): Self.project(1, title: "P1", createdAt: Self.t0), p2.id: p2,
+    ]
+
+    let mutations = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      CascadeResolution.resolveRemainingMutations(
+        for: .project(Self.projectID(1)), in: state, timestamp: Self.t0)
+    }
+
+    #expect(mutations.count == 2)
+    let byEntity = Dictionary(uniqueKeysWithValues: mutations.map { ($0.entityID, $0.operation) })
+    #expect(byEntity[a1.id.rawValue] == .setFields([.status(.cancelled)]))
+    #expect(byEntity[p2.id.rawValue] == .setFields([.projectStatus(.cancelled)]))
+    #expect(byEntity[a2.id.rawValue] == nil)
+  }
+
+  @Test("CascadeResolution.resolveRemainingMutations retires (not cancels) a non-terminal sub-area")
+  func cascadeResolutionRetiresSubAreas() {
+    var area2 = Self.area(2, title: "Area2", createdAt: Self.t0)
+    area2.status = .active
+    area2.parent = Self.areaID(1)
+
+    var state = WorldState()
+    state.areas = [
+      Self.areaID(1): Self.area(1, title: "Area1", createdAt: Self.t0), area2.id: area2,
+    ]
+
+    let mutations = withDependencies {
+      $0.uuid = .incrementing
+    } operation: {
+      CascadeResolution.resolveRemainingMutations(
+        for: .area(Self.areaID(1)), in: state, timestamp: Self.t0)
+    }
+    #expect(mutations.count == 1)
+    #expect(mutations[0].operation == .setFields([.areaStatus(.retired)]))
+  }
+
 }

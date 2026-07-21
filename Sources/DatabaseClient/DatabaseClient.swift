@@ -357,6 +357,8 @@ extension DatabaseClientError: LocalizedError {
     case .rejected(.cycle): return "That change would create a cycle."
     case .rejected(.kindConflict): return "An item of a different kind already exists there."
     case .rejected(.wouldOrphanChildren): return "That item still has things filed under it."
+    case .rejected(.terminalRequiresResolvedDescendants):
+      return "That still has unfinished items — cancel the remaining items first."
     }
   }
 }

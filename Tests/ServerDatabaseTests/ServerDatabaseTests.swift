@@ -795,6 +795,74 @@ import ViewSpec
     }
   }
 
+  // MARK: DO-39: terminal-requires-descendants-resolved, and "Cancel remaining N"
+
+  /// PRD §8.4: "A container cannot move to a terminal status... while it has
+  /// non-terminal descendants." A project with a live To Do action under it
+  /// must refuse a `Done` write; resolving the action first (the "Cancel
+  /// remaining N" escape hatch, ``SharedMutations/CascadeResolution``) then
+  /// lets the identical write through in one ordered batch.
+  @Test(
+    "appendBatch rejects a project's terminal transition while a non-terminal descendant lives, and accepts it once resolved"
+  ) func appendBatchEnforcesTerminalRequiresResolvedDescendants() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let project = Self.project(title: "P")
+      let child = Action(
+        id: .generate(), title: "child", status: .toDo, parent: .project(project.id))
+      _ = try await store.append(.create(project, id: Self.mutationID(1)))
+      _ = try await store.append(.create(child, id: Self.mutationID(2)))
+
+      let bareTerminal = Mutation.setProjectFields(
+        project.id, [.projectStatus(.done)], id: Self.mutationID(3))
+      let earlyResult = try await store.appendBatch([bareTerminal])
+      #expect(
+        earlyResult.rejected == [
+          RejectedAppend(id: bareTerminal.id, reason: .terminalRequiresResolvedDescendants)
+        ])
+      // Untouched by the reject — still its pre-transition status.
+      #expect(try await store.materializedProject(id: project.id)?.status == .onHold)
+
+      // Resolve the one remaining descendant, then retry the identical
+      // terminal write, ordered *after* the resolve in one batch — the
+      // batching contract `CascadeResolution` documents.
+      let resolveChild = Mutation.setActionFields(
+        child.id, [.status(.cancelled)], id: Self.mutationID(4))
+      let terminal = Mutation.setProjectFields(
+        project.id, [.projectStatus(.done)], id: Self.mutationID(5))
+      let result = try await store.appendBatch([resolveChild, terminal])
+      #expect(result.rejected.isEmpty)
+      #expect(result.accepted.map(\.id) == [resolveChild.id, terminal.id])
+      #expect(try await store.materializedProject(id: project.id)?.status == .done)
+      #expect(try await store.materializedAction(id: child.id)?.status == .cancelled)
+    }
+  }
+
+  /// The area analogue: Retiring an area with a live non-terminal sub-area is
+  /// refused, mirroring the project case — the descendant walk recurses
+  /// through nested areas, not just one level.
+  @Test("appendBatch rejects an area Retire while a nested sub-area has a live non-terminal action")
+  func appendBatchEnforcesTerminalRequiresResolvedDescendantsForAreas() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+      let parentArea = Self.area(title: "Parent")
+      let childArea = Area(id: .generate(), title: "Child", parent: parentArea.id)
+      let action = Action(
+        id: .generate(), title: "leaf", status: .toDo, parent: .area(childArea.id))
+      _ = try await store.append(.create(parentArea, id: Self.mutationID(1)))
+      _ = try await store.append(.create(childArea, id: Self.mutationID(2)))
+      _ = try await store.append(.create(action, id: Self.mutationID(3)))
+
+      let retire = Mutation.setAreaFields(
+        parentArea.id, [.areaStatus(.retired)], id: Self.mutationID(4))
+      let result = try await store.appendBatch([retire])
+      #expect(
+        result.rejected == [
+          RejectedAppend(id: retire.id, reason: .terminalRequiresResolvedDescendants)
+        ])
+    }
+  }
+
   /// FU-02: the containment pass must also refuse a non-Triage action whose
   /// *resulting parent* is a tombstoned container — "re-parenting under a
   /// deleted subtree" (PRD §8.10). At the server, the parent's delete can order
@@ -1887,6 +1955,87 @@ struct ServerDatabasePostgresTests {
         let reparentResult = try await store.appendBatch([reparent])
         #expect(reparentResult.rejected == [RejectedAppend(id: reparent.id, reason: .cycle)])
         #expect(try await store.materializedAction(id: x.id)?.parent == nil)
+      }
+    }
+  }
+
+  /// PRD §8.4/DO-39 against real Postgres: a project's `Done` write is refused
+  /// while a grandchild action (filed under a live sub-project) is still
+  /// non-terminal — exercising ``PostgresMutationStore``'s recursive
+  /// `hasNonTerminalDescendant` prefetch, not just the one-level
+  /// `projectHasLiveChildren` the orphan pass already covers. Cancelling only
+  /// the leaf grandchild is *not* enough — the sub-project itself is still a
+  /// live, non-terminal (`onHold`) descendant — so this drives the full
+  /// resolution through ``SharedMutations/CascadeResolution`` (which resolves
+  /// every non-terminal descendant, container and leaf alike), then lets the
+  /// identical `Done` write through in the same ordered batch. Fresh random
+  /// ids so this re-runs against a dirty DB.
+  @Test(
+    "Postgres: appendBatch rejects a project's Done while a live grandchild action is non-terminal, and accepts it once CascadeResolution has resolved the whole subtree"
+  ) func rejectsTerminalWithNonTerminalDescendant() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        // Project -> sub-project (onHold, itself non-terminal) -> action
+        // (grandchild, still To Do).
+        let project = Project(id: EntityID<Project>(rawValue: UUID()), title: "P \(UUID())")
+        _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
+        let subProject = Project(
+          id: EntityID<Project>(rawValue: UUID()), title: "sub \(UUID())",
+          parent: .project(project.id))
+        _ = try await store.append(.create(subProject, id: EntityID<Mutation>(rawValue: UUID())))
+        let grandchild = Action(
+          id: EntityID<Action>(rawValue: UUID()), title: "leaf \(UUID())", status: .toDo,
+          parent: .project(subProject.id))
+        _ = try await store.append(.create(grandchild, id: EntityID<Mutation>(rawValue: UUID())))
+
+        let bareTerminal = Mutation.setProjectFields(
+          project.id, [.projectStatus(.done)], id: EntityID<Mutation>(rawValue: UUID()))
+        let earlyResult = try await store.appendBatch([bareTerminal])
+        #expect(
+          earlyResult.rejected == [
+            RejectedAppend(id: bareTerminal.id, reason: .terminalRequiresResolvedDescendants)
+          ])
+
+        // Cancelling only the leaf is insufficient — confirm the sub-project's
+        // own non-terminal status still blocks the parent.
+        let resolveLeafOnly = Mutation.setActionFields(
+          grandchild.id, [.status(.cancelled)], id: EntityID<Mutation>(rawValue: UUID()))
+        let stillBlockedResult = try await store.appendBatch([resolveLeafOnly, bareTerminal])
+        #expect(stillBlockedResult.accepted.map(\.id) == [resolveLeafOnly.id])
+        #expect(
+          stillBlockedResult.rejected == [
+            RejectedAppend(id: bareTerminal.id, reason: .terminalRequiresResolvedDescendants)
+          ])
+
+        // CascadeResolution resolves the whole remaining subtree (the
+        // sub-project too), and the identical terminal write then succeeds in
+        // the same ordered batch.
+        let state = WorldState.materialize([
+          .create(project, sequence: 1), .create(subProject, sequence: 2),
+          .setActionFields(grandchild.id, [.status(.cancelled)], sequence: 3),
+        ])
+        // Fresh random mutation ids, not the outer incrementing generator —
+        // see the identical comment in `cascadeDeletesSubtree()`.
+        let resolveRemaining = withDependencies {
+          $0.uuid = UUIDGenerator { UUID() }
+        } operation: {
+          CascadeResolution.resolveRemainingMutations(for: .project(project.id), in: state)
+        }
+        #expect(resolveRemaining.count == 1)  // just the sub-project; the leaf is already terminal.
+
+        let terminal = Mutation.setProjectFields(
+          project.id, [.projectStatus(.done)], id: EntityID<Mutation>(rawValue: UUID()))
+        let result = try await store.appendBatch(resolveRemaining + [terminal])
+        #expect(result.rejected.isEmpty)
+        #expect(try await store.materializedProject(id: project.id)?.status == .done)
+        #expect(try await store.materializedProject(id: subProject.id)?.status == .cancelled)
+        #expect(try await store.materializedAction(id: grandchild.id)?.status == .cancelled)
       }
     }
   }

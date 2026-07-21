@@ -47,6 +47,11 @@ public enum SyncRejectionReason: Sendable, Equatable, Hashable {
   /// until §8.10's cascade-delete lands.
   case wouldOrphanChildren
 
+  /// A project/area status write would move it into a terminal category while
+  /// it still has a live, non-terminal descendant (PRD §8.4, DO-39). The client
+  /// pairs this with a "Cancel remaining N" bulk-resolve offer, not a dead end.
+  case terminalRequiresResolvedDescendants
+
   /// A rejection reason not covered by the cases above. Carries a
   /// human-readable detail and lets an older client decode a newer server's
   /// reason without failing.
@@ -93,6 +98,7 @@ extension SyncRejectionReason: Codable {
     case "missingParent": self = .missingParent
     case "kindConflict": self = .kindConflict
     case "wouldOrphanChildren": self = .wouldOrphanChildren
+    case "terminalRequiresResolvedDescendants": self = .terminalRequiresResolvedDescendants
     case "other":
       let nested = try container.nestedContainer(keyedBy: WireKey.self, forKey: key)
       let detail = try nested.decode(String.self, forKey: WireKey(stringValue: "_0"))
@@ -132,6 +138,9 @@ extension SyncRejectionReason: Codable {
       try container.encode(EmptyPayload(), forKey: WireKey(stringValue: "kindConflict"))
     case .wouldOrphanChildren:
       try container.encode(EmptyPayload(), forKey: WireKey(stringValue: "wouldOrphanChildren"))
+    case .terminalRequiresResolvedDescendants:
+      try container.encode(
+        EmptyPayload(), forKey: WireKey(stringValue: "terminalRequiresResolvedDescendants"))
     case .other(let detail):
       var nested = container.nestedContainer(
         keyedBy: WireKey.self, forKey: WireKey(stringValue: "other"))
@@ -153,6 +162,7 @@ extension SyncRejectionReason {
     case .cycle: self = .cycle
     case .kindConflict: self = .kindConflict
     case .wouldOrphanChildren: self = .wouldOrphanChildren
+    case .terminalRequiresResolvedDescendants: self = .terminalRequiresResolvedDescendants
     }
   }
 }

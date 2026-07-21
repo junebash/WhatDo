@@ -382,6 +382,90 @@ public struct PostgresMutationStore: MutationStore {
     return false
   }
 
+  /// Whether the container `mutation` would move terminal (per
+  /// ``SharedMutations/MutationValidation/terminalTransitionNode(_:)``) still
+  /// has a live, non-terminal descendant, prefetched so
+  /// ``SharedMutations/MutationValidation``'s terminal-descendants pass (PRD
+  /// §8.4, DO-39) can refuse it with a synchronous lookup. Only the one node a
+  /// terminal-transitioning `projectStatus`/`areaStatus` write actually names is
+  /// checked — every other write issues no query at all — mirroring how
+  /// ``hasChildrenMap(for:on:logger:)`` and ``liveBlocksLinks(for:on:logger:)``
+  /// each gate their own (comparatively expensive) prefetch.
+  private static func hasNonTerminalDescendantMap(
+    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+  ) async throws -> [ContainerNode: Bool] {
+    guard let node = MutationValidation.terminalTransitionNode(mutation) else { return [:] }
+    return [node: try await hasNonTerminalDescendant(of: node, on: connection, logger: logger)]
+  }
+
+  /// Whether `node` has a live, non-terminal descendant anywhere in its
+  /// containment subtree. There is no `WITH RECURSIVE` here: mirroring
+  /// ``containmentParentByID(for:on:logger:)``/``liveBlocksLinks(for:on:logger:)``,
+  /// this fetches every live action/project/area's `(id, parent, status)` once
+  /// — world-bounded, not subgraph-bounded, the same tradeoff those two already
+  /// make — and walks the resulting children-by-parent-id maps in Swift,
+  /// short-circuiting the instant any non-terminal descendant is found. A
+  /// `visited` guard mirrors ``SharedMutations/WorldState/liveDescendants(of:)``'s:
+  /// containment is guaranteed acyclic elsewhere, so revisiting a node here can
+  /// only mean a corrupt legacy row, and the guard stops the walk instead of
+  /// looping forever.
+  ///
+  /// Deliberately does not stop descending at an already-terminal intermediate
+  /// container — see ``SharedMutations/WorldState/liveDescendants(of:)``'s doc
+  /// for why a Cancelled sub-project's own live To Do action must still count.
+  private static func hasNonTerminalDescendant(
+    of node: ContainerNode, on connection: PostgresConnection, logger: Logger
+  ) async throws -> Bool {
+    var actionsByParent: [UUID: [Bool]] = [:]
+    let actionRows = try await connection.query(
+      "SELECT parent::text, status FROM actions WHERE tombstoned = false AND parent IS NOT NULL",
+      logger: logger)
+    for try await row in actionRows {
+      let (parent, status) = try row.decode((String?, String).self)
+      guard let parent: ActionParent = try decodeJSONB(parent, context: "action parent"),
+        let category = ActionStatusCategory(rawValue: status)
+      else { continue }
+      actionsByParent[ContainerNode(parent).id, default: []].append(category.isTerminal)
+    }
+
+    var projectsByParent: [UUID: [(id: UUID, isTerminal: Bool)]] = [:]
+    let projectRows = try await connection.query(
+      "SELECT id, parent::text, status FROM projects WHERE tombstoned = false", logger: logger)
+    for try await row in projectRows {
+      let (id, parent, status) = try row.decode((UUID, String?, String).self)
+      guard let category = ProjectStatusCategory(rawValue: status),
+        let parent: ProjectParent = try decodeJSONB(parent, context: "project parent")
+      else { continue }
+      projectsByParent[ContainerNode(parent).id, default: []].append(
+        (id: id, isTerminal: category.isTerminal))
+    }
+
+    var areasByParent: [UUID: [(id: UUID, isTerminal: Bool)]] = [:]
+    let areaRows = try await connection.query(
+      "SELECT id, parent::text, status FROM areas WHERE tombstoned = false", logger: logger)
+    for try await row in areaRows {
+      let (id, parent, status) = try row.decode((UUID, String?, String).self)
+      guard let category = AreaStatusCategory(rawValue: status),
+        let parent: EntityID<Area> = try decodeJSONB(parent, context: "area parent")
+      else { continue }
+      areasByParent[parent.rawValue, default: []].append((id: id, isTerminal: category.isTerminal))
+    }
+
+    var visited: Set<UUID> = []
+    func hasNonTerminalDescendant(under id: UUID) -> Bool {
+      guard visited.insert(id).inserted else { return false }
+      if actionsByParent[id]?.contains(where: { !$0 }) == true { return true }
+      for project in projectsByParent[id] ?? [] {
+        if !project.isTerminal || hasNonTerminalDescendant(under: project.id) { return true }
+      }
+      for area in areasByParent[id] ?? [] {
+        if !area.isTerminal || hasNonTerminalDescendant(under: area.id) { return true }
+      }
+      return false
+    }
+    return hasNonTerminalDescendant(under: node.id)
+  }
+
   /// Insert one log row (letting BIGSERIAL assign the total-order sequence) and
   /// fold it into the materialized state — or reject it (JB-260) without
   /// touching either.
@@ -416,12 +500,15 @@ public struct PostgresMutationStore: MutationStore {
     let blocksLinks = try await liveBlocksLinks(for: mutation, on: connection, logger: logger)
     let containmentParents = try await containmentParentByID(
       for: mutation, on: connection, logger: logger)
+    let nonTerminalDescendants = try await hasNonTerminalDescendantMap(
+      for: mutation, on: connection, logger: logger)
     if let reason = MutationValidation.reject(
       mutation, targetStatus: status, currentAction: containment,
       foreignStatus: { foreignStatuses[$0] ?? .unknown }, containerParent: { containerParents[$0] },
       parentStatus: { parentStatuses[$0] ?? .unknown }, rejectAbsentParent: true,
       hasLiveChildren: { hasChildren[$0] ?? false }, liveBlocksLinks: blocksLinks,
-      containmentParent: { containmentParents[$0] })
+      containmentParent: { containmentParents[$0] },
+      hasNonTerminalDescendant: { nonTerminalDescendants[$0] ?? false })
     {
       return .rejected(RejectedAppend(id: mutation.id, reason: reason))
     }

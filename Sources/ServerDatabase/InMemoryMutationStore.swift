@@ -68,7 +68,8 @@ public actor InMemoryMutationStore: MutationStore {
       hasLiveChildren: { Self.hasLiveChildren(of: $0, in: state) },
       liveBlocksLinks: MutationValidation.mayCloseBlocksCycle(mutation)
         ? state.liveBlocksLinks : [],
-      containmentParent: { Self.containmentParent(of: $0, in: state) })
+      containmentParent: { Self.containmentParent(of: $0, in: state) },
+      hasNonTerminalDescendant: { Self.hasNonTerminalDescendant(of: $0, in: state) })
     {
       return .rejected(reason)
     }
@@ -221,6 +222,16 @@ public actor InMemoryMutationStore: MutationStore {
     case .area: return false
     }
   }
+
+  /// Whether `node` still has a live, non-terminal descendant anywhere in its
+  /// containment subtree, per the running `state` — the lookup
+  /// ``SharedMutations/MutationValidation/terminalDescendantsReason(_:hasNonTerminalDescendant:)``
+  /// consults to refuse a `projectStatus`/`areaStatus` write into a terminal
+  /// category while unresolved work remains under it (PRD §8.4, DO-39). Trivial
+  /// here since `state` is already the whole materialized world — the recursive
+  /// walk lives once, on ``SharedMutations/WorldState/liveDescendants(of:)``.
+  private static func hasNonTerminalDescendant(of node: ContainerNode, in state: WorldState) -> Bool
+  { state.liveDescendants(of: node).contains { !$0.isTerminal } }
 
   public func mutations(since cursor: PullCursor) async throws -> [Mutation] {
     let after = cursor.lastSequence ?? 0

@@ -116,6 +116,17 @@ public enum MutationRejectionReason: Sendable, Equatable, Hashable {
   /// implemented (P16), such a convert is refused rather than silently orphaning
   /// its children. See ``MutationValidation/orphanReason(_:hasLiveChildren:)``.
   case wouldOrphanChildren
+
+  /// A `projectStatus`/`areaStatus` write would move the target into a terminal
+  /// category (Done/Cancelled for a project, Retired for an area) while it
+  /// still has a live, non-terminal descendant (PRD §8.4, DO-39): "a container
+  /// cannot move to a terminal status... while it has non-terminal descendants;
+  /// the user must resolve them first." Unlike ``wouldOrphanChildren`` (refused
+  /// outright, no escape hatch yet), the PRD pairs this rejection with an
+  /// explicit UX escape hatch — a one-tap "Cancel remaining N" bulk resolve
+  /// (``SharedMutations/CascadeResolution``) — so the rejection is the norm, not
+  /// a dead end. See ``MutationValidation/terminalDescendantsReason(_:hasNonTerminalDescendant:)``.
+  case terminalRequiresResolvedDescendants
 }
 
 /// One node in the containment graph a project's or an area's `parent` field
@@ -248,13 +259,21 @@ public enum MutationValidation {
   /// result; a store that has folds them in for the full check. They are read
   /// only for the two mutations that can close a blocks cycle — a
   /// `createBlocksLink` or an action/project re-parent — and ignored otherwise.
+  ///
+  /// `hasNonTerminalDescendant` feeds the terminal-descendants pass (PRD §8.4,
+  /// DO-39, see ``terminalDescendantsReason(_:hasNonTerminalDescendant:)``): the
+  /// caller's "does this container still have a live, non-terminal descendant"
+  /// lookup for the one node ``terminalTransitionNode(_:)`` names. Defaults to
+  /// permissive `false`, so a caller that hasn't threaded a real descendant walk
+  /// through still compiles and keeps the pre-DO-39 (unchecked) result.
   public static func reject(
     _ mutation: Mutation, targetStatus: EntityStatus, currentAction: ActionContainment? = nil,
     foreignStatus: (EntityKind) -> EntityStatus = { _ in .unknown },
     containerParent: (ContainerNode) -> ContainerNode? = { _ in nil },
     parentStatus: (ContainerNode) -> EntityStatus = { _ in .live },
     rejectAbsentParent: Bool = false, hasLiveChildren: (ContainerNode) -> Bool = { _ in false },
-    liveBlocksLinks: [BlocksLink] = [], containmentParent: (UUID) -> ContainerNode? = { _ in nil }
+    liveBlocksLinks: [BlocksLink] = [], containmentParent: (UUID) -> ContainerNode? = { _ in nil },
+    hasNonTerminalDescendant: (ContainerNode) -> Bool = { _ in false }
   ) -> MutationRejectionReason? {
     if let malformed = malformedReason(mutation) { return malformed }
     if let existence = existenceReason(mutation, targetStatus: targetStatus) { return existence }
@@ -277,7 +296,8 @@ public enum MutationValidation {
     {
       return blocksCycle
     }
-    return orphanReason(mutation, hasLiveChildren: hasLiveChildren)
+    if let orphan = orphanReason(mutation, hasLiveChildren: hasLiveChildren) { return orphan }
+    return terminalDescendantsReason(mutation, hasNonTerminalDescendant: hasNonTerminalDescendant)
   }
 
   /// The lifecycle (existence/tombstone) verdict, independent of containment: a
@@ -946,6 +966,80 @@ public enum MutationValidation {
     }
     return hasLiveChildren(.project(EntityID(rawValue: mutation.entityID)))
       ? .wouldOrphanChildren : nil
+  }
+
+  // MARK: - Terminal-requires-descendants-resolved (PRD §8.4, DO-39)
+
+  /// The container node `mutation` would move into a terminal category, if
+  /// any — `nil` for every mutation that cannot (an action write, since an
+  /// action is a leaf with no descendants to resolve; a `createProject`/
+  /// `createArea`, since a brand-new node has no descendants yet either way;
+  /// any `setFields` batch that doesn't write `projectStatus`/`areaStatus`, or
+  /// writes it to a *non*-terminal category).
+  ///
+  /// Shared by ``terminalDescendantsReason(_:hasNonTerminalDescendant:)`` (which
+  /// consults it to decide whether to run the check at all) and a store's own
+  /// prefetch gate (so the — comparatively expensive, see
+  /// ``SharedMutations/WorldState/liveDescendants(of:)`` — descendant walk runs
+  /// only for the one mutation, and one node, that could actually trigger it),
+  /// mirroring how ``referencedActionParent(_:currentAction:)`` is shared
+  /// between the containment pass and its own targeted prefetch.
+  public static func terminalTransitionNode(_ mutation: Mutation) -> ContainerNode? {
+    guard case .setFields(let changes) = mutation.operation else { return nil }
+    switch mutation.entityKind {
+    case .project:
+      for change in changes {
+        guard case .projectStatus(let value) = change else { continue }
+        return value.isTerminal ? .project(EntityID(rawValue: mutation.entityID)) : nil
+      }
+      return nil
+
+    case .area:
+      for change in changes {
+        guard case .areaStatus(let value) = change else { continue }
+        return value.isTerminal ? .area(EntityID(rawValue: mutation.entityID)) : nil
+      }
+      return nil
+
+    case .action, .coefficientConfig, .tag, .tagMembership, .energyOption, .blocksLink,
+      .relatesToLink, .preset:
+      // An action is a leaf (never a container, never has descendants); the
+      // remaining kinds have no containment lifecycle at all.
+      return nil
+    }
+  }
+
+  /// The DO-39 terminal-descendants verdict (PRD §8.4): `nil` unless `mutation`
+  /// would move a project or area into a terminal category while it still has
+  /// a live, non-terminal descendant, in which case
+  /// ``MutationRejectionReason/terminalRequiresResolvedDescendants``.
+  ///
+  /// Deliberately narrow: only a `setFields` that actually writes
+  /// `projectStatus`/`areaStatus` **to a terminal value** can trigger this (see
+  /// ``terminalTransitionNode(_:)``) — a write that leaves the category
+  /// non-terminal, or touches an unrelated field, is `nil` here without
+  /// consulting `hasNonTerminalDescendant` at all, exactly as
+  /// ``cycleReason(_:currentAction:containerParent:)`` gates its own lookup on
+  /// ``containerEdit(_:currentAction:)``.
+  ///
+  /// `hasNonTerminalDescendant` is the caller's materialized "does this
+  /// container still have a live, non-terminal descendant" lookup — an
+  /// in-memory ``SharedMutations/WorldState/liveDescendants(of:)`` scan, or a
+  /// Postgres containment-map walk (see the call sites in
+  /// `InMemoryMutationStore`/`PostgresMutationStore`) — so the identical rule
+  /// runs against whatever a store already has materialized. It defaults to
+  /// permissive `false`, so a caller that hasn't threaded a real descendant
+  /// walk through still compiles and keeps the pre-DO-39 (unchecked) result.
+  ///
+  /// The escape hatch this rejection implies — "resolve the N remaining
+  /// descendants, then retry" — is ``SharedMutations/CascadeResolution``, not
+  /// anything here: this function only ever says yes or no to the one
+  /// mutation it's handed.
+  public static func terminalDescendantsReason(
+    _ mutation: Mutation, hasNonTerminalDescendant: (ContainerNode) -> Bool = { _ in false }
+  ) -> MutationRejectionReason? {
+    guard let node = terminalTransitionNode(mutation) else { return nil }
+    return hasNonTerminalDescendant(node) ? .terminalRequiresResolvedDescendants : nil
   }
 
   /// The well-formedness verdict: `nil` unless the operation is structurally

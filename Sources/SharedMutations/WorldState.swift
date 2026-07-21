@@ -334,6 +334,111 @@ public struct WorldState: Sendable, Equatable {
       return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
     }
   }
+
+  /// Every live entity transitively filed under `node` in the containment tree
+  /// (PRD §8.1) — actions and sub-projects under a project; actions,
+  /// sub-projects, and sub-areas under an area (recursing into each sub-area's
+  /// own projects/actions/areas in turn). This is the one graph walk both
+  /// DO-39 (``SharedMutations/MutationValidation/terminalDescendantsReason(_:hasNonTerminalDescendant:)``,
+  /// "does *any* descendant remain non-terminal") and DO-19
+  /// (``SharedMutations/CascadeDelete``, "tombstone *every* descendant") need —
+  /// the two differ only in how they filter/consume this same set, never in how
+  /// they walk it, so the walk itself lives in exactly one place.
+  ///
+  /// **Deliberately does not stop descending at an already-terminal
+  /// intermediate node.** A Cancelled sub-project can still hold a live To Do
+  /// action (nothing here — or anywhere else in this codebase — auto-cancels a
+  /// container's children when the container itself goes terminal; that is
+  /// exactly what ``SharedMutations/CascadeResolution`` exists to do
+  /// explicitly, on request). So a terminal sub-project does not "shield" its
+  /// own non-terminal descendants from a terminal-transition check on some
+  /// ancestor further up: PRD §8.4 says a container "cannot move to a terminal
+  /// status... while it has non-terminal descendants," with no carve-out for
+  /// descendants reached only through an already-resolved branch. Walking
+  /// through every node regardless of its own terminality is what makes that
+  /// reading correct, and it is the same discipline ``CascadeResolution``
+  /// relies on to guarantee that resolving every element of this set is always
+  /// sufficient to unblock the ancestor's own transition.
+  ///
+  /// Bounded by a `visited` guard exactly like ``MutationValidation/cycleReason(_:currentAction:containerParent:)``'s
+  /// ancestor walk: containment is guaranteed acyclic by that same cycle check,
+  /// so revisiting a node here can only mean a corrupt stored state predating
+  /// it, and the guard stops the walk rather than looping forever.
+  public func liveDescendants(of node: ContainerNode) -> [ContainmentDescendant] {
+    var visited: Set<UUID> = []
+    return liveDescendants(of: node, visited: &visited)
+  }
+
+  private func liveDescendants(of node: ContainerNode, visited: inout Set<UUID>)
+    -> [ContainmentDescendant]
+  {
+    guard visited.insert(node.id).inserted else { return [] }
+    switch node {
+    case .project(let id): return liveDescendants(ofProject: id, visited: &visited)
+    case .area(let id): return liveDescendants(ofArea: id, visited: &visited)
+    }
+  }
+
+  /// Actions and sub-projects filed directly under `id`, plus each
+  /// sub-project's own descendants in turn. Areas never nest under a project
+  /// (PRD §8.1), so a project's descendant set is actions and projects only.
+  private func liveDescendants(ofProject id: EntityID<Project>, visited: inout Set<UUID>)
+    -> [ContainmentDescendant]
+  {
+    var result: [ContainmentDescendant] = []
+    for action in liveActions where action.parent == .project(id) {
+      result.append(.action(action.id, action.status))
+    }
+    for project in liveProjects where project.parent == .project(id) {
+      result.append(.project(project.id, project.status))
+      result.append(contentsOf: liveDescendants(of: .project(project.id), visited: &visited))
+    }
+    return result
+  }
+
+  /// Actions and projects filed directly under area `id`, plus every sub-area
+  /// nested under it (and, recursively, each sub-area's own actions/projects/
+  /// sub-areas). An area may parent an action or a project directly (PRD
+  /// §8.1's "file into an area now, process later"), not only via a project,
+  /// so both must be scanned at every level.
+  private func liveDescendants(ofArea id: EntityID<Area>, visited: inout Set<UUID>)
+    -> [ContainmentDescendant]
+  {
+    var result: [ContainmentDescendant] = []
+    for action in liveActions where action.parent == .area(id) {
+      result.append(.action(action.id, action.status))
+    }
+    for project in liveProjects where project.parent == .area(id) {
+      result.append(.project(project.id, project.status))
+      result.append(contentsOf: liveDescendants(of: .project(project.id), visited: &visited))
+    }
+    for area in liveAreas where area.parent == id {
+      result.append(.area(area.id, area.status))
+      result.append(contentsOf: liveDescendants(of: .area(area.id), visited: &visited))
+    }
+    return result
+  }
+}
+
+/// One live entity reached by ``WorldState/liveDescendants(of:)``'s containment
+/// walk, kind-tagged with the status a caller needs without a second lookup —
+/// DO-39's terminal-descendants check and DO-19's cascade-delete both consume
+/// this set, filtering/mapping it differently (see that method's doc).
+public enum ContainmentDescendant: Sendable, Equatable {
+  case action(EntityID<Action>, ActionStatusCategory)
+  case project(EntityID<Project>, ProjectStatusCategory)
+  case area(EntityID<Area>, AreaStatusCategory)
+
+  /// Whether this descendant's own status is terminal for its kind — the
+  /// predicate ``SharedMutations/MutationValidation/terminalDescendantsReason(_:hasNonTerminalDescendant:)``
+  /// filters on.
+  public var isTerminal: Bool {
+    switch self {
+    case .action(_, let status): return status.isTerminal
+    case .project(_, let status): return status.isTerminal
+    case .area(_, let status): return status.isTerminal
+    }
+  }
 }
 
 extension WorldState {
