@@ -471,6 +471,14 @@ not blocked.
   don't need `(A and B) or (C and D)` in v0.5.
 - **O-5 — secondary sort key.** Spec'd single-key for v0.5. Multi-key sort
   (urgency, then due) is a plausible want; deferred unless you say otherwise.
+- **O-6 — Today's Planned/Due conditions read `≤ today`, not `= today`.**
+  §8.6 literally defines Today as "planned-for-today ∪ due-today ∪ top
+  urgency" — exact-day matches. §3.5's worked example (and §3.3's operator
+  discussion) instead spec both conditions as `is on or before today`, an
+  inclusive range that also surfaces overdue items. That's the more useful
+  reading for an engage-and-go view, and it's why I chose it, but it's a
+  reinterpretation of §8.6's exact-day wording, not a direct restatement.
+  Confirm the inclusive range is what you want for the seeded Today preset.
 
 ## 7. Discovered issues (suggested tickets)
 
