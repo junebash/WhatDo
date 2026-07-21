@@ -115,6 +115,11 @@ import Testing
       _ = try await store.append(.setActionFields(action.id, [.timeAvailable(1_800)]))
 
       #expect(try await store.materializedAction(id: action.id)?.timeAvailable == 1_800)
+
+      // Clearing back to nil is a distinct, load-bearing transition (not
+      // just "unset") — confirm the in-memory store's fold applies it too.
+      _ = try await store.append(.setActionFields(action.id, [.timeAvailable(nil)]))
+      #expect(try await store.materializedAction(id: action.id)?.timeAvailable == nil)
     }
   }
 
@@ -134,6 +139,16 @@ import Testing
 
       #expect(try await store.materializedProject(id: project.id)?.urgencyCoefficient == 2.5)
       #expect(try await store.materializedArea(id: area.id)?.urgencyCoefficient == 1.75)
+
+      // urgencyCoefficient's nil is load-bearing ("no override" vs. an
+      // actively-suppressing value), so clearing it back to nil is a real
+      // transition worth folding through the in-memory store, not just
+      // setting it once.
+      _ = try await store.append(.setProjectFields(project.id, [.projectUrgencyCoefficient(nil)]))
+      _ = try await store.append(.setAreaFields(area.id, [.areaUrgencyCoefficient(nil)]))
+
+      #expect(try await store.materializedProject(id: project.id)?.urgencyCoefficient == nil)
+      #expect(try await store.materializedArea(id: area.id)?.urgencyCoefficient == nil)
     }
   }
 

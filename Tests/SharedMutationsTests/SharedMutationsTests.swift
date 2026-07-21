@@ -442,6 +442,35 @@ import Testing
     #expect(state.liveProjects.map(\.title) == ["Final plan"])
   }
 
+  // urgencyCoefficient's nil is load-bearing (Project.swift: "no override"
+  // vs. an actively-suppressing value), so clearing it back to nil is a
+  // distinct transition from never having set it — mirrors
+  // ``timeAvailableFold``'s set-then-clear shape, but for the reference
+  // fold's Project path, which projectRoundTrip only ever exercises with a
+  // non-nil value.
+  @Test("Project urgencyCoefficient clears back to nil through materialize")
+  func projectUrgencyCoefficientNilClear() {
+    let log: [Mutation] = [
+      .create(
+        Self.project(1, title: "Draft plan", createdAt: Self.t0), id: Self.mutationID(1),
+        timestamp: Self.t0, sequence: 1),
+      .setProjectFields(
+        Self.projectID(1), [.projectUrgencyCoefficient(2.5)], id: Self.mutationID(2),
+        timestamp: Self.t0, sequence: 2),
+    ]
+    let project = WorldState.materialize(log).projects[Self.projectID(1)]
+    #expect(project?.urgencyCoefficient == 2.5)
+
+    let cleared = WorldState.materialize(
+      log + [
+        .setProjectFields(
+          Self.projectID(1), [.projectUrgencyCoefficient(nil)], id: Self.mutationID(3),
+          timestamp: Self.t0, sequence: 3)
+      ]
+    ).projects[Self.projectID(1)]
+    #expect(cleared?.urgencyCoefficient == nil)
+  }
+
   @Test("Project fields resolve independently under per-field LWW") func projectFieldLWW() {
     let log: [Mutation] = [
       .create(
@@ -512,6 +541,31 @@ import Testing
     #expect(state.areas[Self.areaID(2)] == nil)
     #expect(state.tombstonedAreas.contains(Self.areaID(2)))
     #expect(state.liveAreas.map(\.title) == ["Career"])
+  }
+
+  // Same nil-clear gap as ``projectUrgencyCoefficientNilClear``, for Area's
+  // path through the reference fold.
+  @Test("Area urgencyCoefficient clears back to nil through materialize")
+  func areaUrgencyCoefficientNilClear() {
+    let log: [Mutation] = [
+      .create(
+        Self.area(1, title: "Work", createdAt: Self.t0), id: Self.mutationID(1),
+        timestamp: Self.t0, sequence: 1),
+      .setAreaFields(
+        Self.areaID(1), [.areaUrgencyCoefficient(1.75)], id: Self.mutationID(2),
+        timestamp: Self.t0, sequence: 2),
+    ]
+    let area = WorldState.materialize(log).areas[Self.areaID(1)]
+    #expect(area?.urgencyCoefficient == 1.75)
+
+    let cleared = WorldState.materialize(
+      log + [
+        .setAreaFields(
+          Self.areaID(1), [.areaUrgencyCoefficient(nil)], id: Self.mutationID(3),
+          timestamp: Self.t0, sequence: 3)
+      ]
+    ).areas[Self.areaID(1)]
+    #expect(cleared?.urgencyCoefficient == nil)
   }
 
   @Test("Area fields resolve independently under per-field LWW") func areaFieldLWW() {
