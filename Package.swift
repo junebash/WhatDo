@@ -23,6 +23,7 @@ let package = Package(
     .library(name: "SharedMutations", targets: ["SharedMutations"]),
     .library(name: "SharedAPI", targets: ["SharedAPI"]),
     .library(name: "SharedUtilities", targets: ["SharedUtilities"]),
+    .library(name: "DesignSystem", targets: ["DesignSystem"]),
     .library(name: "DatabaseClient", targets: ["DatabaseClient"]),
     .library(name: "ApiClient", targets: ["ApiClient"]),
     .library(name: "SyncEngine", targets: ["SyncEngine"]),
@@ -73,6 +74,11 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
       ]),
+
+    // MARK: Presentation (client-only, but kept out of the "Client" section
+    // below since it has no DatabaseClient/SyncEngine knowledge — a leaf
+    // module any client feature can depend on)
+    .target(name: "DesignSystem", dependencies: ["SharedModels"]),
 
     // MARK: Client
     .target(
@@ -179,6 +185,7 @@ let package = Package(
 
     // MARK: Tests
     .testTarget(name: "SharedModelsTests", dependencies: ["SharedModels", "SharedUtilities"]),
+    .testTarget(name: "DesignSystemTests", dependencies: ["DesignSystem", "SharedModels"]),
     .testTarget(
       name: "SharedMutationsTests",
       dependencies: [
