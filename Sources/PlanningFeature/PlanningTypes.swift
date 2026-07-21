@@ -108,6 +108,13 @@ public enum PlanningExclusion: Equatable, Sendable {
   /// A To-do action held by a live blocker — "blocked by <title>" when the
   /// blocker resolves, a bare "blocked" when it doesn't.
   case blocked(by: String?)
+  /// DO-116: a To-do action whose own defer has passed and which has no
+  /// direct blocker, yet is unavailable because an *ancestor project* has a
+  /// future ``SharedModels/Project/deferDate`` of its own (and is otherwise
+  /// Active and unblocked). Distinguished from ``inactiveAncestor`` ("Paused")
+  /// because a deferred-but-Active project reads misleadingly as paused
+  /// otherwise — it isn't paused, it just hasn't started yet.
+  case ancestorDeferred(until: Date)
   /// A To-do action whose defer has passed and which has no direct blocker, yet
   /// is still unavailable — an ancestor project/area is on hold, retired, or
   /// itself blocked. "Paused" — the on-hold structure Planning exists to show.

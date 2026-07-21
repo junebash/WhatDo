@@ -210,6 +210,7 @@ private struct ExclusionPill: View {
   private var icon: LucideIcon {
     switch reason {
     case .deferred: return .clock
+    case .ancestorDeferred: return .clock
     case .blocked: return .ban
     case .inactiveAncestor: return .eyeOff
     case .notEngageStatus: return .workflow
@@ -220,6 +221,11 @@ private struct ExclusionPill: View {
   private var caption: String {
     switch reason {
     case .deferred(let date): return "Defers \(date.formatted(.dateTime.month().day()))"
+    case .ancestorDeferred(let date):
+      // DO-116: distinct from `.deferred`'s bare "Defers <date>" so it never
+      // reads as the action's own defer date — this one belongs to an
+      // ancestor project.
+      return "Defers \(date.formatted(.dateTime.month().day())) (project)"
     case .blocked(let title): return title.map { "Blocked by \($0)" } ?? "Blocked"
     case .inactiveAncestor: return "Paused"
     case .notEngageStatus(let status): return StatusStyle(status).label

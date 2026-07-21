@@ -280,4 +280,72 @@ import Testing
     let action = Action(title: "captured", status: .triage, createdAt: Self.now)
     #expect(Availability.isAvailable(for: action, now: Self.now))
   }
+
+  // MARK: DO-116 — an ancestor project's own deferDate gates descendants
+
+  @Test(
+    "a future-deferred Active project hides its own direct action (DO-116 — matches deferDate's doc comment)"
+  ) func futureDeferredAncestorProjectHidesDirectAction() {
+    let project = Project(
+      title: "next quarter", status: .active, deferDate: Self.now.addingTimeInterval(86400))
+    let action = Action(title: "filed", parent: .project(project.id), createdAt: Self.now)
+
+    let available = Availability.isAvailable(
+      for: UrgencyContext(action: action, projectsByID: [project.id: project]), now: Self.now)
+    #expect(!available)
+  }
+
+  @Test("a past-deferred Active project does NOT hide its action (defer already passed)")
+  func pastDeferredAncestorProjectDoesNotHideAction() {
+    let project = Project(
+      title: "already started", status: .active, deferDate: Self.now.addingTimeInterval(-86400))
+    let action = Action(title: "filed", parent: .project(project.id), createdAt: Self.now)
+
+    let available = Availability.isAvailable(
+      for: UrgencyContext(action: action, projectsByID: [project.id: project]), now: Self.now)
+    #expect(available)
+  }
+
+  @Test(
+    "an ancestor project deferred exactly to now is available (inclusive boundary, matches the action-level rule)"
+  ) func ancestorProjectDeferEqualToNowIsAvailable() {
+    let project = Project(title: "on the dot", status: .active, deferDate: Self.now)
+    let action = Action(title: "filed", parent: .project(project.id), createdAt: Self.now)
+
+    let available = Availability.isAvailable(
+      for: UrgencyContext(action: action, projectsByID: [project.id: project]), now: Self.now)
+    #expect(available)
+  }
+
+  @Test(
+    "a future-deferred grandparent project hides a deep action through an undeferred sub-project (nested chain propagates)"
+  ) func futureDeferredGrandparentProjectHidesDeepAction() {
+    let grandparent = Project(
+      title: "deferred parent", status: .active, deferDate: Self.now.addingTimeInterval(86400))
+    let sub = Project(title: "sub", status: .active, parent: .project(grandparent.id))
+    let deep = Action(title: "deep", parent: .project(sub.id), createdAt: Self.now)
+
+    let available = Availability.isAvailable(
+      for: UrgencyContext(action: deep, projectsByID: [grandparent.id: grandparent, sub.id: sub]),
+      now: Self.now)
+    #expect(!available)
+  }
+
+  @Test(
+    "a fully-Active area/project chain (no deferDate anywhere) is unaffected by the DO-116 change")
+  func areaHasNoDeferDateToGateOn() {
+    // Area carries no deferDate field at all (see its doc comment), so the
+    // DO-116 ruling only ever touches the project branch of the walk — this
+    // is the pre-existing "fully-Active chain" case, re-asserted here as a
+    // regression guard against the ruling accidentally reaching Area.
+    let area = Area(title: "active area", status: .active)
+    let project = Project(title: "active project", status: .active, parent: .area(area.id))
+    let action = Action(title: "deep", parent: .project(project.id), createdAt: Self.now)
+
+    let available = Availability.isAvailable(
+      for: UrgencyContext(
+        action: action, areasByID: [area.id: area], projectsByID: [project.id: project]),
+      now: Self.now)
+    #expect(available)
+  }
 }

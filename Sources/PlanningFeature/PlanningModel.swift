@@ -450,7 +450,64 @@ extension PlanningModel {
         Availability.countsAsActiveBlocker($0, actionsByID: actionsByID, projectsByID: projectsByID)
       }
       if directlyBlocked { return .blocked(by: blockerTitle(for: action)) }
+      if let inherited = inheritedDeferDate(for: action) {
+        return .ancestorDeferred(until: inherited)
+      }
       return .inactiveAncestor
+    }
+
+    /// DO-116's caption half: walks the same ancestor chain
+    /// ``UrgencyEngine/Availability`` gates on (area, then project,
+    /// alternating to the root), looking for the *first* ancestor project
+    /// whose own future ``SharedModels/Project/deferDate`` is the reason the
+    /// chain fails — as opposed to an inactive status or a live block, which
+    /// already read as ``PlanningExclusion/inactiveAncestor`` ("Paused").
+    /// Returns `nil` the instant an *earlier* ancestor fails for one of
+    /// those other reasons, since that is the more local (and, per the gate,
+    /// the actually-operative) reason — this only ever reports a defer date
+    /// when it is the sole thing standing between `action` and availability.
+    /// Caption metadata only, never the gate of record (see this type's
+    /// header comment); mirrors — but does not call into —
+    /// ``Availability``'s private ancestor walk, the same way
+    /// `blockerTitle(for:)` already re-derives its own best-effort blocker
+    /// name rather than exposing `Availability`'s internals.
+    private func inheritedDeferDate(for action: Action) -> Date? {
+      enum Cursor {
+        case area(EntityID<Area>)
+        case project(EntityID<Project>)
+      }
+      var cursor: Cursor?
+      switch action.parent {
+      case .area(let id): cursor = .area(id)
+      case .project(let id): cursor = .project(id)
+      case nil: cursor = nil
+      }
+      var visited: Set<UUID> = []
+      while let current = cursor {
+        switch current {
+        case .area(let id):
+          guard visited.insert(id.rawValue).inserted, let area = areasByID[id],
+            area.status == .active
+          else { return nil }
+          cursor = area.parent.map(Cursor.area)
+        case .project(let id):
+          guard visited.insert(id.rawValue).inserted, let project = projectsByID[id],
+            project.status == .active
+          else { return nil }
+          if let deferDate = project.deferDate, deferDate > now { return deferDate }
+          let blocked = blocksLinks.blockedBy(.project(id)).contains {
+            Availability.countsAsActiveBlocker(
+              $0, actionsByID: actionsByID, projectsByID: projectsByID)
+          }
+          if blocked { return nil }
+          switch project.parent {
+          case .area(let parentID): cursor = .area(parentID)
+          case .project(let parentID): cursor = .project(parentID)
+          case nil: cursor = nil
+          }
+        }
+      }
+      return nil
     }
 
     /// The title of the live blocker holding `action`, if any — the caption in

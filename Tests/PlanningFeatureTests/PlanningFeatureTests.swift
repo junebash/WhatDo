@@ -199,6 +199,34 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     #expect(model.actionEngagement(titled: "Blocked by hold") == .excluded(.inactiveAncestor))
   }
 
+  @Test(
+    "DO-116: a To-do action under an Active-but-future-deferred project is excluded with an ancestorDeferred reason, not the generic Paused caption"
+  ) func ancestorDeferredExcluded() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Work")
+    let deferred = Project(
+      title: "Next quarter", status: .active, parent: .area(area.id), deferDate: planningTestFuture)
+    let action = Action(title: "Waits on the project", status: .toDo, parent: .project(deferred.id))
+    try await database.write { db in
+      try upsert(db, area)
+      try upsert(db, deferred)
+      try upsert(db, action)
+    }
+
+    let model = PlanningModel()
+    try await model.load()
+
+    #expect(
+      model.actionEngagement(titled: "Waits on the project")
+        == .excluded(.ancestorDeferred(until: planningTestFuture)))
+
+    // Same predicate the Available lens prunes by — DO-116's gate change
+    // reaches the tree-prune path Engage's default view relies on, not just
+    // the caption.
+    model.filter = .available
+    #expect(!model.rows.map { $0.content.testTitle }.contains("Waits on the project"))
+  }
+
   @Test("an action whose parent no longer resolves is surfaced as a top-level orphan, not dropped")
   func orphanedActionSurfaced() async throws {
     @Dependency(\.defaultDatabase) var database

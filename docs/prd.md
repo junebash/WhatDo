@@ -215,10 +215,13 @@ Key semantics:
 visible ⟺
     action.category = To Do
   ∧ defer/available date has passed (or none)
+  ∧ every ancestor project's own defer date has passed (or none)  [DO-116]
   ∧ action is not blocked
   ∧ every ancestor project = Active
   ∧ every ancestor area    = Active
 ```
+
+**DO-116 amendment — an ancestor project's defer date gates its descendants too.** §8.2's `Project.deferDate` field doc ("a deferred-future project keeps its actions out of engage until this date") already promised this, but the predicate above and `UrgencyEngine`'s implementation originally checked only the *action's own* defer date — an Active project deferred to next month still let its actions straight through. Resolved in favor of the field's documented behavior (also OmniFocus's behavior, and plain GTD intent — a project you've deferred hasn't started, so nothing filed under it is "available" either), closing DO-116's spec gap rather than narrowing the doc comment to match the old code. Areas are unaffected: `Area` carries no `deferDate` field (§8.1 — an area has no finish line to schedule against), so only the ancestor-*project* conjunct above changed. The gate lives at `UrgencyEngine/Availability.isAvailable`'s ancestor walk, so Engage's default view and Planning's Available lens/exclusion captions (§8.6) pick up the change identically — they share the one predicate.
 
 **Blocking gates availability.** When A blocks B, B is **unavailable** — hidden from engage by default, the same treatment as a deferred item — until A completes. The blocker receives the urgency boost (§8.3); the blocked items drop out of engage. This makes `blocks` the single dependency primitive (there are **no sequential/parallel containers** — all containers are parallel; "this one task blocks the rest" is expressed as a single `Action → Project` block). A View may opt to **show** blocked or deferred items (for planning); engage hides them by default.
 

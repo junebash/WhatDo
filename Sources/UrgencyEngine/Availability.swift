@@ -14,14 +14,29 @@ import Tagged
 /// unavailable (an overdue-but-blocked task), so the two must stay separately
 /// queryable rather than one collapsing into the other.
 ///
-/// **The four conjuncts (PRD §8.5):**
+/// **The conjuncts (PRD §8.5, amended by the DO-116 ruling):**
 /// ```
 /// available ⟺
 ///     defer/available date has passed (or none)
+///   ∧ every ancestor project's own defer date has passed (or none)  [DO-116]
 ///   ∧ action is not blocked
 ///   ∧ every ancestor project = Active
 ///   ∧ every ancestor area    = Active
 /// ```
+///
+/// **DO-116 ruling — an ancestor project's future `deferDate` gates its
+/// descendants too.** ``SharedModels/Project/deferDate``'s own doc comment
+/// already promised this ("a deferred-future project keeps its actions out
+/// of engage until this date"), but the original §8.5 predicate box and this
+/// engine's ancestor walk only ever checked the *action's own* defer date —
+/// a project deferred to next month still let its actions straight through.
+/// Resolved in favor of the field's documented behavior (also OmniFocus's
+/// behavior, and plain GTD intent: a project you've deferred hasn't started,
+/// so nothing under it should be "available" either) rather than narrowing
+/// the doc comment to match the old code. Areas do **not** get the same
+/// check — ``SharedModels/Area`` carries no `deferDate` field at all (see
+/// its doc comment: "there is nothing to schedule against an outcome that
+/// never arrives"), so there is nothing to gate on there.
 ///
 /// "Action is not blocked" reads narrowly (only the action's own incoming
 /// ``SharedModels/BlocksLink`` rows) but PRD §8.5 is explicit that it is not:
@@ -48,13 +63,13 @@ public enum Availability {
     blocksLinks: [BlocksLink] = []
   ) -> Bool {
     let action = context.action
-    return deferHasPassed(action, now: now)
+    return deferHasPassed(action.deferDate, now: now)
       && !isBlocked(
         .action(action.id), actionsByID: actionsByID, projectsByID: context.projectsByID,
         blocksLinks: blocksLinks)
       && everyAncestorActiveAndUnblocked(
-        from: action.parent, areasByID: context.areasByID, projectsByID: context.projectsByID,
-        actionsByID: actionsByID, blocksLinks: blocksLinks)
+        from: action.parent, now: now, areasByID: context.areasByID,
+        projectsByID: context.projectsByID, actionsByID: actionsByID, blocksLinks: blocksLinks)
   }
 
   /// Convenience for callers with only an `Action` in hand (no resolved
@@ -65,18 +80,25 @@ public enum Availability {
     isAvailable(for: UrgencyContext(action: action), now: now)
   }
 
-  /// Conjunct 1: the defer/available date has passed, or there isn't one.
+  /// Conjunct 1 (and, since DO-116, its ancestor-project echo): whether a
+  /// defer/available date has passed, or there isn't one. Shared by the
+  /// action's own ``SharedModels/Action/deferDate`` and, since DO-116, an
+  /// ancestor ``SharedModels/Project/deferDate`` (see
+  /// ``everyAncestorActiveAndUnblocked``) — one comparison, so both read the
+  /// boundary identically rather than risking two independent copies
+  /// drifting apart.
   ///
-  /// **`defer == now` edge case:** the comparison is `<=`, not `<` — an
-  /// action becomes available at the exact instant of its defer date, not
-  /// one tick later. This mirrors ``PlannedDateTerm``'s "on the day" phase,
-  /// which is inclusive of its boundary for the same reason: a derived,
-  /// recomputed-every-tick predicate should treat its threshold instant as
-  /// already-crossed, not as a still-excluded limit no observed `now` can
-  /// ever exactly land on in practice, but must still resolve consistently
-  /// if it does (e.g. a test clock landing exactly on the deferred instant).
-  private static func deferHasPassed(_ action: Action, now: Date) -> Bool {
-    guard let deferDate = action.deferDate else { return true }
+  /// **`defer == now` edge case:** the comparison is `<=`, not `<` — the
+  /// gated entity becomes available at the exact instant of its defer date,
+  /// not one tick later. This mirrors ``PlannedDateTerm``'s "on the day"
+  /// phase, which is inclusive of its boundary for the same reason: a
+  /// derived, recomputed-every-tick predicate should treat its threshold
+  /// instant as already-crossed, not as a still-excluded limit no observed
+  /// `now` can ever exactly land on in practice, but must still resolve
+  /// consistently if it does (e.g. a test clock landing exactly on the
+  /// deferred instant).
+  private static func deferHasPassed(_ deferDate: Date?, now: Date) -> Bool {
+    guard let deferDate else { return true }
     return deferDate <= now
   }
 
@@ -149,19 +171,20 @@ public enum Availability {
     }
   }
 
-  /// Conjuncts 2 (its project-propagated half), 3 & 4: every ancestor
-  /// project is Active AND not itself blocked, and every ancestor area is
-  /// Active.
+  /// Conjuncts 2, 3, its DO-116 defer-date echo, & 4: every ancestor project
+  /// is Active AND not itself blocked AND (DO-116) not itself future-
+  /// deferred, and every ancestor area is Active.
   ///
   /// A cursor-based single-parent ascent — the same shape as
   /// ``InheritanceTerm/ancestorCoefficients(for:)``'s walk, since Model B
   /// gives every node exactly one parent (a linear ascent, never a DAG
   /// search) — but checking `status == .active` (and, at a project node,
-  /// ``isBlocked(_:actionsByID:projectsByID:blocksLinks:)``) at each step and
-  /// short-circuiting on the first failing or unresolvable node, rather than
-  /// collecting every ancestor's coefficient.
+  /// ``isBlocked(_:actionsByID:projectsByID:blocksLinks:)`` and, since
+  /// DO-116, ``deferHasPassed(_:now:)`` on the project's own `deferDate`) at
+  /// each step and short-circuiting on the first failing or unresolvable
+  /// node, rather than collecting every ancestor's coefficient.
   ///
-  /// Two behaviors this walk is responsible for:
+  /// Behaviors this walk is responsible for:
   /// - **DO-112**: unlike the ``ListFeature`` gate it replaces, reaching an
   ///   **area** does not itself mean "eligible" — the area's own status is
   ///   checked exactly like a project's, so an Active project filed under an
@@ -173,6 +196,11 @@ public enum Availability {
   ///   project" only means something if it reaches every action filed
   ///   anywhere under that project, transitively through sub-projects, not
   ///   only ones filed directly on it.
+  /// - **DO-116**: the same transitivity applies to an ancestor project's own
+  ///   defer date — an Active-but-deferred-to-next-month project gates every
+  ///   action under it (directly filed or via a sub-project) exactly as it
+  ///   gates its own row in Planning, matching ``SharedModels/Project/deferDate``'s
+  ///   doc comment.
   ///
   /// A missing ancestor (tombstoned, or not yet synced to this device) gates
   /// the action **out** — never visible on an unverifiable chain, mirroring
@@ -181,7 +209,7 @@ public enum Availability {
   /// mutation layer forbids cycles, but a derived, recomputed-every-tick
   /// predicate must never hang on corrupt local state.
   private static func everyAncestorActiveAndUnblocked(
-    from parent: ActionParent?, areasByID: [EntityID<Area>: Area],
+    from parent: ActionParent?, now: Date, areasByID: [EntityID<Area>: Area],
     projectsByID: [EntityID<Project>: Project], actionsByID: [EntityID<Action>: Action],
     blocksLinks: [BlocksLink]
   ) -> Bool {
@@ -213,6 +241,10 @@ public enum Availability {
           return false
         }
         guard project.status == .active else { return false }
+        // DO-116 ruling: a future-deferred ancestor project keeps every
+        // descendant out of availability, not just its own row — see this
+        // method's and the type's doc comments.
+        guard deferHasPassed(project.deferDate, now: now) else { return false }
         guard
           !isBlocked(
             .project(id), actionsByID: actionsByID, projectsByID: projectsByID,
