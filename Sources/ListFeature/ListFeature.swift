@@ -9,14 +9,27 @@
 //
 // ``ListModel`` is an `@Observable` model that reads the materialized store
 // reactively (`@FetchAll` over ``DatabaseClient``'s ``ActionRecord`` /
-// ``CoefficientRecord`` / ``ProjectRecord`` tables) and routes every write
-// through the ``SyncEngine`` as an optimistic mutation. Ranking is delegated to
-// the pure ``UrgencyEngine``, recomputed from the fetched inputs plus `now` —
-// never a stored order (PRD Cornerstone 1). Everything is resolved via
-// `swift-dependencies`, so the same model runs live, in tests, and in previews.
-// DO-95 adds a second engage gate alongside urgency ranking: an action is
-// visible only if every project in its containment chain is Active (see
-// ``isEngageEligible(_:projectsByID:)``, below ``ListModel``).
+// ``CoefficientRecord`` / ``ProjectRecord`` / ``AreaRecord`` /
+// ``BlocksLinkRecord`` tables) and routes every write through the
+// ``SyncEngine`` as an optimistic mutation. Ranking is delegated to the pure
+// ``UrgencyEngine``, recomputed from the fetched inputs plus `now` — never a
+// stored order (PRD Cornerstone 1).  Everything is resolved via
+// `swift-dependencies`, so the same model runs live, in tests, and in
+// previews.
+//
+// DO-41/DO-42 (superseding DO-95's narrower on-hold-project-only gate) route
+// engage visibility entirely through ``UrgencyEngine/EngageVisibility`` /
+// ``UrgencyEngine/Availability`` — pure, non-synced predicates recomputed
+// every read, never reconciled by sync (PRD §8.5). ``ListModel`` only
+// resolves the ancestor/blocking maps those predicates need and passes them
+// through; it owns no gating logic of its own (DO-112 was exactly a bug in a
+// gate that lived here instead of in the shared predicate).
+//
+// DO-45's ``UrgencyEngine/InheritanceTerm`` is wired end-to-end here too: the
+// same resolved `areasByID`/`projectsByID` maps feed both the availability
+// gate and every score, so a container's specific-node urgency coefficient
+// actually reorders the engage list rather than only ever scoring 0 outside
+// unit tests.
 //
 // DO-98 adopts exactly one ``DesignSystem`` component here — ``ActionRow``'s
 // urgency readout is a real ``UrgencyScore`` rather than a plain `Text` — as
@@ -53,11 +66,25 @@ import UrgencyEngine
   /// The user-set per-priority urgency multipliers, observed reactively.
   @ObservationIgnored @FetchAll public var coefficientRecords: [CoefficientRecord]
 
-  /// Live (non-tombstoned) projects, observed reactively — consulted by
-  /// ``engageActions`` for the DO-95 on-hold gate (§8.4): an action files
-  /// under a project, not just an area, so admitting it to engage requires
-  /// knowing that project's (and its ancestors') status.
+  /// Live (non-tombstoned) projects, observed reactively — half of the
+  /// ancestor-chain data ``UrgencyEngine/Availability``'s "every ancestor
+  /// project/area Active" gate and ``UrgencyEngine/InheritanceTerm``'s
+  /// coefficient walk both need (the other half is ``areaRecords``).
   @ObservationIgnored @FetchAll(ProjectRecord.live) public var projectRecords: [ProjectRecord]
+
+  /// Live (non-tombstoned) areas, observed reactively — the area half of the
+  /// ancestor-chain data described on ``projectRecords``. Added by DO-41/42:
+  /// the gate they replace (DO-95's `isEngageEligible`) never resolved areas
+  /// at all, which is exactly how DO-112's bug (an Active project under a
+  /// non-Active area still showing in engage) went unnoticed — the walk
+  /// stopped the instant it reached an area instead of checking it.
+  @ObservationIgnored @FetchAll(AreaRecord.live) public var areaRecords: [AreaRecord]
+
+  /// Live (non-tombstoned) blocks links, observed reactively — DO-42's "not
+  /// blocked" input (``UrgencyEngine/Availability`` consumes the incoming
+  /// direction, i.e. what blocks each action).
+  @ObservationIgnored @FetchAll(BlocksLinkRecord.live) public var blocksLinkRecords:
+    [BlocksLinkRecord]
 
   /// The add-task text field's current contents.
   public var newActionTitle: String = ""
@@ -104,17 +131,26 @@ import UrgencyEngine
 
   // MARK: Derived state
 
-  /// The engage list: live, still-open actions sorted by descending urgency,
-  /// recomputed fresh from `now` and the current coefficients. Completed and
-  /// cancelled actions drop out (they are terminal — PRD §8.4), and so does
-  /// any action whose containment chain passes through a non-Active project
-  /// (DO-95 — see ``isEngageEligible(_:projectsByID:)``).
+  /// The engage list: visible actions (``UrgencyEngine/EngageVisibility``,
+  /// DO-41/DO-42/DO-112) sorted by descending urgency, recomputed fresh from
+  /// `now`, the current coefficients, and the current ancestor/blocking data
+  /// on every read — nothing here is a stored order or a cached gate (PRD
+  /// Cornerstone 1, §8.5).
+  ///
+  /// `includeInbox: true` — until DO-38 gives engage real per-View
+  /// configuration, this hardcoded list keeps admitting Triage items the way
+  /// it always has (see the module doc and
+  /// ``UrgencyEngine/EngageVisibility``'s doc comment for why that is a
+  /// deliberate default here, not the predicate's own default).
   public var engageActions: [Action] {
-    let projectsByID = Dictionary(
-      projectRecords.lazy.map { ($0.id, $0.project) }, uniquingKeysWith: { first, _ in first })
-    return actionRecords.lazy.map(\.action).filter {
-      isEngageEligible($0, projectsByID: projectsByID)
-    }.sortedByUrgency(now: date.now, scorer: scorer)
+    let liveBlocksLinks = blocksLinkRecords.map(\.link)
+    let actionsByID = self.actionsByID
+    let now = date.now
+    return actionRecords.lazy.map { self.context(for: $0.action) }.filter {
+      EngageVisibility.isVisible(
+        for: $0, now: now, includeInbox: true, actionsByID: actionsByID,
+        blocksLinks: liveBlocksLinks)
+    }.map(\.action).sortedByUrgency(now: now, scorer: scorer)
   }
 
   /// This action's total urgency at `now`, using the user's current
@@ -135,6 +171,38 @@ import UrgencyEngine
     var result = PriorityTerm.defaultCoefficients
     for record in coefficientRecords { result[record.priority] = record.value }
     return result
+  }
+
+  /// Every live area, keyed by id — resolved fresh from ``areaRecords`` on
+  /// every read, the area half of the ancestor map ``context(for:)`` hands to
+  /// ``UrgencyEngine/UrgencyContext``.
+  private var areasByID: [EntityID<Area>: Area] {
+    Dictionary(
+      areaRecords.lazy.map { ($0.area.id, $0.area) }, uniquingKeysWith: { first, _ in first })
+  }
+
+  /// The project analogue of ``areasByID``.
+  private var projectsByID: [EntityID<Project>: Project] {
+    Dictionary(
+      projectRecords.lazy.map { ($0.project.id, $0.project) },
+      uniquingKeysWith: { first, _ in first })
+  }
+
+  /// Every live action, keyed by id — DO-42's "is my blocker still live"
+  /// lookup (``UrgencyEngine/Availability``). Built from ``actionRecords``
+  /// itself: a blocking action is, structurally, just another row in the same
+  /// live-action table this model already fetches, so no separate query is
+  /// needed to resolve it.
+  private var actionsByID: [EntityID<Action>: Action] {
+    Dictionary(
+      actionRecords.lazy.map { ($0.action.id, $0.action) }, uniquingKeysWith: { first, _ in first })
+  }
+
+  /// Wraps `action` with the resolved ancestor maps so every urgency-scoring
+  /// and visibility call site here scores/gates against identical chain
+  /// data — one context builder, not a copy per caller.
+  private func context(for action: Action) -> UrgencyContext {
+    UrgencyContext(action: action, areasByID: areasByID, projectsByID: projectsByID)
   }
 
   // MARK: Intents
@@ -205,6 +273,8 @@ import UrgencyEngine
     try await $actionRecords.load()
     try await $coefficientRecords.load()
     try await $projectRecords.load()
+    try await $areaRecords.load()
+    try await $blocksLinkRecords.load()
   }
 
   /// Apply a locally-minted mutation optimistically through the sync engine,
@@ -250,51 +320,6 @@ import UrgencyEngine
       // bail without clearing what replaced us.
       guard (try? await clock.sleep(for: Self.successBannerDuration)) != nil else { return }
       self?.syncSummary = nil
-    }
-  }
-}
-
-/// Whether `action` is admitted to the engage list given the live project set
-/// (DO-95, PRD §8.4). Two gates: the action's own status must be non-terminal,
-/// and **every `Project` ancestor in its containment chain must be Active** — an
-/// On Hold or terminal (Done/Cancelled) project hides its actions, transitively
-/// through sub-projects. Actions filed directly under an Area, or still in
-/// Triage (no parent), have no project gate and stay visible.
-///
-/// A parent project that is missing from `projectsByID` (tombstoned, or not yet
-/// synced to this device) gates the action **out** — we surface an action only
-/// when its whole project chain is confirmed Active, never on an unverifiable
-/// parent. The `visited` set defends against a malformed containment cycle
-/// (the DAG forbids cycles, but a bad local state must not hang the list).
-private func isEngageEligible(_ action: Action, projectsByID: [UUID: Project]) -> Bool {
-  guard action.status != .done, action.status != .cancelled else { return false }
-
-  var next: ActionParent? = action.parent
-  var visited: Set<UUID> = []
-  while let parent = next {
-    switch parent {
-    case .area: return true  // reached an area; no project above gates
-    case .project(let projectID):
-      let raw = projectID.rawValue
-      guard visited.insert(raw).inserted else { return false }  // cycle guard
-      guard let project = projectsByID[raw] else { return false }  // vanished/held/unsynced
-      guard project.status == .active else { return false }  // On Hold / terminal
-      next = project.parent.map(ActionParent.init)  // ascend one level
-    }
-  }
-  return true  // nil parent (Triage) — visible
-}
-
-/// `ProjectParent` and `ActionParent` are structurally identical
-/// (`project(EntityID)` / `area(EntityID)`); this lifts a project's parent into the walk's
-/// `ActionParent` cursor so one loop ascends both action→project and
-/// project→project edges. File-private: a presentation-layer convenience, not a
-/// domain type — `SharedModels` intentionally keeps the two parents distinct.
-extension ActionParent {
-  fileprivate init(_ projectParent: ProjectParent) {
-    switch projectParent {
-    case .project(let id): self = .project(id)
-    case .area(let id): self = .area(id)
     }
   }
 }

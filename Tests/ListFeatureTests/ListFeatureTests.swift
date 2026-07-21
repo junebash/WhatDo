@@ -135,9 +135,15 @@ struct ListFeatureTests {
 
     // Completing moves the action to Done, a non-Triage category that §8.4
     // requires to have a parent; a bare capture lands in Triage (parentless), so
-    // seed a parented, actionable action to legally exercise completion.
-    let action = Action(
-      title: "Ephemeral", status: .toDo, parent: .area(EntityID<Area>(rawValue: UUID())))
+    // seed a parented, actionable action to legally exercise completion. The
+    // area itself must be a real, resolvable (Active) record — DO-42's
+    // availability gate now checks an ancestor area's own status rather than
+    // treating "reached an area" as automatically eligible (DO-112), so an
+    // unresolvable ancestor id would gate the action out before completion
+    // ever entered the picture.
+    let area = Area(title: "Some area")
+    try insert(area)
+    let action = Action(title: "Ephemeral", status: .toDo, parent: .area(area.id))
     try databaseClient.enqueue(.create(action))
 
     let model = ListModel()
@@ -361,6 +367,108 @@ struct ListFeatureTests {
 
     #expect(!model.engageActions.map(\.title).contains("Cycled"))
   }
+
+  // MARK: Engage gating by area status (DO-112) and full availability (DO-41/DO-42)
+
+  @Test("DO-112: an active project under an on-hold area is gated out of engage")
+  func activeProjectUnderOnHoldAreaGatedOut() async throws {
+    // This is the exact DO-112 regression case: the ListFeature gate DO-41/42
+    // replace used to return eligible the instant its walk reached an area,
+    // never checking that area's own status.
+    let area = Area(title: "On hold area", status: .onHold)
+    let project = Project(title: "Active project", status: .active, parent: .area(area.id))
+    try insert(area)
+    try insert(project)
+    try insert(Action(title: "Deep under held area", status: .toDo, parent: .project(project.id)))
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(!model.engageActions.map(\.title).contains("Deep under held area"))
+  }
+
+  @Test("DO-112: an active project under a retired area is gated out of engage")
+  func activeProjectUnderRetiredAreaGatedOut() async throws {
+    let area = Area(title: "Retired area", status: .retired)
+    let project = Project(title: "Active project", status: .active, parent: .area(area.id))
+    try insert(area)
+    try insert(project)
+    try insert(
+      Action(title: "Deep under retired area", status: .toDo, parent: .project(project.id)))
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(!model.engageActions.map(\.title).contains("Deep under retired area"))
+  }
+
+  @Test("an action directly under an on-hold area is gated out (no project in between)")
+  func actionDirectlyUnderOnHoldAreaGatedOut() async throws {
+    let area = Area(title: "On hold area", status: .onHold)
+    try insert(area)
+    try insert(
+      Action(title: "Filed straight under held area", status: .toDo, parent: .area(area.id)))
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(!model.engageActions.map(\.title).contains("Filed straight under held area"))
+  }
+
+  @Test("a future-deferred action is hidden from engage until its defer date passes (DO-42)")
+  func futureDeferredActionHiddenUntilAvailable() async throws {
+    let base = Date(timeIntervalSince1970: 1_000_000)
+    let area = Area(title: "Some area")
+    try insert(area)
+    try insert(
+      Action(
+        title: "Deferred", status: .toDo, parent: .area(area.id),
+        deferDate: base.addingTimeInterval(86400)))
+
+    // Still before the defer date: hidden.
+    try await withDependencies {
+      $0.date = .constant(base)
+    } operation: {
+      let model = ListModel()
+      try await model.load()
+      #expect(!model.engageActions.map(\.title).contains("Deferred"))
+    }
+
+    // A day later — the exact same synced state, just `now` ticking forward —
+    // it becomes available with no write at all, per DO-42's "recomputed on
+    // input-change or time-tick" contract.
+    try await withDependencies {
+      $0.date = .constant(base.addingTimeInterval(86400))
+    } operation: {
+      let model = ListModel()
+      try await model.load()
+      #expect(model.engageActions.map(\.title).contains("Deferred"))
+    }
+  }
+
+  @Test("a blocked action is hidden from engage; completing its blocker reveals it (DO-42)")
+  func blockedActionHiddenUntilBlockerResolves() async throws {
+    let area = Area(title: "Some area")
+    try insert(area)
+    let blocker = Action(title: "Blocker", status: .toDo, parent: .area(area.id))
+    let blocked = Action(title: "Blocked", status: .toDo, parent: .area(area.id))
+    try insert(blocker)
+    try insert(blocked)
+    try insert(BlocksLink(from: .action(blocker.id), to: .action(blocked.id)))
+
+    let model = ListModel()
+    try await model.load()
+    #expect(model.engageActions.map(\.title).contains("Blocker"))
+    #expect(!model.engageActions.map(\.title).contains("Blocked"))
+
+    // Completing the blocker (a terminal status) releases the block — no
+    // change to the `BlocksLink` row itself, matching how deletion still
+    // leaves a "live" link row per §8.10's not-yet-landed cascade-delete.
+    try insert(Action(id: blocker.id, title: blocker.title, status: .done, parent: .area(area.id)))
+    try await model.load()
+
+    #expect(model.engageActions.map(\.title).contains("Blocked"))
+  }
 }
 
 // MARK: - Seed helpers
@@ -388,4 +496,11 @@ struct ListFeatureTests {
 @MainActor private func insert(_ action: Action) throws {
   @Dependency(\.defaultDatabase) var database
   try database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
+}
+
+/// Write a blocks link straight into the client store, bypassing the sync
+/// engine — DO-42's "not blocked" seed data.
+@MainActor private func insert(_ link: BlocksLink) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in try BlocksLinkRecord.upsert { BlocksLinkRecord(link) }.execute(db) }
 }

@@ -107,15 +107,16 @@ import SwiftUI
   /// (a Done/Cancelled project, a Retired area) that are equally blocking but
   /// aren't "on hold."
   ///
-  /// This is a second ancestor walk alongside ``ListFeature/isEngageEligible``
-  /// — normally a smell this codebase avoids — but not a redundant one: that
-  /// walk is `private` to another module, is shaped around an `Action` (not a
-  /// `ContainerNode`, which is what the picker selects), and — a real gap,
-  /// flagged separately, not fixed here — stops the instant it reaches an
-  /// Area without checking that Area's own status, so it cannot answer "is
-  /// this Area itself the problem." This walk deliberately covers areas too,
-  /// since a picker selection can land directly under a non-Active area with
-  /// no project in between.
+  /// This is a second ancestor walk alongside
+  /// ``UrgencyEngine/Availability``'s (DO-42) — normally a smell this
+  /// codebase avoids — but not a redundant one: that walk is shaped around an
+  /// `Action` and lives in a lower module this one cannot import upward from
+  /// (`ContainerPickerFeature` sits below `ListFeature`/`UrgencyEngine` in the
+  /// dependency graph), and it answers "is this action visible," not "which
+  /// specific node in the chain is the problem" — a different question this
+  /// caption needs answered by name. (The DO-112 gap that walk used to have —
+  /// stopping the instant it reached an Area without checking that Area's own
+  /// status — is fixed as of DO-42; this walk always covered areas.)
   ///
   /// Reads the SAME `areaRecords`/`projectRecords` `rows` is built from — one
   /// source of truth for "what does the tree look like right now," not a
