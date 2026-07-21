@@ -70,6 +70,7 @@ import SharedUtilities
 import SwiftUI
 import SyncEngine
 import UrgencyEngine
+import ViewSpec
 
 // MARK: - Model
 
@@ -129,6 +130,24 @@ import UrgencyEngine
   /// a field on ``ActionRecord``).
   @ObservationIgnored @FetchAll(TagMembershipRecord.live) public var tagMembershipRecords:
     [TagMembershipRecord]
+
+  /// The synced presets (DO-35), observed reactively in display order
+  /// (`PresetRecord.live` already sorts by `sortIndex` then `id`). These back
+  /// both the engage header's pill bar (DO-37) and ``activeView`` — a preset
+  /// created/renamed/reordered on a peer device reactively re-renders the bar
+  /// and, if it is the active one, re-evaluates the list. Today is seeded
+  /// (DO-114) at a well-known id, so this is never empty in a bootstrapped
+  /// store; the ``activeView`` fallback still tolerates an empty set for the
+  /// pre-seed instant.
+  @ObservationIgnored @FetchAll(PresetRecord.live) public var presetRecords: [PresetRecord]
+
+  /// The preset the user tapped in the pill bar, or `nil` for "the default."
+  /// A stored *id* rather than a resolved ``ViewSpec/Preset`` so a live edit
+  /// to that preset (rename, condition change synced from a peer) flows
+  /// through ``activePreset`` on the next read instead of pinning a stale
+  /// copy; `nil` resolves to Today (see ``resolvedActivePresetID``) so a fresh
+  /// launch opens on the seeded default with no explicit selection.
+  public var activePresetID: SharedUtilities.EntityID<Preset>?
 
   /// The add-task text field's current contents.
   public var newActionTitle: String = ""
@@ -199,39 +218,121 @@ import UrgencyEngine
 
   // MARK: Derived state
 
-  /// The engage list: visible actions (``UrgencyEngine/EngageVisibility``,
-  /// DO-41/DO-42/DO-112) sorted by descending urgency, recomputed fresh from
-  /// `now`, the current coefficients, and the current ancestor/blocking data
-  /// on every read — nothing here is a stored order or a cached gate (PRD
-  /// Cornerstone 1, §8.5).
+  /// The engage list: ``activeView`` (the active preset's ``ViewSpec/ViewSpec``,
+  /// Today by default) evaluated over every live action, recomputed fresh
+  /// from `now`, the current coefficients, and the current ancestor/blocking
+  /// data on every read — nothing here is a stored order or a cached gate
+  /// (PRD Cornerstone 1, §8.5).
   ///
-  /// `includeInbox: true` — until DO-38 gives engage real per-View
-  /// configuration, this hardcoded list keeps admitting Triage items the way
-  /// it always has (see the module doc and
-  /// ``UrgencyEngine/EngageVisibility``'s doc comment for why that is a
-  /// deliberate default here, not the predicate's own default).
+  /// **DO-37 — one owner for inbox admission.** Evaluation goes through
+  /// ``ViewSpec/evaluate(view:candidates:scores:now:visibility:)``, not a
+  /// hand-rolled filter/sort. The engage-visibility gate
+  /// (``UrgencyEngine/EngageVisibility``, DO-41/42/112) is passed as the
+  /// `visibility` closure with **no** Triage escape (`includeInbox: false`):
+  /// `evaluate` itself re-admits Triage items via `activeView.includeInbox`,
+  /// so admission has exactly one owner (the evaluator), not two. Today's
+  /// `includeInbox` is `true`, so Triage captures still enter the base pool —
+  /// but they must now also satisfy Today's filter (planned ≤ today ∪ due ≤
+  /// today ∪ top-urgency N). With fewer than N candidates every item is
+  /// "top urgency," so a small inbox still shows in full; past N, a low-
+  /// urgency Triage item drops from the *default Today view* (the Inbox
+  /// surface, which is Triage-scoped, still shows it). That is the intended
+  /// "Today = focus" behavior, a deliberate shift from the old "all Triage
+  /// always shows in the one list that existed" — flagged for June.
   ///
-  /// Sorted through the ``UrgencyContext``-keyed
-  /// ``Sequence/sortedByUrgency(now:scorer:)`` (not the bare-`Action`
-  /// overload) so DO-45's ``UrgencyEngine/InheritanceTerm`` scores against
-  /// each action's real ancestor chain here, not an empty one — see
-  /// ``context(for:)``.
+  /// **Deterministic ordering.** Candidates are pre-sorted by `id` before
+  /// `evaluate`, because `evaluate`'s sort is *stable* over candidate order
+  /// (it carries no id tie-break of its own) and `topUrgency` rank resolution
+  /// likewise breaks score ties by pool order. Pre-sorting by `id` reproduces
+  /// the exact id-ascending tie-break the pre-ViewSpec `sortedByUrgency` gave,
+  /// so equal-score ordering stays deterministic and unchanged.
+  ///
+  /// Scores are computed here (this model owns ``scorer``/``context(for:)``);
+  /// `evaluate` is score-agnostic by design. Each score uses the action's
+  /// real ancestor chain so DO-45's ``UrgencyEngine/InheritanceTerm`` (and
+  /// DO-46/47's terms) contribute live, exactly as before.
   public var engageActions: [Action] {
     // Read, not written: registers `boundaryTickToken` as an Observation
     // dependency of this property so a future bump (see
     // `rearmBoundaryTick(after:)`) invalidates a view that already rendered
     // this list — see the property's doc comment.
     _ = boundaryTickToken
-    let liveBlocksLinks = blocksLinkRecords.map(\.link)
-    let actionsByID = self.actionsByID
     let now = date.now
     rearmBoundaryTick(after: now)
-    return actionRecords.lazy.map { self.context(for: $0.action) }.filter {
-      EngageVisibility.isVisible(
-        for: $0, now: now, includeInbox: true, actionsByID: actionsByID,
-        blocksLinks: liveBlocksLinks)
-    }.sortedByUrgency(now: now, scorer: scorer).map(\.action)
+
+    let liveBlocksLinks = blocksLinkRecords.map(\.link)
+    let actionsByID = self.actionsByID
+    let membershipsByAction = self.tagMembershipsByAction
+
+    // Build each candidate once with its resolved context, so scoring, the
+    // visibility gate, and the candidate's own fields all read identical data.
+    let candidates =
+      actionRecords
+      .map { record -> EngageCandidate in
+        let context = self.context(for: record.action)
+        let available = UrgencyEngine.Availability.isAvailable(
+          for: context, now: now, actionsByID: actionsByID, blocksLinks: liveBlocksLinks)
+        return EngageCandidate(
+          action: record.action,
+          tagIDs: membershipsByAction[record.action.id] ?? [],
+          availability: EngageCandidate.availability(
+            for: record.action, isAvailable: available, now: now))
+      }
+      .sorted { $0.id < $1.id }
+
+    let scores = Dictionary(
+      candidates.map { ($0.id, scorer.score(for: self.context(for: $0.action), now: now)) },
+      uniquingKeysWith: { first, _ in first })
+
+    // The engage-visibility gate, with NO Triage escape: `evaluate` owns
+    // inbox admission via `activeView.includeInbox` (see the doc comment).
+    // Precomputed into an id set so the `@Sendable` visibility closure
+    // captures a value, never `self` (a `@MainActor` reference).
+    let visibleIDs = Set(
+      candidates.lazy.filter {
+        EngageVisibility.isVisible(
+          for: self.context(for: $0.action), now: now, includeInbox: false,
+          actionsByID: actionsByID, blocksLinks: liveBlocksLinks)
+      }.map(\.id))
+
+    let result = evaluate(
+      view: activeView, candidates: candidates, scores: scores, now: now,
+      visibility: { candidate, _ in visibleIDs.contains(candidate.id) })
+    return result.flattened.map(\.action)
   }
+
+  // MARK: Presets & active View (DO-37)
+
+  /// The presets shown in the header pill bar, in display order — the domain
+  /// projection of ``presetRecords``.
+  public var presets: [Preset] { presetRecords.map(\.preset) }
+
+  /// The id treated as active for pill highlighting and ``activeView``:
+  /// ``activePresetID`` when it names a live preset, else Today's seeded id if
+  /// present, else the first preset, else `nil` (pre-seed only). Keeping the
+  /// stored selection and this resolution separate means a stale/tombstoned
+  /// selected id degrades gracefully to the default instead of blanking the
+  /// list.
+  public var resolvedActivePresetID: SharedUtilities.EntityID<Preset>? {
+    if let activePresetID, presetRecords.contains(where: { $0.id == activePresetID.rawValue }) {
+      return activePresetID
+    }
+    if presetRecords.contains(where: { $0.id == Preset.todayID.rawValue }) { return Preset.todayID }
+    return presetRecords.first.map { SharedUtilities.EntityID<Preset>(rawValue: $0.id) }
+  }
+
+  /// The ``ViewSpec/ViewSpec`` currently driving ``engageActions``: the
+  /// resolved active preset's view, falling back to ``ViewSpec/ViewSpec/today``
+  /// only in the pre-seed instant when no preset row exists yet.
+  public var activeView: ViewSpec {
+    guard let id = resolvedActivePresetID,
+      let record = presetRecords.first(where: { $0.id == id.rawValue })
+    else { return .today }
+    return record.view
+  }
+
+  /// Switch the engage list to `id`'s View — the pill-bar tap intent.
+  public func selectPreset(_ id: SharedUtilities.EntityID<Preset>) { activePresetID = id }
 
   /// This action's total urgency at `now`, scored with `action`'s resolved
   /// ancestor chain (``context(for:)``) so DO-45's
@@ -332,6 +433,19 @@ import UrgencyEngine
     Dictionary(tagRecords.lazy.map { ($0.tag.id, $0.tag) }, uniquingKeysWith: { first, _ in first })
   }
 
+  /// Each action's tag ids, resolved fresh from ``tagMembershipRecords`` — the
+  /// per-candidate `tagIDs` an ``EngageCandidate`` exposes for
+  /// ``ViewSpec/ViewSpec`` tag grouping/filtering (a preset can group or
+  /// filter by tag even though Today does not).
+  private var tagMembershipsByAction: [EntityID<Action>: Set<EntityID<Tag>>] {
+    var result: [EntityID<Action>: Set<EntityID<Tag>>] = [:]
+    for record in tagMembershipRecords {
+      let membership = record.membership
+      result[membership.actionID, default: []].insert(membership.tagID)
+    }
+    return result
+  }
+
   /// Wraps `action` with the resolved ancestor/blocking/tag maps so every
   /// urgency-scoring and visibility call site here scores/gates against
   /// identical data — one context builder, not a copy per caller.
@@ -415,6 +529,7 @@ import UrgencyEngine
     try await $blocksLinkRecords.load()
     try await $tagRecords.load()
     try await $tagMembershipRecords.load()
+    try await $presetRecords.load()
   }
 
   /// Apply a locally-minted mutation optimistically through the sync engine,
@@ -514,6 +629,65 @@ import UrgencyEngine
       guard (try? await clock.sleep(for: Self.successBannerDuration)) != nil else { return }
       self?.syncSummary = nil
     }
+  }
+}
+
+// MARK: - Candidate adapter (DO-37)
+
+/// Adapts a materialized ``SharedModels/Action`` (plus its resolved tag set
+/// and derived availability) to the ``ViewSpec/ViewCandidate`` seam
+/// ``ViewSpec/evaluate(view:candidates:scores:now:visibility:)`` filters,
+/// sorts, and groups over. ``ViewSpec`` deliberately does not depend on
+/// `SharedModels`/`DatabaseClient`, so this conformance is where ``ListModel``
+/// materializes one — the single place `Action`'s fields are mapped onto the
+/// candidate protocol.
+///
+/// `areaID`/`projectID` are the action's **immediate** container (its
+/// ``SharedModels/Action/parent``), which is all Today needs; a future preset
+/// that groups by the *ancestor* area of a project-parented action would
+/// resolve that upstream and hand it in here. `availability` is derived (not a
+/// stored field) via ``availability(for:isAvailable:now:)`` — Today never
+/// filters on it, but a preset with an `.availability` condition can.
+struct EngageCandidate: ViewCandidate {
+  let action: Action
+  let tagIDs: Set<EntityID<Tag>>
+  let availability: CandidateAvailability
+
+  var id: EntityID<Action> { action.id }
+  var title: String { action.title }
+  var status: ActionStatusCategory { action.status }
+  var priority: Priority { action.priority }
+  var energyID: EntityID<EnergyOption>? { action.energy }
+  var timeAvailable: Int? { action.timeAvailable }
+  var dueDate: Date? { action.dueDate }
+  var deferDate: Date? { action.deferDate }
+  var plannedDate: Date? { action.plannedDate }
+  var createdAt: Date { action.createdAt }
+
+  var areaID: EntityID<Area>? {
+    if case .area(let id) = action.parent { return id }
+    return nil
+  }
+
+  var projectID: EntityID<Project>? {
+    if case .project(let id) = action.parent { return id }
+    return nil
+  }
+
+  /// Maps ``UrgencyEngine/Availability``'s boolean gate onto the three-way
+  /// ``ViewSpec/Availability`` a candidate exposes: available if the gate
+  /// passed; otherwise the *reason* — a still-future defer date reads
+  /// `.deferred`, anything else (blocked, or an inactive/unresolvable
+  /// ancestor) reads `.blocked`. Best-effort: the engine returns a single
+  /// boolean, so this distinguishes only the one reason cheaply recoverable
+  /// from the action itself; it is presentation/filter metadata, never the
+  /// gate of record (that stays ``UrgencyEngine/EngageVisibility``).
+  static func availability(for action: Action, isAvailable: Bool, now: Date)
+    -> CandidateAvailability
+  {
+    if isAvailable { return .available }
+    if let deferDate = action.deferDate, deferDate > now { return .deferred }
+    return .blocked
   }
 }
 

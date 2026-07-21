@@ -177,3 +177,13 @@ public enum Availability: String, Codable, Sendable, Equatable, Hashable, CaseIt
   case blocked
   case deferred
 }
+
+/// A cross-module-unambiguous spelling of ``Availability``. The module name
+/// `ViewSpec` is shadowed by the same-named ``ViewSpec`` struct, so a caller
+/// that also imports a sibling module exporting its own `Availability` (e.g.
+/// ``UrgencyEngine``'s availability namespace, as ``ListFeature`` does) cannot
+/// write `ViewSpec.Availability` to reach *this* type — that spelling resolves
+/// into the struct. This alias gives such call sites an unambiguous name for
+/// the candidate-availability enum without forcing the whole module to rename
+/// it.
+public typealias CandidateAvailability = Availability

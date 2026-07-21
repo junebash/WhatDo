@@ -9,6 +9,7 @@ import SharedMutations
 import SharedUtilities
 import SyncEngine
 import Testing
+import ViewSpec
 
 @testable import DatabaseClient
 @testable import ListFeature
@@ -633,6 +634,74 @@ struct ListFeatureTests {
     #expect(model.engageActions.map(\.title).contains("Gatekeeper"))
     #expect(!model.engageActions.map(\.title).contains("Blocked sibling"))
   }
+
+  // MARK: ViewSpec adoption — presets drive the engage list (DO-37)
+
+  @Test("with no preset row the engage list falls back to the seeded Today view")
+  func fallsBackToTodayWhenNoPresetRow() async throws {
+    // No preset seeded here: `activeView` must still resolve to Today's
+    // ViewSpec so the list evaluates rather than blanking. A single toDo
+    // action is trivially in the top-urgency union, so it shows.
+    let area = Area(title: "Some area")
+    try insert(area)
+    try insert(Action(title: "Only task", status: .toDo, parent: .area(area.id)))
+
+    let model = ListModel()
+    try await model.load()
+
+    #expect(model.activeView == .today)
+    #expect(model.engageActions.map(\.title) == ["Only task"])
+  }
+
+  @Test("switching to a preset with a narrow filter re-evaluates the engage list")
+  func selectingPresetChangesTheView() async throws {
+    let area = Area(title: "Some area")
+    try insert(area)
+    try insert(Action(title: "High one", status: .toDo, priority: .high, parent: .area(area.id)))
+    try insert(Action(title: "Low one", status: .toDo, priority: .low, parent: .area(area.id)))
+
+    // A user preset whose filter admits only high-priority actions.
+    let highOnly = ViewSpec(
+      filter: ViewFilter(match: .all, conditions: [.priority(SetMatch(op: .anyOf, values: [.high]))])
+    )
+    let preset = Preset(name: "High only", view: highOnly, sortIndex: 1)
+    try insert(Preset.today)
+    try insert(preset)
+
+    let model = ListModel()
+    try await model.load()
+
+    // Default (Today) shows both; both are in the top-urgency union.
+    #expect(model.engageActions.map(\.title).sorted() == ["High one", "Low one"])
+
+    model.selectPreset(preset.id)
+    #expect(model.activeView == highOnly)
+    #expect(model.engageActions.map(\.title) == ["High one"])
+  }
+
+  @Test("a preset with includeInbox off excludes Triage captures — evaluate owns admission (DO-37)")
+  func presetIncludeInboxOffExcludesTriage() async throws {
+    let area = Area(title: "Some area")
+    try insert(area)
+    try insert(Action(title: "Real task", status: .toDo, parent: .area(area.id)))
+    try insert(Action(title: "Inbox capture", status: .triage, parent: nil))
+
+    // An empty match-all filter admits everything the visibility gate passes;
+    // `includeInbox: false` is the only thing that can drop the Triage item,
+    // proving the gate closure carries no Triage escape of its own — admission
+    // is entirely `evaluate`'s via the View flag.
+    let noInbox = ViewSpec(filter: ViewFilter(match: .all, conditions: []), includeInbox: false)
+    let preset = Preset(name: "No inbox", view: noInbox, sortIndex: 1)
+    try insert(preset)
+
+    let model = ListModel()
+    model.selectPreset(preset.id)
+    try await model.load()
+
+    let titles = model.engageActions.map(\.title)
+    #expect(titles.contains("Real task"))
+    #expect(!titles.contains("Inbox capture"))
+  }
 }
 
 // MARK: - Seed helpers
@@ -684,4 +753,11 @@ struct ListFeatureTests {
   try database.write { db in
     try TagMembershipRecord.upsert { TagMembershipRecord(membership) }.execute(db)
   }
+}
+
+/// Write a preset straight into the client store, bypassing the sync engine —
+/// DO-37's active-View seed data.
+@MainActor private func insert(_ preset: Preset) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in try PresetRecord.upsert { PresetRecord(preset) }.execute(db) }
 }
