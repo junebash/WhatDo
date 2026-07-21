@@ -5,10 +5,10 @@
 //
 // ``SidebarDestination/engage`` (DO-92 hosts ``ListFeature`` there unchanged)
 // and ``SidebarDestination/inbox`` (DO-29 hosts ``InboxFeature`` there) route
-// to real feature content; ``SidebarDestination/planning``/
-// ``SidebarDestination/review`` remain navigation stubs — their content and
-// any review-due counts are later, not-yet-filed Linear items, not shell
-// scaffolding.
+// to real feature content, as do ``SidebarDestination/planning`` (DO-36's
+// ``PlanningFeature``) and ``SidebarDestination/review`` (DO-25/DO-26's
+// ``ReviewFeature``, whose needs-review badge count the shell reads from
+// ``AppFeature/AppModel/review``).
 //
 // ``SidebarDestination/tags`` (DO-20) hosts the tag-management surface
 // (`TagManagement.swift`) the identical way. It rides this same enum —

@@ -14,6 +14,7 @@
   import InboxFeature
   import ListFeature
   import PlanningFeature
+  import ReviewFeature
   import SwiftUI
 
   /// The iOS root view: a phone-shaped `TabView` over `AppModel`.
@@ -67,7 +68,12 @@
                 }
               }
           }.tabItem { Label(destination.title, systemImage: destination.systemImage) }.tag(
-            destination)
+            destination
+          )
+          // DO-25: the unobtrusive needs-review count rides the Review tab as a
+          // standard tab badge (never a notification). `.badge(0)` renders
+          // nothing, so only the Review tab ever shows one.
+          .badge(destination == .review ? model.review.dueCount : 0)
         }
       }.task {
         // DO-114: the one shared "sync then seed" method, same call site the
@@ -129,10 +135,9 @@
 
     /// The surface hosted in a given tab — the iOS counterpart of ``AppView``'s
     /// private `content`, resolving each ``SidebarDestination`` to the same
-    /// shared feature view. Planning and Review are placeholders here exactly
-    /// as they are on macOS (their real surfaces are separate tickets); the
-    /// engage and inbox surfaces are the real ``ListFeature``/``InboxFeature``
-    /// views, wired to the same selection binding that drives the inspector.
+    /// shared feature view — engage, inbox, planning (DO-36), and review
+    /// (DO-25/DO-26) all host their real surfaces, wired to the same selection
+    /// binding that drives the inspector.
     @ViewBuilder private func surface(for destination: SidebarDestination) -> some View {
       switch destination {
       case .engage: ListView(model: model.list, selection: $model.selectedActionID)
@@ -151,10 +156,7 @@
         PlanningView(
           model: model.planning, selectedID: model.planningSelection,
           onSelect: model.selectPlanningNode)
-      case .review:
-        ContentUnavailableView(
-          destination.title, systemImage: destination.systemImage, description: Text("Coming soon.")
-        )
+      case .review: ReviewView(model: model.review)
       }
     }
   }

@@ -18,6 +18,7 @@ import Foundation
 import InboxFeature
 import ListFeature
 import PlanningFeature
+import ReviewFeature
 import SeedDefaults
 import SharedAPI
 import SharedModels
@@ -109,6 +110,12 @@ extension DependencyValues {
   /// opens the same inspector Engage and the sidebar already drive.
   public let planning: PlanningModel
 
+  /// The Review surfaces (DO-25/DO-26, PRD §8.8): the passive needs-review list
+  /// and its unobtrusive badge count, plus the step-through review session.
+  /// Composed from the same dependency stack as the other surfaces; contributes
+  /// no urgency and is never pushed — a tool the user picks up.
+  public let review: ReviewModel
+
   /// The DO-20 tag-vocabulary management surface, hosted at
   /// ``SidebarDestination/tags``. Composed from the same dependency stack as
   /// ``list``/``sidebar``/``inbox``; unlike ``actionFields``/
@@ -126,10 +133,11 @@ extension DependencyValues {
   /// rationale exactly.
   public let settings: SettingsModel
 
-  /// Which top-level nav destination is showing in the content region.
-  /// ``SidebarDestination/engage``, ``SidebarDestination/inbox``,
-  /// ``SidebarDestination/planning`` (DO-36), and ``SidebarDestination/tags``
-  /// host real content; ``SidebarDestination/review`` is still a stub.
+  /// Which top-level nav destination is showing in the content region. Every
+  /// destination now hosts real content: ``SidebarDestination/engage``,
+  /// ``SidebarDestination/inbox``, ``SidebarDestination/planning`` (DO-36),
+  /// ``SidebarDestination/review`` (DO-25/DO-26), ``SidebarDestination/tags``,
+  /// and ``SidebarDestination/settings``.
   public var selectedView: SidebarDestination = .engage
 
   /// Whether the inspector pane is open, toggled by the toolbar's (i) button
@@ -340,7 +348,7 @@ extension DependencyValues {
   public init(
     list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel(),
     inbox: InboxModel = InboxModel(), planning: PlanningModel = PlanningModel(),
-    actionFields: ActionFieldsModel = ActionFieldsModel(),
+    review: ReviewModel = ReviewModel(), actionFields: ActionFieldsModel = ActionFieldsModel(),
     containerDetail: ContainerDetailModel = ContainerDetailModel(),
     tagManagement: TagManagementModel = TagManagementModel(),
     settings: SettingsModel = SettingsModel()
@@ -349,6 +357,7 @@ extension DependencyValues {
     self.sidebar = sidebar
     self.inbox = inbox
     self.planning = planning
+    self.review = review
     self.actionFields = actionFields
     self.containerDetail = containerDetail
     self.tagManagement = tagManagement
@@ -542,8 +551,8 @@ public struct AppView: View {
     NavigationSplitView(columnVisibility: $columnVisibility) {
       SidebarView(
         selectedView: $model.selectedView, sidebar: model.sidebar, list: model.list,
-        selectedContainerNode: model.selectedContainerNode, onCapture: model.presentCapture,
-        onCreateContainer: model.presentContainerCreate,
+        reviewDueCount: model.review.dueCount, selectedContainerNode: model.selectedContainerNode,
+        onCapture: model.presentCapture, onCreateContainer: model.presentContainerCreate,
         onSelectContainer: { model.selectedContainerNode = $0 }
       ).navigationSplitViewColumnWidth(248)
     } detail: {
@@ -621,9 +630,9 @@ public struct AppView: View {
   /// ``SidebarDestination/engage``, the real ``InboxFeature`` Inbox list for
   /// ``SidebarDestination/inbox``, the DO-36 ``PlanningFeature`` outline for
   /// ``SidebarDestination/planning``, the DO-20 tag-management surface for
-  /// ``SidebarDestination/tags``, and the DO-21 Settings surface for
-  /// ``SidebarDestination/settings``; a bare placeholder for the not-yet-filed
-  /// Review surface.
+  /// ``SidebarDestination/tags``, the DO-21 Settings surface for
+  /// ``SidebarDestination/settings``, and the DO-25/DO-26 ``ReviewFeature``
+  /// surface for ``SidebarDestination/review``.
   @ViewBuilder private var content: some View {
     switch model.selectedView {
     case .engage: ListView(model: model.list, selection: $model.selectedActionID)
@@ -636,10 +645,7 @@ public struct AppView: View {
       PlanningView(
         model: model.planning, selectedID: model.planningSelection,
         onSelect: model.selectPlanningNode)
-    case .review:
-      ContentUnavailableView(
-        model.selectedView.title, systemImage: model.selectedView.systemImage,
-        description: Text("Coming soon."))
+    case .review: ReviewView(model: model.review)
     }
   }
 }

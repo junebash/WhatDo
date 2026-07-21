@@ -38,6 +38,7 @@ let package = Package(
     .library(name: "CaptureFeature", targets: ["CaptureFeature"]),
     .library(name: "InboxFeature", targets: ["InboxFeature"]),
     .library(name: "PlanningFeature", targets: ["PlanningFeature"]),
+    .library(name: "ReviewFeature", targets: ["ReviewFeature"]),
     .library(name: "ContainerPickerFeature", targets: ["ContainerPickerFeature"]),
     .library(name: "AppFeature", targets: ["AppFeature"]),
     .library(name: "SeedDefaults", targets: ["SeedDefaults"]),
@@ -155,6 +156,13 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
       ]),
     .target(
+      name: "ReviewFeature",
+      dependencies: [
+        "DatabaseClient", "SyncEngine", "DesignSystem", "SharedModels", "SharedMutations",
+        "SharedUtilities", .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]),
+    .target(
       name: "ContainerPickerFeature",
       dependencies: [
         "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
@@ -165,9 +173,9 @@ let package = Package(
       name: "AppFeature",
       dependencies: [
         "ApiClient", "CaptureFeature", "ContainerPickerFeature", "DatabaseClient", "DesignSystem",
-        "InboxFeature", "ListFeature", "PlanningFeature", "SeedDefaults", "SharedAPI",
-        "SharedModels", "SharedMutations", "SyncEngine", "SharedUtilities", "UrgencyEngine",
-        .product(name: "Dependencies", package: "swift-dependencies"),
+        "InboxFeature", "ListFeature", "PlanningFeature", "ReviewFeature", "SeedDefaults",
+        "SharedAPI", "SharedModels", "SharedMutations", "SyncEngine", "SharedUtilities",
+        "UrgencyEngine", .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]),
     .target(
@@ -303,6 +311,15 @@ let package = Package(
         "PlanningFeature", "ListFeature", "DatabaseClient", "SharedModels", "SharedMutations",
         "SharedUtilities", "SyncEngine", "UrgencyEngine",
         .product(name: "SQLiteData", package: "sqlite-data"),
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+        .product(name: "Clocks", package: "swift-clocks"),
+      ]),
+    .testTarget(
+      name: "ReviewFeatureTests",
+      dependencies: [
+        "ReviewFeature", "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
+        "SyncEngine", .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "Clocks", package: "swift-clocks"),

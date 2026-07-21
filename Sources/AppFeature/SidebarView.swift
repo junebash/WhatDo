@@ -18,6 +18,12 @@ struct SidebarView: View {
   var sidebar: SidebarModel
   var list: ListModel
 
+  /// The DO-25 needs-review count, rendered as an unobtrusive trailing badge on
+  /// the Review nav row (0 renders nothing). Passed in from the composition
+  /// root's ``AppFeature/AppModel/review`` rather than read here, so this view
+  /// stays decoupled from the review model's concrete type.
+  var reviewDueCount: Int
+
   /// The container currently shown in the inspector (DO-22), so the tree can
   /// highlight the selected row — mirrors ``ListFeature/ListView``'s
   /// selection binding one level up (a plain read, not a `@Binding`: the
@@ -39,7 +45,7 @@ struct SidebarView: View {
 
       ScrollView {
         VStack(alignment: .leading, spacing: 20) {
-          ViewsSection(selectedView: $selectedView)
+          ViewsSection(selectedView: $selectedView, reviewDueCount: reviewDueCount)
           ContainerTreeSection(
             rows: sidebar.containerTree, selection: selectedContainerNode,
             onCreateContainer: onCreateContainer, onSetProjectStatus: sidebar.setProjectStatus,
@@ -83,16 +89,20 @@ private struct CaptureButton: View {
 }
 
 /// The collapsible "Views" nav group: Engage / Planning / Inbox / Review.
-/// Engage and Inbox route to real content; Planning and Review are stubs.
+/// Every row routes to real content; the Review row also carries the DO-25
+/// needs-review badge.
 private struct ViewsSection: View {
   @Binding var selectedView: SidebarDestination
+  let reviewDueCount: Int
   @State private var isExpanded = true
 
   var body: some View {
     DisclosureGroup(isExpanded: $isExpanded) {
       VStack(alignment: .leading, spacing: 2) {
         ForEach(SidebarDestination.allCases) { destination in
-          SidebarNavRow(destination: destination, selection: $selectedView)
+          SidebarNavRow(
+            destination: destination, selection: $selectedView,
+            badgeCount: destination == .review ? reviewDueCount : 0)
         }
       }.padding(.top, 4)
     } label: {
@@ -107,6 +117,10 @@ private struct SidebarNavRow: View {
   let destination: SidebarDestination
   @Binding var selection: SidebarDestination
 
+  /// An unobtrusive trailing count (DO-25's needs-review badge on the Review
+  /// row). `0` renders nothing, so every other row stays badge-free.
+  var badgeCount: Int = 0
+
   private var isSelected: Bool { selection == destination }
 
   var body: some View {
@@ -117,6 +131,12 @@ private struct SidebarNavRow: View {
         Image(systemName: destination.systemImage).frame(width: 16)
         Text(destination.title)
         Spacer()
+        if badgeCount > 0 {
+          Text("\(badgeCount)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            .padding(.horizontal, 6).padding(.vertical, 1).background(
+              Color.secondary.opacity(0.15), in: Capsule()
+            ).accessibilityLabel("\(badgeCount) due for review")
+        }
       }.padding(.vertical, 6).padding(.horizontal, 8).contentShape(Rectangle())
     }.buttonStyle(.plain).background(alignment: .leading) {
       if isSelected {
