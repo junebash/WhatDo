@@ -35,8 +35,32 @@ extension DependencyValues {
   /// run-server` binds. Call once, at the app entry point, via
   /// `prepareDependencies` — never in tests or previews, which install their
   /// own in-memory / mock stack instead.
+  ///
+  /// Passes `eraseDatabaseOnSchemaChangeInDebug: false` (DO-120): the
+  /// App-Group container is the *one* on-disk store this bootstrap opens that
+  /// isn't disposable — it's shared, unchanged, by every DEBUG build on the
+  /// machine regardless of which git branch or worktree produced the binary.
+  /// GRDB's DEBUG erase-on-schema-change convenience treats "this build
+  /// doesn't recognize a migration the store has already applied" as license
+  /// to `db.erase()` the whole store before re-running migrations from
+  /// scratch. That's exactly what happens the moment any other branch's DEBUG
+  /// build (this repo runs several in parallel worktrees) has advanced the
+  /// shared store past what a since-checked-out or stale branch's migrator
+  /// knows about — a routine `tuist build && run` from a different worktree
+  /// silently destroyed the real data. With erase off, that same divergence
+  /// instead falls through to GRDB's normal migration application: forward
+  /// migrations the store hasn't seen yet still apply cleanly (the common
+  /// case — an ordinary `main` build after a schema-adding merge), and a
+  /// build that's behind the store's already-applied set is left as a no-op
+  /// rather than a wipe. The one capability this trades away: editing the SQL
+  /// *inside* an already-applied migration no longer self-heals via erase —
+  /// its identifier is already recorded as applied, so the edit is silently
+  /// ignored against the shared store. That's an acceptable, narrow cost
+  /// (reset a throwaway local store to iterate on unshipped migration SQL)
+  /// against "never destroy June's real data by accident."
   public mutating func bootstrapLiveApp(baseURL: URL = ApiClient.defaultBaseURL) throws {
-    try bootstrapDatabase(path: WhatDoDatabase.appGroupDatabasePath())
+    try bootstrapDatabase(
+      path: WhatDoDatabase.appGroupDatabasePath(), eraseDatabaseOnSchemaChangeInDebug: false)
     apiClient = .live(baseURL: baseURL)
   }
 }

@@ -1157,6 +1157,133 @@ import ViewSpec
     }
   }
 
+  // MARK: DO-120 — App-Group erase-on-schema-change safety
+  //
+  // Regression coverage for the bug where GRDB's DEBUG-only
+  // `eraseDatabaseOnSchemaChange` convenience wiped the shared, persistent
+  // App-Group store — not a disposable per-test file — the instant a build
+  // opened it without recognizing a migration the store had already applied.
+  // That happens whenever another git worktree's DEBUG build (this repo runs
+  // several in parallel) advances the shared store first: `grdb_migrations`
+  // then names an identifier the next build's migrator has never registered,
+  // GRDB's `hasSchemaChanges` reports true, and with the flag on it erases
+  // before re-running migrations. These tests reproduce the wipe with the
+  // flag on, then confirm real data survives with it off — both through the
+  // migrator directly and through the `bootstrapDatabase(eraseDatabaseOnSchemaChangeInDebug:)`
+  // seam that ``AppFeature/bootstrapLiveApp(baseURL:)`` actually calls for
+  // the App-Group store.
+
+  @Test(
+    "erase-on-schema-change (on) wipes a store containing an unrecognized migration — reproduces DO-120"
+  ) func eraseOnSchemaChangeWipesUnrecognizedMigrationStore() async throws {
+    let path = "\(NSTemporaryDirectory())whatdo-dbclient-do120-erase-\(UUID().uuidString).db"
+    let action = Action(title: "Real data that must survive")
+
+    let database = try DatabasePool(path: path)
+    try WhatDoDatabase.migrator().migrate(database)
+    try await withDependencies {
+      $0.defaultDatabase = database
+    } operation: {
+      @Dependency(\.databaseClient) var client
+      try client.enqueue(.create(action))
+    }
+
+    // Simulate contamination by another worktree's DEBUG build having
+    // already advanced the shared store past a migration this build's
+    // migrator has never registered.
+    try await database.write { db in
+      try db.execute(
+        sql: "INSERT INTO grdb_migrations (identifier) VALUES ('future-branch-migration')")
+    }
+
+    // "Relaunch" with the historical DEBUG default (erase on): GRDB's
+    // `hasSchemaChanges` sees the unrecognized applied migration and wipes
+    // the store before re-running migrations — the bug this ticket fixes.
+    let reopened = try DatabasePool(path: path)
+    try WhatDoDatabase.migrator(eraseDatabaseOnSchemaChange: true).migrate(reopened)
+
+    let survivors = try await reopened.read { try ActionRecord.live.fetchAll($0) }
+    #expect(
+      survivors.isEmpty,
+      """
+      expected erase-on-schema-change to reproduce the wipe here — if this now fails, GRDB's \
+      hasSchemaChanges behavior has changed and the DO-120 regression tests need updating
+      """)
+  }
+
+  @Test(
+    "erase-on-schema-change (off) leaves a store with an unrecognized migration untouched — DO-120 fix"
+  ) func eraseOffPreservesStoreWithUnrecognizedMigration() async throws {
+    let path = "\(NSTemporaryDirectory())whatdo-dbclient-do120-preserve-\(UUID().uuidString).db"
+    let action = Action(title: "June's real data")
+
+    let database = try DatabasePool(path: path)
+    try WhatDoDatabase.migrator().migrate(database)
+    try await withDependencies {
+      $0.defaultDatabase = database
+    } operation: {
+      @Dependency(\.databaseClient) var client
+      try client.enqueue(.create(action))
+    }
+
+    try await database.write { db in
+      try db.execute(
+        sql: "INSERT INTO grdb_migrations (identifier) VALUES ('future-branch-migration')")
+    }
+
+    // The flag ``AppFeature/bootstrapLiveApp(baseURL:)`` passes for the
+    // App-Group store: the same contamination as above must not erase.
+    let reopened = try DatabasePool(path: path)
+    try WhatDoDatabase.migrator(eraseDatabaseOnSchemaChange: false).migrate(reopened)
+
+    let survivors = try await reopened.read { try ActionRecord.live.fetchAll($0) }
+    #expect(survivors.map(\.action) == [action])
+  }
+
+  @Test(
+    "bootstrapDatabase(eraseDatabaseOnSchemaChangeInDebug: false) protects an existing store through the DependencyValues seam"
+  ) func bootstrapDatabaseThreadsErasureFlagToProtectExistingStore() async throws {
+    let path = "\(NSTemporaryDirectory())whatdo-dbclient-do120-bootstrap-\(UUID().uuidString).db"
+    let action = Action(title: "Bootstrapped, then contaminated")
+
+    // `SQLiteData.defaultDatabase(path:)` only honors an explicit `path`
+    // under the `.live` context — under `.test` (this suite's ambient
+    // context) it ignores `path` entirely and opens an isolated temp file,
+    // by design, so every test gets its own store. Forcing `.live` here is
+    // what makes `path` behave the way it does for the real
+    // `bootstrapLiveApp` call this test stands in for. It has to be set in
+    // an outer `withDependencies` and read back from the ambient context by
+    // the nested calls below — a `@Dependency` read inside the very closure
+    // that mutates `$0` still sees the *old* ambient value, since the
+    // mutation only takes effect for that `withDependencies` call's own
+    // `operation`.
+    try await withDependencies {
+      $0.context = .live
+    } operation: {
+      try await withDependencies {
+        try $0.bootstrapDatabase(path: path)
+      } operation: {
+        @Dependency(\.databaseClient) var client
+        try client.enqueue(.create(action))
+        @Dependency(\.defaultDatabase) var database
+        try await database.write { db in
+          try db.execute(
+            sql: "INSERT INTO grdb_migrations (identifier) VALUES ('future-branch-migration')")
+        }
+      }
+
+      // Exactly the call `bootstrapLiveApp` makes, minus the App-Group path
+      // resolution — this is the seam under test, not the container lookup.
+      try await withDependencies {
+        try $0.bootstrapDatabase(path: path, eraseDatabaseOnSchemaChangeInDebug: false)
+      } operation: {
+        @Dependency(\.defaultDatabase) var reopened
+        let survivors = try await reopened.read { try ActionRecord.live.fetchAll($0) }
+        #expect(survivors.map(\.action) == [action])
+      }
+    }
+  }
+
   // MARK: Cursor & server acknowledgement
 
   @Test("the pull cursor defaults to initial and round-trips") func pullCursorRoundTrips() throws {

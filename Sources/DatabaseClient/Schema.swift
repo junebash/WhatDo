@@ -690,12 +690,26 @@ public enum WhatDoDatabase {
   }
 
   /// A ``DatabaseMigrator`` that creates the client schema. Migrations are
-  /// append-only; in DEBUG the database is erased when the schema changes so
-  /// local iteration never fights a stale store.
-  public static func migrator() -> DatabaseMigrator {
+  /// append-only; in DEBUG the database is by default erased when the schema
+  /// changes so local iteration never fights a stale store.
+  ///
+  /// - Parameter eraseDatabaseOnSchemaChange: Whether the DEBUG convenience
+  ///   erase applies at all (still a no-op in RELEASE regardless of this
+  ///   value). Defaults to `true`, matching the historical behavior every
+  ///   caller except the live app's App-Group bootstrap wants: previews and
+  ///   tests each open a fresh temp file, so there is never a prior schema to
+  ///   diverge from and this flag never actually erases anything for them.
+  ///   The App-Group store is the one exception — it is the single persistent
+  ///   store shared by *every* DEBUG build on the machine regardless of which
+  ///   branch or worktree produced it (DO-90), so a stale or ahead-of-main
+  ///   build opening it sees migrations it doesn't recognize and, with this
+  ///   flag on, GRDB's `hasSchemaChanges` erases the whole store before a
+  ///   human ever sees a prompt (DO-120). ``AppFeature/bootstrapLiveApp(baseURL:)``
+  ///   passes `false` for exactly that reason — see its doc comment.
+  public static func migrator(eraseDatabaseOnSchemaChange: Bool = true) -> DatabaseMigrator {
     var migrator = DatabaseMigrator()
     #if DEBUG
-      migrator.eraseDatabaseOnSchemaChange = true
+      migrator.eraseDatabaseOnSchemaChange = eraseDatabaseOnSchemaChange
     #endif
     migrator.registerMigration("Create actions, coefficients, outbox, pullCursor") { db in
       try #sql(
@@ -907,11 +921,18 @@ extension DependencyValues {
   /// spike (DO-91) opens the same on-disk path from two processes under both a
   /// stock and a hardened `Configuration` to compare them, and the App-Group
   /// store move (DO-90, P6) needs the explicit-path seam.
+  ///
+  /// `eraseDatabaseOnSchemaChangeInDebug` forwards to
+  /// ``WhatDoDatabase/migrator(eraseDatabaseOnSchemaChange:)`` — see that
+  /// doc for why it defaults to `true` here but must be `false` for the
+  /// App-Group path (DO-120).
   public mutating func bootstrapDatabase(
-    path: String? = nil, configuration: Configuration = WhatDoDatabase.defaultConfiguration
+    path: String? = nil, configuration: Configuration = WhatDoDatabase.defaultConfiguration,
+    eraseDatabaseOnSchemaChangeInDebug: Bool = true
   ) throws {
     let database = try SQLiteData.defaultDatabase(path: path, configuration: configuration)
-    try WhatDoDatabase.migrator().migrate(database)
+    try WhatDoDatabase.migrator(eraseDatabaseOnSchemaChange: eraseDatabaseOnSchemaChangeInDebug)
+      .migrate(database)
     defaultDatabase = database
   }
 }
