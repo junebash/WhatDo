@@ -899,13 +899,14 @@ private struct PresetPillBar: View {
         HStack(spacing: DesignTokens.Spacing.space1Point5) {
           ForEach(presets) { preset in
             PresetPill(
-              name: preset.name, isActive: preset.id == activeID,
-              action: { onSelect(preset.id) })
+              name: preset.name, isActive: preset.id == activeID, action: { onSelect(preset.id) })
           }
         }.padding(.vertical, DesignTokens.Spacing.space1)
       }
       Spacer(minLength: 0)
-      Button { isConfigPanelOpen.toggle() } label: {
+      Button {
+        isConfigPanelOpen.toggle()
+      } label: {
         Image(systemName: "slider.horizontal.3")
       }.buttonStyle(.borderless).help("Configure presets").accessibilityLabel("Configure presets")
     }.padding(.horizontal, DesignTokens.Spacing.space3).padding(
@@ -929,8 +930,7 @@ private struct PresetPill: View {
       ).padding(.horizontal, DesignTokens.Spacing.space2Point5).padding(
         .vertical, DesignTokens.Spacing.space1
       ).background(
-        isActive
-          ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.15)),
+        isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.15)),
         in: Capsule()
       ).foregroundStyle(isActive ? Color.white : Color.primary)
     }.buttonStyle(.plain).accessibilityAddTraits(isActive ? [.isSelected] : [])

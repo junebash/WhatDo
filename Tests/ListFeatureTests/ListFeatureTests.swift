@@ -818,8 +818,8 @@ struct ListFeatureTests {
 
     // A user preset whose filter admits only high-priority actions.
     let highOnly = ViewSpec(
-      filter: ViewFilter(match: .all, conditions: [.priority(SetMatch(op: .anyOf, values: [.high]))])
-    )
+      filter: ViewFilter(
+        match: .all, conditions: [.priority(SetMatch(op: .anyOf, values: [.high]))]))
     let preset = Preset(name: "High only", view: highOnly, sortIndex: 1)
     try insert(Preset.today)
     try insert(preset)
