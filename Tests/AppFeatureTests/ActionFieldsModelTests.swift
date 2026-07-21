@@ -8,10 +8,12 @@ import SharedUtilities
 import SyncEngine
 import Tagged
 import Testing
+import UrgencyEngine
 
 @testable import AppFeature
 @testable import ContainerPickerFeature
 @testable import DatabaseClient
+@testable import ListFeature
 
 /// ``ActionFieldsModel`` tests (DO-94, extended DO-23): each field write is
 /// immediate and independent (no Clarify-style batching), the DO-93
@@ -703,6 +705,70 @@ import Testing
 
     #expect(try databaseClient.pendingMutations().isEmpty)
   }
+
+  // MARK: Urgency ledger (DO-33)
+  //
+  // ``ActionFieldsModel/ledger(for:)`` builds its own scorer/context from
+  // ``coefficientRecords``/``areaRecords``/``projectRecords`` — logic that
+  // duplicates (rather than shares) ``ListFeature/ListModel``'s identically-
+  // shaped private properties, since ``ListFeature`` is out of this ticket's
+  // reach. The parity test below is what actually proves that duplication
+  // hasn't drifted: it seeds the two non-trivial scoring inputs (a
+  // user-tuned coefficient AND an inherited area coefficient — either one
+  // alone could pass by coincidence against all-default construction) and
+  // asserts the ledger's total against ``ListModel/urgency(for:)`` for the
+  // very same seeded world.
+
+  @Test("ledger(for:) enumerates every scorer term for the live wiring, not a hardcoded subset")
+  func ledgerEnumeratesEveryTerm() async throws {
+    let action = try seedTriageAction(title: "Needs filing")
+    let model = ActionFieldsModel()
+    try await model.load()
+
+    let ledger = model.ledger(for: action)
+
+    #expect(ledger.rows.count == UrgencyScorer.standard().termProviders.count)
+    #expect(
+      ledger.rows.map(\.term.name) == [
+        "priority", "age", "due", "planned", "triage", "inheritance",
+      ])
+  }
+
+  @Test(
+    "ledger total matches ListModel's engage-row urgency for the same seeded world — single source of truth, not two independent scorer copies"
+  ) func ledgerTotalMatchesEngageRowUrgency() async throws {
+    // Both non-trivial scoring inputs at once: a user-tuned priority
+    // coefficient (exercises `coefficientRecords` wiring) and an inherited
+    // area coefficient (exercises `areaRecords`/ancestor-map wiring). Either
+    // alone could pass with a subtly wrong copy of the construction logic
+    // that happens to agree at the all-defaults case; both together do not.
+    try insertCoefficient(.low, value: 10)
+    let area = Area(title: "Health", urgencyCoefficient: 3)
+    try insert(area)
+    let action = Action(
+      title: "Boosted low-priority action", status: .toDo, priority: .low, parent: .area(area.id))
+    try insert(action)
+
+    let fieldsModel = ActionFieldsModel()
+    let listModel = ListFeature.ListModel()
+    try await fieldsModel.load()
+    try await listModel.load()
+
+    #expect(fieldsModel.ledger(for: action).total == listModel.urgency(for: action))
+  }
+
+  @Test("a zero-contribution row (no due date) is still present and flagged, dimmed not hidden")
+  func ledgerKeepsZeroContributionRowsVisible() async throws {
+    let action = try seedTriageAction(title: "No due date set")
+    let model = ActionFieldsModel()
+    try await model.load()
+
+    let ledger = model.ledger(for: action)
+
+    let due = try #require(ledger.rows.first { $0.term.name == "due" })
+    #expect(due.isZero)
+    #expect(due.detail == "no due date")
+  }
 }
 
 // MARK: - TimeAvailableBucket (T-TIME, DO-23)
@@ -760,6 +826,44 @@ import Testing
   let project = Project(title: title)
   try database.write { db in try ProjectRecord.upsert { ProjectRecord(project) }.execute(db) }
   return project
+}
+
+// MARK: DO-33 ledger seed helpers
+//
+// Mirrors ``ListFeatureTests``' own bare `insert(_:)` idiom (write straight
+// to the client store, bypassing SyncEngine/mutation validation) rather than
+// importing that file's `private` helpers, which Swift's file-scoped
+// `private` makes unreachable from here regardless of target — these are
+// the DO-33 tests' own copies of the same pattern, not a second design.
+
+/// Write a fully-specified action straight into the client store — unlike
+/// ``seedTriageAction(...)``, lets a ledger/parity test control `status`,
+/// `priority`, and `parent` together (a Triage-only helper can't build the
+/// "Active project, tuned priority, inherited coefficient" world the parity
+/// test needs).
+@MainActor private func insert(_ action: Action) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
+}
+
+/// Write an area straight into the client store — the ``insert(_ action:)``
+/// analogue for ``Area``, used where the ledger test needs a specific
+/// `urgencyCoefficient` that ``seedArea(title:)`` (always `nil`) can't
+/// express.
+@MainActor private func insert(_ area: Area) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in try AreaRecord.upsert { AreaRecord(area) }.execute(db) }
+}
+
+/// Write (or overwrite) the user's coefficient for `priority` straight into
+/// the client store — the parity test's "user-tuned coefficient" input,
+/// mirroring what ``ListFeature/ListModel/setCoefficient(_:to:)`` would
+/// eventually write, without going through ``SyncEngine``.
+@MainActor private func insertCoefficient(_ priority: Priority, value: Double) throws {
+  @Dependency(\.defaultDatabase) var database
+  try database.write { db in
+    try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }.execute(db)
+  }
 }
 
 // `SharedModels.Tag` is qualified below — bare `Tag` is ambiguous against

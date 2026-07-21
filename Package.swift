@@ -151,7 +151,8 @@ let package = Package(
       dependencies: [
         "ApiClient", "CaptureFeature", "ContainerPickerFeature", "DatabaseClient", "DesignSystem",
         "InboxFeature", "ListFeature", "SharedAPI", "SharedModels", "SharedMutations", "SyncEngine",
-        "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
+        "SharedUtilities", "UrgencyEngine",
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]),
 
@@ -285,9 +286,9 @@ let package = Package(
     .testTarget(
       name: "AppFeatureTests",
       dependencies: [
-        "AppFeature", "ApiClient", "ContainerPickerFeature", "DatabaseClient", "SharedAPI",
-        "SharedModels", "SharedMutations", "SharedUtilities", "SyncEngine",
-        .product(name: "Dependencies", package: "swift-dependencies"),
+        "AppFeature", "ApiClient", "ContainerPickerFeature", "DatabaseClient", "ListFeature",
+        "SharedAPI", "SharedModels", "SharedMutations", "SharedUtilities", "SyncEngine",
+        "UrgencyEngine", .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Clocks", package: "swift-clocks"),

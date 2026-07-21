@@ -33,6 +33,7 @@ import SharedUtilities
 import SwiftUI
 import SyncEngine
 import Tagged
+import UrgencyEngine
 
 // MARK: - Model
 
@@ -87,7 +88,34 @@ import Tagged
   @ObservationIgnored @FetchAll(TagMembershipRecord.live) public var tagMembershipRecords:
     [TagMembershipRecord]
 
+  // MARK: DO-33 ledger inputs
+  //
+  // The same three tables (plus the selected action itself)
+  // ``ListFeature/ListModel`` resolves into its own private scorer/context —
+  // duplicated here, not shared, because ``ListFeature`` is out of this
+  // ticket's reach and the ledger's own correctness rests on producing a
+  // context/scorer *equivalent* to that one, not on sharing its code. The
+  // parity is proven, not assumed: AppFeatureTests asserts ``ledger(for:)``'s
+  // total against ``ListFeature/ListModel/urgency(for:)`` for the same seeded
+  // world, so a future edit that lets these two constructions drift apart
+  // fails a test rather than silently showing two different numbers for the
+  // same action.
+
+  /// The user-set per-priority urgency multipliers — the coefficient half of
+  /// ``scorer``.
+  @ObservationIgnored @FetchAll public var coefficientRecords: [CoefficientRecord]
+
+  /// Live (non-tombstoned) areas — half of the ancestor-chain data
+  /// ``UrgencyEngine/InheritanceTerm`` needs to walk the selected action's
+  /// containment chain.
+  @ObservationIgnored @FetchAll(AreaRecord.live) public var areaRecords: [AreaRecord]
+
+  /// Live (non-tombstoned) projects — the project half of the ancestor-chain
+  /// data described on ``areaRecords``.
+  @ObservationIgnored @FetchAll(ProjectRecord.live) public var projectRecords: [ProjectRecord]
+
   @ObservationIgnored @Dependency(\.syncEngine) private var syncEngine
+  @ObservationIgnored @Dependency(\.date) private var date
 
   public init() { self.picker = ContainerPickerModel() }
 
@@ -104,12 +132,16 @@ import Tagged
   }
 
   /// Force every reactive query (the picker's tree, tags, energy options, tag
-  /// memberships) to reload synchronously — tests / warm-up.
+  /// memberships, and — DO-33 — the coefficient/area/project tables the
+  /// ledger scores against) to reload synchronously — tests / warm-up.
   public func load() async throws {
     try await picker.load()
     try await $tagRecords.load()
     try await $energyOptionRecords.load()
     try await $tagMembershipRecords.load()
+    try await $coefficientRecords.load()
+    try await $areaRecords.load()
+    try await $projectRecords.load()
   }
 
   /// The distinct set of tags `actionID` currently carries — the read side of
@@ -125,6 +157,58 @@ import Tagged
       tagMembershipRecords.filter { $0.actionID == actionID.rawValue }.map {
         SharedUtilities.EntityID<Tag>(rawValue: $0.tagID)
       })
+  }
+
+  // MARK: Urgency ledger (DO-33)
+
+  /// The full term-by-term urgency breakdown for `action`, at the current
+  /// clock reading, scored with `action`'s real ancestor chain and the
+  /// user's current coefficients — the "show its work" detail view PRD
+  /// §8.3/§10 requires one tap from an engage row. `now` is read fresh on
+  /// every call (never cached), matching how ``ListFeature/ListModel``
+  /// recomputes urgency on every read (PRD Cornerstone 1): this is a
+  /// read-only detail pane, not a live engage row, so it needs no
+  /// boundary-tick machinery of its own — the view simply reads a fresh
+  /// value on its next render, same as any other computed property here.
+  public func ledger(for action: Action) -> UrgencyLedger {
+    UrgencyLedger(context: context(for: action), now: date.now, scorer: scorer)
+  }
+
+  /// The urgency scorer built from the user's current coefficients, falling
+  /// back to the engine defaults for any level the user hasn't tuned —
+  /// mirrors ``ListFeature/ListModel``'s identically-shaped private property
+  /// exactly, so the two produce the same scorer for the same
+  /// ``coefficientRecords``.
+  private var scorer: UrgencyScorer {
+    .standard(priority: PriorityTerm(coefficients: priorityCoefficients))
+  }
+
+  private var priorityCoefficients: [Priority: Double] {
+    var result = PriorityTerm.defaultCoefficients
+    for record in coefficientRecords { result[record.priority] = record.value }
+    return result
+  }
+
+  /// Every live area, keyed by id — the area half of the ancestor map
+  /// ``context(for:)`` hands to ``UrgencyEngine/UrgencyContext``. Mirrors
+  /// ``ListFeature/ListModel``'s identically-named private property.
+  private var areasByID: [SharedUtilities.EntityID<Area>: Area] {
+    Dictionary(
+      areaRecords.lazy.map { ($0.area.id, $0.area) }, uniquingKeysWith: { first, _ in first })
+  }
+
+  /// The project analogue of ``areasByID``.
+  private var projectsByID: [SharedUtilities.EntityID<Project>: Project] {
+    Dictionary(
+      projectRecords.lazy.map { ($0.project.id, $0.project) },
+      uniquingKeysWith: { first, _ in first })
+  }
+
+  /// Wraps `action` with the resolved ancestor maps so ``ledger(for:)``
+  /// scores against the same chain data ``ListFeature/ListModel`` does for
+  /// its engage-row readout.
+  private func context(for action: Action) -> UrgencyContext {
+    UrgencyContext(action: action, areasByID: areasByID, projectsByID: projectsByID)
   }
 
   // MARK: Field writes (each immediate, no staging)
@@ -497,6 +581,16 @@ public struct ActionFieldsView: View {
             onSelect: { model.addTag($0, to: action.id) },
             onCreate: { model.createAndAddTag(named: $0, for: action.id) })
         }
+
+        // DO-33: the urgency ledger, read-only — every term the engine
+        // scored this action with, including zero-contribution ones
+        // (dimmed, not hidden), summing to the same total the engage row's
+        // ``DesignSystem/UrgencyScore`` shows for this action (PRD §8.3/§10,
+        // Q-BREAK). A `Form` `Section`, not a separate disclosure, because
+        // it's the ship-gate trust surface, not optional detail — "one tap
+        // from an engage row" is satisfied by selecting the row at all
+        // (which opens this pane), not by a second tap to reveal it here.
+        Section("Urgency") { UrgencyLedgerView(ledger: model.ledger(for: action)) }
 
         if let errorMessage = model.errorMessage {
           Section { Text(errorMessage).font(.callout).foregroundStyle(.red) }

@@ -1,11 +1,14 @@
 // The inspector pane's dispatcher: empty state, or the real content for
 // whichever of an action or a container (DO-22) is selected. DO-94 supplies
 // the action content section (``ActionFieldsView``); DO-22 adds the container
-// section (``ContainerDetailView``) as a sibling, not a replacement — P10
-// adds the urgency ledger the same way — composing sections here, rather than
-// folding everything into one monolith, is what makes P7/P8/P10 additive
-// instead of rewrites. The type stays named `InspectorView` (the shell's
-// identifier, reserved) but nothing it renders is named `Inspector*`.
+// section (``ContainerDetailView``) as a sibling, not a replacement — DO-33's
+// urgency ledger (Ledger.swift's ``UrgencyLedgerView``) lands the same way,
+// as a `Form` `Section` composed *inside* ``ActionFieldsView`` (it needs the
+// selected action and nothing this dispatcher doesn't already hand that view)
+// rather than a third branch here. Composing sections rather than folding
+// everything into one monolith is what has kept P7/P8/P10 additive instead
+// of rewrites. The type stays named `InspectorView` (the shell's identifier,
+// reserved) but nothing it renders is named `Inspector*`.
 import SharedModels
 import SharedMutations
 import SwiftUI
