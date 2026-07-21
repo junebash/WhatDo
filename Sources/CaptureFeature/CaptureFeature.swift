@@ -94,9 +94,16 @@ import SyncEngine
 /// The native `.sheet` presentation of quick-capture (PRD §8.7): a bare
 /// auto-focused title field that alone is enough to capture, plus an
 /// optional-fields disclosure that never steals focus or blocks Return. A
-/// native macOS translation of the design-handoff prototype — a real modal
-/// `.sheet` (Escape cancels, Return captures) rather than a pixel-match of
-/// the web scrim/anchor (P10 lands the formal design-tokens pass).
+/// real modal `.sheet` (Escape cancels, Return captures) rather than a
+/// pixel-match of the web scrim/anchor (P10 lands the formal design-tokens
+/// pass).
+///
+/// Shared verbatim by the macOS shell (⌘N / ⌥Space) and the iOS capture
+/// button (DO-14) — the same sheet, laid out for whichever platform hosts it:
+/// a fixed 540pt column on macOS (a window has room to spare), full-width on
+/// iOS (a phone sheet fills the screen, and a hard 540pt would clip on a
+/// narrower device). The ⌘N affordance hint is dropped on iOS, where no such
+/// shortcut exists (see `App/iOS/Sources/WhatDoApp.swift`).
 public struct CaptureSheet: View {
   @Bindable var model: CaptureModel
   var onCommit: () -> Void
@@ -114,7 +121,9 @@ public struct CaptureSheet: View {
       HStack {
         Text("Quick capture → Triage").font(.caption).foregroundStyle(.secondary)
         Spacer()
-        Text("⌘N").font(.caption.monospaced()).foregroundStyle(.tertiary)
+        #if os(macOS)
+          Text("⌘N").font(.caption.monospaced()).foregroundStyle(.tertiary)
+        #endif
       }
 
       TextField("What's on your mind?", text: $model.title).textFieldStyle(.plain).font(
@@ -139,7 +148,24 @@ public struct CaptureSheet: View {
         Button("Capture", action: onCommit).keyboardShortcut(.defaultAction).disabled(
           !model.canCapture)
       }
-    }.padding(24).frame(width: 540).task { titleFocused = true }
+    }.padding(24).modifier(AdaptiveSheetWidth()).task { titleFocused = true }
+  }
+}
+
+/// The one platform difference in ``CaptureSheet``'s layout, pulled into a
+/// modifier so the `#if` lives in a plain function body rather than inline in a
+/// view's modifier chain (swift-format mangles a mid-chain `#if`). macOS pins a
+/// fixed 540pt column — a window has the room, and a fixed width keeps the
+/// sheet from resizing as the disclosure expands. iOS fills the sheet's width
+/// instead: a phone sheet spans the screen, and a hard 540pt would clip on a
+/// narrower device.
+private struct AdaptiveSheetWidth: ViewModifier {
+  func body(content: Content) -> some View {
+    #if os(macOS)
+      content.frame(width: 540)
+    #else
+      content.frame(maxWidth: .infinity, alignment: .leading)
+    #endif
   }
 }
 
