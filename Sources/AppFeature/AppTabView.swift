@@ -13,6 +13,7 @@
   import CaptureFeature
   import InboxFeature
   import ListFeature
+  import PlanningFeature
   import SwiftUI
 
   /// The iOS root view: a phone-shaped `TabView` over `AppModel`.
@@ -132,7 +133,18 @@
         InboxView(
           model: model.inbox, onClarify: model.beginClarify, selection: $model.selectedActionID)
       case .tags: TagManagementView(model: model.tagManagement)
-      case .planning, .review:
+      // Settings landed in a parallel ticket (DO-21) after this shell's
+      // four-tab subset was chosen; the surface renders fine here if routed
+      // to, but its iOS entry point (a fifth tab? a gear in a toolbar?) is an
+      // open navigation-design call — flagged for June rather than pre-empted.
+      case .settings: SettingsView(model: model.settings)
+      // DO-36's Planning outline landed in a parallel ticket the same
+      // stretch — same wiring as the macOS `AppView` content switch.
+      case .planning:
+        PlanningView(
+          model: model.planning, selectedID: model.planningSelection,
+          onSelect: model.selectPlanningNode)
+      case .review:
         ContentUnavailableView(
           destination.title, systemImage: destination.systemImage, description: Text("Coming soon.")
         )
