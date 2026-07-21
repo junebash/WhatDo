@@ -62,6 +62,14 @@ extension DependencyValues {
   /// same dependency stack as ``list``/``sidebar``.
   public let inbox: InboxModel
 
+  /// The DO-20 tag-vocabulary management surface, hosted at
+  /// ``SidebarDestination/tags``. Composed from the same dependency stack as
+  /// ``list``/``sidebar``/``inbox``; unlike ``actionFields``/
+  /// ``containerDetail`` it has no per-selection reset, since every row it
+  /// shows is independently live-edited rather than tracking one "current
+  /// selection."
+  public let tagManagement: TagManagementModel
+
   /// Which top-level nav destination is showing in the content region.
   /// ``SidebarDestination/engage`` and ``SidebarDestination/inbox`` host real
   /// content; ``SidebarDestination/planning``/``SidebarDestination/review``
@@ -251,13 +259,15 @@ extension DependencyValues {
   public init(
     list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel(),
     inbox: InboxModel = InboxModel(), actionFields: ActionFieldsModel = ActionFieldsModel(),
-    containerDetail: ContainerDetailModel = ContainerDetailModel()
+    containerDetail: ContainerDetailModel = ContainerDetailModel(),
+    tagManagement: TagManagementModel = TagManagementModel()
   ) {
     self.list = list
     self.sidebar = sidebar
     self.inbox = inbox
     self.actionFields = actionFields
     self.containerDetail = containerDetail
+    self.tagManagement = tagManagement
   }
 
   /// Run one sync pass. Called on launch and whenever the app returns to the
@@ -447,15 +457,17 @@ public struct AppView: View {
   }
 
   /// The main content region: the real ``ListFeature`` engage list for
-  /// ``SidebarDestination/engage`` and the real ``InboxFeature`` Inbox list
-  /// for ``SidebarDestination/inbox``; a bare placeholder for the
-  /// not-yet-filed Planning/Review surfaces.
+  /// ``SidebarDestination/engage``, the real ``InboxFeature`` Inbox list for
+  /// ``SidebarDestination/inbox``, and the DO-20 tag-management surface for
+  /// ``SidebarDestination/tags``; a bare placeholder for the not-yet-filed
+  /// Planning/Review surfaces.
   @ViewBuilder private var content: some View {
     switch model.selectedView {
     case .engage: ListView(model: model.list, selection: $model.selectedActionID)
     case .inbox:
       InboxView(
         model: model.inbox, onClarify: model.beginClarify, selection: $model.selectedActionID)
+    case .tags: TagManagementView(model: model.tagManagement)
     case .planning, .review:
       ContentUnavailableView(
         model.selectedView.title, systemImage: model.selectedView.systemImage,
