@@ -402,7 +402,15 @@ public struct ActionFieldsView: View {
             commitStatus(newValue)
           }
           if action.parent == nil {
-            Text("Set a container below before moving this out of Triage.").font(.caption)
+            // Precise about *which* moves need a parent first: per
+            // MutationValidation.containmentReason, Triage and both terminal
+            // statuses (Done/Cancelled) are exempt from the parent-required
+            // check — a bare Triage capture may be completed or cancelled
+            // directly (FU-01, §8.4). Only Backlog/To Do actually reject a
+            // still-parentless action, so the caption must say that, not
+            // "moving this out of Triage" (which would wrongly read as
+            // blocking Done/Cancelled too).
+            Text("Set a container below before moving this to Backlog or To Do.").font(.caption)
               .foregroundStyle(.secondary)
           }
         }
