@@ -724,6 +724,50 @@ struct ListFeatureTests {
     }
   }
 
+  @Test(
+    "an ancestor project's future defer date arms the same wake timer as an action's own (DO-116): a non-deferred child resurfaces from wall-clock time alone, with no data mutation"
+  ) func projectDeferBecomesVisibleFromTimeTickAlone() async throws {
+    let base = Date(timeIntervalSince1970: 1_000_000)
+    let now = LockIsolated(base)
+    let clock = TestClock()
+    let area = Area(title: "Some area")
+    let project = Project(
+      title: "Deferred project", status: .active, parent: .area(area.id),
+      deferDate: base.addingTimeInterval(86_400))
+    try insert(area)
+    try insert(project)
+    // The child action itself carries no defer date — only its ancestor
+    // project's does. Pre-DO-116, `rearmBoundaryTick` only ever scanned
+    // action defer dates, so nothing would arm a timer for this at all.
+    try insert(Action(title: "Child", status: .toDo, parent: .project(project.id)))
+
+    try await withDependencies {
+      $0.date = DateGenerator { now.value }
+      $0.continuousClock = clock
+    } operation: {
+      let model = ListModel()
+      try await model.load()
+      #expect(!model.engageActions.map(\.title).contains("Child"))
+
+      let invalidated = LockIsolated(false)
+      withObservationTracking {
+        _ = model.engageActions
+      } onChange: {
+        invalidated.setValue(true)
+      }
+
+      // Move the wall date and the scheduling clock together, matching the
+      // project's defer date — no write, no sync, nothing else touched.
+      now.setValue(base.addingTimeInterval(86_400))
+      let tick = model.pendingBoundaryTick
+      await clock.advance(by: .seconds(86_400))
+      await tick?.value
+
+      #expect(invalidated.value)
+      #expect(model.engageActions.map(\.title).contains("Child"))
+    }
+  }
+
   @Test("a blocked action is hidden from engage; completing its blocker reveals it (DO-42)")
   func blockedActionHiddenUntilBlockerResolves() async throws {
     let area = Area(title: "Some area")

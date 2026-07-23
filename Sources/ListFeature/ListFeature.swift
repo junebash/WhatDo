@@ -716,19 +716,28 @@ import ViewSpec
   /// ``engageActions`` purely from wall-clock time passing — no write, no
   /// sync, no other observed state change needed (PRD §8.5: availability is
   /// "invalidated on input-change or time-tick"; only the time-tick half was
-  /// previously unimplemented). Only defer dates matter here: it's the one
-  /// time-based conjunct `Availability`/`EngageVisibility` gate *membership*
-  /// on — due/planned dates shift score/ordering, which a stale render
+  /// previously unimplemented). Defer dates are the time-based conjuncts
+  /// `Availability`/`EngageVisibility` gate *membership* on — an action's own
+  /// defer date, **and** (DO-116) any ancestor project's, since a project's
+  /// `deferDate` gates every descendant just as much as the action's own
+  /// does. Due/planned dates shift score/ordering, which a stale render
   /// already tolerates the same way it always has (no ticket asks for that;
   /// tracked as a known limitation, not fixed here).
+  ///
+  /// Harvesting every live project's future defer date (not just those on an
+  /// actual ancestor chain of a currently-hidden action) is a deliberate
+  /// over-approximation, matching the action-defer scan it sits beside: an
+  /// extra wake whose descendants stay gated by some other conjunct is just a
+  /// no-op re-read, cheap next to missing a real resurfacing.
   ///
   /// Called from every ``engageActions`` read, which is how this stays armed
   /// with no external driver:
   /// - the *first* read (a view appearing, or a test's `load()`) arms it
   ///   fresh from whatever is currently loaded;
-  /// - a *data* change (a new/edited defer date) already re-triggers a read
-  ///   via `actionRecords`'s own `@FetchAll` observation, which re-derives
-  ///   the earliest boundary and reschedules if it moved;
+  /// - a *data* change (a new/edited defer date, on an action or a project)
+  ///   already re-triggers a read via `actionRecords`'/`projectRecords`' own
+  ///   `@FetchAll` observation, which re-derives the earliest boundary and
+  ///   reschedules if it moved;
   /// - the sleep firing bumps ``boundaryTickToken``, which is itself read by
   ///   `engageActions`, forcing exactly the next read that rearms the
   ///   *next* boundary.
@@ -748,7 +757,9 @@ import ViewSpec
   /// only ever recomputing that boundary when it's read anyway, is both
   /// cheaper (zero wakeups with no upcoming defer date) and exact.
   private func rearmBoundaryTick(after now: Date) {
-    let nextBoundary = actionRecords.lazy.compactMap(\.action.deferDate).filter { $0 > now }.min()
+    let deferDates =
+      actionRecords.compactMap(\.action.deferDate) + projectRecords.compactMap(\.project.deferDate)
+    let nextBoundary = deferDates.lazy.filter { $0 > now }.min()
     guard nextBoundary != scheduledBoundary else { return }
     pendingBoundaryTick?.cancel()
     scheduledBoundary = nextBoundary
