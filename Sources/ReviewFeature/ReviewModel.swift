@@ -116,7 +116,15 @@ import SyncEngine
   /// The node the session is currently presenting, re-resolved live. `nil` once
   /// the session has stepped past the end (``ReviewSession/isComplete``) or when
   /// no session is active.
+  ///
+  /// A queue entry can stop resolving mid-session — the project/area it names
+  /// was tombstoned by a sync pull or an outbox reconciliation while this
+  /// device still has it queued. Silently advancing past such entries (rather
+  /// than returning `nil` for them, which ``ReviewSessionView`` can't tell
+  /// apart from "session complete") keeps a vanished node from masquerading as
+  /// the end of the pass and abandoning everything still queued after it.
   public var currentSessionNode: ReviewNode? {
+    while let current = session?.currentNode, node(for: current) == nil { session?.index += 1 }
     guard let current = session?.currentNode else { return nil }
     return node(for: current)
   }

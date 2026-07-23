@@ -163,4 +163,51 @@ private let sessionTestPast = sessionTestNow.addingTimeInterval(-86_400)
     model.beginSession()
     #expect(model.session == nil)
   }
+
+  @Test(
+    "a session skips a node tombstoned mid-pass, continuing to the next queued node rather than reporting false completion"
+  ) func sessionSkipsTombstonedMidPass() async throws {
+    @Dependency(\.defaultDatabase) var database
+    @Dependency(\.syncEngine) var syncEngine
+    let first = Area(
+      title: "First", status: .active, reviewDate: sessionTestNow.addingTimeInterval(-3 * 86_400))
+    let second = Project(
+      title: "Second", status: .active, reviewDate: sessionTestNow.addingTimeInterval(-2 * 86_400))
+    let third = Project(
+      title: "Third", status: .active, reviewDate: sessionTestNow.addingTimeInterval(-86_400))
+    try await database.write { db in
+      try AreaRecord.upsert { AreaRecord(first) }.execute(db)
+      try ProjectRecord.upsert { ProjectRecord(second) }.execute(db)
+      try ProjectRecord.upsert { ProjectRecord(third) }.execute(db)
+    }
+
+    let model = ReviewModel()
+    try await model.load()
+    model.beginSession()
+
+    // Most-overdue first: the frozen 3-node queue is [First, Second, Third].
+    #expect(model.session?.total == 3)
+    #expect(model.currentSessionNode?.title == "First")
+
+    // Tombstone the 2nd queued node mid-session — as if another device
+    // deleted it while this device still has it queued — before the session
+    // has stepped anywhere near it.
+    try syncEngine.write(.deleteProject(second.id))
+    try await model.load()
+
+    // Marking "First" reviewed steps the cursor onto the now-tombstoned
+    // "Second". It must be skipped automatically, landing on "Third" — never
+    // surfaced (it can't resolve) and never mistaken for "session complete".
+    model.markCurrentReviewed()
+    try await model.load()
+
+    #expect(model.currentSessionNode?.title == "Third")
+    #expect(model.session?.isComplete == false)
+
+    // "Third" is still reachable and markable — the rest of the queue wasn't
+    // silently abandoned.
+    model.markCurrentReviewed()
+    #expect(model.currentSessionNode == nil)
+    #expect(model.session?.isComplete == true)
+  }
 }
