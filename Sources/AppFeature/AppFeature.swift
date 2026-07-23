@@ -133,6 +133,13 @@ extension DependencyValues {
   /// rationale exactly.
   public let settings: SettingsModel
 
+  /// The DO-24 local-notification scheduling loop. Composed from the same
+  /// dependency stack as every other model here, but — unlike them — inert
+  /// until ``startNotificationScheduling()`` runs; see
+  /// ``NotificationReschedulerModel/start()``'s doc for why that call is kept
+  /// out of this initializer.
+  public let notifications: NotificationReschedulerModel
+
   /// Which top-level nav destination is showing in the content region. Every
   /// destination now hosts real content: ``SidebarDestination/engage``,
   /// ``SidebarDestination/inbox``, ``SidebarDestination/planning`` (DO-36),
@@ -351,7 +358,8 @@ extension DependencyValues {
     review: ReviewModel = ReviewModel(), actionFields: ActionFieldsModel = ActionFieldsModel(),
     containerDetail: ContainerDetailModel = ContainerDetailModel(),
     tagManagement: TagManagementModel = TagManagementModel(),
-    settings: SettingsModel = SettingsModel()
+    settings: SettingsModel = SettingsModel(),
+    notifications: NotificationReschedulerModel = NotificationReschedulerModel()
   ) {
     self.list = list
     self.sidebar = sidebar
@@ -362,7 +370,14 @@ extension DependencyValues {
     self.containerDetail = containerDetail
     self.tagManagement = tagManagement
     self.settings = settings
+    self.notifications = notifications
   }
+
+  /// Start the DO-24 notification-scheduling loop — see
+  /// ``NotificationReschedulerModel/start()``'s doc for the full contract.
+  /// Called once by each platform shell (`WhatDoApp.init()`, both macOS and
+  /// iOS), the cross-platform analogue of macOS-only ``startGlobalHotKey()``.
+  public func startNotificationScheduling() { notifications.start() }
 
   /// The shell's current inspector selection projected onto Planning's node
   /// identity, for row highlighting — the read-side counterpart to

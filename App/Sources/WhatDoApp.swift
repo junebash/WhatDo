@@ -27,6 +27,10 @@ import SwiftUI
     // before the run loop is fully up, move this call to a root-scene `.task`
     // or an AppDelegate `applicationDidFinishLaunching`.
     model.startGlobalHotKey()
+    // DO-24: the one and only call site for the notification-scheduling loop
+    // — see `AppModel.startNotificationScheduling()`/`NotificationReschedulerModel.start()`'s
+    // docs for why this is kept out of `AppModel.init()`.
+    model.startNotificationScheduling()
   }
 
   var body: some Scene {

@@ -31,6 +31,7 @@ let package = Package(
     .library(name: "DesignSystem", targets: ["DesignSystem"]),
     .library(name: "DatabaseClient", targets: ["DatabaseClient"]),
     .library(name: "ApiClient", targets: ["ApiClient"]),
+    .library(name: "NotificationScheduling", targets: ["NotificationScheduling"]),
     .library(name: "SyncEngine", targets: ["SyncEngine"]),
     .library(name: "UrgencyEngine", targets: ["UrgencyEngine"]),
     .library(name: "ViewSpec", targets: ["ViewSpec"]),
@@ -107,6 +108,18 @@ let package = Package(
         .product(name: "URLRouting", package: "swift-url-routing"),
       ]),
     .target(
+      // DO-24: the local-notification scheduling core. A thin, unmocked
+      // `NotificationClient` wrapper over `UNUserNotificationCenter` (the
+      // `ApiClient`/`URLSession` DI shape) alongside `NotificationPlanner`, a
+      // pure decision layer with no system dependency at all — see the
+      // module doc in `NotificationScheduling.swift` for why the split
+      // matters and what's tested where.
+      name: "NotificationScheduling",
+      dependencies: [
+        "SharedModels", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+      ]),
+    .target(
       name: "SyncEngine",
       dependencies: [
         "DatabaseClient", "ApiClient", "SharedAPI", "SharedMutations", "SharedUtilities",
@@ -173,7 +186,8 @@ let package = Package(
       name: "AppFeature",
       dependencies: [
         "ApiClient", "CaptureFeature", "ContainerPickerFeature", "DatabaseClient", "DesignSystem",
-        "InboxFeature", "ListFeature", "PlanningFeature", "ReviewFeature", "SeedDefaults",
+        "InboxFeature", "ListFeature", "NotificationScheduling", "PlanningFeature",
+        "ReviewFeature", "SeedDefaults",
         "SharedAPI", "SharedModels", "SharedMutations", "SyncEngine", "SharedUtilities",
         "UrgencyEngine", .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
@@ -257,6 +271,13 @@ let package = Package(
         .product(name: "HummingbirdTesting", package: "hummingbird"),
       ]),
     .testTarget(
+      name: "NotificationSchedulingTests",
+      dependencies: [
+        "NotificationScheduling", "SharedModels", "SharedUtilities",
+        .product(name: "Dependencies", package: "swift-dependencies"),
+        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
+      ]),
+    .testTarget(
       name: "SyncEngineTests",
       dependencies: [
         "SyncEngine", "DatabaseClient", "ApiClient", "SharedAPI", "SharedModels", "SharedMutations",
@@ -336,8 +357,9 @@ let package = Package(
       name: "AppFeatureTests",
       dependencies: [
         "AppFeature", "ApiClient", "ContainerPickerFeature", "DatabaseClient", "ListFeature",
-        "SharedAPI", "SharedModels", "SharedMutations", "SharedUtilities", "SyncEngine",
-        "UrgencyEngine", "ViewSpec", .product(name: "Dependencies", package: "swift-dependencies"),
+        "NotificationScheduling", "SharedAPI", "SharedModels", "SharedMutations", "SharedUtilities",
+        "SyncEngine", "UrgencyEngine", "ViewSpec",
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Clocks", package: "swift-clocks"),

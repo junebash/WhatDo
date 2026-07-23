@@ -6,7 +6,9 @@
 // knob DO-43 already wired into scoring (`ListFeature/ListModel`'s `scorer`,
 // `AppFeature/ActionFieldsModel`'s identically-shaped one) somewhere a human
 // can actually see and change it, plus the DO-52 energy-option vocabulary and
-// a DO-24-ahead-of-schedule notification-preference stub. Mirrors
+// the DO-24 per-device notification-preference toggles
+// (`NotificationRescheduling.swift` is what actually reads and acts on them).
+// Mirrors
 // `TagManagement.swift`'s shape deliberately: one long-lived `@Observable`
 // model, immediate (no-draft) writes straight through `SyncEngine.write(_:)`,
 // live `@FetchAll` queries feeding a thin view — this is this app's fourth
@@ -31,14 +33,16 @@
 //   `TagCoefficientPointer` below).
 // - **Per-type notification toggles are local (`@AppStorage`), NOT synced.**
 //   See ``NotificationTogglesSection``'s doc comment for the full reasoning;
-//   short version: DO-24 (still parked) frames delivery as inherently
-//   per-device, a synced flag would let one device's opt-out silence a
-//   *different* device the user still wants notified on, and the scoping
-//   handed to this ticket names every OTHER surface here as a synced-config
-//   consumer but never these toggles. Flagged for June: if that reading is
-//   wrong, promoting these three flags to a synced singleton is a contained
-//   follow-up — it would mirror ``SharedMutations/CoefficientConfig``'s
-//   exact shape.
+//   short version: DO-24 frames delivery as inherently per-device, a synced
+//   flag would let one device's opt-out silence a *different* device the
+//   user still wants notified on, and the scoping handed to this ticket names
+//   every OTHER surface here as a synced-config consumer but never these
+//   toggles. Flagged for June: if that reading is wrong, promoting these
+//   three flags to a synced singleton is a contained follow-up — it would
+//   mirror ``SharedMutations/CoefficientConfig``'s exact shape. DO-24 (landed
+//   separately, `NotificationRescheduling.swift`) reads these same three keys
+//   (via ``NotificationTogglePreferences/current``, `UserDefaults.standard`
+//   live) to decide what to schedule.
 //
 // ## Clear-to-default's actual semantics (read before touching `resetKnobToDefault`)
 //
@@ -586,10 +590,12 @@ private struct TagCoefficientPointer: View {
   }
 }
 
-/// Local, per-device notification opt-in/opt-out flags — UI surface only.
-/// DO-24 (still parked) owns actually scheduling/firing local notifications
-/// from these; this ticket only gives the user somewhere to state the
-/// preference ahead of that landing.
+/// Local, per-device notification opt-in/opt-out flags. `NotificationRescheduling.swift`'s
+/// ``NotificationReschedulerModel`` is what actually reads these three keys
+/// (via ``NotificationTogglePreferences/current``) and schedules/cancels the
+/// system's pending local notifications from them — this view only owns the
+/// UI for setting them, per this screen's `@AppStorage`, no-draft, immediate-
+/// write recipe (see the file header).
 ///
 /// **Deliberately `@AppStorage` (per device), not a synced mutation** —
 /// unlike every other control on this screen. DO-24's own gist frames
@@ -603,9 +609,13 @@ private struct TagCoefficientPointer: View {
 /// flags to a singleton entity is a contained follow-up mirroring
 /// ``SharedMutations/CoefficientConfig``'s exact shape.
 private struct NotificationTogglesSection: View {
-  @AppStorage("com.junebash.WhatDo.notifications.due") private var dueEnabled = true
-  @AppStorage("com.junebash.WhatDo.notifications.planned") private var plannedEnabled = true
-  @AppStorage("com.junebash.WhatDo.notifications.defer") private var deferEnabled = true
+  // The three keys are named once, in `NotificationRescheduling.swift`'s
+  // `NotificationPreferenceStorageKey`, and referenced here — not
+  // re-literaled — so this view and `NotificationTogglePreferences.current`'s
+  // read can never drift onto two different strings for the "same" toggle.
+  @AppStorage(NotificationPreferenceStorageKey.due) private var dueEnabled = true
+  @AppStorage(NotificationPreferenceStorageKey.planned) private var plannedEnabled = true
+  @AppStorage(NotificationPreferenceStorageKey.deferDate) private var deferEnabled = true
 
   var body: some View {
     Section {
@@ -615,9 +625,9 @@ private struct NotificationTogglesSection: View {
     } header: {
       Text("Notifications")
     } footer: {
-      Text(
-        "Stored on this device only — each device decides for itself whether it notifies. Delivery itself lands with DO-24."
-      ).font(.caption).foregroundStyle(.secondary)
+      Text("Stored on this device only — each device decides for itself whether it notifies.").font(
+        .caption
+      ).foregroundStyle(.secondary)
     }
   }
 }

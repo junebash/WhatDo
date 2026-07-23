@@ -24,8 +24,7 @@ import SwiftUI
 //     os(macOS)`). DO-14's on-screen capture button — the `AppTabView`
 //     toolbar's Capture item, on every tab — is iOS's equivalent capture
 //     entry point.
-@main
-struct WhatDoApp: App {
+@main struct WhatDoApp: App {
   @State private var model: AppModel
 
   init() {
@@ -37,11 +36,11 @@ struct WhatDoApp: App {
     try? prepareDependencies { try $0.bootstrapLiveApp() }
     let model = AppModel()
     _model = State(wrappedValue: model)
+    // DO-24: the notification-scheduling loop is cross-platform (unlike
+    // `startGlobalHotKey()`, which macOS alone calls) — see
+    // `AppModel.startNotificationScheduling()`'s doc.
+    model.startNotificationScheduling()
   }
 
-  var body: some Scene {
-    WindowGroup {
-      AppTabView(model: model)
-    }
-  }
+  var body: some Scene { WindowGroup { AppTabView(model: model) } }
 }
