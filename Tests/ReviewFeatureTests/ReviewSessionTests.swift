@@ -75,6 +75,28 @@ private let sessionTestPast = sessionTestNow.addingTimeInterval(-86_400)
     #expect(model.dueNodes.map(\.title) == ["Kitchen"])
   }
 
+  @Test("setting frequency to nil clears an existing reviewDate, dropping the node out of dueNodes")
+  func setFrequencyNilClearsDate() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let project = Project(
+      title: "Kitchen", status: .active, reviewFrequency: .weekly, reviewDate: sessionTestPast)
+    try await database.write { db in try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
+    }
+
+    let model = ReviewModel()
+    try await model.load()
+    #expect(model.dueCount == 1)
+
+    model.setFrequency(nil, for: try #require(model.node(for: .project(project.id))))
+    try await model.load()
+
+    let cleared = model.node(for: .project(project.id))
+    #expect(cleared?.reviewFrequency == nil)
+    #expect(cleared?.reviewDate == nil)
+    #expect(model.dueNodes.isEmpty)
+    #expect(model.dueCount == 0)
+  }
+
   @Test("editing the checklist replaces it") func setChecklist() async throws {
     @Dependency(\.defaultDatabase) var database
     let area = Area(title: "Health", status: .active)

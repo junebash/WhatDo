@@ -156,18 +156,34 @@ import SyncEngine
   /// a node that has no scheduled review yet, this also seeds ``reviewDate`` to
   /// now so the node becomes due for its first review immediately — otherwise a
   /// freshly-configured node would silently never surface until manually dated.
+  /// Conversely, clearing the cadence ("No reviews") also clears any pending
+  /// ``ReviewNode/reviewDate``: ``SharedModels/Reviewable/needsReview(now:)``
+  /// ignores `reviewFrequency` entirely, so a leftover past *or* future date
+  /// would otherwise keep the node in ``dueNodes``/``dueCount`` forever after
+  /// the user just asked to stop reviewing it.
   public func setFrequency(_ frequency: ReviewFrequency?, for node: ReviewNode) {
-    let seedDate = frequency != nil && node.reviewDate == nil ? date.now : nil
+    // Clearing the cadence clears an existing date; setting one seeds an
+    // absent date to now. Either way, an unchanged date (already-nil on
+    // clear, already-set on setting a cadence) needs no write.
+    let shouldWriteDate: Bool
+    let dateValue: Date?
+    if frequency == nil {
+      shouldWriteDate = node.reviewDate != nil
+      dateValue = nil
+    } else {
+      shouldWriteDate = node.reviewDate == nil
+      dateValue = date.now
+    }
     write(
       node,
       project: {
         var changes: [FieldChange] = [.projectReviewFrequency(frequency)]
-        if let seedDate { changes.append(.projectReviewDate(seedDate)) }
+        if shouldWriteDate { changes.append(.projectReviewDate(dateValue)) }
         return changes
       },
       area: {
         var changes: [FieldChange] = [.areaReviewFrequency(frequency)]
-        if let seedDate { changes.append(.areaReviewDate(seedDate)) }
+        if shouldWriteDate { changes.append(.areaReviewDate(dateValue)) }
         return changes
       })
   }
