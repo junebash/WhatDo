@@ -57,7 +57,24 @@ to point at a different instance. Since `psql` isn't installed locally, inspect 
 via `docker compose exec postgres psql -U whatdo -d whatdo` (run from the same checkout, so
 Compose resolves the same per-checkout project).
 
-Other db recipes: `just db-down` (stop, keep data), `just db-reset` (wipe volume, re-migrate).
+Other db recipes: `just db-down` (stop, keep data), `just db-reset` (wipe volume, re-migrate),
+`just test-postgres` (the opt-in `ServerDatabaseTests` Postgres suite).
+
+**Running Postgres-backed tools outside `just`.** `WHATDO_DB_PORT`/`DATABASE_URL` are exported by
+the Justfile itself, so they only reach processes a `just` recipe launches. Anything that talks to
+Postgres from *outside* `just` — Xcode's test navigator, an Xcode scheme's `run-server`/tests, a
+bare terminal `swift test --filter Postgres` or `psql` — needs `DATABASE_URL` exported into that
+tool's own environment first, or it silently falls back to `PostgresDatabase.swift`'s default
+`localhost:5432`, which this checkout's container doesn't publish on. Get the resolved value with:
+
+```bash
+just --evaluate DATABASE_URL
+```
+
+then export it in the shell that launches Xcode/the tool (`set -x DATABASE_URL <value>` in fish,
+matching this repo's shell — see the Justfile for why the port isn't a fixed `5432`), or set it as
+a custom environment variable on the relevant Xcode scheme so it's available to that run/test
+action without touching your shell's own environment.
 
 ## Project Structure
 

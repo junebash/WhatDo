@@ -39,6 +39,17 @@ build:
 test:
     swift test
 
+# Run the opt-in Postgres suite (ServerDatabaseTests' `.serialized` "Postgres"
+# suite) against Postgres, gated on WHATDO_POSTGRES_TESTS. Bare `swift test
+# --filter Postgres` run outside `just` doesn't have this: this checkout's
+# DATABASE_URL (derived port, DO-115) is only exported into processes `just`
+# launches — see the `export` lines above, the same mechanism `db-migrate`
+# already relies on — so a bare invocation silently falls back to
+# PostgresDatabase.swift's hardcoded 5432 default, which this checkout's
+# container doesn't bind. Expects `just db-up && just db-migrate` first.
+test-postgres:
+    WHATDO_POSTGRES_TESTS=1 swift test --filter Postgres
+
 # Drive the §8.11 acceptance loop end-to-end: reset Postgres, boot the server,
 # and run the live-server integration suite (create → sync → persist/reload →
 # urgency-sorted). Self-contained — starts and stops its own server.

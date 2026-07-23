@@ -1547,10 +1547,18 @@ import ViewSpec
 }
 
 /// Opt-in tests that hit a real Postgres. Gated behind `WHATDO_POSTGRES_TESTS`
-/// so the default `swift test` needs no database. Bring one up with
-/// `just db-up && just db-migrate`, then run:
+/// so the default `swift test` needs no database. Bring one up and run them
+/// with:
 ///
-///     WHATDO_POSTGRES_TESTS=1 swift test --filter Postgres
+///     just db-up && just db-migrate && just test-postgres
+///
+/// Use `just test-postgres`, not a bare `WHATDO_POSTGRES_TESTS=1 swift test
+/// --filter Postgres` — this checkout's `DATABASE_URL` (port derived
+/// per-checkout, DO-115) is only exported into processes `just` launches, so a
+/// bare invocation falls back to `PostgresDatabase.swift`'s hardcoded 5432
+/// default, which this checkout's Docker container doesn't bind. Running
+/// outside `just` entirely (Xcode's test navigator, an Xcode scheme, a manual
+/// terminal) needs `DATABASE_URL` exported by hand first — see the README.
 ///
 /// `.serialized`: these share one database (and run their own `migrate`), so they
 /// must not run concurrently with each other — only the concurrency *inside* a
