@@ -39,6 +39,15 @@ struct SidebarView: View {
   /// inspector's container detail.
   var onSelectContainer: (ContainerNode) -> Void
 
+  /// DO-19: a row's live descendant count, for its context menu's delete
+  /// confirmation — resolved by ``AppFeature/AppModel/liveDescendantCount(of:)``,
+  /// the same source ``ContainerDetailView``'s identical dialog reads.
+  var descendantCount: (ContainerNode) -> Int
+
+  /// The DO-19 cascade-delete intent for a row, fired once its own
+  /// confirmation dialog is accepted.
+  var onDeleteContainer: (ContainerNode) -> Void
+
   var body: some View {
     VStack(spacing: 0) {
       CaptureButton(onCapture: onCapture)
@@ -49,7 +58,8 @@ struct SidebarView: View {
           ContainerTreeSection(
             rows: sidebar.containerTree, selection: selectedContainerNode,
             onCreateContainer: onCreateContainer, onSetProjectStatus: sidebar.setProjectStatus,
-            onSelect: onSelectContainer)
+            onSelect: onSelectContainer, descendantCount: descendantCount,
+            onDeleteContainer: onDeleteContainer)
         }.padding(.vertical, 12)
       }
 
@@ -153,13 +163,17 @@ private struct SidebarNavRow: View {
 /// driving the DO-22 inspector's container detail; project rows also carry
 /// the DO-95 on-hold ⇄ active toggle via a right-click context menu
 /// (duplicated, not replaced, by DO-22's inspector-side toggle — a quick
-/// right-click stays faster than opening the inspector for this one gesture).
+/// right-click stays faster than opening the inspector for this one gesture);
+/// every row (area or project) also carries the DO-19 cascade-delete item the
+/// same way.
 private struct ContainerTreeSection: View {
   let rows: [ContainerTreeRow]
   let selection: ContainerNode?
   let onCreateContainer: (ContainerCreateModel.Kind) -> Void
   let onSetProjectStatus: (ProjectStatusCategory, SharedUtilities.EntityID<Project>) -> Void
   let onSelect: (ContainerNode) -> Void
+  let descendantCount: (ContainerNode) -> Int
+  let onDeleteContainer: (ContainerNode) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 8) {
@@ -183,7 +197,8 @@ private struct ContainerTreeSection: View {
           ForEach(rows) { row in
             ContainerTreeRowView(
               row: row, isSelected: row.node == selection, onSetProjectStatus: onSetProjectStatus,
-              onSelect: onSelect)
+              onSelect: onSelect, descendantCount: descendantCount(row.node),
+              onDeleteContainer: onDeleteContainer)
           }
         }
       }
@@ -196,6 +211,15 @@ private struct ContainerTreeRowView: View {
   let isSelected: Bool
   let onSetProjectStatus: (ProjectStatusCategory, SharedUtilities.EntityID<Project>) -> Void
   let onSelect: (ContainerNode) -> Void
+
+  /// This row's live descendant count (DO-19), resolved once by the caller
+  /// (see ``ContainerTreeSection``) rather than a closure this view invokes
+  /// itself — the tree can hold many rows, and the count is only ever needed
+  /// for this row's own confirmation dialog.
+  let descendantCount: Int
+  let onDeleteContainer: (ContainerNode) -> Void
+
+  @State private var isConfirmingDelete = false
 
   var body: some View {
     Button {
@@ -217,12 +241,24 @@ private struct ContainerTreeRowView: View {
           RoundedRectangle(cornerRadius: 6).fill(Color.accentColor.opacity(0.12))
           Rectangle().fill(Color.accentColor).frame(width: 2)
         }
-      }.contextMenu { projectStatusMenu }
+      }.contextMenu {
+        projectStatusMenu
+        Button("Delete…", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
+      }.confirmationDialog(
+        "Delete \u{201C}\(row.title)\u{201D}?", isPresented: $isConfirmingDelete,
+        titleVisibility: .visible
+      ) {
+        Button("Delete", role: .destructive) { onDeleteContainer(row.node) }
+        Button("Cancel", role: .cancel) {}
+      } message: {
+        Text(containerDeleteWarning(title: row.title, descendantCount: descendantCount))
+      }
   }
 
   /// The DO-95 on-hold ⇄ active toggle, populated only for project rows —
-  /// area rows get an empty menu, so SwiftUI shows no context menu on them at
-  /// all (area lifecycle status here is out of scope; DO-22's inspector
+  /// area rows fall through to an empty `@ViewBuilder` here, but the DO-19
+  /// delete item above keeps the context menu non-empty for both kinds
+  /// (area lifecycle status itself is out of scope; DO-22's inspector
   /// carries the Area equivalent instead — see `ContainerDetail.swift`). The
   /// single item's verb flips on `row.isOnHold` rather than always showing
   /// both, so the menu never offers the no-op of "Activate" on an

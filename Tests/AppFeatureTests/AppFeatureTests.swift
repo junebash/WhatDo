@@ -901,4 +901,190 @@ struct AppFeatureTests {
     let model = AppModel()
     #expect(model.selectedContainerChildCounts == nil)
   }
+
+  // MARK: - DO-19: container cascade delete
+
+  @Test(
+    "liveDescendantCount walks a multi-level subtree (area -> project -> action), counting every descendant regardless of depth"
+  ) func liveDescendantCountWalksMultiLevelSubtree() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Health")
+    let project = Project(title: "Run a 5k", parent: .area(area.id))
+    let action = Action(title: "Buy shoes", status: .toDo, parent: .project(project.id))
+    // An unrelated sibling subtree must NOT be counted.
+    let otherArea = Area(title: "Finances")
+    try await database.write { db in
+      try AreaRecord.upsert { AreaRecord(area) }.execute(db)
+      try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
+      try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+      try AreaRecord.upsert { AreaRecord(otherArea) }.execute(db)
+    }
+
+    let model = AppModel()
+    try await model.list.load()
+
+    #expect(model.liveDescendantCount(of: .area(area.id)) == 2)
+    #expect(model.liveDescendantCount(of: .project(project.id)) == 1)
+  }
+
+  @Test("liveDescendantCount is 0 for a childless container")
+  func liveDescendantCountZeroForChildlessContainer() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let project = Project(title: "Solo project")
+    try await database.write { db in try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
+    }
+
+    let model = AppModel()
+    try await model.list.load()
+
+    #expect(model.liveDescendantCount(of: .project(project.id)) == 0)
+  }
+
+  @Test(
+    "deleteContainer on a multi-level subtree (area -> project -> action) tombstones every descendant plus the target, syncs, and clears the matching container selection"
+  ) func deleteContainerCascadesMultiLevelSubtreeAndClearsSelection() async throws {
+    @Dependency(\.defaultDatabase) var database
+    @Dependency(\.databaseClient) var databaseClient
+    let area = Area(title: "Health")
+    let project = Project(title: "Run a 5k", parent: .area(area.id))
+    let action = Action(title: "Buy shoes", status: .toDo, parent: .project(project.id))
+    try await database.write { db in
+      try AreaRecord.upsert { AreaRecord(area) }.execute(db)
+      try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
+      try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+    }
+
+    try await withDependencies {
+      $0.apiClient = .mock(
+        pushResponses: [.success(PushResponse(accepted: [], rejected: [], cursor: .initial))],
+        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+    } operation: {
+      let model = AppModel()
+      try await model.list.load()
+      try await model.sidebar.load()
+      model.selectedContainerNode = .area(area.id)
+
+      let deleted = await model.deleteContainer(.area(area.id))
+
+      #expect(deleted == true)
+      #expect(model.selectedContainerNode == nil)
+      // The banner reflects the explicit post-delete sync nudge, proving the
+      // deletion actually reached ``ListModel/syncNow()`` rather than sitting
+      // only in the local optimistic write.
+      #expect(model.bannerMessage?.contains("Synced") == true)
+
+      let mutations = try databaseClient.pendingMutations()
+      #expect(mutations.count == 3)
+      #expect(mutations.allSatisfy { if case .delete = $0.operation { true } else { false } })
+      // Descendants first, target last (CascadeDelete's own ordering contract).
+      #expect(Set(mutations[0..<2].map(\.entityID)) == [project.id.rawValue, action.id.rawValue])
+      #expect(mutations.last?.entityID == area.id.rawValue)
+
+      let areaRow = try await database.read { try AreaRecord.find(area.id.rawValue).fetchOne($0) }
+      #expect(areaRow?.tombstoned == true)
+      let projectRow = try await database.read {
+        try ProjectRecord.find(project.id.rawValue).fetchOne($0)
+      }
+      #expect(projectRow?.tombstoned == true)
+      let actionRow = try await database.read {
+        try ActionRecord.find(action.id.rawValue).fetchOne($0)
+      }
+      #expect(actionRow?.tombstoned == true)
+    }
+  }
+
+  @Test(
+    "deleteContainer clears selectedActionID when the selected action is a descendant of the deleted subtree, even though the container being deleted wasn't the inspector's own selection"
+  ) func deleteContainerClearsSelectedActionInsideDeletedSubtree() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Health")
+    let project = Project(title: "Run a 5k", parent: .area(area.id))
+    let action = Action(title: "Buy shoes", status: .toDo, parent: .project(project.id))
+    try await database.write { db in
+      try AreaRecord.upsert { AreaRecord(area) }.execute(db)
+      try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
+      try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+    }
+
+    try await withDependencies {
+      $0.apiClient = .mock(
+        pushResponses: [.success(PushResponse(accepted: [], rejected: [], cursor: .initial))],
+        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+    } operation: {
+      let model = AppModel()
+      try await model.list.load()
+      // The action is selected from Engage, not via the inspector's container
+      // browsing — `selectedContainerNode` stays nil the whole time, exactly
+      // like a sidebar context-menu delete triggered on an unrelated row.
+      model.selectedActionID = action.id
+      #expect(model.selectedContainerNode == nil)
+
+      _ = await model.deleteContainer(.area(area.id))
+
+      #expect(model.selectedActionID == nil)
+    }
+  }
+
+  @Test(
+    "DO-113: deleting a container cascades ReferenceCascade cleanup for a descendant action's tag membership"
+  ) func deleteContainerCascadesReferenceCleanupForDescendant() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Health")
+    let action = Action(title: "Buy shoes", status: .toDo, parent: .area(area.id))
+    let tag = SharedModels.Tag(name: "@errands")
+    let membership = TagMembership(actionID: action.id, tagID: tag.id)
+    try await database.write { db in
+      try AreaRecord.upsert { AreaRecord(area) }.execute(db)
+      try ActionRecord.upsert { ActionRecord(action) }.execute(db)
+      try TagRecord.upsert { TagRecord(tag) }.execute(db)
+      try TagMembershipRecord.upsert { TagMembershipRecord(membership) }.execute(db)
+    }
+
+    try await withDependencies {
+      $0.apiClient = .mock(
+        pushResponses: [.success(PushResponse(accepted: [], rejected: [], cursor: .initial))],
+        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+    } operation: {
+      let model = AppModel()
+      try await model.list.load()
+
+      _ = await model.deleteContainer(.area(area.id))
+
+      // The membership survives a bare delete fold by design (see
+      // CascadeDelete's header) — it must be tombstoned by the spliced-in
+      // ReferenceCascade cleanup, not left dangling off a tombstoned action.
+      let membershipRow = try await database.read {
+        try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0)
+      }
+      #expect(membershipRow?.tombstoned == true)
+      // The tag itself is untouched — only the membership row referencing the
+      // deleted action is cleaned up.
+      let tagRow = try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) }
+      #expect(tagRow?.tombstoned == false)
+    }
+  }
+
+  @Test(
+    "a deleteContainer write failure surfaces via bannerMessage, returns false, leaves rows live")
+  func deleteContainerWriteFailureSurfacesError() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Health")
+    try await database.write { db in try AreaRecord.upsert { AreaRecord(area) }.execute(db) }
+
+    struct SomeError: Error {}
+    try await withDependencies {
+      $0.syncEngine.write = { _ in throw SomeError() }
+    } operation: {
+      let model = AppModel()
+      try await model.list.load()
+
+      let deleted = await model.deleteContainer(.area(area.id))
+
+      #expect(deleted == false)
+      #expect(model.bannerMessage != nil)
+
+      let areaRow = try await database.read { try AreaRecord.find(area.id.rawValue).fetchOne($0) }
+      #expect(areaRow?.tombstoned == false)
+    }
+  }
 }

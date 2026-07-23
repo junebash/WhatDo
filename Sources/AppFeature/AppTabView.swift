@@ -172,8 +172,10 @@
       }.inspector(isPresented: $model.isInspectorPresented) {
         InspectorView(
           action: model.selectedAction, container: model.selectedContainer,
-          childCounts: model.selectedContainerChildCounts, fieldsModel: model.actionFields,
-          containerDetailModel: model.containerDetail)
+          childCounts: model.selectedContainerChildCounts,
+          containerDescendantCount: model.selectedContainerNode.map(model.liveDescendantCount) ?? 0,
+          fieldsModel: model.actionFields, containerDetailModel: model.containerDetail,
+          onDeleteContainer: { node in Task { await model.deleteContainer(node) } })
       }.onChange(of: model.isInspectorPresented) { _, presented in
         // A user-driven dismiss (swipe-down / collapse) writes `false` through
         // the binding above. Route it to the model so the selection clears and

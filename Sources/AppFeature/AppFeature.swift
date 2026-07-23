@@ -384,16 +384,27 @@ extension DependencyValues {
   /// relaunching.
   public let persistenceWarning: String?
 
+  /// The last ``deleteContainer(_:)`` write failure, folded into
+  /// ``bannerMessage`` (PRD §8.10: never silent) rather than given its own
+  /// UI — the operation is triggered from two surfaces (the inspector, the
+  /// sidebar context menu), so one shared banner beats forking the error
+  /// display per call site.
+  public var containerDeleteErrorMessage: String?
+
   /// The root banner's message. The DO-117 ``persistenceWarning`` takes
   /// precedence when set (it is a persistent, launch-level condition), otherwise
   /// the last sync pass's non-blocking summary, then the last local write
-  /// failure, mirrored from ``list`` (PRD §8.10: a reject is surfaced, never
-  /// silent, but also never blocks the user). The two transient kinds share one
-  /// banner slot; only the persistent DO-106 sidebar indicator needs to (and,
-  /// per DO-111, now does) tell them apart.
+  /// failure, then the last DO-19 container-delete failure, mirrored from
+  /// ``list`` (PRD §8.10: a reject is surfaced, never silent, but also never
+  /// blocks the user). The transient kinds share one banner slot; only the
+  /// persistent DO-106 sidebar indicator needs to (and, per DO-111, now does)
+  /// tell them apart.
   public var bannerMessage: String? {
     persistenceWarning ?? list.syncSummary ?? list.lastWriteErrorMessage
+      ?? containerDeleteErrorMessage
   }
+
+  @ObservationIgnored @Dependency(\.syncEngine) private var syncEngine
 
   public init(
     list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel(),
@@ -594,6 +605,127 @@ extension DependencyValues {
     destination = nil
     await list.syncNow()
   }
+
+  // MARK: - DO-19: container cascade delete
+
+  /// A throwaway ``SharedMutations/WorldState`` snapshot assembled from
+  /// ``list``'s own live tables. ``ListFeature/ListModel`` already fetches
+  /// every table ``SharedMutations/CascadeDelete`` needs — actions, projects,
+  /// and areas for the containment walk, plus tag memberships and
+  /// blocks/relates-to links for the ``SharedMutations/ReferenceCascade``
+  /// cleanup it splices in per descendant — so this reads one already-
+  /// fetched, internally consistent set rather than mixing ``list``'s copy of
+  /// the containment tables with ``sidebar``'s.
+  private var cascadeWorldState: WorldState {
+    var state = WorldState()
+    state.areas = Dictionary(
+      list.areaRecords.lazy.map { (SharedUtilities.EntityID<Area>(rawValue: $0.id), $0.area) },
+      uniquingKeysWith: { first, _ in first })
+    state.projects = Dictionary(
+      list.projectRecords.lazy.map {
+        (SharedUtilities.EntityID<Project>(rawValue: $0.id), $0.project)
+      }, uniquingKeysWith: { first, _ in first })
+    state.actions = Dictionary(
+      list.actionRecords.lazy.map {
+        (SharedUtilities.EntityID<Action>(rawValue: $0.id), $0.action)
+      }, uniquingKeysWith: { first, _ in first })
+    state.tagMemberships = Dictionary(
+      list.tagMembershipRecords.lazy.map { ($0.membership.id, $0.membership) },
+      uniquingKeysWith: { first, _ in first })
+    state.blocksLinks = Dictionary(
+      list.blocksLinkRecords.lazy.map { ($0.link.id, $0.link) },
+      uniquingKeysWith: { first, _ in first })
+    state.relatesToLinks = Dictionary(
+      list.relatesToLinkRecords.lazy.map { ($0.link.id, $0.link) },
+      uniquingKeysWith: { first, _ in first })
+    return state
+  }
+
+  /// The live descendant count DO-19's confirmation dialog names ("This
+  /// deletes X and its N descendants") — computed against the same
+  /// ``cascadeWorldState`` snapshot ``deleteContainer(_:)`` itself walks, so
+  /// the number shown is never a guess: it is exactly what a confirmed
+  /// delete is about to tombstone.
+  public func liveDescendantCount(of node: SharedMutations.ContainerNode) -> Int {
+    cascadeWorldState.liveDescendants(of: node).count
+  }
+
+  /// DO-19: cascade-delete `node` and every live descendant (PRD §8.10 —
+  /// "cascade is the only delete"), the confirmed action behind the
+  /// count-naming dialog ``liveDescendantCount(of:)`` feeds. Mints the whole
+  /// ``SharedMutations/CascadeDelete`` batch — a per-descendant tombstone,
+  /// each preceded by its own ``SharedMutations/ReferenceCascade`` reference
+  /// cleanup, target tombstoned last — against one ``cascadeWorldState``
+  /// snapshot, and writes every mutation through the same optimistic
+  /// per-mutation path the rest of the app uses. A failure mid-batch stops
+  /// and surfaces via ``containerDeleteErrorMessage`` (PRD §8.10: never
+  /// silent); the remaining rows simply stay live, retryable.
+  ///
+  /// Deliberately carries no terminal-status precondition: DO-19 diverges
+  /// from the resolve-first rule ``SharedMutations/MutationValidation``
+  /// enforces for terminal *transitions* — deleting isn't a claim about
+  /// reality, so a non-terminal descendant never blocks it.
+  ///
+  /// On success, clears whichever of ``selectedContainerNode``/
+  /// ``selectedActionID`` pointed into the just-deleted subtree — `node`
+  /// itself, a descendant project/area, or a descendant action — so the
+  /// inspector never keeps showing a tombstoned row. Then nudges an explicit
+  /// sync, mirroring ``commitCapture()``/``commitClarify()``/
+  /// ``commitContainerCreate()``: this write goes through ``syncEngine``
+  /// directly rather than ``list``'s own debounced-auto-sync `write(_:)`, so
+  /// nothing else arms that debounce for it.
+  @discardableResult public func deleteContainer(_ node: SharedMutations.ContainerNode) async
+    -> Bool
+  {
+    let state = cascadeWorldState
+    let descendants = state.liveDescendants(of: node)
+    for mutation in CascadeDelete.mutations(deleting: node, in: state) {
+      do { try syncEngine.write(mutation) } catch {
+        containerDeleteErrorMessage = error.localizedDescription
+        return false
+      }
+    }
+    containerDeleteErrorMessage = nil
+    clearSelection(afterDeleting: node, descendants: descendants)
+    await list.syncNow()
+    return true
+  }
+
+  /// Clears ``selectedContainerNode``/``selectedActionID`` if either pointed
+  /// into the subtree ``deleteContainer(_:)`` just tombstoned.
+  private func clearSelection(
+    afterDeleting node: SharedMutations.ContainerNode, descendants: [ContainmentDescendant]
+  ) {
+    if let selectedContainerNode,
+      selectedContainerNode == node
+        || descendants.contains(where: { $0.containerNode == selectedContainerNode })
+    {
+      self.selectedContainerNode = nil
+    }
+    if let selectedActionID,
+      descendants.contains(where: {
+        if case .action(let id, _) = $0 { return id == selectedActionID }
+        return false
+      })
+    {
+      self.selectedActionID = nil
+    }
+  }
+}
+
+extension ContainmentDescendant {
+  /// This descendant's identity as a ``SharedMutations/ContainerNode``, or
+  /// `nil` for an `.action` (never a container) — the projection
+  /// ``AppModel``'s cascade-delete selection-clearing needs to compare a
+  /// descendant against ``AppModel/selectedContainerNode`` without
+  /// re-deriving the case split inline.
+  fileprivate var containerNode: SharedMutations.ContainerNode? {
+    switch self {
+    case .project(let id, _): return .project(id)
+    case .area(let id, _): return .area(id)
+    case .action: return nil
+    }
+  }
 }
 
 // MARK: - View
@@ -617,7 +749,9 @@ public struct AppView: View {
         selectedView: $model.selectedView, sidebar: model.sidebar, list: model.list,
         reviewDueCount: model.review.dueCount, selectedContainerNode: model.selectedContainerNode,
         onCapture: model.presentCapture, onCreateContainer: model.presentContainerCreate,
-        onSelectContainer: { model.selectedContainerNode = $0 }
+        onSelectContainer: { model.selectedContainerNode = $0 },
+        descendantCount: model.liveDescendantCount,
+        onDeleteContainer: { node in Task { await model.deleteContainer(node) } }
       ).navigationSplitViewColumnWidth(248)
     } detail: {
       content.toolbar {
@@ -647,8 +781,10 @@ public struct AppView: View {
       }.inspector(isPresented: $model.isInspectorPresented) {
         InspectorView(
           action: model.selectedAction, container: model.selectedContainer,
-          childCounts: model.selectedContainerChildCounts, fieldsModel: model.actionFields,
-          containerDetailModel: model.containerDetail
+          childCounts: model.selectedContainerChildCounts,
+          containerDescendantCount: model.selectedContainerNode.map(model.liveDescendantCount) ?? 0,
+          fieldsModel: model.actionFields, containerDetailModel: model.containerDetail,
+          onDeleteContainer: { node in Task { await model.deleteContainer(node) } }
         ).inspectorColumnWidth(372)
       }
     }.task {

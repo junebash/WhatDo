@@ -23,8 +23,21 @@ struct InspectorView: View {
   let action: Action?
   let container: ContainerDetailTarget?
   let childCounts: ContainerChildCounts?
+
+  /// ``container``'s live descendant count (DO-19) — `0` when nothing is
+  /// selected, harmless since ``ContainerDetailView``'s delete affordance
+  /// only renders while `container` is non-nil. Resolved by the caller
+  /// (``AppFeature/AppModel/liveDescendantCount(of:)``), mirroring
+  /// ``childCounts``'s own "computed by the composition root, handed down"
+  /// shape.
+  let containerDescendantCount: Int
+
   @Bindable var fieldsModel: ActionFieldsModel
   @Bindable var containerDetailModel: ContainerDetailModel
+
+  /// The DO-19 cascade-delete intent for ``container``, fired once the
+  /// inspector's own confirmation dialog is accepted.
+  let onDeleteContainer: (SharedMutations.ContainerNode) -> Void
 
   var body: some View {
     if let action {
@@ -43,7 +56,8 @@ struct InspectorView: View {
       ContainerDetailView(
         container: container,
         childCounts: childCounts ?? ContainerChildCounts(areas: 0, projects: 0, actions: 0),
-        model: containerDetailModel
+        descendantCount: containerDescendantCount, model: containerDetailModel,
+        onDelete: { onDeleteContainer(container.node) }
       ).id(container.node)
     } else {
       ContentUnavailableView(

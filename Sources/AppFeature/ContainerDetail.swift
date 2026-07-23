@@ -34,6 +34,17 @@
 // proven as the Project one, even though no gesture reached it before now.
 // Terminal states (Done/Cancelled/Retired) get a read-only note pointing at
 // DO-40 instead of a button.
+//
+// DO-19 adds this surface's other write affordance: cascade delete. The
+// mutation-minting itself is NOT wired into `ContainerDetailModel` — see
+// `ContainerDetailView.onDelete`'s doc — because it needs the full
+// containment graph plus every reference table, which only
+// `AppFeature/AppModel` (via `ListFeature/ListModel`'s own already-fetched
+// tables) has on hand without adding fetches this per-selection model has no
+// other reason to own. This file's job is only the confirmation UX: the
+// destructive button, the count-naming dialog (`containerDeleteWarning`,
+// shared verbatim with the sidebar row's identical affordance), and handing
+// the confirmed intent back up via `onDelete`.
 
 import ContainerPickerFeature
 import Dependencies
@@ -121,6 +132,24 @@ public struct ContainerChildCounts: Equatable, Sendable {
     self.areas = areas
     self.projects = projects
     self.actions = actions
+  }
+}
+
+/// The DO-19 cascade-delete confirmation copy, shared verbatim by the
+/// inspector's delete button (``ContainerDetailView``) and the sidebar row's
+/// context-menu delete (`SidebarView.swift`) so the two entry points into the
+/// identical ``AppFeature/AppModel/deleteContainer(_:)`` operation can never
+/// phrase its consequences differently. States the ticket's own worked
+/// example ("This deletes X and its N descendants") — singular/plural and a
+/// zero-descendant leaf case handled inline rather than left for each call
+/// site to reinvent.
+func containerDeleteWarning(title: String, descendantCount: Int) -> String {
+  switch descendantCount {
+  case 0: return "This deletes \u{201C}\(title)\u{201D}. This can't be undone."
+  case 1: return "This deletes \u{201C}\(title)\u{201D} and its 1 descendant. This can't be undone."
+  default:
+    return
+      "This deletes \u{201C}\(title)\u{201D} and its \(descendantCount) descendants. This can't be undone."
   }
 }
 
@@ -298,17 +327,37 @@ public struct ContainerChildCounts: Equatable, Sendable {
 public struct ContainerDetailView: View {
   let container: ContainerDetailTarget
   let childCounts: ContainerChildCounts
+
+  /// ``container``'s live descendant count (DO-19) — resolved by the caller
+  /// against ``AppFeature/AppModel/liveDescendantCount(of:)`` so the
+  /// confirmation dialog names the exact count a confirmed delete is about
+  /// to tombstone.
+  let descendantCount: Int
+
   @Bindable var model: ContainerDetailModel
+
+  /// The DO-19 cascade-delete intent, fired once ``isConfirmingDelete``'s
+  /// dialog is accepted. Not routed through ``ContainerDetailModel`` itself:
+  /// unlike every other write here, the delete needs the whole containment
+  /// graph (every live action/project/area, plus reference tables), which
+  /// this per-selection field model has no other reason to fetch — see
+  /// ``AppFeature/AppModel/deleteContainer(_:)``'s doc for why the
+  /// composition root, not this model, owns that snapshot.
+  let onDelete: () -> Void
 
   @State private var titleDraft: String
   @FocusState private var titleFocused: Bool
+  @State private var isConfirmingDelete = false
 
   public init(
-    container: ContainerDetailTarget, childCounts: ContainerChildCounts, model: ContainerDetailModel
+    container: ContainerDetailTarget, childCounts: ContainerChildCounts, descendantCount: Int,
+    model: ContainerDetailModel, onDelete: @escaping () -> Void
   ) {
     self.container = container
     self.childCounts = childCounts
+    self.descendantCount = descendantCount
     self.model = model
+    self.onDelete = onDelete
     _titleDraft = State(initialValue: container.title)
   }
 
@@ -385,10 +434,38 @@ public struct ContainerDetailView: View {
           ).foregroundStyle(.secondary)
         }
 
+        // DO-19: cascade delete (PRD §8.10, "cascade is the only delete") —
+        // deliberately no terminal-status gate; see
+        // `AppFeature/AppModel/deleteContainer(_:)`'s doc for why deleting
+        // diverges from the resolve-first rule every terminal *transition*
+        // enforces elsewhere in this file.
+        Section {
+          Button("Delete \(kindLabel)", systemImage: "trash", role: .destructive) {
+            isConfirmingDelete = true
+          }
+        }.confirmationDialog(
+          "Delete \u{201C}\(container.title)\u{201D}?", isPresented: $isConfirmingDelete,
+          titleVisibility: .visible
+        ) {
+          Button("Delete", role: .destructive, action: onDelete)
+          Button("Cancel", role: .cancel) {}
+        } message: {
+          Text(containerDeleteWarning(title: container.title, descendantCount: descendantCount))
+        }
+
         if let errorMessage = model.errorMessage {
           Section { Text(errorMessage).font(.callout).foregroundStyle(.red) }
         }
       }.formStyle(.grouped)
+    }
+  }
+
+  /// "Project"/"Area" — the delete button's noun, and the only place this
+  /// view needs the kind spelled out as a word rather than switched on.
+  private var kindLabel: String {
+    switch container {
+    case .project: return "Project"
+    case .area: return "Area"
     }
   }
 
