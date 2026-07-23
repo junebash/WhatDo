@@ -50,6 +50,24 @@ import UrgencyEngine
     #expect(row.isOverridden == true)
   }
 
+  @Test(
+    "DO-123: an explicit override numerically equal to the engine default still reads Custom, not Default"
+  ) func priorityKnobsExplicitOverrideEqualToDefaultIsStillCustom() async throws {
+    // The exact conflation DO-123 exists to fix: "Custom" must mean "the user
+    // explicitly set this field" (row/column presence), never "the resolved
+    // value happens to differ from the engine default." A naive
+    // value-equality check for `isOverridden` would wrongly read this back as
+    // Default.
+    let defaultValue = try #require(PriorityTerm.defaultCoefficients[.medium])
+    try seedCoefficient(priority: .medium, value: defaultValue)
+    let model = SettingsModel()
+    try await model.load()
+
+    let row = try #require(model.priorityKnobs.first { $0.kind == .priority(.medium) })
+    #expect(row.value == defaultValue)
+    #expect(row.isOverridden == true)
+  }
+
   @Test("priorityKnobs lists all four levels in Priority's declared order")
   func priorityKnobsListsAllFourInOrder() async throws {
     let model = SettingsModel()
@@ -86,6 +104,22 @@ import UrgencyEngine
 
     let row = try #require(model.termKnobs.first { $0.kind == .triageModifier })
     #expect(row.value == 20)
+    #expect(row.isOverridden == true)
+  }
+
+  @Test(
+    "DO-123: a term-knob override numerically equal to the engine default still reads Custom, not Default"
+  ) func termKnobsExplicitOverrideEqualToDefaultIsStillCustom() async throws {
+    // The singleton-column analogue of
+    // `priorityKnobsExplicitOverrideEqualToDefaultIsStillCustom` above — the
+    // column is non-`nil` (explicitly written), so `isOverridden` must read
+    // `true` even though the number matches `DueDateTerm.defaultCoefficient`.
+    try seedCoefficientConfig(dueCoefficient: DueDateTerm.defaultCoefficient)
+    let model = SettingsModel()
+    try await model.load()
+
+    let row = try #require(model.termKnobs.first { $0.kind == .due })
+    #expect(row.value == DueDateTerm.defaultCoefficient)
     #expect(row.isOverridden == true)
   }
 
