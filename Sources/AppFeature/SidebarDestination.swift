@@ -31,6 +31,15 @@
 // through this same enum is what gives iOS a reachable entry point today
 // without inventing a second, platform-specific navigation concept just for
 // this one screen.
+//
+// That iOS entry point sat unbuilt from DO-21 through DO-122: `AppTabView`'s
+// four-tab bar (DO-15) only ever routed to ``engage``/``planning``/``inbox``/
+// ``review``, so ``tags`` and ``settings`` rendered correctly if reached but
+// had no way to be reached on iOS. DO-122 closes that gap with a fifth
+// "More" tab hosting every case ``iOSPrimaryTabs`` (below) excludes — see
+// `AppTabView`'s doc comment for the tab-count reasoning (HIG's five-tab
+// convention, and why a toolbar gear or folding Tags into Settings both lose
+// to one more tab here).
 public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Sendable {
   case engage
   case planning
@@ -70,5 +79,30 @@ public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Se
     case .tags: return "tag"
     case .settings: return "gearshape"
     }
+  }
+
+  // MARK: - DO-122 iOS tab-bar placement
+
+  /// The four destinations `AppTabView`'s bottom tab bar gives their own tab
+  /// (DO-15 §13's primary surfaces, unchanged by DO-122). Kept as data here,
+  /// not a hand-maintained array literal inside the `#if os(iOS)`-gated
+  /// `AppTabView`, for two reasons: it lets ``iOSSecondaryDestinations``
+  /// derive from it (below) rather than drift from it, and it lets
+  /// `AppFeatureTests` — which builds on macOS and never sees
+  /// `AppTabView`'s body — assert the partition covers every case without
+  /// any UI-snapshot machinery.
+  public static let iOSPrimaryTabs: [SidebarDestination] = [.engage, .planning, .inbox, .review]
+
+  /// Every destination NOT in ``iOSPrimaryTabs`` — the fifth "More" tab's row
+  /// list (DO-122: today `tags` and `settings`, both previously reachable on
+  /// macOS's sidebar only). Derived as `allCases` minus ``iOSPrimaryTabs``,
+  /// deliberately, rather than a second maintained literal: a destination
+  /// added later and left out of ``iOSPrimaryTabs`` by omission still lands
+  /// here automatically, so the tab bar can never go back to silently
+  /// dropping a reachable destination the way `tags`/`settings` did before
+  /// this ticket — the failure mode is defined out of existence rather than
+  /// guarded against.
+  public static let iOSSecondaryDestinations: [SidebarDestination] = allCases.filter {
+    !iOSPrimaryTabs.contains($0)
   }
 }

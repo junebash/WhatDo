@@ -304,6 +304,44 @@ struct AppFeatureTests {
     #expect(model.capture != nil)
   }
 
+  // MARK: DO-122 iOS tab-bar reachability
+
+  @Test(
+    "every SidebarDestination is either an iOS primary tab or a More-tab secondary — none fall through"
+  ) func everyDestinationIsPlacedOnIOS() {
+    let primary = Set(SidebarDestination.iOSPrimaryTabs)
+    let secondary = Set(SidebarDestination.iOSSecondaryDestinations)
+
+    // The DO-122 dead-state guard, pinned as data: this is what makes a
+    // destination unreachable on iOS structurally impossible rather than
+    // something a future case addition could silently reintroduce (the way
+    // `.tags`/`.settings` went unreachable after DO-20/DO-21 landed with no
+    // corresponding shell update).
+    #expect(primary.union(secondary) == Set(SidebarDestination.allCases))
+    // And no destination is double-booked onto both a primary tab and the
+    // More tab — `AppTabView.Tab` assumes the two sets are disjoint when it
+    // normalizes `model.selectedView` into a tab selection.
+    #expect(primary.isDisjoint(with: secondary))
+  }
+
+  @Test("Tags and Settings ride the More tab, not a primary tab") func tagsAndSettingsAreSecondary()
+  {
+    #expect(!SidebarDestination.iOSPrimaryTabs.contains(.tags))
+    #expect(!SidebarDestination.iOSPrimaryTabs.contains(.settings))
+    #expect(SidebarDestination.iOSSecondaryDestinations.contains(.tags))
+    #expect(SidebarDestination.iOSSecondaryDestinations.contains(.settings))
+  }
+
+  @Test("the More tab's fallback destination always exists — the tab can never render nothing")
+  func moreTabHasAFallbackDestination() {
+    // `AppTabView.selectedTab`'s setter falls back to
+    // `moreDestinations.first` whenever `model.selectedView` isn't already a
+    // secondary destination; that fallback is only safe if the array is
+    // never empty. Pinned here since `AppTabView` itself is `#if os(iOS)`
+    // and can't be exercised by this (macOS) test target.
+    #expect(!SidebarDestination.iOSSecondaryDestinations.isEmpty)
+  }
+
   // MARK: DO-29 inbox → clarify entry point
 
   @Test("selecting Clarify on an inbox action stages it for the DO-28 clarify flow")
