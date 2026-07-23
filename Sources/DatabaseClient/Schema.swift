@@ -753,6 +753,35 @@ public enum WhatDoDatabase {
     }
   #endif
 
+  /// Open + migrate the App-Group store and return the writer **without**
+  /// installing it as ``Dependencies/DependencyValues/defaultDatabase`` (DO-117).
+  ///
+  /// This is the step that can transiently stall for seconds on a first launch:
+  /// resolving the App-Group container URL and the SQLite `open()` syscall both
+  /// go through the OS's App-Group/TCC provisioning path (`containermanagerd`),
+  /// which parks the calling thread in `guarded_open_np` until the user approves
+  /// the container-access pane — a stall `busy_timeout` cannot bound, because it
+  /// happens *before* SQLite's locking layer is ever reached. It is factored out
+  /// here as a pure "resolve" that touches no global dependency state, so the app
+  /// shell can run it off the main thread under a timeout (see
+  /// ``AppFeature/AppBootstrapModel``) and install the result only once it
+  /// actually resolves — rather than blocking `App.init` before the window even
+  /// exists (the DO-117 windowless-hang).
+  ///
+  /// Uses ``defaultConfiguration`` and `eraseDatabaseOnSchemaChange: false` for
+  /// the identical reasons ``AppFeature/bootstrapLiveApp(baseURL:)`` does — that
+  /// method is now just this open plus installing the writer and a live
+  /// ``ApiClient`` — see its doc for the DO-120 erase rationale.
+  public static func openAppGroupStore() throws -> any DatabaseWriter {
+    let path = try appGroupDatabasePath()
+    let database = try SQLiteData.defaultDatabase(path: path, configuration: defaultConfiguration)
+    try migrator(eraseDatabaseOnSchemaChange: false).migrate(database)
+    #if os(iOS)
+      try protectAppGroupStore(at: path)
+    #endif
+    return database
+  }
+
   /// A ``DatabaseMigrator`` that creates the client schema. Migrations are
   /// append-only; in DEBUG the database is by default erased when the schema
   /// changes so local iteration never fights a stale store.

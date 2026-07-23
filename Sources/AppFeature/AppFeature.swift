@@ -19,6 +19,7 @@ import InboxFeature
 import ListFeature
 import PlanningFeature
 import ReviewFeature
+import SQLiteData
 import SeedDefaults
 import SharedAPI
 import SharedModels
@@ -72,12 +73,41 @@ extension DependencyValues {
   /// process bootstraps the store first. A no-op on macOS, which has no
   /// per-file Data Protection classes to set.
   public mutating func bootstrapLiveApp(baseURL: URL = ApiClient.defaultBaseURL) throws {
-    let path = try WhatDoDatabase.appGroupDatabasePath()
-    try bootstrapDatabase(path: path, eraseDatabaseOnSchemaChangeInDebug: false)
-    #if os(iOS)
-      try WhatDoDatabase.protectAppGroupStore(at: path)
-    #endif
+    installLiveApp(database: try WhatDoDatabase.openAppGroupStore(), baseURL: baseURL)
+  }
+
+  /// Install an already-resolved database as the live app stack — the DO-117
+  /// counterpart to ``bootstrapLiveApp(baseURL:)``, split out so the potentially
+  /// stalling open+migrate (``DatabaseClient/WhatDoDatabase/openAppGroupStore()``)
+  /// can run off the main thread first and be installed here only once it
+  /// resolves. This is where the load-bearing ordering invariant is honored:
+  /// `defaultDatabase`/`apiClient` are set here, and nothing that reads them —
+  /// most importantly ``AppModel`` and its ``ListFeature/ListModel`` `@FetchAll`
+  /// graph — may be constructed until after this runs (see ``AppBootstrapModel``).
+  public mutating func installLiveApp(
+    database: any DatabaseWriter, baseURL: URL = ApiClient.defaultBaseURL
+  ) {
+    defaultDatabase = database
     apiClient = .live(baseURL: baseURL)
+  }
+
+  /// Install the DO-117 degraded fallback stack, used when the live App-Group
+  /// store can't be opened within the launch timeout: an ephemeral throwaway
+  /// store plus an offline ``ApiClient``.
+  ///
+  /// The store is a unique temp file, opened locally so it can never re-trigger
+  /// the App-Group container provisioning stall this fallback exists to survive.
+  /// The user can look around, but writes land only in this throwaway store and
+  /// are lost on relaunch — ``AppModel/persistenceWarning`` says so plainly. The
+  /// ``ApiClient`` is an empty mock, which throws `.transport` on every push and
+  /// pull (harmlessly swallowed by ``ListFeature/ListModel`` sync), so nothing
+  /// from the throwaway store is ever pushed to the server. Best-effort: if even
+  /// the temp store fails to open there is nothing better to fall back to, so it
+  /// swallows rather than throws — the banner still renders regardless.
+  public mutating func installInMemoryFallback() {
+    let path = "\(NSTemporaryDirectory())\(UUID().uuidString).db"
+    try? bootstrapDatabase(path: path)
+    apiClient = .mock()
   }
 }
 
@@ -343,14 +373,27 @@ extension DependencyValues {
     @ObservationIgnored var hotKeyCenter: GlobalHotKeyCenter?
   #endif
 
-  /// The root banner's message, mirrored from ``list`` (PRD §8.10: a failure
-  /// is surfaced, never silent, but also never blocks the user) — the last
-  /// sync pass's summary if one is showing, else the last local write
-  /// failure. Two different failure kinds share one banner slot because both
-  /// are transient, dismissible, non-blocking notices; only the persistent
-  /// DO-106 sidebar indicator needs to (and, per DO-111, now does) tell them
-  /// apart.
-  public var bannerMessage: String? { list.syncSummary ?? list.lastWriteErrorMessage }
+  /// Non-`nil` when the app launched into the DO-117 in-memory fallback because
+  /// the on-disk App-Group store could not be opened within the launch timeout
+  /// (the transient first-launch container-provisioning stall). It is both the
+  /// persistent banner text — surfaced with precedence over any sync notice in
+  /// ``bannerMessage`` — and the flag that suppresses launch sync/seed
+  /// (``syncThenSeedOnActivate()``), since a throwaway store must never be
+  /// pushed to the server or seeded. Set once at construction by
+  /// ``AppBootstrapModel`` and never changed; the condition is only cleared by
+  /// relaunching.
+  public let persistenceWarning: String?
+
+  /// The root banner's message. The DO-117 ``persistenceWarning`` takes
+  /// precedence when set (it is a persistent, launch-level condition), otherwise
+  /// the last sync pass's non-blocking summary, then the last local write
+  /// failure, mirrored from ``list`` (PRD §8.10: a reject is surfaced, never
+  /// silent, but also never blocks the user). The two transient kinds share one
+  /// banner slot; only the persistent DO-106 sidebar indicator needs to (and,
+  /// per DO-111, now does) tell them apart.
+  public var bannerMessage: String? {
+    persistenceWarning ?? list.syncSummary ?? list.lastWriteErrorMessage
+  }
 
   public init(
     list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel(),
@@ -359,7 +402,8 @@ extension DependencyValues {
     containerDetail: ContainerDetailModel = ContainerDetailModel(),
     tagManagement: TagManagementModel = TagManagementModel(),
     settings: SettingsModel = SettingsModel(),
-    notifications: NotificationReschedulerModel = NotificationReschedulerModel()
+    notifications: NotificationReschedulerModel = NotificationReschedulerModel(),
+    persistenceWarning: String? = nil
   ) {
     self.list = list
     self.sidebar = sidebar
@@ -371,6 +415,7 @@ extension DependencyValues {
     self.tagManagement = tagManagement
     self.settings = settings
     self.notifications = notifications
+    self.persistenceWarning = persistenceWarning
   }
 
   /// Start the DO-24 notification-scheduling loop — see
@@ -449,6 +494,10 @@ extension DependencyValues {
   /// See ``AppFeatureTests`` for both the online-skip and offline-still-seeds
   /// regression tests.
   public func syncThenSeedOnActivate() async {
+    // DO-117: in the in-memory degraded fallback the store is a throwaway that
+    // must never reach the server or be seeded — the writes wouldn't survive
+    // relaunch anyway. Skip both; the persistent banner already tells the user.
+    guard persistenceWarning == nil else { return }
     await syncOnActivate()
     seedDefaultsIfNeeded()
   }

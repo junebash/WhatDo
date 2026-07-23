@@ -1,37 +1,28 @@
 import AppFeature
-import Dependencies
 import SwiftUI
 
 @main struct WhatDoApp: App {
-  @State private var model: AppModel
-
-  init() {
-    // Install the live client stack once, at the true app entry point: the
-    // on-disk database plus an `ApiClient` pointed at `just run-server`'s
-    // default `127.0.0.1:8080` (overridable via `API_BASE_URL`). `try?` because
-    // a failure here still leaves a (reported) in-memory fallback rather than
-    // crashing the app on launch.
-    try? prepareDependencies { try $0.bootstrapLiveApp() }
-    // `AppModel` — and transitively `ListModel`'s `@FetchAll`/`@Dependency`
-    // graph — must be constructed *after* the line above installs the live
-    // stack. A `@State` default initializer would run before `init()`'s body,
-    // resolving against the wrong (default) dependency context, so it's built
-    // explicitly here instead. Hoisted (rather than left to `AppView`'s own
-    // lazy default) so the DO-32 ⌘N `CommandGroup` below has an `AppModel` to
-    // call `presentCapture()` on.
-    let model = AppModel()
-    _model = State(wrappedValue: model)
-    // DO-30: the one and only call site — see AppModel.startGlobalHotKey()'s doc
-    // for why this must not move into AppModel.init(). If hand-verify (design §8
-    // item 1) shows the chord registers but never fires because init() runs
-    // before the run loop is fully up, move this call to a root-scene `.task`
-    // or an AppDelegate `applicationDidFinishLaunching`.
+  // DO-117: the window no longer blocks on the database. The shell holds the
+  // bootstrap state machine (``AppBootstrapModel``); the window renders
+  // immediately (a spinner while `.loading`), the store is opened off the main
+  // thread under a timeout, and an `AppModel` is handed back only once it
+  // resolves — or, on timeout, a degraded in-memory one. This replaces the old
+  // `init()` that ran a synchronous, unbounded open+migrate on the main thread
+  // before the window existed, which hung the app windowlessly behind the
+  // first-launch App-Group permission pane.
+  //
+  // `onReady` runs the start-of-life side effects that used to sit in `init()`
+  // but must now wait until the model exists: DO-30's global hotkey and DO-24's
+  // notification loop. Deferring `startGlobalHotKey()` to here is also strictly
+  // safer for the run-loop timing its own doc frets about — it now runs from a
+  // scene `.task`, after the window and run loop are up, not during `App.init`.
+  @State private var bootstrap = AppBootstrapModel(onReady: { model in
     model.startGlobalHotKey()
-    // DO-24: the one and only call site for the notification-scheduling loop
-    // — see `AppModel.startNotificationScheduling()`/`NotificationReschedulerModel.start()`'s
-    // docs for why this is kept out of `AppModel.init()`.
-    model.startNotificationScheduling()
-  }
+    // DO-117: never reconcile notifications in the degraded in-memory fallback —
+    // its empty action set would cancel the user's real pending notifications
+    // (NotificationRescheduler cancels `pending − desired`).
+    if model.persistenceWarning == nil { model.startNotificationScheduling() }
+  })
 
   var body: some Scene {
     // Single-window scene, not `WindowGroup`: WhatDo is a one-window
@@ -40,9 +31,18 @@ import SwiftUI
     // whole window-tabbing command set — which owned ⌘N and defeated the
     // `.newItem` replacement below, so ⌘N opened a tab instead of Capture.
     // `Window` contributes no New Window command and no tabbing, freeing ⌘N.
-    Window("WhatDo", id: "main") { AppView(model: model) }.commands {
+    Window("WhatDo", id: "main") {
+      // DO-117: `AppRootView` shows the loading/ready/degraded states and swaps
+      // in the real `AppView` only once the model is built against a resolved
+      // store.
+      AppRootView(model: bootstrap) { AppView(model: $0) }
+    }.commands {
       CommandGroup(replacing: .newItem) {
-        Button("New Capture") { model.presentCapture() }.keyboardShortcut("n", modifiers: .command)
+        // The model may not exist yet while the store is still opening; ⌘N is
+        // disabled until it does rather than referencing a nil model.
+        Button("New Capture") { bootstrap.appModel?.presentCapture() }.keyboardShortcut(
+          "n", modifiers: .command
+        ).disabled(bootstrap.appModel == nil)
       }
     }
 
@@ -56,7 +56,15 @@ import SwiftUI
     // restriction — see `SidebarDestination.swift`'s doc comment for how iOS
     // reaches the identical `SettingsView` instead.
     Settings {
-      SettingsView(model: model.settings).frame(minWidth: 420, idealWidth: 480, minHeight: 480)
+      Group {
+        if let model = bootstrap.appModel {
+          SettingsView(model: model.settings)
+        } else {
+          // DO-117: Settings (⌘,) can be opened before launch settles — show a
+          // neutral placeholder rather than a model that doesn't exist yet.
+          ProgressView().padding()
+        }
+      }.frame(minWidth: 420, idealWidth: 480, minHeight: 480)
     }
   }
 }

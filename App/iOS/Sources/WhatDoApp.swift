@@ -1,5 +1,4 @@
 import AppFeature
-import Dependencies
 import SwiftUI
 
 // DO-16 (roadmap P14): the iOS app target's entry point, mirroring the macOS
@@ -25,22 +24,20 @@ import SwiftUI
 //     toolbar's Capture item, on every tab — is iOS's equivalent capture
 //     entry point.
 @main struct WhatDoApp: App {
-  @State private var model: AppModel
+  // DO-117: identical bootstrap decoupling to the macOS shell — the window shows
+  // immediately while the App-Group store (with the DO-100/DO-13 iOS Data
+  // Protection policy) opens off the main thread under a timeout, handing back
+  // an `AppModel` only once it resolves (or a degraded in-memory one on
+  // timeout). This replaces the old `init()` that opened the store synchronously
+  // on the main thread before the window existed. `onReady` runs DO-24's
+  // cross-platform notification loop (there is no macOS-only `startGlobalHotKey`
+  // here) once the model exists.
+  @State private var bootstrap = AppBootstrapModel(onReady: { model in
+    // DO-117: skip notification scheduling in the degraded fallback — reconciling
+    // against the empty throwaway store would cancel the user's real pending
+    // notifications (see the macOS shell).
+    if model.persistenceWarning == nil { model.startNotificationScheduling() }
+  })
 
-  init() {
-    // Identical bootstrap to the macOS shell: the same App-Group SQLite
-    // store (now with the DO-100/DO-13 iOS Data Protection policy applied),
-    // the same `ApiClient` pointed at `just run-server`'s default
-    // `127.0.0.1:8080`. `try?` for the same reason the macOS shell uses it —
-    // see its doc comment.
-    try? prepareDependencies { try $0.bootstrapLiveApp() }
-    let model = AppModel()
-    _model = State(wrappedValue: model)
-    // DO-24: the notification-scheduling loop is cross-platform (unlike
-    // `startGlobalHotKey()`, which macOS alone calls) — see
-    // `AppModel.startNotificationScheduling()`'s doc.
-    model.startNotificationScheduling()
-  }
-
-  var body: some Scene { WindowGroup { AppTabView(model: model) } }
+  var body: some Scene { WindowGroup { AppRootView(model: bootstrap) { AppTabView(model: $0) } } }
 }
