@@ -425,6 +425,29 @@ import ViewSpec
     }
   }
 
+  /// DO-123: a Settings "Reset" mints a `nil` payload for a coefficient-config
+  /// field (see ``SharedMutations/FieldChange/coefficient(_:_:)``'s doc) —
+  /// this pins that `nil` survives push → order → pull the same way a
+  /// non-nil value does, in-memory. ``coefficientConfigNilFieldRoundTripsPostgres()``
+  /// below is the same shape against real Postgres's `payload::jsonb` column.
+  @Test("a nil coefficient-config field survives push, order, and pull round-trip")
+  func coefficientConfigNilFieldRoundTrips() async throws {
+    try await Self.withFrozenClock {
+      let store = InMemoryMutationStore()
+
+      let created = try await store.append(
+        .setCoefficientConfigFields([.coefficient(.high, 1.5), .dueCoefficient(0.5)]))
+      _ = try await store.append(
+        .setCoefficientConfigFields([.coefficient(.high, nil), .dueCoefficient(nil)]))
+
+      let tail = try await store.mutations(
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+      let state = WorldState.materialize(tail)
+      #expect(state.coefficientConfig.priorityCoefficients[.high] == nil)
+      #expect(state.coefficientConfig.dueCoefficient == nil)
+    }
+  }
+
   // MARK: In-memory store — presets (DO-35)
 
   /// No `materializedPresets()`/`materializedPreset(id:)` protocol accessors
@@ -1599,6 +1622,44 @@ struct ServerDatabasePostgresTests {
         _ = try await store.append(
           .deleteAction(action.id, id: EntityID<Mutation>(rawValue: UUID())))
         #expect(try await store.materializedAction(id: action.id) == nil)
+      }
+    }
+  }
+
+  /// DO-123: pins that a `nil` coefficient-config payload — the shape a
+  /// Settings "Reset" now mints (see
+  /// ``SharedMutations/FieldChange/coefficient(_:_:)``'s doc) — actually
+  /// survives real Postgres's `payload::jsonb` column (`encodePayload` →
+  /// `INSERT … ::jsonb` → `SELECT … payload::text` → `decodePayload`), not
+  /// just the in-memory `JSONEncoder`/`JSONDecoder` round trip
+  /// ``ServerDatabaseTests/coefficientConfigNilFieldRoundTrips()`` already
+  /// covers — Postgres's own JSONB (re)serialization is a distinct hazard
+  /// (e.g. key ordering, whitespace) `jsonb` is normally immune to, but this
+  /// pins it explicitly for the newly-nilable shape all the same.
+  @Test("Postgres: a nil coefficient-config field survives the mutation_log JSONB round-trip")
+  func postgresCoefficientConfigNilFieldRoundTrips() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+
+    try await ServerDatabaseTests.withFrozenClock {
+      try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+        client in
+        try await MigrationRunner.migrate(client: client, logger: Self.logger)
+        let store = PostgresMutationStore(client: client, logger: Self.logger)
+
+        let created = try await store.append(
+          .setCoefficientConfigFields(
+            [.coefficient(.high, 1.5), .dueCoefficient(0.5)],
+            id: EntityID<Mutation>(rawValue: UUID())))
+        _ = try await store.append(
+          .setCoefficientConfigFields(
+            [.coefficient(.high, nil), .dueCoefficient(nil)],
+            id: EntityID<Mutation>(rawValue: UUID())))
+
+        let tail = try await store.mutations(
+          since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        let state = WorldState.materialize(tail)
+        #expect(state.coefficientConfig.priorityCoefficients[.high] == nil)
+        #expect(state.coefficientConfig.dueCoefficient == nil)
       }
     }
   }

@@ -75,42 +75,62 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set (or clear) the energy option an action is tagged with (DO-52).
   case energy(EntityID<EnergyOption>?)
 
-  /// Set the urgency multiplier the user assigned to a priority level. Lives on
-  /// the coefficient-config entity, keyed per priority so each level is its own
-  /// independently last-written field.
-  case coefficient(Priority, Double)
+  /// Set (or, at `nil`, clear back to unset) the urgency multiplier the user
+  /// assigned to a priority level. Lives on the coefficient-config entity,
+  /// keyed per priority so each level is its own independently last-written
+  /// field.
+  ///
+  /// `nil` is a real, distinct payload (DO-123) — not merely "no value was
+  /// provided" — that a Settings "Reset" write mints to fall back through to
+  /// the ``UrgencyEngine`` default at read time, as opposed to pinning that
+  /// default's current numeric value forever. Old-shaped (always-non-nil)
+  /// payloads already stored in a mutation log decode into this case
+  /// unchanged — a present JSON number decodes fine into an
+  /// `Optional<Double>`. The reverse is not guaranteed: a payload that
+  /// actually carries `nil` cannot be decoded by any peer running before
+  /// this case widened — see DO-123 for the accepted compat boundary this
+  /// creates (all peers must be on DO-123+ before any Reset is tapped).
+  case coefficient(Priority, Double?)
 
-  /// Set the ``UrgencyEngine/DueDateTerm`` coefficient (DO-43). Lives on the
-  /// coefficient-config entity, mirroring ``coefficient(_:_:)`` but with no
-  /// per-priority key — there is exactly one due-date coefficient.
-  case dueCoefficient(Double)
+  /// Set (or clear) the ``UrgencyEngine/DueDateTerm`` coefficient (DO-43).
+  /// Lives on the coefficient-config entity, mirroring ``coefficient(_:_:)``
+  /// but with no per-priority key — there is exactly one due-date
+  /// coefficient. See ``coefficient(_:_:)``'s doc for what `nil` means and
+  /// its sync-compat hazard.
+  case dueCoefficient(Double?)
 
-  /// Set the ``UrgencyEngine/PlannedDateTerm`` coefficient (DO-43).
-  case plannedCoefficient(Double)
+  /// Set (or clear) the ``UrgencyEngine/PlannedDateTerm`` coefficient
+  /// (DO-43). See ``coefficient(_:_:)``'s doc for what `nil` means.
+  case plannedCoefficient(Double?)
 
-  /// Set the ``UrgencyEngine/PlannedDateTerm`` base boost — the magnitude a
-  /// planned date acquires the instant it recedes into the past unfulfilled
-  /// (DO-43).
-  case plannedBaseBoost(Double)
+  /// Set (or clear) the ``UrgencyEngine/PlannedDateTerm`` base boost — the
+  /// magnitude a planned date acquires the instant it recedes into the past
+  /// unfulfilled (DO-43). See ``coefficient(_:_:)``'s doc for what `nil`
+  /// means.
+  case plannedBaseBoost(Double?)
 
-  /// Set the ``UrgencyEngine/PlannedDateTerm`` per-day growth rate applied
-  /// while a planned date keeps receding into the past unfulfilled (DO-43).
-  case plannedGrowthPerDay(Double)
+  /// Set (or clear) the ``UrgencyEngine/PlannedDateTerm`` per-day growth rate
+  /// applied while a planned date keeps receding into the past unfulfilled
+  /// (DO-43). See ``coefficient(_:_:)``'s doc for what `nil` means.
+  case plannedGrowthPerDay(Double?)
 
-  /// Set the ``UrgencyEngine/PlannedDateTerm`` cap — the ceiling the receded-
-  /// magnitude growth never exceeds (DO-43).
-  case plannedCap(Double)
+  /// Set (or clear) the ``UrgencyEngine/PlannedDateTerm`` cap — the ceiling
+  /// the receded-magnitude growth never exceeds (DO-43). See
+  /// ``coefficient(_:_:)``'s doc for what `nil` means.
+  case plannedCap(Double?)
 
-  /// Set the ``UrgencyEngine/TriageModifierTerm`` coefficient — the flat boost
-  /// an unprocessed Triage capture carries (DO-43).
-  case triageModifierCoefficient(Double)
+  /// Set (or clear) the ``UrgencyEngine/TriageModifierTerm`` coefficient —
+  /// the flat boost an unprocessed Triage capture carries (DO-43). See
+  /// ``coefficient(_:_:)``'s doc for what `nil` means.
+  case triageModifierCoefficient(Double?)
 
-  /// Set the ``UrgencyEngine/BlockingTerm`` coefficient: how strongly being
-  /// the blocker in a live ``SharedModels/BlocksLink`` raises the blocking
-  /// entity's urgency (DO-43, wired to the term by the DO-43 UrgencyEngine-
-  /// wiring follow-up — see ``ListFeature/ListModel``/
-  /// ``AppFeature/ActionFieldsModel``'s `scorer`).
-  case blockingMagnitudeCoefficient(Double)
+  /// Set (or clear) the ``UrgencyEngine/BlockingTerm`` coefficient: how
+  /// strongly being the blocker in a live ``SharedModels/BlocksLink`` raises
+  /// the blocking entity's urgency (DO-43, wired to the term by the DO-43
+  /// UrgencyEngine-wiring follow-up — see ``ListFeature/ListModel``/
+  /// ``AppFeature/ActionFieldsModel``'s `scorer`). See ``coefficient(_:_:)``'s
+  /// doc for what `nil` means.
+  case blockingMagnitudeCoefficient(Double?)
 
   /// Set a project's title.
   case projectTitle(String)
@@ -318,15 +338,15 @@ extension FieldChange {
   /// ``SharedModels/Priority`` (mirroring ``TagField``/``AreaField``'s
   /// per-kind grouping), the rest are singletons.
   public enum CoefficientConfigField: Sendable, Equatable, Hashable {
-    case priority(Priority, Double)
-    case due(Double)
-    case plannedCoefficient(Double)
-    case plannedBaseBoost(Double)
-    case plannedGrowthPerDay(Double)
-    case plannedCap(Double)
-    case triageModifier(Double)
+    case priority(Priority, Double?)
+    case due(Double?)
+    case plannedCoefficient(Double?)
+    case plannedBaseBoost(Double?)
+    case plannedGrowthPerDay(Double?)
+    case plannedCap(Double?)
+    case triageModifier(Double?)
     /// See ``FieldChange/blockingMagnitudeCoefficient(_:)``.
-    case blockingMagnitude(Double)
+    case blockingMagnitude(Double?)
   }
 
   /// A preset-owned field write, unwrapped from its flat wire case (DO-35).

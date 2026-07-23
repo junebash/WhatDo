@@ -125,21 +125,73 @@ import UrgencyEngine
     #expect(changes == [.dueCoefficient(2.5)])
   }
 
-  @Test("resetKnobToDefault writes the engine's literal default value")
-  func resetKnobToDefaultWritesLiteralDefault() async throws {
+  @Test(
+    "DO-123: resetKnobToDefault clears a term knob back to unset (nil), not a resolved literal value"
+  ) func resetKnobToDefaultClearsToUnset() async throws {
     try seedCoefficientConfig(blockingMagnitudeCoefficient: 99)
     let model = SettingsModel()
     try await model.load()
 
     #expect(model.resetKnobToDefault(.blockingMagnitude) == true)
+
+    @Dependency(\.databaseClient) var databaseClient
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields mutation")
+      return
+    }
+    #expect(changes == [.blockingMagnitudeCoefficient(nil)])
+
     try await model.load()
 
     let row = try #require(model.termKnobs.first { $0.kind == .blockingMagnitude })
+    // Reads back the engine default (nothing overrides it any more)…
     #expect(row.value == BlockingTerm.defaultCoefficient)
-    // Documented gap (Settings.swift file header): a "reset" write still sets
-    // a concrete synced value — it looks identical to a user override, it
-    // does not restore the true `nil`/unset state.
-    #expect(row.isOverridden == true)
+    // …but is truthfully reported as Default, not Custom: the write actually
+    // restored the unset state rather than merely pinning today's default
+    // number.
+    #expect(row.isOverridden == false)
+  }
+
+  @Test("DO-123: resetKnobToDefault on a priority knob clears back to unset (nil)")
+  func resetKnobToDefaultClearsPriorityToUnset() async throws {
+    try seedCoefficient(priority: .medium, value: 9)
+    let model = SettingsModel()
+    try await model.load()
+
+    #expect(model.resetKnobToDefault(.priority(.medium)) == true)
+
+    @Dependency(\.databaseClient) var databaseClient
+    let mutations = try databaseClient.pendingMutations()
+    #expect(mutations.count == 1)
+    guard case .setFields(let changes) = mutations[0].operation else {
+      Issue.record("expected a setFields mutation")
+      return
+    }
+    #expect(changes == [.coefficient(.medium, nil)])
+    #expect(mutations[0].entityKind == .coefficientConfig)
+
+    try await model.load()
+
+    let row = try #require(model.priorityKnobs.first { $0.kind == .priority(.medium) })
+    #expect(row.value == PriorityTerm.defaultCoefficients[.medium])
+    #expect(row.isOverridden == false)
+  }
+
+  @Test("resetKnobToDefault on an already-unset knob is a no-op write that still succeeds")
+  func resetKnobToDefaultOnUnsetKnobIsHarmless() async throws {
+    let model = SettingsModel()
+    try await model.load()
+
+    #expect(model.resetKnobToDefault(.due) == true)
+
+    @Dependency(\.databaseClient) var databaseClient
+    #expect(try databaseClient.pendingMutations().count == 1)
+
+    try await model.load()
+    let row = try #require(model.termKnobs.first { $0.kind == .due })
+    #expect(row.isOverridden == false)
   }
 
   @Test("a knob write failure surfaces errorMessage, returns false")

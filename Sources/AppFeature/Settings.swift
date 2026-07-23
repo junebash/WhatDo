@@ -44,24 +44,32 @@
 //   (via ``NotificationTogglePreferences/current``, `UserDefaults.standard`
 //   live) to decide what to schedule.
 //
-// ## Clear-to-default's actual semantics (read before touching `resetKnobToDefault`)
+// ## Clear-to-default's actual semantics (DO-123)
 //
 // The DO-43 wire shape stores "unset" as a `nil` column
-// (`CoefficientConfigRecord`) or an absent row (`CoefficientRecord`) — but
-// `FieldChange.CoefficientConfigField`'s cases all carry a non-optional
-// `Double`, and the coefficient-config entity has no delete/tombstone
-// lifecycle (`MutationValidation` rejects one — see
-// `WorldState.applyDelete`'s `.coefficientConfig` case). There is therefore
-// no mutation this screen can mint that writes a field back to "unset."
-// ``SettingsModel/resetKnobToDefault(_:)`` writes the engine's literal
-// default constant instead — indistinguishable, after the write, from a user
-// who happened to type that same number by hand. That is a real, accepted
-// gap (flagged for June alongside the notification-toggle question above):
-// making a knob truly revert to "tracks the engine default even if that
-// default is retuned later" would need `FieldChange`'s coefficient-config
-// cases widened to `Double?`, a second sweep across
-// `WorldState`/`DatabaseClient`/`ServerDatabase` this ticket does not take on
-// unilaterally.
+// (`CoefficientConfigRecord`) or an absent row (`CoefficientRecord`), and
+// `FieldChange.CoefficientConfigField`'s cases now carry `Double?` (DO-123):
+// `nil` is a real, distinct payload meaning "unset," decoded the same as any
+// missing-override state on read. ``SettingsModel/resetKnobToDefault(_:)``
+// writes that `nil` — never a resolved number — so a knob genuinely reverts
+// to "tracks the engine default even if that default is retuned later,"
+// rather than pinning today's default value forever. (An earlier version of
+// this comment described the pre-DO-123 gap where `resetKnobToDefault`
+// literally could not do this; see git history for that account if useful
+// context ever resurfaces.) The coefficient-config entity still has no
+// delete/tombstone lifecycle — resetting a field is a `setFields` write of
+// `nil`, not a delete.
+//
+// One sync-compat hazard this widening cannot fully close: an app peer built
+// before DO-123 has no `Optional` case to decode a `nil` coefficient-config
+// payload into, so a Reset mutation minted by a DO-123+ peer will hard-fail
+// that older peer's next pull (`PostgresMutationStore.decodePayload`/
+// `mutations(since:)` throw `corruptRow`, with no per-row skip) — a stalled
+// pull, not merely a missed update. Old (always-non-nil) payloads already in
+// a log decode into the new `Double?` cases with no special handling needed;
+// only the reverse direction is unsound. See ``SharedMutations/FieldChange/coefficient(_:_:)``'s
+// doc. Practical mitigation: every peer must be upgraded past DO-123 before
+// any user taps Reset.
 
 import DatabaseClient
 import Dependencies
@@ -244,11 +252,24 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
     }
   }
 
-  /// Write ``CoefficientKnobKind/defaultValue`` back for `kind` — see the
-  /// file header's "clear-to-default" section for exactly what this does and
-  /// does not restore.
+  /// Clear `kind` back to unset (DO-123) — a `nil` write, not
+  /// ``CoefficientKnobKind/defaultValue``, so the row reads back
+  /// `isOverridden == false` and tracks the engine default even if that
+  /// default is retuned later. See the file header's "clear-to-default"
+  /// section for the sync-compat boundary this creates.
   @discardableResult public func resetKnobToDefault(_ kind: CoefficientKnobKind) -> Bool {
-    setKnob(kind, to: kind.defaultValue)
+    let change: FieldChange
+    switch kind {
+    case .priority(let priority): change = .coefficient(priority, nil)
+    case .due: change = .dueCoefficient(nil)
+    case .plannedCoefficient: change = .plannedCoefficient(nil)
+    case .plannedBaseBoost: change = .plannedBaseBoost(nil)
+    case .plannedGrowthPerDay: change = .plannedGrowthPerDay(nil)
+    case .plannedCap: change = .plannedCap(nil)
+    case .triageModifier: change = .triageModifierCoefficient(nil)
+    case .blockingMagnitude: change = .blockingMagnitudeCoefficient(nil)
+    }
+    return write(.setCoefficientConfigFields([change]))
   }
 
   // MARK: Energy options (DO-52)

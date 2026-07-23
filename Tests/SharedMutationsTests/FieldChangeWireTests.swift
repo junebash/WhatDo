@@ -64,6 +64,41 @@ import ViewSpec
     }
   }
 
+  /// A `nil` coefficient-config payload (DO-123's Reset — see
+  /// ``FieldChange/coefficient(_:_:)``'s doc) pinned separately from
+  /// ``pinned``: `nil` associated values encode via `encodeIfPresent`
+  /// (omitting the key), not an explicit JSON `null`, so the wire shape is
+  /// `{"_0"}`-less rather than `{"_0":null}` — pinned here so a future
+  /// encoder change can't silently respell it.
+  private static let pinnedNil: [(json: String, expected: FieldChange)] = [
+    (#"{"coefficient":{"_0":"high"}}"#, .coefficient(.high, nil)),
+    (#"{"dueCoefficient":{}}"#, .dueCoefficient(nil)),
+    (#"{"plannedCoefficient":{}}"#, .plannedCoefficient(nil)),
+    (#"{"plannedBaseBoost":{}}"#, .plannedBaseBoost(nil)),
+    (#"{"plannedGrowthPerDay":{}}"#, .plannedGrowthPerDay(nil)),
+    (#"{"plannedCap":{}}"#, .plannedCap(nil)),
+    (#"{"triageModifierCoefficient":{}}"#, .triageModifierCoefficient(nil)),
+    (#"{"blockingMagnitudeCoefficient":{}}"#, .blockingMagnitudeCoefficient(nil)),
+  ]
+
+  @Test("a nil coefficient-config payload decodes and round-trips through the pinned wire shape")
+  func pinnedNilLiteralsDecodeAndRoundTrip() throws {
+    for (json, expected) in Self.pinnedNil {
+      let decoded = try JSONDecoder.whatDo.decode(FieldChange.self, from: Data(json.utf8))
+      #expect(decoded == expected, "literal \(json)")
+      let reencoded = try JSONEncoder.whatDo.encode(expected)
+      #expect(String(decoding: reencoded, as: UTF8.self) == json, "re-encoding \(expected)")
+    }
+  }
+
+  /// A peer running before DO-123 widened these cases to `Optional<Double>`
+  /// cannot decode this shape (no `Optional` case to fall into; its `Double`
+  /// decode of a present-but-empty/absent `_0` throws) — the accepted,
+  /// one-directional compat boundary DO-123 documents: new code reads old
+  /// (always-non-nil) payloads fine (``pinnedLiteralsDecode()``), but an old
+  /// peer cannot read a genuinely-`nil` payload a new peer's Reset mints.
+  /// This test exists only to make that boundary explicit and pinned, not to
+  /// claim it is solved.
   @Test("re-encoding a pinned case round-trips through the shared coders")
   func pinnedCasesRoundTrip() throws {
     for (_, change) in Self.pinned {

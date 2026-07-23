@@ -702,12 +702,18 @@ extension DatabaseClient {
 
   /// Apply one coefficient-config field write. Per-priority writes go straight
   /// to ``CoefficientRecord`` (unchanged since the vertical slice, one row per
-  /// priority — never clobbers another level). Every other knob lives as its
-  /// own column on the singleton ``CoefficientConfigRecord`` row, so it is
-  /// applied as a targeted per-column `UPDATE` after ensuring the row exists —
-  /// **never** a full-row upsert, which would silently reset every
-  /// already-set knob back to `nil` on each new field write (a `dueCoefficient`
-  /// write must never clobber an earlier `plannedCap`). Mirrors
+  /// priority — never clobbers another level); unlike the singleton table,
+  /// ``CoefficientRecord/value`` is `NOT NULL` (row presence itself is the
+  /// override flag, per ``AppFeature/SettingsModel/priorityKnobs``'s doc), so
+  /// a `nil` write (DO-123's Reset) **deletes** the row instead of upserting
+  /// one — the row-absent state a fresh, never-overridden priority already
+  /// starts in. Every other knob lives as its own column on the singleton
+  /// ``CoefficientConfigRecord`` row, so it is applied as a targeted
+  /// per-column `UPDATE` after ensuring the row exists — **never** a full-row
+  /// upsert, which would silently reset every already-set knob back to `nil`
+  /// on each new field write (a `dueCoefficient` write must never clobber an
+  /// earlier `plannedCap`), and `nil` here writes SQL `NULL` through the same
+  /// targeted `UPDATE`, exactly like any other value. Mirrors
   /// ``SharedMutations/WorldState/applyCoefficientConfigField(_:)``: this
   /// entity has no create lifecycle, so a field's first write is what brings
   /// it into existence.
@@ -716,8 +722,12 @@ extension DatabaseClient {
   ) throws {
     switch field {
     case .priority(let priority, let value):
-      try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }.execute(
-        db)
+      if let value {
+        try CoefficientRecord.upsert { CoefficientRecord(priority: priority, value: value) }
+          .execute(db)
+      } else {
+        try CoefficientRecord.where { $0.priority.eq(priority) }.delete().execute(db)
+      }
 
     case .due(let value):
       try ensureCoefficientConfigRow(in: db)

@@ -440,6 +440,27 @@ import ViewSpec
     #expect(snapshot.priorityCoefficients.isEmpty)
   }
 
+  @Test(
+    "DO-123: a nil coefficient-config write clears a previously-set knob back to unset, not to a resolved value"
+  ) func coefficientConfigKnobResetToNilClears() {
+    let log: [Mutation] = [
+      .setCoefficientConfigFields(
+        [.coefficient(.high, 1.0), .dueCoefficient(0.5), .plannedCap(10.0)], id: Self.mutationID(1),
+        timestamp: Self.t0, sequence: 1),
+      .setCoefficientConfigFields(
+        [.coefficient(.high, nil), .dueCoefficient(nil)], id: Self.mutationID(2),
+        timestamp: Self.t0, sequence: 2),
+    ]
+
+    let snapshot = WorldState.materialize(log).coefficientConfig
+    // Reset knobs read back nil/absent…
+    #expect(snapshot.priorityCoefficients[.high] == nil)
+    #expect(snapshot.dueCoefficient == nil)
+    // …and an untouched sibling field on the same singleton row survives,
+    // exactly like `coefficientConfigKnobsAreIndependent()` above.
+    #expect(snapshot.plannedCap == 10.0)
+  }
+
   @Test("Coefficient-config term-knob field keys are stable and un-namespaced")
   func coefficientConfigFieldKeys() {
     #expect(FieldChange.dueCoefficient(1).fieldKey == "dueCoefficient")

@@ -234,6 +234,28 @@ import ViewSpec
   }
 
   @Test(
+    "DO-123: writing nil for a priority coefficient deletes its row, restoring the unset (row-absent) state"
+  ) func setCoefficientNilDeletesRow() async throws {
+    try databaseClient.enqueue(.setCoefficient(.high, to: 2.5))
+    try databaseClient.enqueue(.setCoefficientConfigFields([.coefficient(.high, nil)]))
+
+    let coefficients = try await database.read { try CoefficientRecord.all.fetchAll($0) }
+    #expect(coefficients.isEmpty)
+  }
+
+  @Test(
+    "DO-123: a nil term-knob write clears its column to NULL without disturbing an already-set sibling"
+  ) func coefficientConfigKnobResetToNilClearsColumn() async throws {
+    try databaseClient.enqueue(
+      .setCoefficientConfigFields([.dueCoefficient(0.5), .plannedCap(10.0)]))
+    try databaseClient.enqueue(.setCoefficientConfigFields([.dueCoefficient(nil)]))
+
+    let row = try await database.read { try CoefficientConfigRecord.current.fetchOne($0) }
+    #expect(row?.dueCoefficient == nil)
+    #expect(row?.plannedCap == 10.0)
+  }
+
+  @Test(
     "coefficientConfigSnapshot assembles the two materialized coefficient tables into one value")
   func coefficientConfigSnapshotAssembly() async throws {
     try databaseClient.enqueue(.setCoefficient(.high, to: 2.5))
