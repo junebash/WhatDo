@@ -186,10 +186,10 @@ let package = Package(
       name: "AppFeature",
       dependencies: [
         "ApiClient", "CaptureFeature", "ContainerPickerFeature", "DatabaseClient", "DesignSystem",
-        "InboxFeature", "ListFeature", "NotificationScheduling", "PlanningFeature",
-        "ReviewFeature", "SeedDefaults",
-        "SharedAPI", "SharedModels", "SharedMutations", "SyncEngine", "SharedUtilities",
-        "UrgencyEngine", .product(name: "Dependencies", package: "swift-dependencies"),
+        "InboxFeature", "ListFeature", "NotificationScheduling", "PlanningFeature", "ReviewFeature",
+        "SeedDefaults", "SharedAPI", "SharedModels", "SharedMutations", "SyncEngine",
+        "SharedUtilities", "UrgencyEngine",
+        .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
       ]),
     .target(
