@@ -89,6 +89,16 @@ public enum ContainerDetailTarget: Equatable, Sendable {
     case .area(let area): return area.parent.map { .area($0) }
     }
   }
+
+  /// The container's current review cadence (PRD §8.8, DO-27) — read-only
+  /// here; ``ReviewFeature/ReviewConfigView`` (via the Review destination) is
+  /// where it's actually set.
+  public var reviewFrequency: ReviewFrequency? {
+    switch self {
+    case .project(let project): return project.reviewFrequency
+    case .area(let area): return area.reviewFrequency
+    }
+  }
 }
 
 /// The direct-child counts DO-22's browsing requirement asks for: how many
@@ -362,15 +372,17 @@ public struct ContainerDetailView: View {
           LabeledContent("Actions", value: "\(childCounts.actions)")
         }
 
-        // DO-27 seam: review checklist/frequency editing is explicitly
-        // excluded from DO-22 — it waits on DO-27 adding the review fields
-        // (checklist items, cadence) to Project/Area themselves. This section
-        // is the placeholder that ticket lands its editor into; nothing here
-        // should be extended to fake the fields in the meantime.
+        // DO-27 seam: review checklist/frequency *editing* is explicitly
+        // excluded from DO-22 — ``ReviewFeature/ReviewConfigView`` (reached
+        // via the Review destination) is the live editor for both, and stays
+        // the one place that writes them, so this inspector doesn't grow a
+        // second editor for the same fields. This section shows the current
+        // cadence read-only and points at where to change it.
         Section("Review") {
-          Text(
-            "Review checklist and frequency aren't editable yet — waiting on DO-27's review fields."
-          ).font(.caption).foregroundStyle(.secondary)
+          LabeledContent("Frequency", value: container.reviewFrequency?.displayName ?? "No reviews")
+          Text("Set the cadence and checklist from the Review destination in the sidebar.").font(
+            .caption
+          ).foregroundStyle(.secondary)
         }
 
         if let errorMessage = model.errorMessage {
