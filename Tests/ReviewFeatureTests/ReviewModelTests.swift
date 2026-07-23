@@ -87,6 +87,26 @@ private let reviewTestFuture = reviewTestNow.addingTimeInterval(86_400)
     #expect(Set(model.allNodes.map(\.title)) == ["Health", "Kitchen"])
     #expect(model.dueNodes.isEmpty)
   }
+
+  @Test(
+    "configurableNodes excludes terminal (Done/Cancelled/Retired) nodes, which needsReview permanently excludes and would otherwise be silently inert to configure"
+  ) func configurableNodesExcludesTerminal() async throws {
+    @Dependency(\.defaultDatabase) var database
+    try await database.write { db in
+      try upsert(db, Area(title: "Health", status: .active))
+      try upsert(db, Project(title: "Shipped", status: .done))
+      try upsert(db, Area(title: "Retired area", status: .retired))
+    }
+
+    let model = ReviewModel()
+    try await model.load()
+
+    // allNodes (session/lookup resolution) still lists every live container,
+    // terminal or not.
+    #expect(Set(model.allNodes.map(\.title)) == ["Health", "Shipped", "Retired area"])
+    // configurableNodes (the config editor's list) drops the terminal ones.
+    #expect(model.configurableNodes.map(\.title) == ["Health"])
+  }
 }
 
 // MARK: - Test helpers

@@ -59,6 +59,17 @@ import SyncEngine
     return nodes.sorted(by: Self.byTitle)
   }
 
+  /// Every node the review config editor should offer scheduling controls for
+  /// (DO-26) — ``allNodes`` minus terminal ones (Done/Cancelled projects,
+  /// Retired areas). ``SharedModels/Reviewable/needsReview(now:)`` permanently
+  /// excludes a terminal node regardless of frequency/date, so surfacing it in
+  /// the editor would let a user configure settings that can never actually
+  /// make it due — silently inert effort. Session/lookup code keeps using
+  /// ``allNodes``/``node(for:)`` directly, unfiltered: a session's queue is
+  /// already restricted to (non-terminal) ``dueNodes``, so this filter only
+  /// needs to reach the editor's list.
+  public var configurableNodes: [ReviewNode] { allNodes.filter { !$0.isReviewStatusTerminal } }
+
   /// The nodes due for review right now (PRD §8.8's `reviewDate ≤ now` filter),
   /// most overdue first (then title), so the list and the session step through
   /// the same order. Uses the shared ``SharedModels/Reviewable/needsReview(now:)``

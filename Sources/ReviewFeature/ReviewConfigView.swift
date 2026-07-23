@@ -24,12 +24,12 @@ struct ReviewConfigView: View {
           Text(errorMessage).font(DesignTokens.Typography.sans(DesignTokens.Typography.textSm))
             .foregroundStyle(.red)
         }
-        if model.allNodes.isEmpty {
+        if model.configurableNodes.isEmpty {
           ContentUnavailableView(
             "No areas or projects", systemImage: LucideIcon.listTree.systemName,
             description: Text("Create an area or project first, then set up its review here."))
         } else {
-          ForEach(model.allNodes) { node in ReviewConfigRow(node: node, model: model) }
+          ForEach(model.configurableNodes) { node in ReviewConfigRow(node: node, model: model) }
         }
       }.navigationTitle("Manage reviews").toolbar { ToolbarItem { Button("Done") { dismiss() } } }
     }.frame(minWidth: 420, minHeight: 480)
