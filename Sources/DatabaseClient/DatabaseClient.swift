@@ -193,6 +193,21 @@ extension DatabaseClient {
           try OutboxRecord.where { $0.id.eq(mutation.id.rawValue) }.delete().execute(db)
           cursor.advance(past: mutation)
         }
+        // Re-fold the still-pending outbox on top of the just-folded batch, so a
+        // local unsequenced write keeps its materialized effect. Per
+        // ``SharedMutations/WorldState/totallyOrdered(_:)`` an unsequenced
+        // (still-pending) write sorts *after* every sequenced write, so it must
+        // be the last writer for each field it touches — but a pulled sequenced
+        // mutation, folded straight onto the tables above, can clobber that
+        // field's value or (for the row-presence ``CoefficientRecord``)
+        // resurrect a row a pending Reset deleted (DO-123). Re-materializing the
+        // outbox restores the total order the reject-path
+        // ``rebuildFromServerLog`` already preserves, applied incrementally on
+        // each ordinary pull. The id-match outbox delete above runs first, so an
+        // own mutation the server just sequenced is gone before this re-fold and
+        // is not replayed as if still unsequenced. Idempotent, so re-folding
+        // entries the batch didn't touch is a harmless rewrite of their values.
+        try refoldPendingOutbox(into: db)
         try writeCursor(cursor, into: db)
       }
     },
@@ -220,9 +235,7 @@ extension DatabaseClient {
         // Fold the authoritative log, then re-fold the still-pending outbox on
         // top so un-acknowledged optimistic writes are preserved.
         for mutation in serverLog { try materialize(mutation, into: db) }
-        for record in try OutboxRecord.pending.fetchAll(db) {
-          try materialize(record.mutation, into: db)
-        }
+        try refoldPendingOutbox(into: db)
         try writeCursor(cursor, into: db)
       }
     },
@@ -990,6 +1003,24 @@ extension DatabaseClient {
     case .name(let value): try live.update { $0.name = value }.execute(db)
     case .view(let value): try live.update { $0.view = #bind(value) }.execute(db)
     case .sortIndex(let value): try live.update { $0.sortIndex = value }.execute(db)
+    }
+  }
+
+  /// Re-materialize every still-pending outbox mutation on top of the current
+  /// tables, in FIFO push order (``OutboxRecord/pending`` sorts by client
+  /// timestamp then id — the same tiebreak
+  /// ``SharedMutations/WorldState/totallyOrdered(_:)`` uses for unsequenced
+  /// writes). This is the single source of truth for the "unsequenced writes
+  /// sort last" discipline: both ``applyServerMutations`` (each ordinary pull)
+  /// and ``rebuildFromServerLog`` (the reject path) call it after folding
+  /// server-ordered state, so a pending optimistic write always survives a
+  /// racing pulled write to the same row. Like the reference fold, it does not
+  /// re-validate — validation lives at ``enqueue`` and the server's reject, not
+  /// in the fold — and ``materialize`` is idempotent, so the re-fold is safe
+  /// against effects that already exist.
+  static func refoldPendingOutbox(into db: Database) throws {
+    for record in try OutboxRecord.pending.fetchAll(db) {
+      try materialize(record.mutation, into: db)
     }
   }
 

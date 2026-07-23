@@ -1483,4 +1483,70 @@ import ViewSpec
     let pending = try databaseClient.pendingMutations()
     #expect(pending.map(\.id) == [second.id])
   }
+
+  // MARK: Pull re-folds the pending outbox (DO-123 resurrection race)
+
+  // `WorldState.totallyOrdered` puts every still-unsequenced (pending) local
+  // write *after* any sequenced write, so a pending mutation must remain the
+  // last writer for every field it touched — even after a racing pull applies a
+  // sequenced peer write to the same row. `applyServerMutations` therefore
+  // re-materializes the pending outbox on top of each folded batch. These two
+  // tests span the class of clobbers: the CoefficientRecord row-presence delete
+  // (the only kind where a pulled SET can *resurrect* a row a pending Reset
+  // removed), and an ordinary SET-vs-SET on a keyed row.
+
+  @Test(
+    "DO-123: a pulled sequenced SET can't resurrect a CoefficientRecord row a pending Reset deleted"
+  ) func pulledSetDoesNotResurrectResetCoefficient() async throws {
+    // Priority .high is customized locally from an already-synced SET (cleared
+    // from the outbox, as if pushed and accepted).
+    try databaseClient.enqueue(.setCoefficient(.high, to: 2.5))
+    try databaseClient.acknowledge(try databaseClient.pendingMutations().map(\.id))
+
+    // The user taps Reset on .high: an unsequenced delete-on-nil, still pending.
+    let reset = Mutation.setCoefficientConfigFields([.coefficient(.high, nil)])
+    try databaseClient.enqueue(reset)
+    let afterReset = try await database.read { try CoefficientRecord.all.fetchAll($0) }
+    #expect(afterReset.isEmpty)  // sanity: the Reset removed the row
+
+    // A racing pull delivers a peer's older, now-sequenced SET for the same field.
+    var peerSet = Mutation.setCoefficient(.high, to: 0.5)
+    peerSet.sequence = 5
+    #expect(peerSet.id != reset.id)  // distinct ids: the id-match ack can't drop our Reset
+    try databaseClient.applyServerMutations([peerSet])
+
+    // The unsequenced Reset sorts last, so the row must stay absent — not be
+    // resurrected to the peer's stale 0.5.
+    let coefficients = try await database.read { try CoefficientRecord.all.fetchAll($0) }
+    #expect(coefficients.isEmpty)
+    // And the Reset survives in the outbox to push on a later pass.
+    #expect(try databaseClient.pendingMutations().map(\.id) == [reset.id])
+  }
+
+  @Test("a pulled sequenced field SET can't clobber a pending local edit to the same field")
+  func pulledSetDoesNotClobberPendingActionEdit() async throws {
+    // An action exists locally from an already-synced create (sequenced, no
+    // outbox entry).
+    let action = Action(title: "Original")
+    var seededCreate = Mutation.create(action)
+    seededCreate.sequence = 1
+    try databaseClient.applyServerMutations([seededCreate])
+    #expect(try databaseClient.pendingMutations().isEmpty)
+
+    // A local edit to the title, still unsequenced and pending.
+    let localEdit = Mutation.setActionFields(action.id, [.title("Local edit")])
+    try databaseClient.enqueue(localEdit)
+    let afterEdit = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(afterEdit.first?.title == "Local edit")
+
+    // A racing pull delivers a peer's sequenced edit to the same field.
+    var peerEdit = Mutation.setActionFields(action.id, [.title("Peer edit")])
+    peerEdit.sequence = 2
+    try databaseClient.applyServerMutations([peerEdit])
+
+    // The unsequenced local edit sorts last, so it must still win.
+    let materialized = try await database.read { try ActionRecord.live.fetchAll($0) }
+    #expect(materialized.first?.title == "Local edit")
+    #expect(try databaseClient.pendingMutations().map(\.id) == [localEdit.id])
+  }
 }
