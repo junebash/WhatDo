@@ -98,7 +98,7 @@ import Testing
     async throws
   {
     struct SomeError: Error {}
-    try await withDependencies {
+    withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = ContainerCreateModel(kind: .project)
@@ -114,7 +114,7 @@ import Testing
   func successfulCreateClearsPriorError() async throws {
     struct SomeError: Error {}
     let shouldFail = LockIsolated(true)
-    try await withDependencies {
+    withDependencies {
       $0.syncEngine.write = { _ in if shouldFail.value { throw SomeError() } }
     } operation: {
       let model = ContainerCreateModel(kind: .area)

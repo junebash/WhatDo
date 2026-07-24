@@ -6,5 +6,7 @@
   "useSingleLinePropertyGetterSetter": false,
   "indentConditionalCompilationBlocks": true,
   "respectsExistingLineBreaks": false,
-  "spacesAroundSubscriptBrackets": false
+  "spacesAroundSubscriptBrackets": false,
+  "lineBreakBeforeEachArgument": true,
+  "prioritizeKeepingFunctionOutputTogether": true
 }

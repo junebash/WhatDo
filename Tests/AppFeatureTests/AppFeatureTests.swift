@@ -24,7 +24,9 @@ import ViewSpec
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
   // A never-advanced clock parks the ListModel's debounced auto-sync; these
   // smoke tests drive sync explicitly via syncOnActivate() instead.
-  .dependency(\.continuousClock, TestClock()), .dependencies { try $0.bootstrapDatabase() })
+  .dependency(\.continuousClock, TestClock()), .dependencies { try $0.bootstrapDatabase() },
+  .timeLimit(.minutes(1))
+)
 struct AppFeatureTests {
   @Test("AppModel defaults to the Engage view with the inspector closed")
   func defaultsToEngageWithInspectorClosed() {
@@ -268,7 +270,7 @@ struct AppFeatureTests {
   func commitCaptureOnWriteFailureLeavesSheetOpen() async throws {
     struct SomeError: Error {}
 
-    try await withDependencies {
+    await withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = AppModel()
@@ -537,7 +539,7 @@ struct AppFeatureTests {
     let action = Action(title: "Needs filing", status: .triage)
     try await database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
 
-    try await withDependencies {
+    await withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = AppModel()
@@ -594,7 +596,7 @@ struct AppFeatureTests {
   @Test("commitContainerCreate on a write failure leaves the sheet open with the error surfaced")
   func commitContainerCreateOnWriteFailureLeavesSheetOpen() async throws {
     struct SomeError: Error {}
-    try await withDependencies {
+    await withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = AppModel()
@@ -1143,6 +1145,77 @@ struct AppFeatureTests {
       #expect(model.list.syncSummary == nil)
       #expect(model.containerDeleteErrorMessage != nil)
       #expect(model.bannerMessage == model.containerDeleteErrorMessage)
+    }
+  }
+
+  @Test(
+    "deleting the inspector's own selection force-closes the pane — the iOS sheet's only path back to closed"
+  ) func deleteContainerOfSelectedNodeClosesInspector() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Health")
+    try await database.write { db in try AreaRecord.upsert { AreaRecord(area) }.execute(db) }
+
+    try await withDependencies {
+      $0.apiClient = .mock(
+        pushResponses: [.success(PushResponse(accepted: [], rejected: [], cursor: .initial))],
+        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+    } operation: {
+      let model = AppModel()
+      try await model.list.load()
+      try await model.sidebar.load()
+      model.selectedContainerNode = .area(area.id)
+      model.isInspectorPresented = true
+
+      let deleted = await model.deleteContainer(.area(area.id))
+
+      #expect(deleted == true)
+      #expect(model.selectedContainerNode == nil)
+      #expect(model.isInspectorPresented == false)
+    }
+  }
+
+  @Test(
+    "deleting an unrelated row never closes the inspector — neither over a live selection nor over an empty, manually-opened pane"
+  ) func unrelatedDeleteLeavesInspectorOpen() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let kept = Area(title: "Health")
+    let unrelated = Area(title: "Chores")
+    let alsoUnrelated = Area(title: "Errands")
+    try await database.write { db in
+      try AreaRecord.upsert { AreaRecord(kept) }.execute(db)
+      try AreaRecord.upsert { AreaRecord(unrelated) }.execute(db)
+      try AreaRecord.upsert { AreaRecord(alsoUnrelated) }.execute(db)
+    }
+
+    try await withDependencies {
+      $0.apiClient = .mock(
+        pushResponses: [
+          .success(PushResponse(accepted: [], rejected: [], cursor: .initial)),
+          .success(PushResponse(accepted: [], rejected: [], cursor: .initial)),
+        ],
+        pullResponses: [
+          .success(PullResponse(mutations: [], cursor: .initial)),
+          .success(PullResponse(mutations: [], cursor: .initial)),
+        ])
+    } operation: {
+      let model = AppModel()
+      try await model.list.load()
+      try await model.sidebar.load()
+
+      // A live selection survives an unrelated delete, and so does the pane.
+      model.selectedContainerNode = .area(kept.id)
+      model.isInspectorPresented = true
+      _ = await model.deleteContainer(.area(unrelated.id))
+      #expect(model.selectedContainerNode == .area(kept.id))
+      #expect(model.isInspectorPresented == true)
+
+      // A pane manually toggled open over NO selection also survives: this
+      // delete cleared nothing, so the both-selections-nil state alone must
+      // not trip the force-close.
+      model.selectedContainerNode = nil
+      #expect(model.isInspectorPresented == true)
+      _ = await model.deleteContainer(.area(alsoUnrelated.id))
+      #expect(model.isInspectorPresented == true)
     }
   }
 }

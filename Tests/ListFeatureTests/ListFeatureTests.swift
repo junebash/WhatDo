@@ -243,6 +243,41 @@ struct ListFeatureTests {
     }
   }
 
+  @Test(
+    "a rejection summary replacing a faded-not-yet success is still classified lingering — clearAutoDismissingSyncSummary leaves it alone"
+  ) func rejectionAfterSuccessIsNotClassifiedAutoDismissing() async throws {
+    let clock = TestClock()
+    let syncCount = LockIsolated(0)
+    try await withDependencies {
+      $0.continuousClock = clock
+      $0.syncEngine.sync = {
+        // First pass: a success (arms the auto-dismiss). Second: a rejection
+        // (must not inherit the success's now-cancelled dismiss handle).
+        if syncCount.withValue({
+          $0 += 1
+          return $0
+        }) == 1 {
+          return SyncOutcome(accepted: 1, pulled: 0)
+        }
+        return SyncOutcome(rejections: [RejectedMutation(id: .generate(), reason: .unknownEntity)])
+      }
+    } operation: {
+      let model = ListModel()
+      await model.syncNow()
+      #expect(model.pendingSummaryDismiss != nil)
+
+      await model.syncNow()
+
+      // The rejection summary is the lingering kind: the stale success-fade
+      // handle must not survive to mark it transient, or a fresher failure
+      // elsewhere (AppModel.deleteContainer's clearAutoDismissingSyncSummary
+      // call) would silently wipe a real, unacknowledged rejection.
+      #expect(model.pendingSummaryDismiss == nil)
+      model.clearAutoDismissingSyncSummary()
+      #expect(model.syncSummary != nil)
+    }
+  }
+
   // MARK: Offline sync banner (DO-119)
 
   @Test("a connectivity failure is a quiet, auto-dismissing offline notice, not 'Sync failed'")

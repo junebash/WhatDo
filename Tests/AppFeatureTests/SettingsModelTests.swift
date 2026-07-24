@@ -232,7 +232,7 @@ import UrgencyEngine
   func setKnobWriteFailureSurfacesError() throws {
     struct SomeError: Error {}
 
-    try withDependencies {
+    withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = SettingsModel()

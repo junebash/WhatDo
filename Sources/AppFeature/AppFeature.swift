@@ -732,17 +732,22 @@ extension DependencyValues {
   /// just deleted would strand the user staring at a "Nothing selected"
   /// sheet with no obvious connection to the delete they just confirmed —
   /// `isInspectorPresented` otherwise has no other path back to `false` here.
-  /// Guarded on both selections being nil (not just this call's own `node`)
-  /// so deleting an unrelated row from the sidebar — the selection stays
-  /// live — never closes a pane the user is actively looking at.
+  /// Guarded on THIS call having cleared something AND both selections ending
+  /// nil, so deleting an unrelated row from the sidebar never closes a pane
+  /// the user is actively looking at — whether it's showing a live selection
+  /// (the selection survives, so the second conjunct fails) or was manually
+  /// toggled open over no selection at all (nothing was cleared, so the
+  /// first conjunct fails; without it, both-nil alone would fire here).
   private func clearSelection(
     afterDeleting node: SharedMutations.ContainerNode, descendants: [ContainmentDescendant]
   ) {
+    var clearedSelection = false
     if let selectedContainerNode,
       selectedContainerNode == node
         || descendants.contains(where: { $0.containerNode == selectedContainerNode })
     {
       self.selectedContainerNode = nil
+      clearedSelection = true
     }
     if let selectedActionID,
       descendants.contains(where: {
@@ -751,8 +756,9 @@ extension DependencyValues {
       })
     {
       self.selectedActionID = nil
+      clearedSelection = true
     }
-    if selectedContainerNode == nil && selectedActionID == nil {
+    if clearedSelection && selectedContainerNode == nil && selectedActionID == nil {
       isInspectorPresented = false
     }
   }

@@ -151,7 +151,7 @@ import Testing
     let project = Project(title: "Run a 5k", status: .active)
     try insert(project)
 
-    try withDependencies {
+    withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = SidebarModel()

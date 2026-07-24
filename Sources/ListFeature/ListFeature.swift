@@ -663,6 +663,7 @@ import ViewSpec
   /// user tapping "Dismiss" on the banner.
   public func dismissSyncSummary() {
     pendingSummaryDismiss?.cancel()
+    pendingSummaryDismiss = nil
     syncSummary = nil
   }
 
@@ -798,14 +799,24 @@ import ViewSpec
   /// Either way we first cancel any prior fade so a fresh error can't be wiped
   /// by the previous success's timer.
   private func setSyncSummary(_ message: String, autoDismiss: Bool) {
+    // Cancel AND nil: `pendingSummaryDismiss` is non-nil precisely while the
+    // *current* summary is the auto-fading kind — the invariant
+    // ``clearAutoDismissingSyncSummary()`` reads. Leaving a cancelled handle
+    // behind when a lingering (non-auto-dismiss) summary replaces a success
+    // notice would make that guard misclassify the new summary as transient
+    // and wipe a real, unacknowledged failure.
     pendingSummaryDismiss?.cancel()
+    pendingSummaryDismiss = nil
     syncSummary = message
     guard autoDismiss else { return }
     pendingSummaryDismiss = Task { [weak self, clock] in
       // A newer summary cancels this sleep; a cancelled sleep throws, so we
       // bail without clearing what replaced us.
       guard (try? await clock.sleep(for: Self.successBannerDuration)) != nil else { return }
+      // Not cancelled, so this task is still the current one: clear both the
+      // faded notice and the handle that marked it auto-fading.
       self?.syncSummary = nil
+      self?.pendingSummaryDismiss = nil
     }
   }
 }

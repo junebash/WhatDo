@@ -137,7 +137,7 @@ import Testing
   func createTagWriteFailureSurfacesError() throws {
     struct SomeError: Error {}
 
-    try withDependencies {
+    withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = TagManagementModel()
@@ -287,7 +287,7 @@ import Testing
     struct SomeError: Error {}
     let tag = try seedTag(name: "@errands")
 
-    try withDependencies {
+    withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = TagManagementModel()

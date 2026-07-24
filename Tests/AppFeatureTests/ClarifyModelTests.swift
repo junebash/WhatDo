@@ -120,7 +120,7 @@ import Testing
     let action = try seedTriageAction(title: "Needs filing")
     let area = try seedArea(title: "Health")
 
-    try withDependencies {
+    withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = ClarifyModel(action: action)

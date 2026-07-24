@@ -88,7 +88,7 @@ import Testing
     struct SomeError: Error {}
     let area = try seedArea(title: "Health")
 
-    try withDependencies {
+    withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = ContainerDetailModel()

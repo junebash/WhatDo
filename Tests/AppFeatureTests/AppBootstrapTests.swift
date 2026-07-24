@@ -22,7 +22,9 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependency(\.continuousClock, TestClock()), .dependencies { try $0.bootstrapDatabase() })
+  .dependency(\.continuousClock, TestClock()), .dependencies { try $0.bootstrapDatabase() },
+  .timeLimit(.minutes(1))
+)
 struct AppBootstrapTests {
   @Test("a store that resolves in time settles into ready, with no persistence warning")
   func resolvingStoreSettlesReady() async {
@@ -65,13 +67,15 @@ struct AppBootstrapTests {
   @Test("an open that never resolves times out into the degraded in-memory state")
   func hangingOpenTimesOutToDegraded() async {
     let clock = TestClock()
+    let (entered, enteredContinuation) = AsyncStream<Void>.makeStream()
     await withDependencies {
       $0.continuousClock = clock
     } operation: {
       let bootstrap = AppBootstrap(
         resolveLiveDatabase: {
+          enteredContinuation.yield(())
           // Never resolves within the test — a real (non-`TestClock`) sleep, so
-          // running the injected `TestClock` fires only the bootstrap timeout,
+          // advancing the injected `TestClock` fires only the bootstrap timeout,
           // not this. Cancelled once the timeout wins.
           try await Task.sleep(for: .seconds(3600))
           throw CancellationError()
@@ -80,8 +84,21 @@ struct AppBootstrapTests {
       let model = AppBootstrapModel(bootstrap: bootstrap, timeout: .seconds(8))
 
       let started = Task { await model.start() }
-      // Fire the (only) scheduled sleep: the 8s bootstrap timeout.
-      await clock.run()
+      // `clock.run()` is NOT safe here: it gives up after 500ms of *real* time
+      // if no sleep is scheduled yet, and `started` needs main-actor time to
+      // reach the point where the timeout's sleep gets scheduled — under
+      // parallel-suite load that lost race parked the timeout on a clock
+      // nobody would ever advance again (the DO-24 starvation class; observed
+      // as this exact test wedging in Xcode's parallel run). Instead: wait for
+      // the resolve to provably be in flight (the race is armed), then advance
+      // in a loop — each pass either fires the now-scheduled timeout or hands
+      // the executor another slice; a regression that never schedules the
+      // timeout spins until the suite's `.timeLimit` fails it loudly.
+      var enteredCalls = entered.makeAsyncIterator()
+      await enteredCalls.next()
+      while model.state.isLoading {
+        await clock.advance(by: .seconds(8))
+      }
       await started.value
 
       guard case .degraded(let appModel) = model.state else {

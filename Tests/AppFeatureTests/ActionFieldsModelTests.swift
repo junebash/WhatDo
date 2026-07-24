@@ -31,8 +31,9 @@ import UrgencyEngine
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct ActionFieldsModelTests
-{
+  .dependencies { try $0.bootstrapDatabase() },
+  .timeLimit(.minutes(1))
+) struct ActionFieldsModelTests {
   // MARK: setTitle
 
   @Test("setTitle writes exactly one setActionFields([.title]) and the row updates")
@@ -57,7 +58,8 @@ import UrgencyEngine
     #expect(row.title == "Renamed")
   }
 
-  @Test("setTitle on a blank/whitespace-only title is a no-op") func setTitleBlankIsNoOp() throws {
+  @Test("setTitle on a blank/whitespace-only title is a no-op")
+  func setTitleBlankIsNoOp() throws {
     @Dependency(\.databaseClient) var databaseClient
     let action = try seedTriageAction(title: "Needs filing")
     let model = ActionFieldsModel()
@@ -73,7 +75,7 @@ import UrgencyEngine
     struct SomeError: Error {}
     let action = try seedTriageAction(title: "Needs filing")
 
-    try withDependencies {
+    withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = ActionFieldsModel()
@@ -180,7 +182,7 @@ import UrgencyEngine
     let area = try seedArea(title: "Health")
     let action = try seedTriageAction(title: "Needs filing")
 
-    try withDependencies {
+    withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       let model = ActionFieldsModel()
@@ -290,14 +292,15 @@ import UrgencyEngine
   // MARK: reset
 
   @Test(
-    "reset(currentParent:) clears containerCreate and errorMessage, and re-seeds picker.selection")
+    "reset(currentParent:) clears containerCreate and errorMessage, and re-seeds picker.selection"
+  )
   func resetClearsTransientStateAndReseedsPicker() throws {
     struct SomeError: Error {}
     let area = try seedArea(title: "Health")
     let action = try seedTriageAction(title: "Needs filing")
     let model = ActionFieldsModel()
     model.beginCreateContainer(.project)
-    try withDependencies {
+    withDependencies {
       $0.syncEngine.write = { _ in throw SomeError() }
     } operation: {
       _ = model.setTitle("x", for: action.id)
@@ -551,7 +554,8 @@ import UrgencyEngine
     #expect(membership.tagID == tag.id)
 
     let row = try #require(
-      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) })
+      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) }
+    )
     #expect(!row.tombstoned)
     #expect(row.actionID == action.id.rawValue)
     #expect(row.tagID == tag.id.rawValue)
