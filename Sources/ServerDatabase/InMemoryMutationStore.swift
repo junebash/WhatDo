@@ -26,9 +26,9 @@ public actor InMemoryMutationStore: MutationStore {
     }
   }
 
-  @discardableResult public func appendBatch(_ mutations: [Mutation]) async throws
-    -> BatchAppendResult
-  {
+  @discardableResult public func appendBatch(
+    _ mutations: [Mutation]
+  ) async throws -> BatchAppendResult {
     // No `await` inside the loop, so the actor runs the whole batch without
     // interleaving another task's append — the in-memory analogue of the
     // server's single ordered transaction.
@@ -60,17 +60,20 @@ public actor InMemoryMutationStore: MutationStore {
   private func orderAndAppend(_ mutation: Mutation) -> AppendOutcome {
     if let existing = log.first(where: { $0.id == mutation.id }) { return .accepted(existing) }
     if let reason = MutationValidation.reject(
-      mutation, targetStatus: targetStatus(of: mutation),
+      mutation,
+      targetStatus: targetStatus(of: mutation),
       currentAction: currentActionContainment(of: mutation),
       foreignStatus: { status(for: $0, entityID: mutation.entityID) },
       containerParent: { Self.containerParent(of: $0, in: state) },
-      parentStatus: { Self.containerStatus(of: $0, in: state) }, rejectAbsentParent: true,
+      parentStatus: { Self.containerStatus(of: $0, in: state) },
+      rejectAbsentParent: true,
       hasLiveChildren: { Self.hasLiveChildren(of: $0, in: state) },
       liveBlocksLinks: MutationValidation.mayCloseBlocksCycle(mutation)
         ? state.liveBlocksLinks : [],
       containmentParent: { Self.containmentParent(of: $0, in: state) },
       hasNonTerminalDescendant: { Self.hasNonTerminalDescendant(of: $0, in: state) },
-      referencedStatus: { kind, id in status(for: kind, entityID: id) }, rejectAbsentReference: true
+      referencedStatus: { kind, id in status(for: kind, entityID: id) },
+      rejectAbsentReference: true
     ) {
       return .rejected(reason)
     }
@@ -162,9 +165,10 @@ public actor InMemoryMutationStore: MutationStore {
   /// walks to detect a proposed reparent that would close a loop (JB-277).
   /// `nil` for a top-level (or not-yet-materialized) node, which ends the walk
   /// exactly as a genuine top-level container does.
-  private static func containerParent(of node: ContainerNode, in state: WorldState)
-    -> ContainerNode?
-  {
+  private static func containerParent(
+    of node: ContainerNode,
+    in state: WorldState
+  ) -> ContainerNode? {
     switch node {
     case .project(let id): return state.projects[id]?.parent.map(ContainerNode.init)
     case .area(let id): return state.areas[id]?.parent.map(ContainerNode.area)

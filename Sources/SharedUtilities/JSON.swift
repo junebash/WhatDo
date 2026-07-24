@@ -52,7 +52,9 @@ extension JSONDecoder {
       let string = try container.decode(String.self)
       guard let date = whatDoISO8601Formatter.date(from: string) else {
         throw DecodingError.dataCorruptedError(
-          in: container, debugDescription: "Expected an ISO 8601 date, got \(string)")
+          in: container,
+          debugDescription: "Expected an ISO 8601 date, got \(string)"
+        )
       }
       return date
     }

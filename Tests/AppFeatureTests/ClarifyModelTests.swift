@@ -23,8 +23,8 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct ClarifyModelTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct ClarifyModelTests {
   // MARK: canCommit
 
   @Test("canCommit is false with no selection and no convert; commit() writes nothing")
@@ -83,7 +83,8 @@ import Testing
     #expect(Set(changes) == Set<FieldChange>([.parent(.area(area.id)), .status(.backlog)]))
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .backlog)
     #expect(row.parent == .area(area.id))
   }
@@ -109,7 +110,8 @@ import Testing
     #expect(Set(changes) == Set<FieldChange>([.parent(.project(project.id)), .status(.backlog)]))
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .backlog)
     #expect(row.parent == .project(project.id))
   }
@@ -156,7 +158,8 @@ import Testing
     }
     #expect(actionRow == nil)
     let projectRow = try #require(
-      try await database.read { try ProjectRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ProjectRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(projectRow.parent == nil)
     #expect(projectRow.status == .onHold)
   }
@@ -187,7 +190,8 @@ import Testing
     }
 
     let projectRow = try #require(
-      try await database.read { try ProjectRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ProjectRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(projectRow.parent == .area(area.id))
   }
 
@@ -227,7 +231,8 @@ import Testing
       // The entity is still a live Triage action carrying the parent — a
       // legal intermediate state (§8.4).
       let intermediate = try #require(
-        try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+        try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+      )
       #expect(intermediate.status == .triage)
       #expect(intermediate.parent == .area(area.id))
 
@@ -237,7 +242,8 @@ import Testing
     }
 
     let projectRow = try #require(
-      try await database.read { try ProjectRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ProjectRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(projectRow.parent == .area(area.id))
     // 3 mutations reached the store: write 1 (parent) and the two retry
     // writes (parent again, then convert) — the failed write 2 never touches
@@ -327,7 +333,8 @@ import Testing
     #expect(model.commit() == true)
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .backlog)
     guard case .area(let areaID) = model.picker.selection else {
       Issue.record("expected the picker to have selected the newly-created area")
@@ -427,8 +434,8 @@ import Testing
   }
 
   @Test(
-    "selectedContainerStatusIssue is nil after inline-creating an Area — Area.init defaults Active")
-  func selectedContainerStatusIssueNilAfterCreatingAreaInline() async throws {
+    "selectedContainerStatusIssue is nil after inline-creating an Area — Area.init defaults Active"
+  ) func selectedContainerStatusIssueNilAfterCreatingAreaInline() async throws {
     let action = try seedTriageAction(title: "Needs filing")
     let model = ClarifyModel(action: action)
     model.beginCreateContainer(.area)
@@ -544,7 +551,9 @@ import Testing
 }
 
 @MainActor private func seedArea(
-  title: String, status: AreaStatusCategory = .active, parent: EntityID<Area>? = nil
+  title: String,
+  status: AreaStatusCategory = .active,
+  parent: EntityID<Area>? = nil
 ) throws -> Area {
   @Dependency(\.defaultDatabase) var database
   let area = Area(title: title, status: status, parent: parent)
@@ -553,7 +562,9 @@ import Testing
 }
 
 @MainActor private func seedProject(
-  title: String, status: ProjectStatusCategory = .onHold, parent: ProjectParent? = nil
+  title: String,
+  status: ProjectStatusCategory = .onHold,
+  parent: ProjectParent? = nil
 ) throws -> Project {
   @Dependency(\.defaultDatabase) var database
   let project = Project(title: title, status: status, parent: parent)

@@ -23,7 +23,11 @@ import Testing
 
   private static func sampleAction(_ n: UInt8, title: String) -> Action {
     Action(
-      id: EntityID<Action>(rawValue: uuid(n)), title: title, priority: .high, createdAt: fixedDate)
+      id: EntityID<Action>(rawValue: uuid(n)),
+      title: title,
+      priority: .high,
+      createdAt: fixedDate
+    )
   }
 
   private static func baseURL(port: Int?) throws -> URL {
@@ -51,7 +55,10 @@ import Testing
 
       let action = Self.sampleAction(1, title: "Buy milk")
       let mutation = Mutation.create(
-        action, id: EntityID<Mutation>(rawValue: Self.uuid(11)), timestamp: Self.fixedDate)
+        action,
+        id: EntityID<Mutation>(rawValue: Self.uuid(11)),
+        timestamp: Self.fixedDate
+      )
 
       let pushResponse = try await apiClient.push([mutation])
       #expect(pushResponse.accepted == [mutation.id])
@@ -79,15 +86,19 @@ import Testing
 
       let ghostID = EntityID<Action>(rawValue: Self.uuid(99))
       let ghostRename = Mutation.setActionFields(
-        ghostID, [.title("A ghost")], id: EntityID<Mutation>(rawValue: Self.uuid(17)),
-        timestamp: Self.fixedDate)
+        ghostID,
+        [.title("A ghost")],
+        id: EntityID<Mutation>(rawValue: Self.uuid(17)),
+        timestamp: Self.fixedDate
+      )
 
       // A push that the server *answers* (200) but partially refuses is not
       // an ApiClientError — it's a successful response with `rejected` data.
       let pushResponse = try await apiClient.push([ghostRename])
       #expect(pushResponse.accepted.isEmpty)
       #expect(
-        pushResponse.rejected == [RejectedMutation(id: ghostRename.id, reason: .unknownEntity)])
+        pushResponse.rejected == [RejectedMutation(id: ghostRename.id, reason: .unknownEntity)]
+      )
     }
   }
 
@@ -108,7 +119,9 @@ import Testing
           configuration.timeoutIntervalForRequest = 2
           configuration.timeoutIntervalForResource = 2
           return configuration
-        }()))
+        }()
+      )
+    )
 
     await #expect(throws: ApiClientError.self) { try await apiClient.pull(.initial) }
   }
@@ -128,8 +141,10 @@ import Testing
     try await app.test(.live) { testClient in
       let apiClient = ApiClient.live(baseURL: try Self.baseURL(port: testClient.port))
       let mutation = Mutation.create(
-        Self.sampleAction(2, title: "Whatever"), id: EntityID<Mutation>(rawValue: Self.uuid(12)),
-        timestamp: Self.fixedDate)
+        Self.sampleAction(2, title: "Whatever"),
+        id: EntityID<Mutation>(rawValue: Self.uuid(12)),
+        timestamp: Self.fixedDate
+      )
 
       await #expect(throws: ApiClientError.self) { try await apiClient.push([mutation]) }
 
@@ -148,18 +163,26 @@ import Testing
   func mockClientReturnsQueuedResponsesInOrder() async throws {
     let action = Self.sampleAction(3, title: "Walk the dog")
     let mutation = Mutation.create(
-      action, id: EntityID<Mutation>(rawValue: Self.uuid(13)), timestamp: Self.fixedDate)
+      action,
+      id: EntityID<Mutation>(rawValue: Self.uuid(13)),
+      timestamp: Self.fixedDate
+    )
     let firstPush = PushResponse(
-      accepted: [mutation.id], rejected: [], cursor: PullCursor(lastSequence: 1))
+      accepted: [mutation.id],
+      rejected: [],
+      cursor: PullCursor(lastSequence: 1)
+    )
     let firstPull = PullResponse(mutations: [mutation], cursor: PullCursor(lastSequence: 1))
 
     let pushedBatches = LockIsolated<[[Mutation]]>([])
     let pulledCursors = LockIsolated<[PullCursor]>([])
 
     let apiClient = ApiClient.mock(
-      pushResponses: [.success(firstPush)], pullResponses: [.success(firstPull)],
+      pushResponses: [.success(firstPush)],
+      pullResponses: [.success(firstPull)],
       onPush: { batch in pushedBatches.withValue { $0.append(batch) } },
-      onPull: { cursor in pulledCursors.withValue { $0.append(cursor) } })
+      onPull: { cursor in pulledCursors.withValue { $0.append(cursor) } }
+    )
 
     let pushResponse = try await apiClient.push([mutation])
     #expect(pushResponse == firstPush)

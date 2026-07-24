@@ -157,7 +157,8 @@ import SyncEngine
       } else {
         guard let node = picker.selection else { return false }
         try syncEngine.write(
-          .setActionFields(action.id, [.parent(ActionParent(node)), .status(.backlog)]))
+          .setActionFields(action.id, [.parent(ActionParent(node)), .status(.backlog)])
+        )
       }
       errorMessage = nil
       return true
@@ -218,7 +219,8 @@ public struct ClarifyView: View {
         HStack {
           Spacer()
           Button("Cancel", role: .cancel, action: model.cancelCreateContainer).keyboardShortcut(
-            .cancelAction)
+            .cancelAction
+          )
           Button("Create", action: model.commitCreateContainer).keyboardShortcut(.defaultAction)
             .disabled(!containerCreate.canCreate)
         }
@@ -228,7 +230,8 @@ public struct ClarifyView: View {
         Text("Clarify \u{201c}\(model.action.title)\u{201d}").font(.headline)
 
         ContainerTreePicker(
-          model: model.picker, onCreateNew: model.beginCreateContainer,
+          model: model.picker,
+          onCreateNew: model.beginCreateContainer,
           onDoubleClickCommit: { if model.canCommit { onCommit() } }
         ).frame(height: 260)
 
@@ -278,5 +281,8 @@ public struct ClarifyView: View {
     $0.syncEngine.write = { _ in }
   }
   ClarifyView(
-    model: ClarifyModel(action: Action(title: "Book physical")), onCommit: {}, onCancel: {})
+    model: ClarifyModel(action: Action(title: "Book physical")),
+    onCommit: {},
+    onCancel: {}
+  )
 }

@@ -18,7 +18,8 @@ import Testing
 
     #expect(term.term(for: none, now: Self.now).contribution == 0)
     #expect(
-      term.term(for: high, now: Self.now).contribution == PriorityTerm.defaultCoefficients[.high])
+      term.term(for: high, now: Self.now).contribution == PriorityTerm.defaultCoefficients[.high]
+    )
   }
 
   @Test("age term accrues from the available date, not creation, when deferred")
@@ -27,7 +28,11 @@ import Testing
     let createdAt = Self.now.addingTimeInterval(-10 * 86400)
     let deferDate = Self.now.addingTimeInterval(-3 * 86400)
     let action = Action(
-      title: "deferred", priority: .none, deferDate: deferDate, createdAt: createdAt)
+      title: "deferred",
+      priority: .none,
+      deferDate: deferDate,
+      createdAt: createdAt
+    )
 
     let magnitude = term.term(for: action, now: Self.now).magnitude
     #expect(abs(magnitude - 3) < 0.0001)
@@ -58,11 +63,17 @@ import Testing
     // zero triage coefficient belt-and-suspenders the isolation regardless.
     let scorer = UrgencyScorer.standard(
       priority: PriorityTerm(coefficients: [.none: 0, .high: 10]),
-      age: AgeTerm(coefficientPerDay: 2), triage: TriageModifierTerm(coefficient: 0))
+      age: AgeTerm(coefficientPerDay: 2),
+      triage: TriageModifierTerm(coefficient: 0)
+    )
     let createdAt = Self.now.addingTimeInterval(-5 * 86400)
     let action = Action(
-      title: "urgent", status: .toDo, priority: .high,
-      parent: .area(EntityID<Area>(rawValue: UUID())), createdAt: createdAt)
+      title: "urgent",
+      status: .toDo,
+      priority: .high,
+      parent: .area(EntityID<Area>(rawValue: UUID())),
+      createdAt: createdAt
+    )
 
     let score = urgency(for: action, now: Self.now, scorer: scorer)
     #expect(abs(score - (10 + 2 * 5)) < 0.0001)
@@ -71,7 +82,10 @@ import Testing
   @Test("urgency is a pure function: same inputs, same output, no caching side effects")
   func urgencyIsPure() {
     let action = Action(
-      title: "pure", priority: .medium, createdAt: Self.now.addingTimeInterval(-86400))
+      title: "pure",
+      priority: .medium,
+      createdAt: Self.now.addingTimeInterval(-86400)
+    )
     let first = urgency(for: action, now: Self.now)
     let second = urgency(for: action, now: Self.now)
     #expect(first == second)
@@ -80,8 +94,10 @@ import Testing
   @Test("higher-priority, older actions outrank lower-priority, newer ones")
   func sortedByUrgencyOrdersDescending() {
     let low = Action(
-      title: "low priority, ancient", priority: .low,
-      createdAt: Self.now.addingTimeInterval(-30 * 86400))
+      title: "low priority, ancient",
+      priority: .low,
+      createdAt: Self.now.addingTimeInterval(-30 * 86400)
+    )
     let high = Action(title: "high priority, fresh", priority: .high, createdAt: Self.now)
     let none = Action(title: "no priority, fresh", priority: .none, createdAt: Self.now)
 
@@ -90,22 +106,30 @@ import Testing
     #expect(
       sorted.map(\.title) == [
         "high priority, fresh", "low priority, ancient", "no priority, fresh",
-      ])
+      ]
+    )
   }
 
   @Test("changing the user-set priority coefficient reorders the sorted list")
   func changingCoefficientReordersList() {
     let veryOldLowPriority = Action(
-      title: "old, low priority", priority: .low,
-      createdAt: Self.now.addingTimeInterval(-100 * 86400))
+      title: "old, low priority",
+      priority: .low,
+      createdAt: Self.now.addingTimeInterval(-100 * 86400)
+    )
     let freshHighPriority = Action(
-      title: "fresh, high priority", priority: .high, createdAt: Self.now)
+      title: "fresh, high priority",
+      priority: .high,
+      createdAt: Self.now
+    )
 
     // With a small age weight and the default priority coefficients, priority
     // dominates: the fresh high-priority action outranks the ancient low one.
     let defaultScorer = UrgencyScorer.standard(age: AgeTerm(coefficientPerDay: 0.01))
     let defaultOrder = [veryOldLowPriority, freshHighPriority].sortedByUrgency(
-      now: Self.now, scorer: defaultScorer)
+      now: Self.now,
+      scorer: defaultScorer
+    )
     #expect(defaultOrder.map(\.title) == ["fresh, high priority", "old, low priority"])
 
     // Zeroing out the priority coefficient (a user tuning it down) flips the
@@ -113,18 +137,27 @@ import Testing
     // action wins.
     let noPriorityWeightScorer = UrgencyScorer.standard(
       priority: PriorityTerm(coefficients: [.none: 0, .low: 0, .medium: 0, .high: 0]),
-      age: AgeTerm(coefficientPerDay: 0.01))
+      age: AgeTerm(coefficientPerDay: 0.01)
+    )
     let reordered = [veryOldLowPriority, freshHighPriority].sortedByUrgency(
-      now: Self.now, scorer: noPriorityWeightScorer)
+      now: Self.now,
+      scorer: noPriorityWeightScorer
+    )
     #expect(reordered.map(\.title) == ["old, low priority", "fresh, high priority"])
   }
 
   @Test("sort recomputes as the clock ticks, not from any stored order")
   func sortRecomputesOnTimeTick() {
     let recent = Action(
-      title: "recent", priority: .low, createdAt: Self.now.addingTimeInterval(-1 * 86400))
+      title: "recent",
+      priority: .low,
+      createdAt: Self.now.addingTimeInterval(-1 * 86400)
+    )
     let older = Action(
-      title: "older", priority: .low, createdAt: Self.now.addingTimeInterval(-2 * 86400))
+      title: "older",
+      priority: .low,
+      createdAt: Self.now.addingTimeInterval(-2 * 86400)
+    )
 
     let atCreation = [recent, older].sortedByUrgency(now: Self.now)
     #expect(atCreation.map(\.title) == ["older", "recent"])
@@ -195,7 +228,10 @@ import Testing
   func nearDueDateOutranksUndated() {
     let scorer = UrgencyScorer.standard()
     let dueSoon = Action(
-      title: "due soon", dueDate: Self.now.addingTimeInterval(2 * 86400), createdAt: Self.now)
+      title: "due soon",
+      dueDate: Self.now.addingTimeInterval(2 * 86400),
+      createdAt: Self.now
+    )
     let undated = Action(title: "undated", createdAt: Self.now)
 
     let sorted = [undated, dueSoon].sortedByUrgency(now: Self.now, scorer: scorer)
@@ -277,11 +313,17 @@ import Testing
   func plannedTermThreePhaseAcceptance() {
     let scorer = UrgencyScorer.standard(planned: PlannedDateTerm(baseBoost: 5))
     let before = Action(
-      title: "not yet", plannedDate: Self.now.addingTimeInterval(2 * 86400), createdAt: Self.now)
+      title: "not yet",
+      plannedDate: Self.now.addingTimeInterval(2 * 86400),
+      createdAt: Self.now
+    )
     let unplanned = Action(title: "no plan at all", createdAt: Self.now)
     let onDay = Action(title: "today", plannedDate: Self.now, createdAt: Self.now)
     let receded = Action(
-      title: "slipped", plannedDate: Self.now.addingTimeInterval(-1 * 86400), createdAt: Self.now)
+      title: "slipped",
+      plannedDate: Self.now.addingTimeInterval(-1 * 86400),
+      createdAt: Self.now
+    )
 
     // Silent: identical to an action with no planned date at all.
     #expect(scorer.score(for: before, now: Self.now) == scorer.score(for: unplanned, now: Self.now))
@@ -309,8 +351,11 @@ import Testing
 
     for status in statuses {
       let action = Action(
-        title: "filed", status: status, parent: .area(EntityID<Area>(rawValue: UUID())),
-        createdAt: Self.now)
+        title: "filed",
+        status: status,
+        parent: .area(EntityID<Area>(rawValue: UUID())),
+        createdAt: Self.now
+      )
       let result = term.term(for: action, now: Self.now)
       #expect(result.contribution == 0, "status \(status) should not carry the triage modifier")
       #expect(result.detail == "not in Triage")
@@ -331,8 +376,11 @@ import Testing
     let scorer = UrgencyScorer.standard()
     let captured = Action(title: "just captured", status: .triage, createdAt: Self.now)
     let filed = Action(
-      title: "filed, low priority", status: .toDo, parent: .area(EntityID<Area>(rawValue: UUID())),
-      createdAt: Self.now)
+      title: "filed, low priority",
+      status: .toDo,
+      parent: .area(EntityID<Area>(rawValue: UUID())),
+      createdAt: Self.now
+    )
 
     let sorted = [filed, captured].sortedByUrgency(now: Self.now, scorer: scorer)
     #expect(sorted.map(\.title) == ["just captured", "filed, low priority"])
@@ -369,10 +417,16 @@ import Testing
     // larger one.
     let grandparent = Area(title: "Distant, high", createdAt: Self.now, urgencyCoefficient: 5)
     let parent = Area(
-      title: "Near, low", parent: grandparent.id, createdAt: Self.now, urgencyCoefficient: 1)
+      title: "Near, low",
+      parent: grandparent.id,
+      createdAt: Self.now,
+      urgencyCoefficient: 1
+    )
     let action = Action(title: "Leaf", parent: .area(parent.id), createdAt: Self.now)
     let context = UrgencyContext(
-      action: action, areasByID: [parent.id: parent, grandparent.id: grandparent])
+      action: action,
+      areasByID: [parent.id: parent, grandparent.id: grandparent]
+    )
 
     let result = InheritanceTerm().term(for: context, now: Self.now)
     #expect(result.contribution == 5)
@@ -383,11 +437,17 @@ import Testing
   func combinesAcrossProjectAndAreaChain() {
     let area = Area(title: "Health", createdAt: Self.now, urgencyCoefficient: 2)
     let project = Project(
-      title: "Marathon training", parent: .area(area.id), createdAt: Self.now, urgencyCoefficient: 6
+      title: "Marathon training",
+      parent: .area(area.id),
+      createdAt: Self.now,
+      urgencyCoefficient: 6
     )
     let action = Action(title: "Long run", parent: .project(project.id), createdAt: Self.now)
     let context = UrgencyContext(
-      action: action, areasByID: [area.id: area], projectsByID: [project.id: project])
+      action: action,
+      areasByID: [area.id: area],
+      projectsByID: [project.id: project]
+    )
 
     let result = InheritanceTerm().term(for: context, now: Self.now)
     #expect(result.contribution == 6)
@@ -398,10 +458,16 @@ import Testing
   func tiesBreakTowardNearestAncestor() {
     let grandparent = Area(title: "Distant", createdAt: Self.now, urgencyCoefficient: 4)
     let parent = Area(
-      title: "Near", parent: grandparent.id, createdAt: Self.now, urgencyCoefficient: 4)
+      title: "Near",
+      parent: grandparent.id,
+      createdAt: Self.now,
+      urgencyCoefficient: 4
+    )
     let action = Action(title: "Leaf", parent: .area(parent.id), createdAt: Self.now)
     let context = UrgencyContext(
-      action: action, areasByID: [parent.id: parent, grandparent.id: grandparent])
+      action: action,
+      areasByID: [parent.id: parent, grandparent.id: grandparent]
+    )
 
     let result = InheritanceTerm().term(for: context, now: Self.now)
     #expect(result.contribution == 4)
@@ -433,9 +499,19 @@ import Testing
     let idA = EntityID<Project>(rawValue: UUID())
     let idB = EntityID<Project>(rawValue: UUID())
     let projectA = Project(
-      id: idA, title: "A", parent: .project(idB), createdAt: Self.now, urgencyCoefficient: 1)
+      id: idA,
+      title: "A",
+      parent: .project(idB),
+      createdAt: Self.now,
+      urgencyCoefficient: 1
+    )
     let projectB = Project(
-      id: idB, title: "B", parent: .project(idA), createdAt: Self.now, urgencyCoefficient: 2)
+      id: idB,
+      title: "B",
+      parent: .project(idA),
+      createdAt: Self.now,
+      urgencyCoefficient: 2
+    )
     let action = Action(title: "Cycled", parent: .project(idA), createdAt: Self.now)
     let context = UrgencyContext(action: action, projectsByID: [idA: projectA, idB: projectB])
 
@@ -451,16 +527,29 @@ import Testing
     let area = Area(title: "Health", createdAt: Self.now, urgencyCoefficient: 3)
     let uncoefficiented = Area(title: "Unweighted", createdAt: Self.now)
     let boosted = Action(
-      title: "boosted", status: .toDo, parent: .area(area.id), createdAt: Self.now)
+      title: "boosted",
+      status: .toDo,
+      parent: .area(area.id),
+      createdAt: Self.now
+    )
     let plain = Action(
-      title: "plain", status: .toDo, parent: .area(uncoefficiented.id), createdAt: Self.now)
+      title: "plain",
+      status: .toDo,
+      parent: .area(uncoefficiented.id),
+      createdAt: Self.now
+    )
     let context = UrgencyContext(
-      action: boosted, areasByID: [area.id: area, uncoefficiented.id: uncoefficiented])
+      action: boosted,
+      areasByID: [area.id: area, uncoefficiented.id: uncoefficiented]
+    )
     let plainContext = UrgencyContext(
-      action: plain, areasByID: [area.id: area, uncoefficiented.id: uncoefficiented])
+      action: plain,
+      areasByID: [area.id: area, uncoefficiented.id: uncoefficiented]
+    )
 
     #expect(
-      scorer.score(for: context, now: Self.now) > scorer.score(for: plainContext, now: Self.now))
+      scorer.score(for: context, now: Self.now) > scorer.score(for: plainContext, now: Self.now)
+    )
   }
 
   // MARK: DO-47 — per-tag coefficient term
@@ -470,11 +559,13 @@ import Testing
     let errands = Tag(name: "@errands", coefficient: 0.5, createdAt: Self.now)
     let action = Action(title: "Call the bank", createdAt: Self.now)
     let context = UrgencyContext(
-      action: action, tagsByID: [phone.id: phone, errands.id: errands],
+      action: action,
+      tagsByID: [phone.id: phone, errands.id: errands],
       tagMemberships: [
         TagMembership(actionID: action.id, tagID: phone.id, createdAt: Self.now),
         TagMembership(actionID: action.id, tagID: errands.id, createdAt: Self.now),
-      ])
+      ]
+    )
 
     let result = TagCoefficientTerm().term(for: context, now: Self.now)
     #expect(abs(result.contribution - 2) < 0.0001)
@@ -489,11 +580,13 @@ import Testing
     let apple = Tag(name: "@apple", coefficient: 1, createdAt: Self.now)
     let action = Action(title: "Multi-tagged", createdAt: Self.now)
     let context = UrgencyContext(
-      action: action, tagsByID: [zebra.id: zebra, apple.id: apple],
+      action: action,
+      tagsByID: [zebra.id: zebra, apple.id: apple],
       tagMemberships: [
         TagMembership(actionID: action.id, tagID: zebra.id, createdAt: Self.now),
         TagMembership(actionID: action.id, tagID: apple.id, createdAt: Self.now),
-      ])
+      ]
+    )
 
     let result = TagCoefficientTerm().term(for: context, now: Self.now)
     #expect(result.detail == "@apple +1.0, @zebra +1.0")
@@ -504,10 +597,12 @@ import Testing
     let unweighted = Tag(name: "@someday", coefficient: 0, createdAt: Self.now)
     let action = Action(title: "Filed away", createdAt: Self.now)
     let context = UrgencyContext(
-      action: action, tagsByID: [unweighted.id: unweighted],
+      action: action,
+      tagsByID: [unweighted.id: unweighted],
       tagMemberships: [
         TagMembership(actionID: action.id, tagID: unweighted.id, createdAt: Self.now)
-      ])
+      ]
+    )
 
     let result = TagCoefficientTerm().term(for: context, now: Self.now)
     #expect(result.contribution == 0)
@@ -536,13 +631,16 @@ import Testing
     let tagged = Action(title: "tagged", status: .toDo, createdAt: Self.now)
     let untagged = Action(title: "untagged", status: .toDo, createdAt: Self.now)
     let taggedContext = UrgencyContext(
-      action: tagged, tagsByID: [weighted.id: weighted],
-      tagMemberships: [TagMembership(actionID: tagged.id, tagID: weighted.id, createdAt: Self.now)])
+      action: tagged,
+      tagsByID: [weighted.id: weighted],
+      tagMemberships: [TagMembership(actionID: tagged.id, tagID: weighted.id, createdAt: Self.now)]
+    )
     let untaggedContext = UrgencyContext(action: untagged)
 
     #expect(
       scorer.score(for: taggedContext, now: Self.now)
-        > scorer.score(for: untaggedContext, now: Self.now))
+        > scorer.score(for: untaggedContext, now: Self.now)
+    )
   }
 
   // MARK: DO-46 — blocking-status coefficient term
@@ -560,10 +658,12 @@ import Testing
     let target = Action(title: "Waiting", status: .toDo, createdAt: Self.now)
     let blocker = Action(title: "Blocker", createdAt: Self.now)
     let context = UrgencyContext(
-      action: blocker, actionsByID: [target.id: target],
+      action: blocker,
+      actionsByID: [target.id: target],
       blocksLinks: [
         BlocksLink(from: .action(blocker.id), to: .action(target.id), createdAt: Self.now)
-      ])
+      ]
+    )
 
     let result = BlockingTerm(coefficient: 5).term(for: context, now: Self.now)
     #expect(result.contribution == 5)
@@ -575,10 +675,12 @@ import Testing
     let targetProject = Project(title: "Migration", status: .active, createdAt: Self.now)
     let blocker = Action(title: "Prereq", createdAt: Self.now)
     let context = UrgencyContext(
-      action: blocker, projectsByID: [targetProject.id: targetProject],
+      action: blocker,
+      projectsByID: [targetProject.id: targetProject],
       blocksLinks: [
         BlocksLink(from: .action(blocker.id), to: .project(targetProject.id), createdAt: Self.now)
-      ])
+      ]
+    )
 
     let result = BlockingTerm().term(for: context, now: Self.now)
     #expect(result.magnitude == 1)
@@ -591,13 +693,15 @@ import Testing
     let apple = Action(title: "Apple task", status: .toDo, createdAt: Self.now)
     let blocker = Action(title: "Blocker", createdAt: Self.now)
     let context = UrgencyContext(
-      action: blocker, actionsByID: [zebra.id: zebra, apple.id: apple],
+      action: blocker,
+      actionsByID: [zebra.id: zebra, apple.id: apple],
       blocksLinks: [
         // Deliberately inserted in "wrong" (reverse-alphabetical) order to
         // prove the output doesn't just mirror input/fetch order.
         BlocksLink(from: .action(blocker.id), to: .action(zebra.id), createdAt: Self.now),
         BlocksLink(from: .action(blocker.id), to: .action(apple.id), createdAt: Self.now),
-      ])
+      ]
+    )
 
     let result = BlockingTerm().term(for: context, now: Self.now)
     #expect(result.detail == "blocking Action Apple task, Action Zebra task")
@@ -608,10 +712,12 @@ import Testing
     let doneTarget = Action(title: "Already done", status: .done, createdAt: Self.now)
     let blocker = Action(title: "Blocker", createdAt: Self.now)
     let context = UrgencyContext(
-      action: blocker, actionsByID: [doneTarget.id: doneTarget],
+      action: blocker,
+      actionsByID: [doneTarget.id: doneTarget],
       blocksLinks: [
         BlocksLink(from: .action(blocker.id), to: .action(doneTarget.id), createdAt: Self.now)
-      ])
+      ]
+    )
 
     let result = BlockingTerm().term(for: context, now: Self.now)
     #expect(result.contribution == 0)
@@ -619,16 +725,19 @@ import Testing
   }
 
   @Test(
-    "blocking a target missing from actionsByID (tombstoned/unsynced) no longer earns the boost")
-  func blockingTermIgnoresMissingTarget() {
+    "blocking a target missing from actionsByID (tombstoned/unsynced) no longer earns the boost"
+  ) func blockingTermIgnoresMissingTarget() {
     let blocker = Action(title: "Blocker", createdAt: Self.now)
     let context = UrgencyContext(
       action: blocker,
       blocksLinks: [
         BlocksLink(
-          from: .action(blocker.id), to: .action(EntityID<Action>(rawValue: UUID())),
-          createdAt: Self.now)
-      ])
+          from: .action(blocker.id),
+          to: .action(EntityID<Action>(rawValue: UUID())),
+          createdAt: Self.now
+        )
+      ]
+    )
 
     let result = BlockingTerm().term(for: context, now: Self.now)
     #expect(result.contribution == 0)
@@ -639,14 +748,19 @@ import Testing
     let target = Action(title: "Downstream", status: .toDo, createdAt: Self.now)
     let blockingProject = Project(title: "Migration", status: .active, createdAt: Self.now)
     let action = Action(
-      title: "Do the work", status: .toDo, parent: .project(blockingProject.id), createdAt: Self.now
+      title: "Do the work",
+      status: .toDo,
+      parent: .project(blockingProject.id),
+      createdAt: Self.now
     )
     let context = UrgencyContext(
-      action: action, projectsByID: [blockingProject.id: blockingProject],
+      action: action,
+      projectsByID: [blockingProject.id: blockingProject],
       actionsByID: [target.id: target],
       blocksLinks: [
         BlocksLink(from: .project(blockingProject.id), to: .action(target.id), createdAt: Self.now)
-      ])
+      ]
+    )
 
     let result = BlockingTerm(coefficient: 5).term(for: context, now: Self.now)
     #expect(result.contribution == 5)
@@ -659,22 +773,28 @@ import Testing
     let apple = Action(title: "Apple task", status: .toDo, createdAt: Self.now)
     let blockingProject = Project(title: "Migration", status: .active, createdAt: Self.now)
     let action = Action(
-      title: "Do the work", status: .toDo, parent: .project(blockingProject.id), createdAt: Self.now
+      title: "Do the work",
+      status: .toDo,
+      parent: .project(blockingProject.id),
+      createdAt: Self.now
     )
     let context = UrgencyContext(
-      action: action, projectsByID: [blockingProject.id: blockingProject],
+      action: action,
+      projectsByID: [blockingProject.id: blockingProject],
       actionsByID: [zebra.id: zebra, apple.id: apple],
       blocksLinks: [
         // Deliberately inserted in "wrong" (reverse-alphabetical) order to
         // prove the output doesn't just mirror input/fetch order.
         BlocksLink(from: .project(blockingProject.id), to: .action(zebra.id), createdAt: Self.now),
         BlocksLink(from: .project(blockingProject.id), to: .action(apple.id), createdAt: Self.now),
-      ])
+      ]
+    )
 
     let result = BlockingTerm(coefficient: 5).term(for: context, now: Self.now)
     #expect(
       result.detail
-        == "blocking Project Migration, which blocks Action Apple task, Action Zebra task (+5.0)")
+        == "blocking Project Migration, which blocks Action Apple task, Action Zebra task (+5.0)"
+    )
   }
 
   @Test("propagated case: reaches transitively through a nested sub-project")
@@ -682,15 +802,25 @@ import Testing
     let target = Action(title: "Downstream", status: .toDo, createdAt: Self.now)
     let topProject = Project(title: "Top", status: .active, createdAt: Self.now)
     let subProject = Project(
-      title: "Sub", status: .active, parent: .project(topProject.id), createdAt: Self.now)
+      title: "Sub",
+      status: .active,
+      parent: .project(topProject.id),
+      createdAt: Self.now
+    )
     let action = Action(
-      title: "Leaf work", status: .toDo, parent: .project(subProject.id), createdAt: Self.now)
+      title: "Leaf work",
+      status: .toDo,
+      parent: .project(subProject.id),
+      createdAt: Self.now
+    )
     let context = UrgencyContext(
-      action: action, projectsByID: [topProject.id: topProject, subProject.id: subProject],
+      action: action,
+      projectsByID: [topProject.id: topProject, subProject.id: subProject],
       actionsByID: [target.id: target],
       blocksLinks: [
         BlocksLink(from: .project(topProject.id), to: .action(target.id), createdAt: Self.now)
-      ])
+      ]
+    )
 
     let result = BlockingTerm().term(for: context, now: Self.now)
     #expect(result.magnitude == 1)
@@ -704,14 +834,20 @@ import Testing
     let blockingProject = Project(title: "Migration", status: .active, createdAt: Self.now)
     let futureDefer = Self.now.addingTimeInterval(5 * 86400)
     let deferredAction = Action(
-      title: "Not yet", status: .toDo, parent: .project(blockingProject.id), deferDate: futureDefer,
-      createdAt: Self.now)
+      title: "Not yet",
+      status: .toDo,
+      parent: .project(blockingProject.id),
+      deferDate: futureDefer,
+      createdAt: Self.now
+    )
     let context = UrgencyContext(
-      action: deferredAction, projectsByID: [blockingProject.id: blockingProject],
+      action: deferredAction,
+      projectsByID: [blockingProject.id: blockingProject],
       actionsByID: [target.id: target],
       blocksLinks: [
         BlocksLink(from: .project(blockingProject.id), to: .action(target.id), createdAt: Self.now)
-      ])
+      ]
+    )
 
     let result = BlockingTerm().term(for: context, now: Self.now)
     #expect(result.contribution == 0)
@@ -723,15 +859,24 @@ import Testing
     let propagatedTarget = Action(title: "Propagated target", status: .toDo, createdAt: Self.now)
     let blockingProject = Project(title: "Migration", status: .active, createdAt: Self.now)
     let action = Action(
-      title: "Do both", status: .toDo, parent: .project(blockingProject.id), createdAt: Self.now)
+      title: "Do both",
+      status: .toDo,
+      parent: .project(blockingProject.id),
+      createdAt: Self.now
+    )
     let context = UrgencyContext(
-      action: action, projectsByID: [blockingProject.id: blockingProject],
+      action: action,
+      projectsByID: [blockingProject.id: blockingProject],
       actionsByID: [directTarget.id: directTarget, propagatedTarget.id: propagatedTarget],
       blocksLinks: [
         BlocksLink(from: .action(action.id), to: .action(directTarget.id), createdAt: Self.now),
         BlocksLink(
-          from: .project(blockingProject.id), to: .action(propagatedTarget.id), createdAt: Self.now),
-      ])
+          from: .project(blockingProject.id),
+          to: .action(propagatedTarget.id),
+          createdAt: Self.now
+        ),
+      ]
+    )
 
     let result = BlockingTerm().term(for: context, now: Self.now)
     #expect(result.detail == "blocking Action Directly blocked")
@@ -744,15 +889,18 @@ import Testing
     let blocker = Action(title: "blocker", status: .toDo, createdAt: Self.now)
     let idle = Action(title: "idle", status: .toDo, createdAt: Self.now)
     let blockerContext = UrgencyContext(
-      action: blocker, actionsByID: [target.id: target],
+      action: blocker,
+      actionsByID: [target.id: target],
       blocksLinks: [
         BlocksLink(from: .action(blocker.id), to: .action(target.id), createdAt: Self.now)
-      ])
+      ]
+    )
     let idleContext = UrgencyContext(action: idle)
 
     #expect(
       scorer.score(for: blockerContext, now: Self.now)
-        > scorer.score(for: idleContext, now: Self.now))
+        > scorer.score(for: idleContext, now: Self.now)
+    )
   }
 
   @Test("the blocking coefficient defaults to BlockingTerm.defaultCoefficient")
@@ -763,10 +911,14 @@ import Testing
   @Test("equal scores break ties deterministically by id") func tiesBreakById() {
     let a = Action(
       id: EntityID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000001") ?? UUID()),
-      title: "a", createdAt: Self.now)
+      title: "a",
+      createdAt: Self.now
+    )
     let b = Action(
       id: EntityID(rawValue: UUID(uuidString: "00000000-0000-0000-0000-000000000002") ?? UUID()),
-      title: "b", createdAt: Self.now)
+      title: "b",
+      createdAt: Self.now
+    )
 
     let sorted = [b, a].sortedByUrgency(now: Self.now)
     #expect(sorted.map(\.id) == [a.id, b.id])

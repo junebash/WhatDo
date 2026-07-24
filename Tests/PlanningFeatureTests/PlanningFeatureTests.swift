@@ -19,9 +19,10 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
 
 @MainActor
 @Suite(
-  .dependency(\.uuid, .incrementing), .dependency(\.date, .constant(planningTestNow)),
-  .dependencies { try $0.bootstrapDatabase() }) struct PlanningFeatureTests
-{
+  .dependency(\.uuid, .incrementing),
+  .dependency(\.date, .constant(planningTestNow)),
+  .dependencies { try $0.bootstrapDatabase() }
+) struct PlanningFeatureTests {
 
   // MARK: Tree shape
 
@@ -50,7 +51,8 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     #expect(
       model.rows.map { ($0.content.testTitle, $0.depth) }.map { "\($0.0)@\($0.1)" } == [
         "Health@0", "Fitness@1", "Go for a run@2",
-      ])
+      ]
+    )
   }
 
   @Test("areas sort before projects, and both before actions, within a container")
@@ -102,7 +104,10 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     let health = Area(title: "Health")
     let backlogProject = Project(title: "Someday", status: .active, parent: .area(health.id))
     let backlog = Action(
-      title: "Learn to ski", status: .backlog, parent: .project(backlogProject.id))
+      title: "Learn to ski",
+      status: .backlog,
+      parent: .project(backlogProject.id)
+    )
     let ready = Action(title: "Stretch", status: .toDo, parent: .area(health.id))
 
     try await database.write { db in
@@ -119,7 +124,8 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     #expect(
       Set(model.rows.map { $0.content.testTitle }) == [
         "Health", "Someday", "Learn to ski", "Stretch",
-      ])
+      ]
+    )
 
     model.filter = .available
     // The backlog action and its now-empty project drop; the ready action and
@@ -153,7 +159,11 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     @Dependency(\.defaultDatabase) var database
     let area = Area(title: "Work")
     let action = Action(
-      title: "Later", status: .toDo, parent: .area(area.id), deferDate: planningTestFuture)
+      title: "Later",
+      status: .toDo,
+      parent: .area(area.id),
+      deferDate: planningTestFuture
+    )
     try await database.write { db in
       try upsert(db, area)
       try upsert(db, action)
@@ -163,7 +173,8 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     try await model.load()
 
     #expect(
-      model.actionEngagement(titled: "Later") == .excluded(.deferred(until: planningTestFuture)))
+      model.actionEngagement(titled: "Later") == .excluded(.deferred(until: planningTestFuture))
+    )
   }
 
   @Test("a Backlog action is excluded with a status reason") func backlogExcluded() async throws {
@@ -205,7 +216,11 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     @Dependency(\.defaultDatabase) var database
     let area = Area(title: "Work")
     let deferred = Project(
-      title: "Next quarter", status: .active, parent: .area(area.id), deferDate: planningTestFuture)
+      title: "Next quarter",
+      status: .active,
+      parent: .area(area.id),
+      deferDate: planningTestFuture
+    )
     let action = Action(title: "Waits on the project", status: .toDo, parent: .project(deferred.id))
     try await database.write { db in
       try upsert(db, area)
@@ -218,7 +233,8 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
 
     #expect(
       model.actionEngagement(titled: "Waits on the project")
-        == .excluded(.ancestorDeferred(until: planningTestFuture)))
+        == .excluded(.ancestorDeferred(until: planningTestFuture))
+    )
 
     // Same predicate the Available lens prunes by — DO-116's gate change
     // reaches the tree-prune path Engage's default view relies on, not just
@@ -278,8 +294,8 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
   }
 
   @Test(
-    "a completed blocker no longer counts: an on-hold-ancestor action reads as paused, not blocked")
-  func completedBlockerDoesNotMaskInactiveAncestor() async throws {
+    "a completed blocker no longer counts: an on-hold-ancestor action reads as paused, not blocked"
+  ) func completedBlockerDoesNotMaskInactiveAncestor() async throws {
     @Dependency(\.defaultDatabase) var database
     let area = Area(title: "Work")
     let onHold = Project(title: "Paused", status: .onHold, parent: .area(area.id))
@@ -315,10 +331,15 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     let live = Action(title: "Still pending", status: .toDo, parent: .area(area.id))
     let blocked = Action(title: "Build the thing", status: .toDo, parent: .area(area.id))
     let resolvedLink = BlocksLink(
-      from: .action(resolved.id), to: .action(blocked.id), createdAt: planningTestNow)
+      from: .action(resolved.id),
+      to: .action(blocked.id),
+      createdAt: planningTestNow
+    )
     let liveLink = BlocksLink(
-      from: .action(live.id), to: .action(blocked.id),
-      createdAt: planningTestNow.addingTimeInterval(60))
+      from: .action(live.id),
+      to: .action(blocked.id),
+      createdAt: planningTestNow.addingTimeInterval(60)
+    )
     try await database.write { db in
       try upsert(db, area)
       try upsert(db, resolved)
@@ -332,7 +353,8 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     try await model.load()
 
     #expect(
-      model.actionEngagement(titled: "Build the thing") == .excluded(.blocked(by: "Still pending")))
+      model.actionEngagement(titled: "Build the thing") == .excluded(.blocked(by: "Still pending"))
+    )
   }
 
   // MARK: Parity with Engage
@@ -346,8 +368,13 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     // Dates so the due and planned terms actually contribute — otherwise a
     // transposition among the coefficient-config knobs couldn't move the score.
     let action = Action(
-      title: "Run", status: .toDo, priority: .high, parent: .project(project.id),
-      dueDate: planningTestNow.addingTimeInterval(2 * 86_400), plannedDate: planningTestNow)
+      title: "Run",
+      status: .toDo,
+      priority: .high,
+      parent: .project(project.id),
+      dueDate: planningTestNow.addingTimeInterval(2 * 86_400),
+      plannedDate: planningTestNow
+    )
     // DISTINCT non-default values on every coefficient-config knob: equal or
     // single-field overrides would let a due<->planned (etc.) transposition in
     // one of the two duplicated scorer constructions still produce a matching
@@ -356,8 +383,14 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
     // WHICH snapshot field each construction reads, not just that both fall
     // back to identical engine defaults.
     try seedCoefficientConfig(
-      dueCoefficient: 0.9, plannedCoefficient: 2.5, plannedBaseBoost: 4, plannedGrowthPerDay: 0.75,
-      plannedCap: 12, triageModifierCoefficient: 7, blockingMagnitudeCoefficient: 6)
+      dueCoefficient: 0.9,
+      plannedCoefficient: 2.5,
+      plannedBaseBoost: 4,
+      plannedGrowthPerDay: 0.75,
+      plannedCap: 12,
+      triageModifierCoefficient: 7,
+      blockingMagnitudeCoefficient: 6
+    )
     try seedCoefficient(priority: .high, value: 4)
     try await database.write { db in
       try upsert(db, area)
@@ -379,18 +412,26 @@ private let planningTestFuture = planningTestNow.addingTimeInterval(86_400)
 }
 
 @MainActor private func seedCoefficientConfig(
-  dueCoefficient: Double? = nil, plannedCoefficient: Double? = nil, plannedBaseBoost: Double? = nil,
-  plannedGrowthPerDay: Double? = nil, plannedCap: Double? = nil,
-  triageModifierCoefficient: Double? = nil, blockingMagnitudeCoefficient: Double? = nil
+  dueCoefficient: Double? = nil,
+  plannedCoefficient: Double? = nil,
+  plannedBaseBoost: Double? = nil,
+  plannedGrowthPerDay: Double? = nil,
+  plannedCap: Double? = nil,
+  triageModifierCoefficient: Double? = nil,
+  blockingMagnitudeCoefficient: Double? = nil
 ) throws {
   @Dependency(\.defaultDatabase) var database
   try database.write { db in
     try CoefficientConfigRecord.upsert {
       CoefficientConfigRecord(
-        dueCoefficient: dueCoefficient, plannedCoefficient: plannedCoefficient,
-        plannedBaseBoost: plannedBaseBoost, plannedGrowthPerDay: plannedGrowthPerDay,
-        plannedCap: plannedCap, triageModifierCoefficient: triageModifierCoefficient,
-        blockingMagnitudeCoefficient: blockingMagnitudeCoefficient)
+        dueCoefficient: dueCoefficient,
+        plannedCoefficient: plannedCoefficient,
+        plannedBaseBoost: plannedBaseBoost,
+        plannedGrowthPerDay: plannedGrowthPerDay,
+        plannedCap: plannedCap,
+        triageModifierCoefficient: triageModifierCoefficient,
+        blockingMagnitudeCoefficient: blockingMagnitudeCoefficient
+      )
     }.execute(db)
   }
 }

@@ -31,7 +31,10 @@ public struct ViewFilter: Codable, Equatable, Sendable, Hashable {
   /// rows — see ``evaluate(view:candidates:scores:now:visibility:)`` for how
   /// those are computed before this method is ever called.
   func matches<Candidate: ViewCandidate>(
-    _ candidate: Candidate, rankSets: [Int: Set<Candidate.ID>], now: Date, calendar: Calendar
+    _ candidate: Candidate,
+    rankSets: [Int: Set<Candidate.ID>],
+    now: Date,
+    calendar: Calendar
   ) -> Bool {
     switch match {
     case .all:
@@ -63,7 +66,10 @@ public struct ViewFilter: Codable, Equatable, Sendable, Hashable {
   /// (DO-99 §3.7), never treated as vacuously true/false in a way that could
   /// silently widen or narrow results.
   private static func matches<Candidate: ViewCandidate>(
-    _ condition: Condition, candidate: Candidate, rankSets: [Int: Set<Candidate.ID>], now: Date,
+    _ condition: Condition,
+    candidate: Candidate,
+    rankSets: [Int: Set<Candidate.ID>],
+    now: Date,
     calendar: Calendar
   ) -> Bool {
     switch condition {

@@ -12,8 +12,8 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct InboxFeatureTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct InboxFeatureTests {
   @Test("the inbox starts empty when there are no Triage actions") func startsEmpty() async throws {
     let model = InboxModel()
     try await model.load()
@@ -35,15 +35,16 @@ import Testing
 
   @Test(
     "a non-Triage action is excluded",
-    arguments: ActionStatusCategory.allCases.filter { $0 != .triage }) func nonTriageActionExcluded(
-      status: ActionStatusCategory
-    ) async throws
-  {
+    arguments: ActionStatusCategory.allCases.filter { $0 != .triage }
+  ) func nonTriageActionExcluded(status: ActionStatusCategory) async throws {
     @Dependency(\.defaultDatabase) var database
 
     try seed(
-      database, title: "Already filed", status: status,
-      createdAt: Date(timeIntervalSince1970: 1_000_000))
+      database,
+      title: "Already filed",
+      status: status,
+      createdAt: Date(timeIntervalSince1970: 1_000_000)
+    )
 
     let model = InboxModel()
     try await model.load()
@@ -56,8 +57,11 @@ import Testing
     @Dependency(\.defaultDatabase) var database
 
     try seed(
-      database, title: "Deleted", createdAt: Date(timeIntervalSince1970: 1_000_000),
-      tombstoned: true)
+      database,
+      title: "Deleted",
+      createdAt: Date(timeIntervalSince1970: 1_000_000),
+      tombstoned: true
+    )
 
     let model = InboxModel()
     try await model.load()
@@ -88,8 +92,12 @@ import Testing
       try ActionRecord.upsert {
         ActionRecord(
           Action(
-            title: "Later", status: .triage, deferDate: now.addingTimeInterval(90 * 24 * 60 * 60),
-            createdAt: now))
+            title: "Later",
+            status: .triage,
+            deferDate: now.addingTimeInterval(90 * 24 * 60 * 60),
+            createdAt: now
+          )
+        )
       }.execute(db)
     }
 
@@ -105,7 +113,10 @@ import Testing
     @Dependency(\.defaultDatabase) var database
 
     let action = Action(
-      title: "Needs filing", status: .triage, createdAt: Date(timeIntervalSince1970: 1_000_000))
+      title: "Needs filing",
+      status: .triage,
+      createdAt: Date(timeIntervalSince1970: 1_000_000)
+    )
     try await database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
 
     let model = InboxModel()
@@ -130,13 +141,18 @@ import Testing
 /// idiom (`ListFeature.swift`), and the only way to legally produce an
 /// arbitrary-status or tombstoned row for these exclusion/ordering tests.
 private func seed(
-  _ database: any DatabaseWriter, title: String, status: ActionStatusCategory = .triage,
-  createdAt: Date, tombstoned: Bool = false
+  _ database: any DatabaseWriter,
+  title: String,
+  status: ActionStatusCategory = .triage,
+  createdAt: Date,
+  tombstoned: Bool = false
 ) throws {
   try database.write { db in
     try ActionRecord.upsert {
       ActionRecord(
-        Action(title: title, status: status, createdAt: createdAt), tombstoned: tombstoned)
+        Action(title: title, status: status, createdAt: createdAt),
+        tombstoned: tombstoned
+      )
     }.execute(db)
   }
 }

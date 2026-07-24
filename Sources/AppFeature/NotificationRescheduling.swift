@@ -100,7 +100,8 @@ extension NotificationTogglePreferences {
       plannedEnabled: defaults.object(forKey: NotificationPreferenceStorageKey.planned) as? Bool
         ?? true,
       deferEnabled: defaults.object(forKey: NotificationPreferenceStorageKey.deferDate) as? Bool
-        ?? true)
+        ?? true
+    )
   }
 }
 
@@ -221,11 +222,16 @@ extension NotificationTogglePreferences {
     repeat {
       rescheduleRequested = false
       let desired = NotificationPlanner.plan(
-        actions: actionRecords.map(\.action), preferences: .current, now: date.now,
-        calendar: calendar)
+        actions: actionRecords.map(\.action),
+        preferences: .current,
+        now: date.now,
+        calendar: calendar
+      )
       let pending = await notificationClient.pendingIdentifiers()
       let (toSchedule, toCancel) = NotificationPlanner.reconcile(
-        desired: desired, pendingIdentifiers: pending)
+        desired: desired,
+        pendingIdentifiers: pending
+      )
       if !toCancel.isEmpty { await notificationClient.cancel(toCancel) }
       if !toSchedule.isEmpty { await notificationClient.schedule(toSchedule) }
     } while rescheduleRequested
@@ -283,7 +289,9 @@ extension NotificationTogglePreferences {
   /// ``start()``'s single-call contract).
   private func observePreferenceChanges() {
     NotificationCenter.default.addObserver(
-      forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+      forName: UserDefaults.didChangeNotification,
+      object: nil,
+      queue: .main
     ) { [weak self] _ in
       Task { @MainActor in
         guard let self else { return }

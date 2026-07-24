@@ -25,8 +25,8 @@ import UrgencyEngine
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct SettingsModelTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct SettingsModelTests {
   // MARK: priorityKnobs
 
   @Test("priorityKnobs reports the engine default, unoverridden, when no row exists")
@@ -76,7 +76,8 @@ import UrgencyEngine
     #expect(
       model.priorityKnobs.map(\.kind) == [
         .priority(.none), .priority(.low), .priority(.medium), .priority(.high),
-      ])
+      ]
+    )
   }
 
   // MARK: termKnobs
@@ -411,25 +412,35 @@ import UrgencyEngine
 }
 
 @MainActor private func seedCoefficientConfig(
-  dueCoefficient: Double? = nil, plannedCoefficient: Double? = nil, plannedBaseBoost: Double? = nil,
-  plannedGrowthPerDay: Double? = nil, plannedCap: Double? = nil,
-  triageModifierCoefficient: Double? = nil, blockingMagnitudeCoefficient: Double? = nil
+  dueCoefficient: Double? = nil,
+  plannedCoefficient: Double? = nil,
+  plannedBaseBoost: Double? = nil,
+  plannedGrowthPerDay: Double? = nil,
+  plannedCap: Double? = nil,
+  triageModifierCoefficient: Double? = nil,
+  blockingMagnitudeCoefficient: Double? = nil
 ) throws {
   @Dependency(\.defaultDatabase) var database
   try database.write { db in
     try CoefficientConfigRecord.upsert {
       CoefficientConfigRecord(
-        dueCoefficient: dueCoefficient, plannedCoefficient: plannedCoefficient,
-        plannedBaseBoost: plannedBaseBoost, plannedGrowthPerDay: plannedGrowthPerDay,
-        plannedCap: plannedCap, triageModifierCoefficient: triageModifierCoefficient,
-        blockingMagnitudeCoefficient: blockingMagnitudeCoefficient)
+        dueCoefficient: dueCoefficient,
+        plannedCoefficient: plannedCoefficient,
+        plannedBaseBoost: plannedBaseBoost,
+        plannedGrowthPerDay: plannedGrowthPerDay,
+        plannedCap: plannedCap,
+        triageModifierCoefficient: triageModifierCoefficient,
+        blockingMagnitudeCoefficient: blockingMagnitudeCoefficient
+      )
     }.execute(db)
   }
 }
 
-@MainActor private func seedEnergyOption(name: String, sortIndex: Int, tombstoned: Bool = false)
-  throws -> EnergyOption
-{
+@MainActor private func seedEnergyOption(
+  name: String,
+  sortIndex: Int,
+  tombstoned: Bool = false
+) throws -> EnergyOption {
   @Dependency(\.defaultDatabase) var database
   let option = EnergyOption(name: name, sortIndex: sortIndex)
   try database.write { db in
@@ -439,7 +450,8 @@ import UrgencyEngine
 }
 
 @MainActor private func seedAction(
-  title: String, energy: SharedUtilities.EntityID<EnergyOption>? = nil
+  title: String,
+  energy: SharedUtilities.EntityID<EnergyOption>? = nil
 ) throws -> Action {
   @Dependency(\.defaultDatabase) var database
   let action = Action(title: title, status: .triage, energy: energy)

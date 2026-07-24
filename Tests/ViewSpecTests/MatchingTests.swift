@@ -99,12 +99,14 @@ import Testing
 
     #expect(DateMatch.isBefore(.today).matches(dayBefore, now: Self.today, calendar: Self.calendar))
     #expect(
-      !DateMatch.isBefore(.today).matches(Self.today, now: Self.today, calendar: Self.calendar))
+      !DateMatch.isBefore(.today).matches(Self.today, now: Self.today, calendar: Self.calendar)
+    )
     #expect(!DateMatch.isBefore(.today).matches(dayAfter, now: Self.today, calendar: Self.calendar))
 
     #expect(DateMatch.isAfter(.today).matches(dayAfter, now: Self.today, calendar: Self.calendar))
     #expect(
-      !DateMatch.isAfter(.today).matches(Self.today, now: Self.today, calendar: Self.calendar))
+      !DateMatch.isAfter(.today).matches(Self.today, now: Self.today, calendar: Self.calendar)
+    )
     #expect(!DateMatch.isAfter(.today).matches(dayBefore, now: Self.today, calendar: Self.calendar))
   }
 
@@ -114,14 +116,26 @@ import Testing
     #expect(match.matches(Self.today, now: Self.today, calendar: Self.calendar))
     #expect(
       match.matches(
-        utcDate(year: 2_026, month: 3, day: 13), now: Self.today, calendar: Self.calendar))
+        utcDate(year: 2_026, month: 3, day: 13),
+        now: Self.today,
+        calendar: Self.calendar
+      )
+    )
     #expect(
       !match.matches(
-        utcDate(year: 2_026, month: 3, day: 14), now: Self.today, calendar: Self.calendar))
+        utcDate(year: 2_026, month: 3, day: 14),
+        now: Self.today,
+        calendar: Self.calendar
+      )
+    )
     #expect(
       !match.matches(
-        utcDate(year: 2_026, month: 3, day: 9), now: Self.today, calendar: Self.calendar),
-      "an already-overdue date is not 'within' a forward-looking window")
+        utcDate(year: 2_026, month: 3, day: 9),
+        now: Self.today,
+        calendar: Self.calendar
+      ),
+      "an already-overdue date is not 'within' a forward-looking window"
+    )
   }
 
   @Test("DateAnchor.endOfWeek resolves to the upcoming (or current) Sunday")
@@ -146,7 +160,10 @@ import Testing
 
     let result = evaluate(
       view: ViewSpec(filter: ViewFilter(match: .any, conditions: [.availability(.blocked)])),
-      candidates: [available, blocked, deferred], scores: [:], now: .now)
+      candidates: [available, blocked, deferred],
+      scores: [:],
+      now: .now
+    )
 
     #expect(result.flattened.map(\.id) == ["blocked"])
   }

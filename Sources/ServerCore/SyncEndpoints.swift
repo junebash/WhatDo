@@ -20,9 +20,11 @@ struct SyncEndpoints<Store: MutationStore>: Sendable {
   /// path routing already told us to expect. Only fails if the request body
   /// doesn't decode as the expected DTO — the method/path have already been
   /// matched by the `Router` before this handler runs.
-  private func route(for request: Request, context: some RequestContext, expecting kind: String)
-    async throws -> SyncRoute
-  {
+  private func route(
+    for request: Request,
+    context: some RequestContext,
+    expecting kind: String
+  ) async throws -> SyncRoute {
     var data = try await requestData(for: request, context: context)
     do { return try syncRouter.parse(&data) } catch {
       throw HTTPError(.badRequest, message: "Malformed \(kind) request: \(error)")
@@ -32,7 +34,10 @@ struct SyncEndpoints<Store: MutationStore>: Sendable {
   func handlePush(_ request: Request, _ context: some RequestContext) async throws -> Response {
     guard
       case .push(let pushRequest) = try await route(
-        for: request, context: context, expecting: "push")
+        for: request,
+        context: context,
+        expecting: "push"
+      )
     else { throw HTTPError(.badRequest, message: "Expected a sync push request.") }
 
     // The whole batch lands in one ordered transaction (JB-258): accepted
@@ -51,7 +56,8 @@ struct SyncEndpoints<Store: MutationStore>: Sendable {
         RejectedMutation(id: $0.id, reason: SyncRejectionReason($0.reason))
       }
       return try jsonResponse(
-        PushResponse(accepted: result.accepted.map(\.id), rejected: rejected, cursor: cursor))
+        PushResponse(accepted: result.accepted.map(\.id), rejected: rejected, cursor: cursor)
+      )
     } catch {
       context.logger.error("Rejected push batch", metadata: ["error": "\(error)"])
       let rejected = pushRequest.mutations.map {
@@ -64,7 +70,10 @@ struct SyncEndpoints<Store: MutationStore>: Sendable {
   func handlePull(_ request: Request, _ context: some RequestContext) async throws -> Response {
     guard
       case .pull(let pullRequest) = try await route(
-        for: request, context: context, expecting: "pull")
+        for: request,
+        context: context,
+        expecting: "pull"
+      )
     else { throw HTTPError(.badRequest, message: "Expected a sync pull request.") }
 
     let mutations = try await mutationStore.mutations(since: pullRequest.cursor)

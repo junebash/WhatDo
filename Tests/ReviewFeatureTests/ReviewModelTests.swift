@@ -21,9 +21,10 @@ private let reviewTestFuture = reviewTestNow.addingTimeInterval(86_400)
 /// live area/project records through the shared `needsReview` predicate.
 @MainActor
 @Suite(
-  .dependency(\.uuid, .incrementing), .dependency(\.date, .constant(reviewTestNow)),
-  .dependencies { try $0.bootstrapDatabase() }) struct ReviewModelTests
-{
+  .dependency(\.uuid, .incrementing),
+  .dependency(\.date, .constant(reviewTestNow)),
+  .dependencies { try $0.bootstrapDatabase() }
+) struct ReviewModelTests {
   @Test("an empty store has nothing due") func emptyStore() async throws {
     let model = ReviewModel()
     try await model.load()
@@ -57,9 +58,15 @@ private let reviewTestFuture = reviewTestNow.addingTimeInterval(86_400)
   @Test("due nodes are ordered most-overdue first") func overdueOrdering() async throws {
     @Dependency(\.defaultDatabase) var database
     let recent = Project(
-      title: "Recent", status: .active, reviewDate: reviewTestNow.addingTimeInterval(-3_600))
+      title: "Recent",
+      status: .active,
+      reviewDate: reviewTestNow.addingTimeInterval(-3_600)
+    )
     let ancient = Area(
-      title: "Ancient", status: .active, reviewDate: reviewTestNow.addingTimeInterval(-864_000))
+      title: "Ancient",
+      status: .active,
+      reviewDate: reviewTestNow.addingTimeInterval(-864_000)
+    )
 
     try await database.write { db in
       try upsert(db, recent)

@@ -14,8 +14,8 @@ import ViewSpec
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct DatabaseClientTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct DatabaseClientTests {
   @Dependency(\.databaseClient) var databaseClient
   @Dependency(\.defaultDatabase) var database
 
@@ -80,7 +80,8 @@ import ViewSpec
     let planned = Date(timeIntervalSince1970: 1_700_050_000)
     try databaseClient.enqueue(.create(action))
     try databaseClient.enqueue(
-      .setActionFields(action.id, [.dueDate(due), .deferDate(deferredAt), .plannedDate(planned)]))
+      .setActionFields(action.id, [.dueDate(due), .deferDate(deferredAt), .plannedDate(planned)])
+    )
 
     let materialized = try await database.read { try ActionRecord.live.fetchAll($0) }
     #expect(materialized.first?.dueDate == due)
@@ -187,7 +188,8 @@ import ViewSpec
       coefficients == [
         CoefficientRecord(priority: .high, value: 3.0),
         CoefficientRecord(priority: .low, value: 0.5),
-      ])
+      ]
+    )
   }
 
   // MARK: Coefficient-config term knobs (DO-43)
@@ -213,15 +215,22 @@ import ViewSpec
         .dueCoefficient(0.5), .plannedCoefficient(1.0), .plannedBaseBoost(3.0),
         .plannedGrowthPerDay(0.5), .plannedCap(10.0), .triageModifierCoefficient(8.0),
         .blockingMagnitudeCoefficient(2.0),
-      ]))
+      ])
+    )
 
     let row = try await database.read { try CoefficientConfigRecord.current.fetchOne($0) }
     #expect(
       row
         == CoefficientConfigRecord(
-          dueCoefficient: 0.5, plannedCoefficient: 1.0, plannedBaseBoost: 3.0,
-          plannedGrowthPerDay: 0.5, plannedCap: 10.0, triageModifierCoefficient: 8.0,
-          blockingMagnitudeCoefficient: 2.0))
+          dueCoefficient: 0.5,
+          plannedCoefficient: 1.0,
+          plannedBaseBoost: 3.0,
+          plannedGrowthPerDay: 0.5,
+          plannedCap: 10.0,
+          triageModifierCoefficient: 8.0,
+          blockingMagnitudeCoefficient: 2.0
+        )
+    )
   }
 
   @Test("An overwritten term knob still reads back the latest value")
@@ -247,7 +256,8 @@ import ViewSpec
     "DO-123: a nil term-knob write clears its column to NULL without disturbing an already-set sibling"
   ) func coefficientConfigKnobResetToNilClearsColumn() async throws {
     try databaseClient.enqueue(
-      .setCoefficientConfigFields([.dueCoefficient(0.5), .plannedCap(10.0)]))
+      .setCoefficientConfigFields([.dueCoefficient(0.5), .plannedCap(10.0)])
+    )
     try databaseClient.enqueue(.setCoefficientConfigFields([.dueCoefficient(nil)]))
 
     let row = try await database.read { try CoefficientConfigRecord.current.fetchOne($0) }
@@ -256,8 +266,8 @@ import ViewSpec
   }
 
   @Test(
-    "coefficientConfigSnapshot assembles the two materialized coefficient tables into one value")
-  func coefficientConfigSnapshotAssembly() async throws {
+    "coefficientConfigSnapshot assembles the two materialized coefficient tables into one value"
+  ) func coefficientConfigSnapshotAssembly() async throws {
     try databaseClient.enqueue(.setCoefficient(.high, to: 2.5))
     try databaseClient.enqueue(.setCoefficientConfigFields([.dueCoefficient(0.5)]))
 
@@ -274,7 +284,8 @@ import ViewSpec
     let tag = Tag(name: "@errands")
     try databaseClient.enqueue(.create(tag))
     try databaseClient.enqueue(
-      .setTagFields(tag.id, [.tagName("@errands!"), .tagCoefficient(1.5)]))
+      .setTagFields(tag.id, [.tagName("@errands!"), .tagCoefficient(1.5)])
+    )
 
     let live = try await database.read { try TagRecord.live.fetchAll($0) }
     #expect(live.count == 1)
@@ -345,12 +356,13 @@ import ViewSpec
   // MARK: Energy options & the action energy reference (DO-52)
 
   @Test(
-    "EnergyOption create/setFields (rename + reorder)/delete round-trips through the SQLite fold")
-  func energyOptionLifecycleFoldsThroughSQLite() async throws {
+    "EnergyOption create/setFields (rename + reorder)/delete round-trips through the SQLite fold"
+  ) func energyOptionLifecycleFoldsThroughSQLite() async throws {
     let option = EnergyOption(name: "High", sortIndex: 0)
     try databaseClient.enqueue(.create(option))
     try databaseClient.enqueue(
-      .setEnergyOptionFields(option.id, [.energyOptionName("Peak"), .energyOptionSortIndex(2)]))
+      .setEnergyOptionFields(option.id, [.energyOptionName("Peak"), .energyOptionSortIndex(2)])
+    )
 
     let live = try await database.read { try EnergyOptionRecord.live.fetchAll($0) }
     #expect(live.count == 1)
@@ -419,7 +431,10 @@ import ViewSpec
     try databaseClient.enqueue(.create(preset))
     try databaseClient.enqueue(
       .setPresetFields(
-        preset.id, [.presetName("Today!"), .presetView(newView), .presetSortIndex(5)]))
+        preset.id,
+        [.presetName("Today!"), .presetView(newView), .presetSortIndex(5)]
+      )
+    )
 
     let live = try await database.read { try PresetRecord.live.fetchAll($0) }
     #expect(live.count == 1)
@@ -437,8 +452,8 @@ import ViewSpec
     """
     DO-114: a duplicate default create for a live preset id no-ops through the SQLite fold, \
     keeping a rename
-    """) func createOnLivePresetIsNoOpThroughSQLite() async throws
-  {
+    """
+  ) func createOnLivePresetIsNoOpThroughSQLite() async throws {
     let shippedDefault = Preset(name: "Today", view: .today, sortIndex: 0, isSeeded: true)
     try databaseClient.enqueue(.create(shippedDefault))
     try databaseClient.enqueue(.setPresetFields(shippedDefault.id, [.presetName("My Today")]))
@@ -448,7 +463,12 @@ import ViewSpec
     // than resetting the row to the shipped default. This is the client-fold
     // half of the DO-114 fix, mirroring WorldState and the Postgres store.
     let duplicate = Preset(
-      id: shippedDefault.id, name: "Today", view: .today, sortIndex: 0, isSeeded: true)
+      id: shippedDefault.id,
+      name: "Today",
+      view: .today,
+      sortIndex: 0,
+      isSeeded: true
+    )
     try databaseClient.enqueue(.create(duplicate))
 
     let live = try await database.read { try PresetRecord.live.fetchAll($0) }
@@ -483,8 +503,8 @@ import ViewSpec
   // MARK: Relationship links: blocks & relates-to (DO-51)
 
   @Test(
-    "BlocksLink create/delete round-trips through the SQLite fold as a link row, never an array")
-  func blocksLinkFoldsThroughSQLite() async throws {
+    "BlocksLink create/delete round-trips through the SQLite fold as a link row, never an array"
+  ) func blocksLinkFoldsThroughSQLite() async throws {
     let blocker = Project(title: "Ship v1")
     let blocked = Action(title: "Write the launch email")
     try databaseClient.enqueue(.create(blocker))
@@ -520,7 +540,9 @@ import ViewSpec
   @Test("delete of a not-yet-created blocks link is terminal: a later create is ignored")
   func deleteBeforeCreateBlocksLinkIsTerminal() async throws {
     let link = BlocksLink(
-      from: .project(Project(title: "x").id), to: .action(Action(title: "y").id))
+      from: .project(Project(title: "x").id),
+      to: .action(Action(title: "y").id)
+    )
     try databaseClient.enqueue(.deleteBlocksLink(link.id))
     try databaseClient.enqueue(.create(link))
 
@@ -563,7 +585,10 @@ import ViewSpec
     // The same promotion carrying a parent is accepted.
     try databaseClient.enqueue(
       .setActionFields(
-        action.id, [.status(.toDo), .parent(.area(EntityID<Area>(rawValue: UUID())))]))
+        action.id,
+        [.status(.toDo), .parent(.area(EntityID<Area>(rawValue: UUID())))]
+      )
+    )
     let promoted = try await database.read { try ActionRecord.live.fetchAll($0) }
     #expect(promoted.first?.status == .toDo)
     #expect(try databaseClient.pendingMutations().count == 2)
@@ -579,7 +604,8 @@ import ViewSpec
 
     #expect(throws: DatabaseClientError.rejected(.malformedOperation)) {
       try databaseClient.enqueue(
-        .setProjectFields(project.id, [.projectTitle("first"), .projectTitle("second")]))
+        .setProjectFields(project.id, [.projectTitle("first"), .projectTitle("second")])
+      )
     }
     let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
     #expect(materialized.first?.title == "Original")
@@ -596,7 +622,8 @@ import ViewSpec
 
     #expect(throws: DatabaseClientError.rejected(.cycle)) {
       try databaseClient.enqueue(
-        .setProjectFields(project.id, [.projectParent(.project(project.id))]))
+        .setProjectFields(project.id, [.projectParent(.project(project.id))])
+      )
     }
     // The optimistic self-parent write was refused; the project stays
     // top-level.
@@ -618,7 +645,8 @@ import ViewSpec
     // Reparenting A under C would close the loop A -> B -> C -> A.
     #expect(throws: DatabaseClientError.rejected(.cycle)) {
       try databaseClient.enqueue(
-        .setProjectFields(projectA.id, [.projectParent(.project(projectC.id))]))
+        .setProjectFields(projectA.id, [.projectParent(.project(projectC.id))])
+      )
     }
     let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
     #expect(materialized.first { $0.id == projectA.id.rawValue }?.parent == nil)
@@ -657,7 +685,8 @@ import ViewSpec
     let other = Action(title: "B")
     try databaseClient.enqueue(.create(other))
     try databaseClient.enqueue(
-      .create(BlocksLink(from: .project(project.id), to: .action(other.id))))
+      .create(BlocksLink(from: .project(project.id), to: .action(other.id)))
+    )
     let after = try await database.read { try BlocksLinkRecord.live.fetchAll($0) }
     #expect(after.count == 1)
   }
@@ -674,12 +703,14 @@ import ViewSpec
     // Re-filing X under P closes the loop through the pre-existing blocks edge.
     #expect(throws: DatabaseClientError.rejected(.cycle)) {
       try databaseClient.enqueue(
-        .setActionFields(x.id, [.status(.toDo), .parent(.project(project.id))]))
+        .setActionFields(x.id, [.status(.toDo), .parent(.project(project.id))])
+      )
     }
     #expect(
       try await database.read { try ActionRecord.live.fetchAll($0) }.first {
         $0.id == x.id.rawValue
-      }?.parent == nil)
+      }?.parent == nil
+    )
 
     // Re-filing X under an unrelated new area is accepted.
     let area = Area(title: "Elsewhere")
@@ -688,7 +719,8 @@ import ViewSpec
     #expect(
       try await database.read { try ActionRecord.live.fetchAll($0) }.first {
         $0.id == x.id.rawValue
-      }?.parent == .area(area.id))
+      }?.parent == .area(area.id)
+    )
   }
 
   // MARK: Client/server parity — identical world, identical verdict (DO-87/DO-50)
@@ -709,9 +741,10 @@ import ViewSpec
   /// identical materialized world, so any disagreement is a real parity break —
   /// not the expected optimistic/rollback asymmetry (which arises only when the
   /// two layers see *different* state).
-  private func bothLayerVerdicts(setup: [Mutation], candidate: Mutation) async throws -> (
-    client: MutationRejectionReason?, server: MutationRejectionReason?
-  ) {
+  private func bothLayerVerdicts(
+    setup: [Mutation],
+    candidate: Mutation
+  ) async throws -> (client: MutationRejectionReason?, server: MutationRejectionReason?) {
     let store = InMemoryMutationStore()
     for mutation in setup { _ = try await store.append(mutation) }
     let server: MutationRejectionReason?
@@ -744,9 +777,12 @@ import ViewSpec
     let solo = Action(title: "solo")
     scenarios.append(
       CycleScenario(
-        name: "self-block", setup: [.create(solo)],
+        name: "self-block",
+        setup: [.create(solo)],
         candidate: .create(BlocksLink(from: .action(solo.id), to: .action(solo.id))),
-        expected: .cycle))
+        expected: .cycle
+      )
+    )
 
     // A cycle through two blocks edges.
     let a2 = Action(title: "a")
@@ -756,16 +792,22 @@ import ViewSpec
         name: "two-blocks",
         setup: [
           .create(a2), .create(b2), .create(BlocksLink(from: .action(a2.id), to: .action(b2.id))),
-        ], candidate: .create(BlocksLink(from: .action(b2.id), to: .action(a2.id))),
-        expected: .cycle))
+        ],
+        candidate: .create(BlocksLink(from: .action(b2.id), to: .action(a2.id))),
+        expected: .cycle
+      )
+    )
 
     // A cross-edge cycle: action A under project P now blocks P.
     let p3 = Project(title: "P")
     let a3 = Action(title: "A", status: .toDo, parent: .project(p3.id))
     scenarios.append(
       CycleScenario(
-        name: "block-own-ancestor", setup: [.create(p3), .create(a3)],
-        candidate: .create(BlocksLink(from: .action(a3.id), to: .project(p3.id))), expected: .cycle)
+        name: "block-own-ancestor",
+        setup: [.create(p3), .create(a3)],
+        candidate: .create(BlocksLink(from: .action(a3.id), to: .project(p3.id))),
+        expected: .cycle
+      )
     )
 
     // A re-parent that closes a cycle only through an existing blocks edge.
@@ -776,8 +818,11 @@ import ViewSpec
         name: "reparent-through-blocks",
         setup: [
           .create(p4), .create(x4), .create(BlocksLink(from: .action(x4.id), to: .project(p4.id))),
-        ], candidate: .setActionFields(x4.id, [.status(.toDo), .parent(.project(p4.id))]),
-        expected: .cycle))
+        ],
+        candidate: .setActionFields(x4.id, [.status(.toDo), .parent(.project(p4.id))]),
+        expected: .cycle
+      )
+    )
 
     // A benign fan-out (shared blocker) — accepted by both.
     let a5 = Action(title: "a")
@@ -789,11 +834,17 @@ import ViewSpec
         setup: [
           .create(a5), .create(b5), .create(c5),
           .create(BlocksLink(from: .action(a5.id), to: .action(b5.id))),
-        ], candidate: .create(BlocksLink(from: .action(a5.id), to: .action(c5.id))), expected: nil))
+        ],
+        candidate: .create(BlocksLink(from: .action(a5.id), to: .action(c5.id))),
+        expected: nil
+      )
+    )
 
     for scenario in scenarios {
       let (client, server) = try await bothLayerVerdicts(
-        setup: scenario.setup, candidate: scenario.candidate)
+        setup: scenario.setup,
+        candidate: scenario.candidate
+      )
       #expect(client == server, "layers disagree on \(scenario.name)")
       #expect(client == scenario.expected, "unexpected verdict on \(scenario.name)")
     }
@@ -817,7 +868,8 @@ import ViewSpec
     let bProject = Project(title: "B", parent: .project(aProject))
     try databaseClient.enqueue(.create(bProject))
     try databaseClient.enqueue(
-      .setActionFields(aAction, [.status(.toDo), .parent(.project(bProject.id))]))
+      .setActionFields(aAction, [.status(.toDo), .parent(.project(bProject.id))])
+    )
 
     #expect(throws: DatabaseClientError.rejected(.cycle)) {
       try databaseClient.enqueue(.convertToProject(aAction))
@@ -1061,8 +1113,8 @@ import ViewSpec
   }
 
   @Test(
-    "enqueue surfaces a genuine parent-lookup read error instead of treating it as not-tombstoned")
-  func enqueueSurfacesParentLookupError() async throws {
+    "enqueue surfaces a genuine parent-lookup read error instead of treating it as not-tombstoned"
+  ) func enqueueSurfacesParentLookupError() async throws {
     // Force the parent-status lookup's SQLite read to fail by dropping the
     // projects table out from under it. A non-Triage action referencing a
     // project parent must then surface the underlying read error rather than
@@ -1071,7 +1123,10 @@ import ViewSpec
     try await database.write { db in try db.execute(sql: #"DROP TABLE "projects""#) }
 
     let orphan = Action(
-      title: "child", status: .toDo, parent: .project(EntityID<Project>(rawValue: UUID())))
+      title: "child",
+      status: .toDo,
+      parent: .project(EntityID<Project>(rawValue: UUID()))
+    )
     do {
       try databaseClient.enqueue(.create(orphan))
       Issue.record("expected enqueue to throw the parent-lookup read error")
@@ -1104,7 +1159,9 @@ import ViewSpec
     try databaseClient.enqueue(
       .setProjectFields(
         project.id,
-        [.projectTitle("Final plan"), .projectStatus(.active), .projectParent(.area(area.id))]))
+        [.projectTitle("Final plan"), .projectStatus(.active), .projectParent(.area(area.id))]
+      )
+    )
 
     let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
     #expect(materialized.count == 1)
@@ -1124,7 +1181,9 @@ import ViewSpec
     try databaseClient.enqueue(
       .setProjectFields(
         project.id,
-        [.projectDueDate(due), .projectDeferDate(deferredAt), .projectPlannedDate(planned)]))
+        [.projectDueDate(due), .projectDeferDate(deferredAt), .projectPlannedDate(planned)]
+      )
+    )
 
     let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
     #expect(materialized.first?.dueDate == due)
@@ -1161,7 +1220,9 @@ import ViewSpec
         [
           .projectReviewChecklist(["Still worth it?", "Next action?"]),
           .projectReviewFrequency(.weekly), .projectReviewDate(due),
-        ]))
+        ]
+      )
+    )
 
     let materialized = try await database.read { try ProjectRecord.live.fetchAll($0) }
     #expect(materialized.first?.reviewChecklist == ["Still worth it?", "Next action?"])
@@ -1169,7 +1230,8 @@ import ViewSpec
     #expect(materialized.first?.reviewDate == due)
 
     try databaseClient.enqueue(
-      .setProjectFields(project.id, [.projectReviewFrequency(nil), .projectReviewDate(nil)]))
+      .setProjectFields(project.id, [.projectReviewFrequency(nil), .projectReviewDate(nil)])
+    )
     let cleared = try await database.read { try ProjectRecord.live.fetchAll($0) }
     #expect(cleared.first?.reviewFrequency == nil)
     #expect(cleared.first?.reviewDate == nil)
@@ -1214,7 +1276,10 @@ import ViewSpec
     try databaseClient.enqueue(.create(area))
     try databaseClient.enqueue(
       .setAreaFields(
-        area.id, [.areaTitle("Wellness"), .areaStatus(.onHold), .areaParent(parent.id)]))
+        area.id,
+        [.areaTitle("Wellness"), .areaStatus(.onHold), .areaParent(parent.id)]
+      )
+    )
 
     let materialized = try await database.read { try AreaRecord.live.fetchAll($0) }
     #expect(materialized.count == 1)
@@ -1246,7 +1311,8 @@ import ViewSpec
     try databaseClient.enqueue(
       .setAreaFields(
         area.id,
-        [.areaReviewChecklist(["Balanced?"]), .areaReviewFrequency(.monthly), .areaReviewDate(due)])
+        [.areaReviewChecklist(["Balanced?"]), .areaReviewFrequency(.monthly), .areaReviewDate(due)]
+      )
     )
 
     let materialized = try await database.read { try AreaRecord.live.fetchAll($0) }
@@ -1255,7 +1321,8 @@ import ViewSpec
     #expect(materialized.first?.reviewDate == due)
 
     try databaseClient.enqueue(
-      .setAreaFields(area.id, [.areaReviewFrequency(nil), .areaReviewDate(nil)]))
+      .setAreaFields(area.id, [.areaReviewFrequency(nil), .areaReviewDate(nil)])
+    )
     let cleared = try await database.read { try AreaRecord.live.fetchAll($0) }
     #expect(cleared.first?.reviewFrequency == nil)
     #expect(cleared.first?.reviewDate == nil)
@@ -1353,7 +1420,8 @@ import ViewSpec
     // migrator has never registered.
     try await database.write { db in
       try db.execute(
-        sql: "INSERT INTO grdb_migrations (identifier) VALUES ('future-branch-migration')")
+        sql: "INSERT INTO grdb_migrations (identifier) VALUES ('future-branch-migration')"
+      )
     }
 
     // "Relaunch" with the historical DEBUG default (erase on): GRDB's
@@ -1368,7 +1436,8 @@ import ViewSpec
       """
       expected erase-on-schema-change to reproduce the wipe here — if this now fails, GRDB's \
       hasSchemaChanges behavior has changed and the DO-120 regression tests need updating
-      """)
+      """
+    )
   }
 
   @Test(
@@ -1388,7 +1457,8 @@ import ViewSpec
 
     try await database.write { db in
       try db.execute(
-        sql: "INSERT INTO grdb_migrations (identifier) VALUES ('future-branch-migration')")
+        sql: "INSERT INTO grdb_migrations (identifier) VALUES ('future-branch-migration')"
+      )
     }
 
     // The flag ``AppFeature/bootstrapLiveApp(baseURL:)`` passes for the
@@ -1428,7 +1498,8 @@ import ViewSpec
         @Dependency(\.defaultDatabase) var database
         try await database.write { db in
           try db.execute(
-            sql: "INSERT INTO grdb_migrations (identifier) VALUES ('future-branch-migration')")
+            sql: "INSERT INTO grdb_migrations (identifier) VALUES ('future-branch-migration')"
+          )
         }
       }
 

@@ -22,17 +22,19 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependency(\.continuousClock, TestClock()), .dependencies { try $0.bootstrapDatabase() },
+  .dependency(\.continuousClock, TestClock()),
+  .dependencies { try $0.bootstrapDatabase() },
   .timeLimit(.minutes(1))
-)
-struct AppBootstrapTests {
+) struct AppBootstrapTests {
   @Test("a store that resolves in time settles into ready, with no persistence warning")
   func resolvingStoreSettlesReady() async {
     @Dependency(\.defaultDatabase) var database
 
     let bootstrap = AppBootstrap(
-      resolveLiveDatabase: { database }, installLive: { _ in },
-      installFallback: { Issue.record("fallback must not run when the store resolves") })
+      resolveLiveDatabase: { database },
+      installLive: { _ in },
+      installFallback: { Issue.record("fallback must not run when the store resolves") }
+    )
     let model = AppBootstrapModel(bootstrap: bootstrap, timeout: .seconds(8))
 
     await model.start()
@@ -52,7 +54,8 @@ struct AppBootstrapTests {
     let bootstrap = AppBootstrap(
       resolveLiveDatabase: { throw OpenFailed() },
       installLive: { _ in Issue.record("live install must not run when the store fails") },
-      installFallback: {})
+      installFallback: {}
+    )
     let model = AppBootstrapModel(bootstrap: bootstrap, timeout: .seconds(8))
 
     await model.start()
@@ -79,8 +82,10 @@ struct AppBootstrapTests {
           // not this. Cancelled once the timeout wins.
           try await Task.sleep(for: .seconds(3600))
           throw CancellationError()
-        }, installLive: { _ in Issue.record("live install must not run on timeout") },
-        installFallback: {})
+        },
+        installLive: { _ in Issue.record("live install must not run on timeout") },
+        installFallback: {}
+      )
       let model = AppBootstrapModel(bootstrap: bootstrap, timeout: .seconds(8))
 
       let started = Task { await model.start() }
@@ -96,9 +101,7 @@ struct AppBootstrapTests {
       // timeout spins until the suite's `.timeLimit` fails it loudly.
       var enteredCalls = entered.makeAsyncIterator()
       await enteredCalls.next()
-      while model.state.isLoading {
-        await clock.advance(by: .seconds(8))
-      }
+      while model.state.isLoading { await clock.advance(by: .seconds(8)) }
       await started.value
 
       guard case .degraded(let appModel) = model.state else {
@@ -114,8 +117,10 @@ struct AppBootstrapTests {
     let fallbackRuns = LockIsolated(0)
 
     let bootstrap = AppBootstrap(
-      resolveLiveDatabase: { database }, installLive: { _ in },
-      installFallback: { fallbackRuns.withValue { $0 += 1 } })
+      resolveLiveDatabase: { database },
+      installLive: { _ in },
+      installFallback: { fallbackRuns.withValue { $0 += 1 } }
+    )
     let model = AppBootstrapModel(bootstrap: bootstrap, timeout: .seconds(8))
 
     await model.start()
@@ -165,7 +170,10 @@ struct AppBootstrapTests {
         enteredContinuation.yield(())
         for await _ in gate { break }
         return database
-      }, installLive: { _ in }, installFallback: {})
+      },
+      installLive: { _ in },
+      installFallback: {}
+    )
     let model = AppBootstrapModel(bootstrap: bootstrap, timeout: .seconds(8))
 
     let firstStart = Task { await model.start() }

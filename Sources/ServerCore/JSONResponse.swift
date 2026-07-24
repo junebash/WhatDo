@@ -13,5 +13,8 @@ func jsonResponse(_ value: some Encodable, status: HTTPResponse.Status = .ok) th
   headers[.contentType] = "application/json; charset=utf-8"
   headers[.contentLength] = String(data.count)
   return Response(
-    status: status, headers: headers, body: .init(byteBuffer: ByteBuffer(bytes: data)))
+    status: status,
+    headers: headers,
+    body: .init(byteBuffer: ByteBuffer(bytes: data))
+  )
 }

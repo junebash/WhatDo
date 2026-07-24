@@ -38,9 +38,13 @@ case .none:
       try await MigrationRunner.migrate(client: client, logger: logger)
       let mutationStore = PostgresMutationStore(client: client, logger: logger)
       let application = buildApplication(
-        mutationStore: mutationStore, logger: logger,
+        mutationStore: mutationStore,
+        logger: logger,
         configuration: ApplicationConfiguration(
-          address: .hostname(host, port: port), serverName: "whatdo-server"))
+          address: .hostname(host, port: port),
+          serverName: "whatdo-server"
+        )
+      )
       try await application.runService()
     }
   } catch {

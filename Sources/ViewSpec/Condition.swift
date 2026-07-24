@@ -114,7 +114,8 @@ extension Condition: Codable {
     guard container.allKeys.count == 1, let key = container.allKeys.first else {
       throw DecodingError.dataCorruptedError(
         in: try decoder.singleValueContainer(),
-        debugDescription: "Expected a condition object with exactly one key naming its case")
+        debugDescription: "Expected a condition object with exactly one key naming its case"
+      )
     }
     let payload = try container.decode(JSONValue.self, forKey: key)
     self = .unknown(RawCondition(field: key.stringValue, payload: payload))

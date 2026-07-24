@@ -57,9 +57,18 @@ extension ReviewFrequency: QueryBindable {}
   public var tombstoned: Bool
 
   public init(
-    id: UUID, title: String, status: ActionStatusCategory, priority: Priority,
-    parent: ActionParent?, dueDate: Date?, deferDate: Date?, plannedDate: Date?, createdAt: Date,
-    timeAvailable: Int?, energy: UUID?, tombstoned: Bool
+    id: UUID,
+    title: String,
+    status: ActionStatusCategory,
+    priority: Priority,
+    parent: ActionParent?,
+    dueDate: Date?,
+    deferDate: Date?,
+    plannedDate: Date?,
+    createdAt: Date,
+    timeAvailable: Int?,
+    energy: UUID?,
+    tombstoned: Bool
   ) {
     self.id = id
     self.title = title
@@ -95,19 +104,36 @@ extension ActionRecord {
   /// Build a record from a domain ``SharedModels/Action``.
   public init(_ action: Action, tombstoned: Bool = false) {
     self.init(
-      id: action.id.rawValue, title: action.title, status: action.status, priority: action.priority,
-      parent: action.parent, dueDate: action.dueDate, deferDate: action.deferDate,
-      plannedDate: action.plannedDate, createdAt: action.createdAt,
-      timeAvailable: action.timeAvailable, energy: action.energy?.rawValue, tombstoned: tombstoned)
+      id: action.id.rawValue,
+      title: action.title,
+      status: action.status,
+      priority: action.priority,
+      parent: action.parent,
+      dueDate: action.dueDate,
+      deferDate: action.deferDate,
+      plannedDate: action.plannedDate,
+      createdAt: action.createdAt,
+      timeAvailable: action.timeAvailable,
+      energy: action.energy?.rawValue,
+      tombstoned: tombstoned
+    )
   }
 
   /// The domain ``SharedModels/Action`` this row materializes.
   public var action: Action {
     Action(
-      id: SharedUtilities.EntityID<Action>(rawValue: id), title: title, status: status,
-      priority: priority, parent: parent, dueDate: dueDate, deferDate: deferDate,
-      plannedDate: plannedDate, createdAt: createdAt, timeAvailable: timeAvailable,
-      energy: energy.map(SharedUtilities.EntityID<EnergyOption>.init(rawValue:)))
+      id: SharedUtilities.EntityID<Action>(rawValue: id),
+      title: title,
+      status: status,
+      priority: priority,
+      parent: parent,
+      dueDate: dueDate,
+      deferDate: deferDate,
+      plannedDate: plannedDate,
+      createdAt: createdAt,
+      timeAvailable: timeAvailable,
+      energy: energy.map(SharedUtilities.EntityID<EnergyOption>.init(rawValue:))
+    )
   }
 }
 
@@ -135,9 +161,18 @@ extension ActionRecord {
   public var tombstoned: Bool
 
   public init(
-    id: UUID, title: String, status: ProjectStatusCategory, parent: ProjectParent?, dueDate: Date?,
-    deferDate: Date?, plannedDate: Date?, createdAt: Date, urgencyCoefficient: Double?,
-    reviewChecklist: [String], reviewFrequency: ReviewFrequency?, reviewDate: Date?,
+    id: UUID,
+    title: String,
+    status: ProjectStatusCategory,
+    parent: ProjectParent?,
+    dueDate: Date?,
+    deferDate: Date?,
+    plannedDate: Date?,
+    createdAt: Date,
+    urgencyCoefficient: Double?,
+    reviewChecklist: [String],
+    reviewFrequency: ReviewFrequency?,
+    reviewDate: Date?,
     tombstoned: Bool
   ) {
     self.id = id
@@ -164,20 +199,38 @@ extension ProjectRecord {
   /// Build a record from a domain ``SharedModels/Project``.
   public init(_ project: Project, tombstoned: Bool = false) {
     self.init(
-      id: project.id.rawValue, title: project.title, status: project.status, parent: project.parent,
-      dueDate: project.dueDate, deferDate: project.deferDate, plannedDate: project.plannedDate,
-      createdAt: project.createdAt, urgencyCoefficient: project.urgencyCoefficient,
-      reviewChecklist: project.reviewChecklist, reviewFrequency: project.reviewFrequency,
-      reviewDate: project.reviewDate, tombstoned: tombstoned)
+      id: project.id.rawValue,
+      title: project.title,
+      status: project.status,
+      parent: project.parent,
+      dueDate: project.dueDate,
+      deferDate: project.deferDate,
+      plannedDate: project.plannedDate,
+      createdAt: project.createdAt,
+      urgencyCoefficient: project.urgencyCoefficient,
+      reviewChecklist: project.reviewChecklist,
+      reviewFrequency: project.reviewFrequency,
+      reviewDate: project.reviewDate,
+      tombstoned: tombstoned
+    )
   }
 
   /// The domain ``SharedModels/Project`` this row materializes.
   public var project: Project {
     Project(
-      id: SharedUtilities.EntityID<Project>(rawValue: id), title: title, status: status,
-      parent: parent, dueDate: dueDate, deferDate: deferDate, plannedDate: plannedDate,
-      createdAt: createdAt, urgencyCoefficient: urgencyCoefficient,
-      reviewChecklist: reviewChecklist, reviewFrequency: reviewFrequency, reviewDate: reviewDate)
+      id: SharedUtilities.EntityID<Project>(rawValue: id),
+      title: title,
+      status: status,
+      parent: parent,
+      dueDate: dueDate,
+      deferDate: deferDate,
+      plannedDate: plannedDate,
+      createdAt: createdAt,
+      urgencyCoefficient: urgencyCoefficient,
+      reviewChecklist: reviewChecklist,
+      reviewFrequency: reviewFrequency,
+      reviewDate: reviewDate
+    )
   }
 }
 
@@ -205,9 +258,16 @@ extension ProjectRecord {
   public var tombstoned: Bool
 
   public init(
-    id: UUID, title: String, status: AreaStatusCategory, parent: UUID?, createdAt: Date,
-    urgencyCoefficient: Double?, reviewChecklist: [String], reviewFrequency: ReviewFrequency?,
-    reviewDate: Date?, tombstoned: Bool
+    id: UUID,
+    title: String,
+    status: AreaStatusCategory,
+    parent: UUID?,
+    createdAt: Date,
+    urgencyCoefficient: Double?,
+    reviewChecklist: [String],
+    reviewFrequency: ReviewFrequency?,
+    reviewDate: Date?,
+    tombstoned: Bool
   ) {
     self.id = id
     self.title = title
@@ -230,19 +290,32 @@ extension AreaRecord {
   /// Build a record from a domain ``SharedModels/Area``.
   public init(_ area: Area, tombstoned: Bool = false) {
     self.init(
-      id: area.id.rawValue, title: area.title, status: area.status, parent: area.parent?.rawValue,
-      createdAt: area.createdAt, urgencyCoefficient: area.urgencyCoefficient,
-      reviewChecklist: area.reviewChecklist, reviewFrequency: area.reviewFrequency,
-      reviewDate: area.reviewDate, tombstoned: tombstoned)
+      id: area.id.rawValue,
+      title: area.title,
+      status: area.status,
+      parent: area.parent?.rawValue,
+      createdAt: area.createdAt,
+      urgencyCoefficient: area.urgencyCoefficient,
+      reviewChecklist: area.reviewChecklist,
+      reviewFrequency: area.reviewFrequency,
+      reviewDate: area.reviewDate,
+      tombstoned: tombstoned
+    )
   }
 
   /// The domain ``SharedModels/Area`` this row materializes.
   public var area: Area {
     Area(
-      id: SharedUtilities.EntityID<Area>(rawValue: id), title: title, status: status,
-      parent: parent.map(SharedUtilities.EntityID<Area>.init(rawValue:)), createdAt: createdAt,
-      urgencyCoefficient: urgencyCoefficient, reviewChecklist: reviewChecklist,
-      reviewFrequency: reviewFrequency, reviewDate: reviewDate)
+      id: SharedUtilities.EntityID<Area>(rawValue: id),
+      title: title,
+      status: status,
+      parent: parent.map(SharedUtilities.EntityID<Area>.init(rawValue:)),
+      createdAt: createdAt,
+      urgencyCoefficient: urgencyCoefficient,
+      reviewChecklist: reviewChecklist,
+      reviewFrequency: reviewFrequency,
+      reviewDate: reviewDate
+    )
   }
 }
 
@@ -274,15 +347,22 @@ extension TagRecord {
   /// Build a record from a domain ``SharedModels/Tag``.
   public init(_ tag: Tag, tombstoned: Bool = false) {
     self.init(
-      id: tag.id.rawValue, name: tag.name, coefficient: tag.coefficient, createdAt: tag.createdAt,
-      tombstoned: tombstoned)
+      id: tag.id.rawValue,
+      name: tag.name,
+      coefficient: tag.coefficient,
+      createdAt: tag.createdAt,
+      tombstoned: tombstoned
+    )
   }
 
   /// The domain ``SharedModels/Tag`` this row materializes.
   public var tag: Tag {
     Tag(
-      id: SharedUtilities.EntityID<Tag>(rawValue: id), name: name, coefficient: coefficient,
-      createdAt: createdAt)
+      id: SharedUtilities.EntityID<Tag>(rawValue: id),
+      name: name,
+      coefficient: coefficient,
+      createdAt: createdAt
+    )
   }
 }
 
@@ -316,8 +396,12 @@ extension TagMembershipRecord {
   /// Build a record from a domain ``SharedModels/TagMembership``.
   public init(_ membership: TagMembership, tombstoned: Bool = false) {
     self.init(
-      id: membership.id.rawValue, actionID: membership.actionID.rawValue,
-      tagID: membership.tagID.rawValue, createdAt: membership.createdAt, tombstoned: tombstoned)
+      id: membership.id.rawValue,
+      actionID: membership.actionID.rawValue,
+      tagID: membership.tagID.rawValue,
+      createdAt: membership.createdAt,
+      tombstoned: tombstoned
+    )
   }
 
   /// The domain ``SharedModels/TagMembership`` this row materializes.
@@ -325,7 +409,9 @@ extension TagMembershipRecord {
     TagMembership(
       id: SharedUtilities.EntityID<TagMembership>(rawValue: id),
       actionID: SharedUtilities.EntityID<Action>(rawValue: actionID),
-      tagID: SharedUtilities.EntityID<Tag>(rawValue: tagID), createdAt: createdAt)
+      tagID: SharedUtilities.EntityID<Tag>(rawValue: tagID),
+      createdAt: createdAt
+    )
   }
 }
 
@@ -362,15 +448,22 @@ extension EnergyOptionRecord {
   /// Build a record from a domain ``SharedModels/EnergyOption``.
   public init(_ option: EnergyOption, tombstoned: Bool = false) {
     self.init(
-      id: option.id.rawValue, name: option.name, sortIndex: option.sortIndex,
-      createdAt: option.createdAt, tombstoned: tombstoned)
+      id: option.id.rawValue,
+      name: option.name,
+      sortIndex: option.sortIndex,
+      createdAt: option.createdAt,
+      tombstoned: tombstoned
+    )
   }
 
   /// The domain ``SharedModels/EnergyOption`` this row materializes.
   public var energyOption: EnergyOption {
     EnergyOption(
-      id: SharedUtilities.EntityID<EnergyOption>(rawValue: id), name: name, sortIndex: sortIndex,
-      createdAt: createdAt)
+      id: SharedUtilities.EntityID<EnergyOption>(rawValue: id),
+      name: name,
+      sortIndex: sortIndex,
+      createdAt: createdAt
+    )
   }
 }
 
@@ -403,15 +496,22 @@ extension BlocksLinkRecord {
   /// Build a record from a domain ``SharedModels/BlocksLink``.
   public init(_ link: BlocksLink, tombstoned: Bool = false) {
     self.init(
-      id: link.id.rawValue, from: link.from, to: link.to, createdAt: link.createdAt,
-      tombstoned: tombstoned)
+      id: link.id.rawValue,
+      from: link.from,
+      to: link.to,
+      createdAt: link.createdAt,
+      tombstoned: tombstoned
+    )
   }
 
   /// The domain ``SharedModels/BlocksLink`` this row materializes.
   public var link: BlocksLink {
     BlocksLink(
-      id: SharedUtilities.EntityID<BlocksLink>(rawValue: id), from: from, to: to,
-      createdAt: createdAt)
+      id: SharedUtilities.EntityID<BlocksLink>(rawValue: id),
+      from: from,
+      to: to,
+      createdAt: createdAt
+    )
   }
 }
 
@@ -428,7 +528,11 @@ extension BlocksLinkRecord {
   public var tombstoned: Bool
 
   public init(
-    id: UUID, from: RelatesToEndpoint, to: RelatesToEndpoint, createdAt: Date, tombstoned: Bool
+    id: UUID,
+    from: RelatesToEndpoint,
+    to: RelatesToEndpoint,
+    createdAt: Date,
+    tombstoned: Bool
   ) {
     self.id = id
     self.from = from
@@ -445,15 +549,22 @@ extension RelatesToLinkRecord {
   /// Build a record from a domain ``SharedModels/RelatesToLink``.
   public init(_ link: RelatesToLink, tombstoned: Bool = false) {
     self.init(
-      id: link.id.rawValue, from: link.from, to: link.to, createdAt: link.createdAt,
-      tombstoned: tombstoned)
+      id: link.id.rawValue,
+      from: link.from,
+      to: link.to,
+      createdAt: link.createdAt,
+      tombstoned: tombstoned
+    )
   }
 
   /// The domain ``SharedModels/RelatesToLink`` this row materializes.
   public var link: RelatesToLink {
     RelatesToLink(
-      id: SharedUtilities.EntityID<RelatesToLink>(rawValue: id), from: from, to: to,
-      createdAt: createdAt)
+      id: SharedUtilities.EntityID<RelatesToLink>(rawValue: id),
+      from: from,
+      to: to,
+      createdAt: createdAt
+    )
   }
 }
 
@@ -477,7 +588,12 @@ extension RelatesToLinkRecord {
   public var tombstoned: Bool
 
   public init(
-    id: UUID, name: String, view: ViewSpec, sortIndex: Int, isSeeded: Bool, tombstoned: Bool
+    id: UUID,
+    name: String,
+    view: ViewSpec,
+    sortIndex: Int,
+    isSeeded: Bool,
+    tombstoned: Bool
   ) {
     self.id = id
     self.name = name
@@ -497,15 +613,24 @@ extension PresetRecord {
   /// Build a record from a domain ``ViewSpec/Preset``.
   public init(_ preset: Preset, tombstoned: Bool = false) {
     self.init(
-      id: preset.id.rawValue, name: preset.name, view: preset.view, sortIndex: preset.sortIndex,
-      isSeeded: preset.isSeeded, tombstoned: tombstoned)
+      id: preset.id.rawValue,
+      name: preset.name,
+      view: preset.view,
+      sortIndex: preset.sortIndex,
+      isSeeded: preset.isSeeded,
+      tombstoned: tombstoned
+    )
   }
 
   /// The domain ``ViewSpec/Preset`` this row materializes.
   public var preset: Preset {
     Preset(
-      id: SharedUtilities.EntityID<Preset>(rawValue: id), name: name, view: view,
-      sortIndex: sortIndex, isSeeded: isSeeded)
+      id: SharedUtilities.EntityID<Preset>(rawValue: id),
+      name: name,
+      view: view,
+      sortIndex: sortIndex,
+      isSeeded: isSeeded
+    )
   }
 }
 
@@ -547,10 +672,14 @@ extension PresetRecord {
   public var blockingMagnitudeCoefficient: Double?
 
   public init(
-    id: UUID = CoefficientConfig.entityID, dueCoefficient: Double? = nil,
-    plannedCoefficient: Double? = nil, plannedBaseBoost: Double? = nil,
-    plannedGrowthPerDay: Double? = nil, plannedCap: Double? = nil,
-    triageModifierCoefficient: Double? = nil, blockingMagnitudeCoefficient: Double? = nil
+    id: UUID = CoefficientConfig.entityID,
+    dueCoefficient: Double? = nil,
+    plannedCoefficient: Double? = nil,
+    plannedBaseBoost: Double? = nil,
+    plannedGrowthPerDay: Double? = nil,
+    plannedCap: Double? = nil,
+    triageModifierCoefficient: Double? = nil,
+    blockingMagnitudeCoefficient: Double? = nil
   ) {
     self.id = id
     self.dueCoefficient = dueCoefficient
@@ -581,12 +710,15 @@ extension CoefficientConfigSnapshot {
     var priorities: [Priority: Double] = [:]
     for record in priorityRecords { priorities[record.priority] = record.value }
     self.init(
-      priorityCoefficients: priorities, dueCoefficient: configRow?.dueCoefficient,
+      priorityCoefficients: priorities,
+      dueCoefficient: configRow?.dueCoefficient,
       plannedCoefficient: configRow?.plannedCoefficient,
       plannedBaseBoost: configRow?.plannedBaseBoost,
-      plannedGrowthPerDay: configRow?.plannedGrowthPerDay, plannedCap: configRow?.plannedCap,
+      plannedGrowthPerDay: configRow?.plannedGrowthPerDay,
+      plannedCap: configRow?.plannedCap,
       triageModifierCoefficient: configRow?.triageModifierCoefficient,
-      blockingMagnitudeCoefficient: configRow?.blockingMagnitudeCoefficient)
+      blockingMagnitudeCoefficient: configRow?.blockingMagnitudeCoefficient
+    )
   }
 }
 
@@ -603,7 +735,8 @@ extension DatabaseClient {
   {
     CoefficientConfigSnapshot(
       priorityRecords: try CoefficientRecord.all.fetchAll(db),
-      configRow: try CoefficientConfigRecord.current.fetchOne(db))
+      configRow: try CoefficientConfigRecord.current.fetchOne(db)
+    )
   }
 }
 
@@ -707,7 +840,8 @@ public enum WhatDoDatabase {
   public static func appGroupDatabasePath() throws -> String {
     guard
       let container = FileManager.default.containerURL(
-        forSecurityApplicationGroupIdentifier: appGroupIdentifier)
+        forSecurityApplicationGroupIdentifier: appGroupIdentifier
+      )
     else { throw AppGroupContainerUnavailable() }
     return container.appendingPathComponent("SQLiteData.db").path
   }
@@ -1035,7 +1169,8 @@ extension DependencyValues {
   /// doc for why it defaults to `true` here but must be `false` for the
   /// App-Group path (DO-120).
   public mutating func bootstrapDatabase(
-    path: String? = nil, configuration: Configuration = WhatDoDatabase.defaultConfiguration,
+    path: String? = nil,
+    configuration: Configuration = WhatDoDatabase.defaultConfiguration,
     eraseDatabaseOnSchemaChangeInDebug: Bool = true
   ) throws {
     let database = try SQLiteData.defaultDatabase(path: path, configuration: configuration)

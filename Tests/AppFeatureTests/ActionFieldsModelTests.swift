@@ -54,12 +54,12 @@ import UrgencyEngine
     #expect(changes == [.title("Renamed")])
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.title == "Renamed")
   }
 
-  @Test("setTitle on a blank/whitespace-only title is a no-op")
-  func setTitleBlankIsNoOp() throws {
+  @Test("setTitle on a blank/whitespace-only title is a no-op") func setTitleBlankIsNoOp() throws {
     @Dependency(\.databaseClient) var databaseClient
     let action = try seedTriageAction(title: "Needs filing")
     let model = ActionFieldsModel()
@@ -106,7 +106,8 @@ import UrgencyEngine
     #expect(changes == [.status(.backlog)])
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .backlog)
   }
 
@@ -124,7 +125,8 @@ import UrgencyEngine
     #expect(model.errorMessage != nil)
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .triage)
   }
 
@@ -149,7 +151,8 @@ import UrgencyEngine
     #expect(changes == [.parent(.area(area.id))])
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.parent == .area(area.id))
   }
 
@@ -172,7 +175,8 @@ import UrgencyEngine
     #expect(changes == [.parent(.project(project.id))])
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.parent == .project(project.id))
   }
 
@@ -210,7 +214,8 @@ import UrgencyEngine
     #expect(mutations.count == 2)
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .backlog)
     #expect(row.parent == .area(area.id))
   }
@@ -270,7 +275,8 @@ import UrgencyEngine
     #expect(changes == [.parent(.area(area.id))])
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.parent == .area(area.id))
   }
 
@@ -293,8 +299,7 @@ import UrgencyEngine
 
   @Test(
     "reset(currentParent:) clears containerCreate and errorMessage, and re-seeds picker.selection"
-  )
-  func resetClearsTransientStateAndReseedsPicker() throws {
+  ) func resetClearsTransientStateAndReseedsPicker() throws {
     struct SomeError: Error {}
     let area = try seedArea(title: "Health")
     let action = try seedTriageAction(title: "Needs filing")
@@ -347,20 +352,24 @@ import UrgencyEngine
     #expect(changes == [.dueDate(due)])
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.dueDate == due)
   }
 
   @Test("setDueDate(nil) clears a previously-set due date") func setDueDateClears() async throws {
     @Dependency(\.defaultDatabase) var database
     let action = try seedTriageAction(
-      title: "Needs filing", dueDate: Date(timeIntervalSince1970: 2_000_000))
+      title: "Needs filing",
+      dueDate: Date(timeIntervalSince1970: 2_000_000)
+    )
     let model = ActionFieldsModel()
 
     #expect(model.setDueDate(nil, for: action.id) == true)
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.dueDate == nil)
   }
 
@@ -383,7 +392,8 @@ import UrgencyEngine
     #expect(changes == [.deferDate(deferDateValue)])
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.deferDate == deferDateValue)
   }
 
@@ -392,13 +402,16 @@ import UrgencyEngine
   {
     @Dependency(\.defaultDatabase) var database
     let action = try seedTriageAction(
-      title: "Needs filing", deferDate: Date(timeIntervalSince1970: 2_000_000))
+      title: "Needs filing",
+      deferDate: Date(timeIntervalSince1970: 2_000_000)
+    )
     let model = ActionFieldsModel()
 
     #expect(model.setDeferDate(nil, for: action.id) == true)
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.deferDate == nil)
   }
 
@@ -421,7 +434,8 @@ import UrgencyEngine
     #expect(changes == [.plannedDate(planned)])
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.plannedDate == planned)
   }
 
@@ -430,13 +444,16 @@ import UrgencyEngine
   {
     @Dependency(\.defaultDatabase) var database
     let action = try seedTriageAction(
-      title: "Needs filing", plannedDate: Date(timeIntervalSince1970: 2_000_000))
+      title: "Needs filing",
+      plannedDate: Date(timeIntervalSince1970: 2_000_000)
+    )
     let model = ActionFieldsModel()
 
     #expect(model.setPlannedDate(nil, for: action.id) == true)
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.plannedDate == nil)
   }
 
@@ -461,7 +478,8 @@ import UrgencyEngine
     #expect(changes == [.timeAvailable(30 * 60)])
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.timeAvailable == 30 * 60)
   }
 
@@ -474,7 +492,8 @@ import UrgencyEngine
     #expect(model.setTimeAvailable(nil, for: action.id) == true)
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.timeAvailable == nil)
   }
 
@@ -499,7 +518,8 @@ import UrgencyEngine
     #expect(changes == [.energy(energyOption.id)])
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.energy == energyOption.id.rawValue)
   }
 
@@ -513,7 +533,8 @@ import UrgencyEngine
     #expect(model.setEnergy(nil, for: action.id) == true)
 
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.energy == nil)
   }
 
@@ -602,11 +623,13 @@ import UrgencyEngine
     #expect(membership.actionID == action.id)
 
     let tagRow = try #require(
-      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) })
+      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) }
+    )
     #expect(tagRow.name == "@errands")
     #expect(!tagRow.tombstoned)
     let membershipRow = try #require(
-      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) })
+      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) }
+    )
     #expect(!membershipRow.tombstoned)
     #expect(membershipRow.actionID == action.id.rawValue)
     #expect(membershipRow.tagID == tag.id.rawValue)
@@ -633,7 +656,8 @@ import UrgencyEngine
     #expect(membership.tagID == existing.id)
 
     let membershipRow = try #require(
-      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) })
+      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) }
+    )
     #expect(!membershipRow.tombstoned)
     #expect(membershipRow.actionID == action.id.rawValue)
     #expect(membershipRow.tagID == existing.id.rawValue)
@@ -668,7 +692,8 @@ import UrgencyEngine
     #expect(mutations[0].entityID == membership.id.rawValue)
 
     let row = try #require(
-      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) })
+      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) }
+    )
     #expect(row.tombstoned)
   }
 
@@ -695,7 +720,8 @@ import UrgencyEngine
 
     let liveRows = try await database.read { try TagMembershipRecord.live.fetchAll($0) }
     #expect(
-      liveRows.filter { $0.actionID == action.id.rawValue && $0.tagID == tag.id.rawValue }.isEmpty)
+      liveRows.filter { $0.actionID == action.id.rawValue && $0.tagID == tag.id.rawValue }.isEmpty
+    )
   }
 
   @Test("removeTag on a pair with no live membership is a vacuous no-op, returns true")
@@ -735,7 +761,8 @@ import UrgencyEngine
     #expect(
       ledger.rows.map(\.term.name) == [
         "priority", "age", "due", "planned", "triage", "inheritance", "tags", "blocking",
-      ])
+      ]
+    )
   }
 
   @Test(
@@ -753,7 +780,11 @@ import UrgencyEngine
     let area = Area(title: "Health", urgencyCoefficient: 3)
     try insert(area)
     let action = Action(
-      title: "Boosted low-priority action", status: .toDo, priority: .low, parent: .area(area.id))
+      title: "Boosted low-priority action",
+      status: .toDo,
+      priority: .low,
+      parent: .area(area.id)
+    )
     try insert(action)
     let tag = try seedTag(name: "errands", coefficient: 1.5)
     _ = try seedTagMembership(action: action, tag: tag)
@@ -785,8 +816,8 @@ import UrgencyEngine
   }
 
   @Test(
-    "a synced term-knob (not priority) reaches both models identically — DO-43 follow-up wiring")
-  func ledgerAndEngageRowAgreeOnSyncedTermKnob() async throws {
+    "a synced term-knob (not priority) reaches both models identically — DO-43 follow-up wiring"
+  ) func ledgerAndEngageRowAgreeOnSyncedTermKnob() async throws {
     // The DO-43 follow-up's own regression target: ``ledgerTotalMatchesEngageRowUrgency``
     // above only exercises the priority/inheritance/tags/blocking inputs that
     // predate this ticket. This seeds a *non-priority* term knob — the
@@ -871,14 +902,25 @@ import UrgencyEngine
 // pendingMutations() reflects only what ActionFieldsModel itself produces)
 
 @MainActor private func seedTriageAction(
-  title: String, parent: ActionParent? = nil, dueDate: Date? = nil, deferDate: Date? = nil,
-  plannedDate: Date? = nil, timeAvailable: Int? = nil,
+  title: String,
+  parent: ActionParent? = nil,
+  dueDate: Date? = nil,
+  deferDate: Date? = nil,
+  plannedDate: Date? = nil,
+  timeAvailable: Int? = nil,
   energy: SharedUtilities.EntityID<EnergyOption>? = nil
 ) throws -> Action {
   @Dependency(\.defaultDatabase) var database
   let action = Action(
-    title: title, status: .triage, parent: parent, dueDate: dueDate, deferDate: deferDate,
-    plannedDate: plannedDate, timeAvailable: timeAvailable, energy: energy)
+    title: title,
+    status: .triage,
+    parent: parent,
+    dueDate: dueDate,
+    deferDate: deferDate,
+    plannedDate: plannedDate,
+    timeAvailable: timeAvailable,
+    energy: energy
+  )
   try database.write { db in try ActionRecord.upsert { ActionRecord(action) }.execute(db) }
   return action
 }
@@ -975,9 +1017,10 @@ import UrgencyEngine
   return option
 }
 
-@MainActor private func seedTagMembership(action: Action, tag: SharedModels.Tag) throws
-  -> TagMembership
-{
+@MainActor private func seedTagMembership(
+  action: Action,
+  tag: SharedModels.Tag
+) throws -> TagMembership {
   @Dependency(\.defaultDatabase) var database
   let membership = TagMembership(actionID: action.id, tagID: tag.id)
   try database.write { db in

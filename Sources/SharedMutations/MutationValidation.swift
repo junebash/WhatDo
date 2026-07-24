@@ -291,12 +291,16 @@ public enum MutationValidation {
   /// `rejectAbsentParent` — a reference the server has never seen must never
   /// be sequenced.
   public static func reject(
-    _ mutation: Mutation, targetStatus: EntityStatus, currentAction: ActionContainment? = nil,
+    _ mutation: Mutation,
+    targetStatus: EntityStatus,
+    currentAction: ActionContainment? = nil,
     foreignStatus: (EntityKind) -> EntityStatus = { _ in .unknown },
     containerParent: (ContainerNode) -> ContainerNode? = { _ in nil },
     parentStatus: (ContainerNode) -> EntityStatus = { _ in .live },
-    rejectAbsentParent: Bool = false, hasLiveChildren: (ContainerNode) -> Bool = { _ in false },
-    liveBlocksLinks: [BlocksLink] = [], containmentParent: (UUID) -> ContainerNode? = { _ in nil },
+    rejectAbsentParent: Bool = false,
+    hasLiveChildren: (ContainerNode) -> Bool = { _ in false },
+    liveBlocksLinks: [BlocksLink] = [],
+    containmentParent: (UUID) -> ContainerNode? = { _ in nil },
     hasNonTerminalDescendant: (ContainerNode) -> Bool = { _ in false },
     referencedStatus: (EntityKind, UUID) -> EntityStatus = { _, _ in .live },
     rejectAbsentReference: Bool = false
@@ -307,24 +311,32 @@ public enum MutationValidation {
       return kindConflict
     }
     if let referenceIntegrity = referenceIntegrityReason(
-      mutation, referencedStatus: referencedStatus, rejectAbsentReference: rejectAbsentReference)
-    {
+      mutation,
+      referencedStatus: referencedStatus,
+      rejectAbsentReference: rejectAbsentReference
+    ) {
       return referenceIntegrity
     }
     if let containment = containmentReason(
-      mutation, currentAction: currentAction, parentStatus: parentStatus,
-      rejectAbsentParent: rejectAbsentParent)
-    {
+      mutation,
+      currentAction: currentAction,
+      parentStatus: parentStatus,
+      rejectAbsentParent: rejectAbsentParent
+    ) {
       return containment
     }
     if let cycle = cycleReason(
-      mutation, currentAction: currentAction, containerParent: containerParent)
-    {
+      mutation,
+      currentAction: currentAction,
+      containerParent: containerParent
+    ) {
       return cycle
     }
     if let blocksCycle = blocksCycleReason(
-      mutation, liveBlocksLinks: liveBlocksLinks, containmentParent: containmentParent)
-    {
+      mutation,
+      liveBlocksLinks: liveBlocksLinks,
+      containmentParent: containmentParent
+    ) {
       return blocksCycle
     }
     if let orphan = orphanReason(mutation, hasLiveChildren: hasLiveChildren) { return orphan }
@@ -334,9 +346,10 @@ public enum MutationValidation {
   /// The lifecycle (existence/tombstone) verdict, independent of containment: a
   /// write to a tombstoned entity is terminal, and a non-create write to an
   /// entity the server has never seen is orphaned.
-  private static func existenceReason(_ mutation: Mutation, targetStatus: EntityStatus)
-    -> MutationRejectionReason?
-  {
+  private static func existenceReason(
+    _ mutation: Mutation,
+    targetStatus: EntityStatus
+  ) -> MutationRejectionReason? {
     switch mutation.entityKind {
     case .coefficientConfig:
       // The coefficient config is a single, implicit, always-live entity — it
@@ -458,7 +471,8 @@ public enum MutationValidation {
   /// an unrelated dead entity at a UUID that happens to coincide, which is not
   /// this op's concern.
   private static func kindOccupancyReason(
-    _ mutation: Mutation, foreignStatus: (EntityKind) -> EntityStatus
+    _ mutation: Mutation,
+    foreignStatus: (EntityKind) -> EntityStatus
   ) -> MutationRejectionReason? {
     let foreignKinds = relevantForeignKinds(mutation)
     guard !foreignKinds.isEmpty else { return nil }
@@ -515,7 +529,8 @@ public enum MutationValidation {
   /// tolerates a reference to an entity that simply hasn't synced to this
   /// device yet.
   public static func referenceIntegrityReason(
-    _ mutation: Mutation, referencedStatus: (EntityKind, UUID) -> EntityStatus = { _, _ in .live },
+    _ mutation: Mutation,
+    referencedStatus: (EntityKind, UUID) -> EntityStatus = { _, _ in .live },
     rejectAbsentReference: Bool = false
   ) -> MutationRejectionReason? {
     for reference in referencedEntities(mutation) {
@@ -563,18 +578,18 @@ public enum MutationValidation {
     }
   }
 
-  private static func blocksEndpointReference(_ endpoint: BlocksEndpoint) -> (
-    kind: EntityKind, id: UUID
-  ) {
+  private static func blocksEndpointReference(
+    _ endpoint: BlocksEndpoint
+  ) -> (kind: EntityKind, id: UUID) {
     switch endpoint {
     case .project(let id): return (.project, id.rawValue)
     case .action(let id): return (.action, id.rawValue)
     }
   }
 
-  private static func relatesToEndpointReference(_ endpoint: RelatesToEndpoint) -> (
-    kind: EntityKind, id: UUID
-  ) {
+  private static func relatesToEndpointReference(
+    _ endpoint: RelatesToEndpoint
+  ) -> (kind: EntityKind, id: UUID) {
     switch endpoint {
     case .area(let id): return (.area, id.rawValue)
     case .project(let id): return (.project, id.rawValue)
@@ -616,8 +631,10 @@ public enum MutationValidation {
   /// (its parent is optional), so a stale reference on a Triage capture is not
   /// over-rejected.
   public static func containmentReason(
-    _ mutation: Mutation, currentAction: ActionContainment?,
-    parentStatus: (ContainerNode) -> EntityStatus = { _ in .live }, rejectAbsentParent: Bool = false
+    _ mutation: Mutation,
+    currentAction: ActionContainment?,
+    parentStatus: (ContainerNode) -> EntityStatus = { _ in .live },
+    rejectAbsentParent: Bool = false
   ) -> MutationRejectionReason? {
     guard let resulting = resultingActionState(mutation, currentAction: currentAction) else {
       return nil
@@ -654,9 +671,10 @@ public enum MutationValidation {
   /// This is the single derivation both ``containmentReason(_:currentAction:parentStatus:)``
   /// and ``referencedActionParent(_:currentAction:)`` read, so the resulting-state
   /// rule can never disagree between the two.
-  private static func resultingActionState(_ mutation: Mutation, currentAction: ActionContainment?)
-    -> (status: ActionStatusCategory, parent: ActionParent?)?
-  {
+  private static func resultingActionState(
+    _ mutation: Mutation,
+    currentAction: ActionContainment?
+  ) -> (status: ActionStatusCategory, parent: ActionParent?)? {
     guard mutation.entityKind == .action else { return nil }
     switch mutation.operation {
     case .createAction(let action): return (action.status, action.parent)
@@ -692,9 +710,10 @@ public enum MutationValidation {
   /// non-action mutation), so a fold backed by a database can prefetch a status
   /// for precisely the one node ``containmentReason(_:currentAction:parentStatus:)``
   /// consults and issue no query at all otherwise.
-  public static func referencedActionParent(_ mutation: Mutation, currentAction: ActionContainment?)
-    -> ContainerNode?
-  {
+  public static func referencedActionParent(
+    _ mutation: Mutation,
+    currentAction: ActionContainment?
+  ) -> ContainerNode? {
     guard let resulting = resultingActionState(mutation, currentAction: currentAction),
       resulting.status != .triage, let parent = resulting.parent
     else { return nil }
@@ -742,7 +761,8 @@ public enum MutationValidation {
   /// that would close a loop (FU-03). It is unused for every other mutation and
   /// may be omitted.
   public static func cycleReason(
-    _ mutation: Mutation, currentAction: ActionContainment? = nil,
+    _ mutation: Mutation,
+    currentAction: ActionContainment? = nil,
     containerParent: (ContainerNode) -> ContainerNode?
   ) -> MutationRejectionReason? {
     guard let edit = containerEdit(mutation, currentAction: currentAction) else { return nil }
@@ -762,9 +782,10 @@ public enum MutationValidation {
   /// mutation cannot write a container's parent field at all — every action
   /// mutation, a `delete`, a coefficient write, or a `setFields` batch that
   /// never touches `projectParent`/`areaParent`.
-  private static func containerEdit(_ mutation: Mutation, currentAction: ActionContainment?) -> (
-    target: ContainerNode, proposedParent: ContainerNode?
-  )? {
+  private static func containerEdit(
+    _ mutation: Mutation,
+    currentAction: ActionContainment?
+  ) -> (target: ContainerNode, proposedParent: ContainerNode?)? {
     switch mutation.operation {
     case .createProject(let project):
       guard mutation.entityKind == .project else { return nil }
@@ -929,7 +950,8 @@ public enum MutationValidation {
   /// (resolved by whichever kind is live at that id). Both are consulted only for
   /// a triggering mutation.
   public static func blocksCycleReason(
-    _ mutation: Mutation, liveBlocksLinks: [BlocksLink] = [],
+    _ mutation: Mutation,
+    liveBlocksLinks: [BlocksLink] = [],
     containmentParent: (UUID) -> ContainerNode? = { _ in nil }
   ) -> MutationRejectionReason? {
     guard let edit = blocksCycleEdit(mutation) else { return nil }
@@ -1091,9 +1113,10 @@ public enum MutationValidation {
   /// SQLite `EXISTS`, or a Postgres `EXISTS` — see the call sites in
   /// `InMemoryMutationStore`/`PostgresMutationStore`/`DatabaseClient`), so the
   /// identical rule runs against whatever a store already has materialized.
-  public static func orphanReason(_ mutation: Mutation, hasLiveChildren: (ContainerNode) -> Bool)
-    -> MutationRejectionReason?
-  {
+  public static func orphanReason(
+    _ mutation: Mutation,
+    hasLiveChildren: (ContainerNode) -> Bool
+  ) -> MutationRejectionReason? {
     guard case .convertToAction = mutation.operation, mutation.entityKind == .project else {
       return nil
     }
@@ -1169,7 +1192,8 @@ public enum MutationValidation {
   /// anything here: this function only ever says yes or no to the one
   /// mutation it's handed.
   public static func terminalDescendantsReason(
-    _ mutation: Mutation, hasNonTerminalDescendant: (ContainerNode) -> Bool = { _ in false }
+    _ mutation: Mutation,
+    hasNonTerminalDescendant: (ContainerNode) -> Bool = { _ in false }
   ) -> MutationRejectionReason? {
     guard let node = terminalTransitionNode(mutation) else { return nil }
     return hasNonTerminalDescendant(node) ? .terminalRequiresResolvedDescendants : nil

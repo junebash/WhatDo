@@ -78,7 +78,8 @@ extension NotificationClient {
       pendingIdentifiers: {
         let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
         return Set(
-          requests.map(\.identifier).filter { $0.hasPrefix(NotificationPlanner.identifierPrefix) })
+          requests.map(\.identifier).filter { $0.hasPrefix(NotificationPlanner.identifierPrefix) }
+        )
       },
       schedule: { notifications in
         let center = UNUserNotificationCenter.current()
@@ -97,15 +98,20 @@ extension NotificationClient {
           let interval = max(1, notification.fireDate.timeIntervalSinceNow)
           let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
           let request = UNNotificationRequest(
-            identifier: notification.identifier, content: content, trigger: trigger)
+            identifier: notification.identifier,
+            content: content,
+            trigger: trigger
+          )
           try? await center.add(request)
         }
       },
       cancel: { identifiers in
         guard !identifiers.isEmpty else { return }
         UNUserNotificationCenter.current().removePendingNotificationRequests(
-          withIdentifiers: Array(identifiers))
-      })
+          withIdentifiers: Array(identifiers)
+        )
+      }
+    )
   }
 }
 
@@ -120,10 +126,13 @@ extension NotificationClient: DependencyKey {
   public static var testValue: NotificationClient {
     NotificationClient(
       requestAuthorization: unimplemented(
-        "NotificationClient.requestAuthorization", placeholder: ()),
+        "NotificationClient.requestAuthorization",
+        placeholder: ()
+      ),
       pendingIdentifiers: unimplemented("NotificationClient.pendingIdentifiers", placeholder: []),
       schedule: unimplemented("NotificationClient.schedule", placeholder: ()),
-      cancel: unimplemented("NotificationClient.cancel", placeholder: ()))
+      cancel: unimplemented("NotificationClient.cancel", placeholder: ())
+    )
   }
 }
 

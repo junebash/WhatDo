@@ -104,7 +104,10 @@ public struct ViewResult<Candidate: ViewCandidate>: Sendable, Equatable {
 /// 6. **Limit** — `view.limit`.
 /// 7. **Group** — `view.grouping`.
 public func evaluate<Candidate: ViewCandidate>(
-  view: ViewSpec, candidates: [Candidate], scores: [Candidate.ID: Double], now: Date,
+  view: ViewSpec,
+  candidates: [Candidate],
+  scores: [Candidate.ID: Double],
+  now: Date,
   visibility: EngageVisibilityPredicate<Candidate> = { _, _ in true }
 ) -> ViewResult<Candidate> {
   let calendar = viewSpecUTCCalendar
@@ -142,19 +145,23 @@ let viewSpecUTCCalendar: Calendar = {
 /// deterministic ranking only requires the caller to pass a deterministically
 /// ordered `pool` — no `Comparable` requirement on `Candidate.ID`.
 private func resolveRankSets<Candidate: ViewCandidate>(
-  conditions: [Condition], pool: [Candidate], scores: [Candidate.ID: Double]
+  conditions: [Condition],
+  pool: [Candidate],
+  scores: [Candidate.ID: Double]
 ) -> [Int: Set<Candidate.ID>] {
   let counts = Set(
     conditions.compactMap { condition -> Int? in
       guard case .topUrgency(let count) = condition else { return nil }
       return count
-    })
+    }
+  )
   guard !counts.isEmpty else { return [:] }
 
   let ranked = pool.sorted { (scores[$0.id] ?? 0) > (scores[$1.id] ?? 0) }
   return Dictionary(
     uniqueKeysWithValues: counts.map { count in (count, Set(ranked.prefix(max(0, count)).map(\.id)))
-    })
+    }
+  )
 }
 
 /// Sorts `candidates` by `spec`. Both directions reuse one ascending
@@ -164,7 +171,9 @@ private func resolveRankSets<Candidate: ViewCandidate>(
 /// arguments keeps `sorted(by:)`'s stability meaning "ties keep their
 /// original relative order" regardless of direction.
 private func sortCandidates<Candidate: ViewCandidate>(
-  _ candidates: [Candidate], by spec: SortSpec, scores: [Candidate.ID: Double]
+  _ candidates: [Candidate],
+  by spec: SortSpec,
+  scores: [Candidate.ID: Double]
 ) -> [Candidate] {
   switch spec.direction {
   case .ascending:
@@ -175,7 +184,10 @@ private func sortCandidates<Candidate: ViewCandidate>(
 }
 
 private func isOrderedBefore<Candidate: ViewCandidate>(
-  _ lhs: Candidate, _ rhs: Candidate, field: SortSpec.Field, scores: [Candidate.ID: Double]
+  _ lhs: Candidate,
+  _ rhs: Candidate,
+  field: SortSpec.Field,
+  scores: [Candidate.ID: Double]
 ) -> Bool {
   switch field {
   case .urgency: return (scores[lhs.id] ?? 0) < (scores[rhs.id] ?? 0)
@@ -187,9 +199,10 @@ private func isOrderedBefore<Candidate: ViewCandidate>(
   }
 }
 
-private func applyLimit<Candidate: ViewCandidate>(_ candidates: [Candidate], limit: ResultLimit)
-  -> [Candidate]
-{
+private func applyLimit<Candidate: ViewCandidate>(
+  _ candidates: [Candidate],
+  limit: ResultLimit
+) -> [Candidate] {
   switch limit {
   case .all: return candidates
   case .top(let count): return Array(candidates.prefix(max(0, count)))
@@ -206,7 +219,10 @@ private func applyLimit<Candidate: ViewCandidate>(_ candidates: [Candidate], lim
 /// this module could derive without entity metadata (titles, sort indices)
 /// it deliberately doesn't depend on.
 private func groupCandidates<Candidate: ViewCandidate>(
-  _ candidates: [Candidate], by grouping: Grouping, now: Date, calendar: Calendar
+  _ candidates: [Candidate],
+  by grouping: Grouping,
+  now: Date,
+  calendar: Calendar
 ) -> [Group<Candidate>] {
   guard !candidates.isEmpty else { return [] }
 
@@ -234,7 +250,10 @@ private func tagGroupKeys<Candidate: ViewCandidate>(for candidate: Candidate) ->
 }
 
 private func singleGroupKey<Candidate: ViewCandidate>(
-  for candidate: Candidate, grouping: Grouping, now: Date, calendar: Calendar
+  for candidate: Candidate,
+  grouping: Grouping,
+  now: Date,
+  calendar: Calendar
 ) -> GroupKey {
   switch grouping {
   case .none: return .none
@@ -262,7 +281,8 @@ private func dueBucket(_ date: Date?, now: Date, calendar: Calendar) -> DueBucke
 /// (more than one for `.tag`'s multi-membership), preserving both each
 /// group's internal order and the groups' own first-appearance order.
 private func bucket<Candidate: ViewCandidate>(
-  _ candidates: [Candidate], keysFor: (Candidate) -> [GroupKey]
+  _ candidates: [Candidate],
+  keysFor: (Candidate) -> [GroupKey]
 ) -> [Group<Candidate>] {
   var order: [GroupKey] = []
   var membership: [GroupKey: [Candidate]] = [:]

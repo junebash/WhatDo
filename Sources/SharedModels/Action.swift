@@ -64,10 +64,16 @@ public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
   public var energy: EntityID<EnergyOption>?
 
   public init(
-    id: SharedUtilities.EntityID<Action> = .generate(), title: String,
-    status: ActionStatusCategory = .triage, priority: Priority = .none, parent: ActionParent? = nil,
-    dueDate: Date? = nil, deferDate: Date? = nil, plannedDate: Date? = nil,
-    createdAt: Date = currentDate(), timeAvailable: Int? = nil,
+    id: SharedUtilities.EntityID<Action> = .generate(),
+    title: String,
+    status: ActionStatusCategory = .triage,
+    priority: Priority = .none,
+    parent: ActionParent? = nil,
+    dueDate: Date? = nil,
+    deferDate: Date? = nil,
+    plannedDate: Date? = nil,
+    createdAt: Date = currentDate(),
+    timeAvailable: Int? = nil,
     energy: SharedUtilities.EntityID<EnergyOption>? = nil
   ) {
     self.id = id

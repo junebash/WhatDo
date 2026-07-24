@@ -15,8 +15,8 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct ContainerCreateModelTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct ContainerCreateModelTests {
   @Test("a blank or whitespace-only title cannot be created") func blankTitleCannotCreate()
     async throws
   {
@@ -149,8 +149,8 @@ import Testing
   // Exercises create → file-into → item leaves Triage against the materialized
   // store, since that is the exact composition DO-28's clarify write performs.
   @Test(
-    "a freshly created Area can immediately receive a filed Triage action, moving it out of Triage")
-  func newContainerCanImmediatelyFileAnAction() async throws {
+    "a freshly created Area can immediately receive a filed Triage action, moving it out of Triage"
+  ) func newContainerCanImmediatelyFileAnAction() async throws {
     @Dependency(\.defaultDatabase) var database
     @Dependency(\.syncEngine) var syncEngine
 
@@ -171,7 +171,8 @@ import Testing
     // Read back the MATERIALIZED row (not the log entry) to prove the write
     // took effect — the DatabaseClientTests read-back idiom.
     let row = try #require(
-      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) })
+      try await database.read { try ActionRecord.find(action.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .backlog)
     #expect(row.status != .triage)
     #expect(row.parent == parent)

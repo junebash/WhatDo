@@ -116,8 +116,11 @@ public enum ReferenceCascade {
   ///   coefficient config) is referenced by nothing else in the model, so
   ///   this returns `[]`.
   public static func mutations(
-    cleaningReferencesTo id: UUID, kind: EntityKind, in state: WorldState,
-    author: DeviceID = .local, timestamp: Date = currentDate()
+    cleaningReferencesTo id: UUID,
+    kind: EntityKind,
+    in state: WorldState,
+    author: DeviceID = .local,
+    timestamp: Date = currentDate()
   ) -> [Mutation] {
     switch kind {
     case .tag:
@@ -132,16 +135,32 @@ public enum ReferenceCascade {
         Mutation.deleteTagMembership($0.id, author: author, timestamp: timestamp)
       }
       mutations += blocksLinkCleanup(
-        referencing: id, in: state, author: author, timestamp: timestamp)
+        referencing: id,
+        in: state,
+        author: author,
+        timestamp: timestamp
+      )
       mutations += relatesToLinkCleanup(
-        referencing: id, in: state, author: author, timestamp: timestamp)
+        referencing: id,
+        in: state,
+        author: author,
+        timestamp: timestamp
+      )
       return mutations
 
     case .project:
       var mutations = blocksLinkCleanup(
-        referencing: id, in: state, author: author, timestamp: timestamp)
+        referencing: id,
+        in: state,
+        author: author,
+        timestamp: timestamp
+      )
       mutations += relatesToLinkCleanup(
-        referencing: id, in: state, author: author, timestamp: timestamp)
+        referencing: id,
+        in: state,
+        author: author,
+        timestamp: timestamp
+      )
       return mutations
 
     case .area:
@@ -161,22 +180,36 @@ public enum ReferenceCascade {
   /// ``ContainmentDescendant`` — the shape ``CascadeDelete`` already walks, so
   /// it can splice this in per descendant without re-deriving `(id, kind)`.
   static func mutations(
-    cleaningReferencesTo descendant: ContainmentDescendant, in state: WorldState, author: DeviceID,
+    cleaningReferencesTo descendant: ContainmentDescendant,
+    in state: WorldState,
+    author: DeviceID,
     timestamp: Date
   ) -> [Mutation] {
     switch descendant {
     case .action(let id, _):
       return mutations(
-        cleaningReferencesTo: id.rawValue, kind: .action, in: state, author: author,
-        timestamp: timestamp)
+        cleaningReferencesTo: id.rawValue,
+        kind: .action,
+        in: state,
+        author: author,
+        timestamp: timestamp
+      )
     case .project(let id, _):
       return mutations(
-        cleaningReferencesTo: id.rawValue, kind: .project, in: state, author: author,
-        timestamp: timestamp)
+        cleaningReferencesTo: id.rawValue,
+        kind: .project,
+        in: state,
+        author: author,
+        timestamp: timestamp
+      )
     case .area(let id, _):
       return mutations(
-        cleaningReferencesTo: id.rawValue, kind: .area, in: state, author: author,
-        timestamp: timestamp)
+        cleaningReferencesTo: id.rawValue,
+        kind: .area,
+        in: state,
+        author: author,
+        timestamp: timestamp
+      )
     }
   }
 
@@ -185,23 +218,36 @@ public enum ReferenceCascade {
   /// takes, so the cascade's target gets the identical reference cleanup its
   /// descendants do.
   static func mutations(
-    cleaningReferencesTo node: ContainerNode, in state: WorldState, author: DeviceID,
+    cleaningReferencesTo node: ContainerNode,
+    in state: WorldState,
+    author: DeviceID,
     timestamp: Date
   ) -> [Mutation] {
     switch node {
     case .project(let id):
       return mutations(
-        cleaningReferencesTo: id.rawValue, kind: .project, in: state, author: author,
-        timestamp: timestamp)
+        cleaningReferencesTo: id.rawValue,
+        kind: .project,
+        in: state,
+        author: author,
+        timestamp: timestamp
+      )
     case .area(let id):
       return mutations(
-        cleaningReferencesTo: id.rawValue, kind: .area, in: state, author: author,
-        timestamp: timestamp)
+        cleaningReferencesTo: id.rawValue,
+        kind: .area,
+        in: state,
+        author: author,
+        timestamp: timestamp
+      )
     }
   }
 
   private static func blocksLinkCleanup(
-    referencing id: UUID, in state: WorldState, author: DeviceID, timestamp: Date
+    referencing id: UUID,
+    in state: WorldState,
+    author: DeviceID,
+    timestamp: Date
   ) -> [Mutation] {
     state.liveBlocksLinks.filter { $0.from.id == id || $0.to.id == id }.map {
       .deleteBlocksLink($0.id, author: author, timestamp: timestamp)
@@ -209,7 +255,10 @@ public enum ReferenceCascade {
   }
 
   private static func relatesToLinkCleanup(
-    referencing id: UUID, in state: WorldState, author: DeviceID, timestamp: Date
+    referencing id: UUID,
+    in state: WorldState,
+    author: DeviceID,
+    timestamp: Date
   ) -> [Mutation] {
     state.liveRelatesToLinks.filter { $0.from.id == id || $0.to.id == id }.map {
       .deleteRelatesToLink($0.id, author: author, timestamp: timestamp)
@@ -222,23 +271,35 @@ public enum ReferenceCascade {
   /// then the tag's own tombstone last — the standalone counterpart to
   /// ``CascadeDelete`` for a kind that is never a ``ContainerNode``.
   public static func mutations(
-    deletingTag id: EntityID<SharedModels.Tag>, in state: WorldState, author: DeviceID = .local,
+    deletingTag id: EntityID<SharedModels.Tag>,
+    in state: WorldState,
+    author: DeviceID = .local,
     timestamp: Date = currentDate()
   ) -> [Mutation] {
     mutations(
-      cleaningReferencesTo: id.rawValue, kind: .tag, in: state, author: author, timestamp: timestamp
+      cleaningReferencesTo: id.rawValue,
+      kind: .tag,
+      in: state,
+      author: author,
+      timestamp: timestamp
     ) + [.deleteTag(id, author: author, timestamp: timestamp)]
   }
 
   /// The full delete batch for an energy option: every referencing action's
   /// `energy` field cleared, then the option's own tombstone last.
   public static func mutations(
-    deletingEnergyOption id: EntityID<EnergyOption>, in state: WorldState,
-    author: DeviceID = .local, timestamp: Date = currentDate()
+    deletingEnergyOption id: EntityID<EnergyOption>,
+    in state: WorldState,
+    author: DeviceID = .local,
+    timestamp: Date = currentDate()
   ) -> [Mutation] {
     mutations(
-      cleaningReferencesTo: id.rawValue, kind: .energyOption, in: state, author: author,
-      timestamp: timestamp) + [.deleteEnergyOption(id, author: author, timestamp: timestamp)]
+      cleaningReferencesTo: id.rawValue,
+      kind: .energyOption,
+      in: state,
+      author: author,
+      timestamp: timestamp
+    ) + [.deleteEnergyOption(id, author: author, timestamp: timestamp)]
   }
 
   /// The full delete batch for a single leaf action deleted **outside** a
@@ -246,11 +307,17 @@ public enum ReferenceCascade {
   /// ``CascadeDelete`` never targets one directly): its memberships and
   /// blocks/relates-to links cleaned up, then its own tombstone last.
   public static func mutations(
-    deletingAction id: EntityID<Action>, in state: WorldState, author: DeviceID = .local,
+    deletingAction id: EntityID<Action>,
+    in state: WorldState,
+    author: DeviceID = .local,
     timestamp: Date = currentDate()
   ) -> [Mutation] {
     mutations(
-      cleaningReferencesTo: id.rawValue, kind: .action, in: state, author: author,
-      timestamp: timestamp) + [.deleteAction(id, author: author, timestamp: timestamp)]
+      cleaningReferencesTo: id.rawValue,
+      kind: .action,
+      in: state,
+      author: author,
+      timestamp: timestamp
+    ) + [.deleteAction(id, author: author, timestamp: timestamp)]
   }
 }

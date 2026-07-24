@@ -67,7 +67,9 @@ public struct TagPickerButton: View {
   ///   - onCreate: fired with the trimmed query when the inline "Create…" row
   ///     is tapped.
   public init(
-    tags: [Tag], excluding: Set<Tag.ID> = [], onSelect: @escaping (Tag) -> Void,
+    tags: [Tag],
+    excluding: Set<Tag.ID> = [],
+    onSelect: @escaping (Tag) -> Void,
     onCreate: @escaping (String) -> Void
   ) {
     self.tags = tags
@@ -102,7 +104,9 @@ public struct TagPickerButton: View {
               create()
             } label: {
               Text("Create \u{201C}\(trimmedQuery)\u{201D}").frame(
-                maxWidth: .infinity, alignment: .leading)
+                maxWidth: .infinity,
+                alignment: .leading
+              )
             }.buttonStyle(.plain).padding(.horizontal, 8).padding(.vertical, 6)
           }
           if matches.isEmpty && !showsCreateRow {
@@ -174,7 +178,10 @@ public struct TagPickerButton: View {
       ForEach(applied) { tag in TagChip(name: tag.name) { applied.removeAll { $0.id == tag.id } } }
     }
     TagPickerButton(
-      tags: allTags, excluding: Set(applied.map(\.id)), onSelect: { applied.append($0) },
-      onCreate: { name in applied.append(Tag(name: name)) })
+      tags: allTags,
+      excluding: Set(applied.map(\.id)),
+      onSelect: { applied.append($0) },
+      onCreate: { name in applied.append(Tag(name: name)) }
+    )
   }.padding().frame(width: 320)
 }

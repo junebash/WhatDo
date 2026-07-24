@@ -162,9 +162,10 @@ public enum SeedDefaults {
   /// mirrors ``presetFieldChanges(from:to:)``. `createdAt` is never diffed:
   /// it has no `FieldChange` case (it's create-only), so reset can't touch it
   /// even if a caller wanted it to.
-  private static func energyOptionFieldChanges(from current: EnergyOption, to shipped: EnergyOption)
-    -> [FieldChange]
-  {
+  private static func energyOptionFieldChanges(
+    from current: EnergyOption,
+    to shipped: EnergyOption
+  ) -> [FieldChange] {
     var changes: [FieldChange] = []
     if current.name != shipped.name { changes.append(.energyOptionName(shipped.name)) }
     if current.sortIndex != shipped.sortIndex {

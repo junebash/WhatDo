@@ -137,7 +137,8 @@ public struct UrgencyLedgerView: View {
 
       HStack {
         Text("Total").font(
-          DesignTokens.Typography.sans(DesignTokens.Typography.textSm, weight: .medium))
+          DesignTokens.Typography.sans(DesignTokens.Typography.textSm, weight: .medium)
+        )
         Spacer()
         // The exact same component (score + format + heat bucketing) the
         // engage row renders (``ListFeature``'s `ActionRow`) — reusing it
@@ -192,7 +193,8 @@ private struct LedgerRowContent: View {
   fileprivate static let contributionFormat = FloatingPointFormatStyle<Double>.number.precision(
     .fractionLength(1)
   ).sign(strategy: .always(includingZero: true)).grouping(.never).locale(
-    Locale(identifier: "en_US_POSIX"))
+    Locale(identifier: "en_US_POSIX")
+  )
 }
 
 #Preview("UrgencyLedgerView") {
@@ -203,12 +205,17 @@ private struct LedgerRowContent: View {
     UrgencyTerm(name: "planned", coefficient: 1, magnitude: 0, detail: "no planned date"),
     UrgencyTerm(name: "triage", coefficient: 8, magnitude: 0, detail: "not in Triage"),
     UrgencyTerm(
-      name: "inheritance", coefficient: 3, magnitude: 1, detail: "inherited from area Health (+3.0)"
+      name: "inheritance",
+      coefficient: 3,
+      magnitude: 1,
+      detail: "inherited from area Health (+3.0)"
     ),
   ]
   UrgencyLedgerView(
     ledger: UrgencyLedger(
-      rows: terms.map(LedgerRow.init), total: terms.reduce(0) { $0 + $1.contribution })
+      rows: terms.map(LedgerRow.init),
+      total: terms.reduce(0) { $0 + $1.contribution }
+    )
   ).padding().frame(width: 320)
 }
 

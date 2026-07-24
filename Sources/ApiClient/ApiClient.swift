@@ -91,13 +91,16 @@ extension ApiClient {
     ApiClient(
       push: { mutations in
         let request = try urlRequest(
-          for: .push(PushRequest(mutations: mutations)), baseURL: baseURL)
+          for: .push(PushRequest(mutations: mutations)),
+          baseURL: baseURL
+        )
         return try await send(request, session: session, decoding: PushResponse.self)
       },
       pull: { cursor in
         let request = try urlRequest(for: .pull(PullRequest(cursor: cursor)), baseURL: baseURL)
         return try await send(request, session: session, decoding: PullResponse.self)
-      })
+      }
+    )
   }
 
   /// Print `route` through ``SharedAPI/syncRouter`` and layer on `baseURL`'s
@@ -121,7 +124,9 @@ extension ApiClient {
   /// (application-level reject) from a decoding failure, per
   /// ``ApiClientError``.
   private static func send<Response: Decodable>(
-    _ request: URLRequest, session: URLSession, decoding: Response.Type
+    _ request: URLRequest,
+    session: URLSession,
+    decoding: Response.Type
   ) async throws -> Response {
     let data: Data
     let response: URLResponse
@@ -133,7 +138,9 @@ extension ApiClient {
     }
     guard (200..<300).contains(httpResponse.statusCode) else {
       throw ApiClientError.server(
-        status: httpResponse.statusCode, body: String(decoding: data, as: UTF8.self))
+        status: httpResponse.statusCode,
+        body: String(decoding: data, as: UTF8.self)
+      )
     }
     do { return try JSONDecoder.whatDo.decode(Response.self, from: data) } catch {
       throw ApiClientError.decoding(String(describing: error))
@@ -154,7 +161,8 @@ extension ApiClient {
   public static func mock(
     pushResponses: [Result<PushResponse, ApiClientError>] = [],
     pullResponses: [Result<PullResponse, ApiClientError>] = [],
-    onPush: (@Sendable ([Mutation]) -> Void)? = nil, onPull: (@Sendable (PullCursor) -> Void)? = nil
+    onPush: (@Sendable ([Mutation]) -> Void)? = nil,
+    onPull: (@Sendable (PullCursor) -> Void)? = nil
   ) -> ApiClient {
     let pushResponses = LockIsolated(pushResponses)
     let pullResponses = LockIsolated(pullResponses)
@@ -178,7 +186,8 @@ extension ApiClient {
           })
         else { throw ApiClientError.transport("Mock ApiClient: no pull response queued.") }
         return try result.get()
-      })
+      }
+    )
   }
 }
 

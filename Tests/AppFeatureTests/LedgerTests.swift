@@ -17,8 +17,8 @@ import UrgencyEngine
 /// read those dependencies — this suite reads no other ambient state.
 @Suite(
   .dependency(\.uuid, .incrementing),
-  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000)))) struct UrgencyLedgerTests
-{
+  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000)))
+) struct UrgencyLedgerTests {
   private static let now = Date(timeIntervalSince1970: 1_000_000)
 
   @Test("rows enumerate every scorer term dynamically, in scorer order — no hardcoded term list")
@@ -38,14 +38,18 @@ import UrgencyEngine
     #expect(
       ledger.rows.map(\.term.name) == [
         "priority", "age", "due", "planned", "triage", "inheritance", "tags", "blocking",
-      ])
+      ]
+    )
   }
 
   @Test("total is read from UrgencyScorer.score(for:now:), not re-summed from rows")
   func totalMatchesScorerScore() {
     let action = Action(
-      title: "Ledger action", status: .toDo, priority: .high,
-      dueDate: Self.now.addingTimeInterval(3 * 86400))
+      title: "Ledger action",
+      status: .toDo,
+      priority: .high,
+      dueDate: Self.now.addingTimeInterval(3 * 86400)
+    )
     let scorer = UrgencyScorer.standard()
     let context = UrgencyContext(action: action)
 
@@ -67,7 +71,10 @@ import UrgencyEngine
     // "show it anyway, dimmed" rather than "hide it."
     let action = Action(title: "Bare action", status: .toDo, priority: .none, createdAt: Self.now)
     let ledger = UrgencyLedger(
-      context: UrgencyContext(action: action), now: Self.now, scorer: .standard())
+      context: UrgencyContext(action: action),
+      now: Self.now,
+      scorer: .standard()
+    )
 
     let due = try #require(ledger.rows.first { $0.term.name == "due" })
     #expect(due.isZero)
@@ -90,7 +97,10 @@ import UrgencyEngine
   func nonZeroRowIsNotFlaggedAndLabelIsGeneric() throws {
     let action = Action(title: "Triage capture", status: .triage)
     let ledger = UrgencyLedger(
-      context: UrgencyContext(action: action), now: Self.now, scorer: .standard())
+      context: UrgencyContext(action: action),
+      now: Self.now,
+      scorer: .standard()
+    )
 
     let triage = try #require(ledger.rows.first { $0.term.name == "triage" })
     #expect(!triage.isZero)

@@ -57,13 +57,16 @@ struct InspectorView: View {
       ContainerDetailView(
         container: container,
         childCounts: childCounts ?? ContainerChildCounts(areas: 0, projects: 0, actions: 0),
-        descendantCount: containerDescendantCount, model: containerDetailModel,
+        descendantCount: containerDescendantCount,
+        model: containerDetailModel,
         onDelete: { onDeleteContainer(container.node) }
       ).id(container.node)
     } else {
       ContentUnavailableView(
-        "Nothing selected", systemImage: "info.circle",
-        description: Text("Select an action, area, or project to view and edit it here."))
+        "Nothing selected",
+        systemImage: "info.circle",
+        description: Text("Select an action, area, or project to view and edit it here.")
+      )
     }
   }
 }

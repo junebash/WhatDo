@@ -41,7 +41,8 @@ public struct StatusPill: View {
     Text(style.label).font(
       DesignTokens.Typography.sans(DesignTokens.Typography.textXs, weight: .medium)
     ).foregroundStyle(style.foreground).padding(.horizontal, DesignTokens.Spacing.space2).padding(
-      .vertical, DesignTokens.Spacing.space0Point5
+      .vertical,
+      DesignTokens.Spacing.space0Point5
     ).background(style.background, in: Capsule())
   }
 }

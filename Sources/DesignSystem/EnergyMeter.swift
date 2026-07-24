@@ -18,7 +18,8 @@ public struct EnergyMeter: View {
         ).frame(width: 3, height: 8)
       }
     }.accessibilityElement(children: .ignore).accessibilityLabel("Energy").accessibilityValue(
-      level.label)
+      level.label
+    )
   }
 }
 

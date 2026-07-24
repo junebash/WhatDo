@@ -19,5 +19,6 @@ extension DeviceID {
   /// A fixed, well-known UUID (`…0001`) rather than a random one, so replaying
   /// the same log on any machine yields byte-identical mutations.
   public static let local = DeviceID(
-    rawValue: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1)))
+    rawValue: UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1))
+  )
 }

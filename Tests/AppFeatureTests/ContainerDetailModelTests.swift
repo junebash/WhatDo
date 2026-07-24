@@ -23,8 +23,8 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct ContainerDetailModelTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct ContainerDetailModelTests {
   // MARK: setTitle
 
   @Test(
@@ -46,7 +46,8 @@ import Testing
     #expect(changes == [.projectTitle("Renamed")])
 
     let row = try #require(
-      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) })
+      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) }
+    )
     #expect(row.title == "Renamed")
   }
 
@@ -68,7 +69,8 @@ import Testing
     #expect(changes == [.areaTitle("Renamed")])
 
     let row = try #require(
-      try await database.read { try AreaRecord.find(area.id.rawValue).fetchOne($0) })
+      try await database.read { try AreaRecord.find(area.id.rawValue).fetchOne($0) }
+    )
     #expect(row.title == "Renamed")
   }
 
@@ -109,7 +111,8 @@ import Testing
     #expect(model.setProjectStatus(.onHold, for: project.id) == true)
 
     let row = try #require(
-      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) })
+      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .onHold)
   }
 
@@ -123,7 +126,8 @@ import Testing
     #expect(model.setAreaStatus(.onHold, for: area.id) == true)
 
     let row = try #require(
-      try await database.read { try AreaRecord.find(area.id.rawValue).fetchOne($0) })
+      try await database.read { try AreaRecord.find(area.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .onHold)
   }
 
@@ -136,7 +140,8 @@ import Testing
     #expect(model.setAreaStatus(.active, for: area.id) == true)
 
     let row = try #require(
-      try await database.read { try AreaRecord.find(area.id.rawValue).fetchOne($0) })
+      try await database.read { try AreaRecord.find(area.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .active)
   }
 
@@ -161,7 +166,8 @@ import Testing
     #expect(changes == [.projectParent(.area(area.id))])
 
     let row = try #require(
-      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) })
+      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) }
+    )
     #expect(row.parent == .area(area.id))
   }
 
@@ -184,7 +190,8 @@ import Testing
     #expect(changes == [.areaParent(parentArea.id)])
 
     let row = try #require(
-      try await database.read { try AreaRecord.find(childArea.id.rawValue).fetchOne($0) })
+      try await database.read { try AreaRecord.find(childArea.id.rawValue).fetchOne($0) }
+    )
     #expect(row.parent == parentArea.id.rawValue)
   }
 
@@ -201,7 +208,8 @@ import Testing
     #expect(model.errorMessage != nil)
 
     let row = try #require(
-      try await database.read { try ProjectRecord.find(parent.id.rawValue).fetchOne($0) })
+      try await database.read { try ProjectRecord.find(parent.id.rawValue).fetchOne($0) }
+    )
     #expect(row.parent == nil)
   }
 
@@ -215,7 +223,8 @@ import Testing
     #expect(model.clearParent(for: .project(project)) == true)
 
     let row = try #require(
-      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) })
+      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) }
+    )
     #expect(row.parent == nil)
   }
 
@@ -229,7 +238,8 @@ import Testing
     #expect(model.clearParent(for: .area(childArea)) == true)
 
     let row = try #require(
-      try await database.read { try AreaRecord.find(childArea.id.rawValue).fetchOne($0) })
+      try await database.read { try AreaRecord.find(childArea.id.rawValue).fetchOne($0) }
+    )
     #expect(row.parent == nil)
   }
 
@@ -307,7 +317,8 @@ import Testing
     #expect(changes == [.projectParent(.area(area.id))])
 
     let row = try #require(
-      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) })
+      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) }
+    )
     #expect(row.parent == .area(area.id))
   }
 
@@ -331,7 +342,9 @@ import Testing
 // pendingMutations() reflects only what ContainerDetailModel itself produces)
 
 @MainActor private func seedArea(
-  title: String, status: AreaStatusCategory = .active, parent: SharedUtilities.EntityID<Area>? = nil
+  title: String,
+  status: AreaStatusCategory = .active,
+  parent: SharedUtilities.EntityID<Area>? = nil
 ) throws -> Area {
   @Dependency(\.defaultDatabase) var database
   let area = Area(title: title, status: status, parent: parent)
@@ -340,7 +353,9 @@ import Testing
 }
 
 @MainActor private func seedProject(
-  title: String, status: ProjectStatusCategory = .active, parent: ProjectParent? = nil
+  title: String,
+  status: ProjectStatusCategory = .active,
+  parent: ProjectParent? = nil
 ) throws -> Project {
   @Dependency(\.defaultDatabase) var database
   let project = Project(title: title, status: status, parent: parent)

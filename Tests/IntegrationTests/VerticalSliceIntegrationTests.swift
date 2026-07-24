@@ -48,7 +48,9 @@ import ViewSpec
   /// (not the deterministic test defaults) so entities get unique ids and
   /// monotonic timestamps, which the append-only server log requires.
   func withClientStack<T>(
-    databasePath: String, baseURL: URL, operation: @MainActor @Sendable () async throws -> T
+    databasePath: String,
+    baseURL: URL,
+    operation: @MainActor @Sendable () async throws -> T
   ) async throws -> T {
     try await withDependencies {
       $0.uuid = UUIDGenerator { UUID() }
@@ -70,8 +72,8 @@ import ViewSpec
 
   @Test(
     "create → sync → Postgres → relaunch reload → second client, urgency-sorted throughout",
-    .enabled(if: baseURL != nil)) func fullLoop() async throws
-  {
+    .enabled(if: baseURL != nil)
+  ) func fullLoop() async throws {
     let baseURL = try #require(Self.baseURL)
     let runToken = String(UUID().uuidString.prefix(8))
     let lowTitle = "Low [\(runToken)]"
@@ -191,8 +193,8 @@ import ViewSpec
   /// later availability gate would hide.
   @Test(
     "P7 scalar fields (dates, timeAvailable, node coefficient) round-trip push → pull across two live clients",
-    .enabled(if: baseURL != nil)) func scalarFieldsRoundTrip() async throws
-  {
+    .enabled(if: baseURL != nil)
+  ) func scalarFieldsRoundTrip() async throws {
     let baseURL = try #require(Self.baseURL)
     let runToken = String(UUID().uuidString.prefix(8))
     let dbPathA = "\(NSTemporaryDirectory())whatdo-integration-scalars-A-\(runToken).db"
@@ -229,8 +231,11 @@ import ViewSpec
       let area = Area(title: "P7 scalars area [\(runToken)]", createdAt: createdAt)
       let project = Project(title: "P7 scalars container [\(runToken)]", createdAt: createdAt)
       let action = Action(
-        title: "P7 scalars action [\(runToken)]", status: .toDo, parent: .project(project.id),
-        createdAt: createdAt)
+        title: "P7 scalars action [\(runToken)]",
+        status: .toDo,
+        parent: .project(project.id),
+        createdAt: createdAt
+      )
       return (area, project, action)
     }
 
@@ -251,11 +256,15 @@ import ViewSpec
           [
             .dueDate(due), .deferDate(pastDefer), .plannedDate(planned),
             .timeAvailable(timeAvailable),
-          ]))
+          ]
+        )
+      )
       try databaseClient.enqueue(
-        .setProjectFields(project.id, [.projectUrgencyCoefficient(coefficient)]))
+        .setProjectFields(project.id, [.projectUrgencyCoefficient(coefficient)])
+      )
       try databaseClient.enqueue(
-        .setAreaFields(area.id, [.areaUrgencyCoefficient(areaCoefficient)]))
+        .setAreaFields(area.id, [.areaUrgencyCoefficient(areaCoefficient)])
+      )
 
       let outcome = try await syncEngine.sync()
       #expect(outcome.accepted == 6)
@@ -342,8 +351,8 @@ import ViewSpec
   /// an `.area` case).
   @Test(
     "DO-88: tag assignment, an energy-option reorder, and a blocks link round-trip live as create/delete mutations across two clients",
-    .enabled(if: baseURL != nil)) func linkAndOptionSetEntitiesRoundTrip() async throws
-  {
+    .enabled(if: baseURL != nil)
+  ) func linkAndOptionSetEntitiesRoundTrip() async throws {
     let baseURL = try #require(Self.baseURL)
     let runToken = String(UUID().uuidString.prefix(8))
     let dbPathA = "\(NSTemporaryDirectory())whatdo-integration-links-A-\(runToken).db"
@@ -371,15 +380,27 @@ import ViewSpec
         let tag = SharedModels.Tag(name: "@errands [\(runToken)]", createdAt: pinnedCreatedAt)
         let taggedAction = Action(title: "Renew passport [\(runToken)]", createdAt: pinnedCreatedAt)
         let membership = TagMembership(
-          actionID: taggedAction.id, tagID: tag.id, createdAt: pinnedCreatedAt)
+          actionID: taggedAction.id,
+          tagID: tag.id,
+          createdAt: pinnedCreatedAt
+        )
         let blocker = Project(title: "Ship v1 [\(runToken)]", createdAt: pinnedCreatedAt)
         let blocked = Action(title: "Write launch email [\(runToken)]", createdAt: pinnedCreatedAt)
         let link = BlocksLink(
-          from: .project(blocker.id), to: .action(blocked.id), createdAt: pinnedCreatedAt)
+          from: .project(blocker.id),
+          to: .action(blocked.id),
+          createdAt: pinnedCreatedAt
+        )
         let high = EnergyOption(
-          name: "High [\(runToken)]", sortIndex: 0, createdAt: pinnedCreatedAt)
+          name: "High [\(runToken)]",
+          sortIndex: 0,
+          createdAt: pinnedCreatedAt
+        )
         let medium = EnergyOption(
-          name: "Medium [\(runToken)]", sortIndex: 1, createdAt: pinnedCreatedAt)
+          name: "Medium [\(runToken)]",
+          sortIndex: 1,
+          createdAt: pinnedCreatedAt
+        )
         let low = EnergyOption(name: "Low [\(runToken)]", sortIndex: 2, createdAt: pinnedCreatedAt)
         return (tag, taggedAction, membership, blocker, blocked, link, high, medium, low)
       }
@@ -502,8 +523,8 @@ import ViewSpec
   /// `ServerDatabasePostgresTests` coverage of the same path.
   @Test(
     "DO-35: a preset's create, rename + re-pointed ViewSpec + reorder, and delete round-trip live across two clients",
-    .enabled(if: baseURL != nil)) func presetsRoundTrip() async throws
-  {
+    .enabled(if: baseURL != nil)
+  ) func presetsRoundTrip() async throws {
     let baseURL = try #require(Self.baseURL)
     let runToken = String(UUID().uuidString.prefix(8))
     let dbPathA = "\(NSTemporaryDirectory())whatdo-integration-presets-A-\(runToken).db"
@@ -518,7 +539,9 @@ import ViewSpec
     }
     let newView = ViewSpec(
       filter: ViewFilter(match: .any, conditions: [.due(.isOnOrBefore(.today))]),
-      includeInbox: false, limit: .top(5))
+      includeInbox: false,
+      limit: .top(5)
+    )
 
     // -----------------------------------------------------------------------
     // Instance A — create both presets and push.
@@ -570,7 +593,8 @@ import ViewSpec
       try databaseClient.enqueue(
         .setPresetFields(
           keep.id,
-          [.presetName("Today (renamed) [\(runToken)]"), .presetView(newView), .presetSortIndex(3)])
+          [.presetName("Today (renamed) [\(runToken)]"), .presetView(newView), .presetSortIndex(3)]
+        )
       )
       try databaseClient.enqueue(.deletePreset(doomed.id))
 

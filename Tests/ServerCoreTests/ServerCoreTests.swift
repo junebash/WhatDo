@@ -21,14 +21,18 @@ import Testing
 
   private static func sampleAction(_ n: UInt8, title: String) -> Action {
     Action(
-      id: EntityID<Action>(rawValue: uuid(n)), title: title, priority: .high, createdAt: fixedDate)
+      id: EntityID<Action>(rawValue: uuid(n)),
+      title: title,
+      priority: .high,
+      createdAt: fixedDate
+    )
   }
 
   /// Print `route` through the shared `syncRouter` into the (uri, method, body)
   /// a raw HTTP request needs — the exact bytes a real client would send.
-  private static func httpRequest(for route: SyncRoute) throws -> (
-    uri: String, method: HTTPRequest.Method, body: ByteBuffer?
-  ) {
+  private static func httpRequest(
+    for route: SyncRoute
+  ) throws -> (uri: String, method: HTTPRequest.Method, body: ByteBuffer?) {
     let data = try syncRouter.print(route)
     let uri = "/" + data.path.joined(separator: "/")
     let method = HTTPRequest.Method(rawValue: data.method ?? "GET") ?? .get
@@ -44,7 +48,9 @@ import Testing
       try await client.execute(uri: "/health", method: .get) { response in
         #expect(response.status == .ok)
         let body = try JSONDecoder().decode(
-          [String: String].self, from: Data(buffer: response.body))
+          [String: String].self,
+          from: Data(buffer: response.body)
+        )
         #expect(body["status"] == "ok")
       }
     }
@@ -59,7 +65,10 @@ import Testing
 
     let action = Self.sampleAction(1, title: "Buy milk")
     let mutation = Mutation.create(
-      action, id: EntityID<Mutation>(rawValue: Self.uuid(11)), timestamp: Self.fixedDate)
+      action,
+      id: EntityID<Mutation>(rawValue: Self.uuid(11)),
+      timestamp: Self.fixedDate
+    )
     let request = try Self.httpRequest(for: .push(PushRequest(mutations: [mutation])))
 
     try await app.test(.router) { client in
@@ -67,7 +76,9 @@ import Testing
         response in
         #expect(response.status == .ok)
         let decoded = try JSONDecoder.whatDo.decode(
-          PushResponse.self, from: Data(buffer: response.body))
+          PushResponse.self,
+          from: Data(buffer: response.body)
+        )
         #expect(decoded.accepted == [mutation.id])
         #expect(decoded.rejected.isEmpty)
         #expect(decoded.cursor.lastSequence == 1)
@@ -87,9 +98,15 @@ import Testing
     let second = Self.sampleAction(4, title: "Second")
     let mutations = [
       Mutation.create(
-        first, id: EntityID<Mutation>(rawValue: Self.uuid(13)), timestamp: Self.fixedDate),
+        first,
+        id: EntityID<Mutation>(rawValue: Self.uuid(13)),
+        timestamp: Self.fixedDate
+      ),
       Mutation.create(
-        second, id: EntityID<Mutation>(rawValue: Self.uuid(14)), timestamp: Self.fixedDate),
+        second,
+        id: EntityID<Mutation>(rawValue: Self.uuid(14)),
+        timestamp: Self.fixedDate
+      ),
     ]
     let request = try Self.httpRequest(for: .push(PushRequest(mutations: mutations)))
 
@@ -98,7 +115,9 @@ import Testing
         response in
         #expect(response.status == .ok)
         let decoded = try JSONDecoder.whatDo.decode(
-          PushResponse.self, from: Data(buffer: response.body))
+          PushResponse.self,
+          from: Data(buffer: response.body)
+        )
         #expect(decoded.accepted == mutations.map(\.id))
         #expect(decoded.rejected.isEmpty)
         // Two mutations ordered into an empty log get sequences 1 and 2; the
@@ -114,30 +133,42 @@ import Testing
   /// of the batch still accepted, and the server's materialized state stays
   /// consistent — no ghost row for the unknown entity.
   @Test(
-    "POST /sync/push rejects a mutation referencing an unknown entity, without corrupting state")
-  func pushRejectsUnknownEntityReference() async throws {
+    "POST /sync/push rejects a mutation referencing an unknown entity, without corrupting state"
+  ) func pushRejectsUnknownEntityReference() async throws {
     let store = InMemoryMutationStore()
     let app = buildApplication(mutationStore: store)
 
     let known = Self.sampleAction(5, title: "Known action")
     let create = Mutation.create(
-      known, id: EntityID<Mutation>(rawValue: Self.uuid(15)), timestamp: Self.fixedDate)
+      known,
+      id: EntityID<Mutation>(rawValue: Self.uuid(15)),
+      timestamp: Self.fixedDate
+    )
     let validRename = Mutation.setActionFields(
-      known.id, [.title("Known action, renamed")], id: EntityID<Mutation>(rawValue: Self.uuid(16)),
-      timestamp: Self.fixedDate)
+      known.id,
+      [.title("Known action, renamed")],
+      id: EntityID<Mutation>(rawValue: Self.uuid(16)),
+      timestamp: Self.fixedDate
+    )
     let ghostID = EntityID<Action>(rawValue: Self.uuid(99))
     let ghostRename = Mutation.setActionFields(
-      ghostID, [.title("A ghost")], id: EntityID<Mutation>(rawValue: Self.uuid(17)),
-      timestamp: Self.fixedDate)
+      ghostID,
+      [.title("A ghost")],
+      id: EntityID<Mutation>(rawValue: Self.uuid(17)),
+      timestamp: Self.fixedDate
+    )
     let request = try Self.httpRequest(
-      for: .push(PushRequest(mutations: [create, validRename, ghostRename])))
+      for: .push(PushRequest(mutations: [create, validRename, ghostRename]))
+    )
 
     try await app.test(.router) { client in
       try await client.execute(uri: request.uri, method: request.method, body: request.body) {
         response in
         #expect(response.status == .ok)
         let decoded = try JSONDecoder.whatDo.decode(
-          PushResponse.self, from: Data(buffer: response.body))
+          PushResponse.self,
+          from: Data(buffer: response.body)
+        )
         #expect(decoded.accepted == [create.id, validRename.id])
         #expect(decoded.rejected == [RejectedMutation(id: ghostRename.id, reason: .unknownEntity)])
         // The rejected mutation didn't consume a sequence: the two accepted
@@ -162,7 +193,8 @@ import Testing
     let store = InMemoryMutationStore()
     let action = Self.sampleAction(2, title: "Walk the dog")
     let appended = try await store.append(
-      .create(action, id: EntityID<Mutation>(rawValue: Self.uuid(12)), timestamp: Self.fixedDate))
+      .create(action, id: EntityID<Mutation>(rawValue: Self.uuid(12)), timestamp: Self.fixedDate)
+    )
     let app = buildApplication(mutationStore: store)
 
     let request = try Self.httpRequest(for: .pull(PullRequest(cursor: .initial)))
@@ -172,7 +204,9 @@ import Testing
         response in
         #expect(response.status == .ok)
         let decoded = try JSONDecoder.whatDo.decode(
-          PullResponse.self, from: Data(buffer: response.body))
+          PullResponse.self,
+          from: Data(buffer: response.body)
+        )
         #expect(decoded.mutations.map(\.id) == [appended.id])
         #expect(decoded.cursor.lastSequence == appended.sequence)
       }
@@ -194,19 +228,25 @@ import Testing
     let mutationCount = mutationPullPageSize + 37
     let mutations = (0..<mutationCount).map { n in
       Mutation.create(
-        Self.sampleAction(1, title: "action \(n)"), id: EntityID<Mutation>(rawValue: UUID()),
-        timestamp: Self.fixedDate)
+        Self.sampleAction(1, title: "action \(n)"),
+        id: EntityID<Mutation>(rawValue: UUID()),
+        timestamp: Self.fixedDate
+      )
     }
     let pushRequest = try Self.httpRequest(for: .push(PushRequest(mutations: mutations)))
 
     try await app.test(.router) { client in
       // First client: push the whole batch in one request.
       try await client.execute(
-        uri: pushRequest.uri, method: pushRequest.method, body: pushRequest.body
+        uri: pushRequest.uri,
+        method: pushRequest.method,
+        body: pushRequest.body
       ) { response in
         #expect(response.status == .ok)
         let decoded = try JSONDecoder.whatDo.decode(
-          PushResponse.self, from: Data(buffer: response.body))
+          PushResponse.self,
+          from: Data(buffer: response.body)
+        )
         #expect(decoded.accepted == mutations.map(\.id))
         #expect(decoded.rejected.isEmpty)
       }
@@ -220,7 +260,9 @@ import Testing
         let pullRequest = try Self.httpRequest(for: .pull(PullRequest(cursor: cursor)))
         var page: PullResponse?
         try await client.execute(
-          uri: pullRequest.uri, method: pullRequest.method, body: pullRequest.body
+          uri: pullRequest.uri,
+          method: pullRequest.method,
+          body: pullRequest.body
         ) { response in
           #expect(response.status == .ok)
           page = try JSONDecoder.whatDo.decode(PullResponse.self, from: Data(buffer: response.body))

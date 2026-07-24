@@ -18,7 +18,8 @@ import Testing
   /// tests, not to stand in for the shipped rule (which will also fold in
   /// container-chain gating this stand-in doesn't attempt).
   private static let toDoOnlyVisibility: EngageVisibilityPredicate<TestCandidate> = {
-    candidate, _ in candidate.status == .toDo
+    candidate,
+    _ in candidate.status == .toDo
   }
 
   /// ``ViewSpec/defaultTodayTopUrgencyCount`` is 12, so a pool of only a
@@ -32,13 +33,14 @@ import Testing
     let scores = Dictionary(
       uniqueKeysWithValues: fillers.enumerated().map { index, filler in
         (filler.id, Double(1_000 - index))
-      })
+      }
+    )
     return (fillers, scores)
   }
 
   @Test(
-    "Today's shape: match-any over planned≤today, due≤today, topUrgency, urgency-descending sort")
-  func todayShape() {
+    "Today's shape: match-any over planned≤today, due≤today, topUrgency, urgency-descending sort"
+  ) func todayShape() {
     #expect(Preset.today.id == Preset.todayID)
     #expect(Preset.today.name == "Today")
     #expect(Preset.today.isSeeded)
@@ -87,8 +89,11 @@ import Testing
     // admitted purely by the topUrgency(N) branch.
     let topUrgencyOnly = TestCandidate(id: "topUrgency", status: .toDo)
     let unrelated = TestCandidate(
-      id: "unrelated", status: .toDo, dueDate: utcDate(year: 2_026, month: 6, day: 10),
-      plannedDate: utcDate(year: 2_026, month: 6, day: 10))
+      id: "unrelated",
+      status: .toDo,
+      dueDate: utcDate(year: 2_026, month: 6, day: 10),
+      plannedDate: utcDate(year: 2_026, month: 6, day: 10)
+    )
 
     let (fillers, fillerScores) = Self.topUrgencyFillers()
     var scores: [String: Double] = fillerScores
@@ -100,7 +105,10 @@ import Testing
     let result = evaluate(
       view: .today,
       candidates: [plannedTodayOnly, dueTodayOnly, topUrgencyOnly, unrelated] + fillers,
-      scores: scores, now: today, visibility: Self.toDoOnlyVisibility)
+      scores: scores,
+      now: today,
+      visibility: Self.toDoOnlyVisibility
+    )
 
     // Each branch's representative is admitted (fillers legitimately
     // qualify via their own high scores too, which is correct — they exist
@@ -117,7 +125,11 @@ import Testing
     let done = TestCandidate(id: "done", status: .done, plannedDate: today)
 
     let result = evaluate(
-      view: .today, candidates: [done], scores: [:], now: today, visibility: Self.toDoOnlyVisibility
+      view: .today,
+      candidates: [done],
+      scores: [:],
+      now: today,
+      visibility: Self.toDoOnlyVisibility
     )
 
     #expect(result.flattened.isEmpty)
@@ -145,8 +157,12 @@ import Testing
     let triagePlannedToday = TestCandidate(id: "triage", status: .triage, plannedDate: today)
 
     let result = evaluate(
-      view: .today, candidates: [triagePlannedToday], scores: [:], now: today,
-      visibility: Self.toDoOnlyVisibility)
+      view: .today,
+      candidates: [triagePlannedToday],
+      scores: [:],
+      now: today,
+      visibility: Self.toDoOnlyVisibility
+    )
 
     // Today's `includeInbox` defaults `true`, so the Triage item is
     // re-admitted to the base pool and then matches the planned-today
@@ -166,20 +182,32 @@ import Testing
     let candidates = [candidate] + fillers
 
     let onDay = evaluate(
-      view: .today, candidates: candidates, scores: fillerScores, now: plannedDay,
-      visibility: Self.toDoOnlyVisibility)
+      view: .today,
+      candidates: candidates,
+      scores: fillerScores,
+      now: plannedDay,
+      visibility: Self.toDoOnlyVisibility
+    )
     #expect(onDay.flattened.map(\.id).contains("a"))
 
     let dayAfter = evaluate(
-      view: .today, candidates: candidates, scores: fillerScores,
-      now: utcDate(year: 2_026, month: 6, day: 2), visibility: Self.toDoOnlyVisibility)
+      view: .today,
+      candidates: candidates,
+      scores: fillerScores,
+      now: utcDate(year: 2_026, month: 6, day: 2),
+      visibility: Self.toDoOnlyVisibility
+    )
     // "on or before today" (DO-99 O-6's inclusive reading) keeps admitting
     // it the day after, too — an overdue plan doesn't vanish from Today.
     #expect(dayAfter.flattened.map(\.id).contains("a"))
 
     let dayBefore = evaluate(
-      view: .today, candidates: candidates, scores: fillerScores,
-      now: utcDate(year: 2_026, month: 5, day: 31), visibility: Self.toDoOnlyVisibility)
+      view: .today,
+      candidates: candidates,
+      scores: fillerScores,
+      now: utcDate(year: 2_026, month: 5, day: 31),
+      visibility: Self.toDoOnlyVisibility
+    )
     // `a`'s own score (unscored, defaults to 0) never qualifies via the
     // topUrgency branch — the fillers occupy all 12 rank slots — so its
     // absence here is purely the planned-date branch going silent before

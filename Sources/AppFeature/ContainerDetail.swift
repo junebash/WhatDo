@@ -218,9 +218,10 @@ func containerDeleteWarning(title: String, descendantCount: Int) -> String {
   /// Write a new title. Blank/whitespace-only is a no-op (mirrors
   /// ``ActionFieldsModel/setTitle(_:for:)``); returns whether a write was
   /// attempted so the view can revert its local draft on a no-op.
-  @discardableResult public func setTitle(_ title: String, for target: ContainerDetailTarget)
-    -> Bool
-  {
+  @discardableResult public func setTitle(
+    _ title: String,
+    for target: ContainerDetailTarget
+  ) -> Bool {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return false }
     switch target {
@@ -234,14 +235,16 @@ func containerDeleteWarning(title: String, descendantCount: Int) -> String {
   /// project's status between On Hold and Active. See the file header for why
   /// this is the one project transition wired here.
   @discardableResult public func setProjectStatus(
-    _ status: ProjectStatusCategory, for id: SharedUtilities.EntityID<Project>
+    _ status: ProjectStatusCategory,
+    for id: SharedUtilities.EntityID<Project>
   ) -> Bool { write(.setProjectFields(id, [.projectStatus(status)])) }
 
   /// The Area equivalent of ``setProjectStatus(_:for:)`` — symmetric because
   /// `AreaField.status` is exactly as fully wired (client/server fold) as the
   /// Project field is; see the file header.
   @discardableResult public func setAreaStatus(
-    _ status: AreaStatusCategory, for id: SharedUtilities.EntityID<Area>
+    _ status: AreaStatusCategory,
+    for id: SharedUtilities.EntityID<Area>
   ) -> Bool { write(.setAreaFields(id, [.areaStatus(status)])) }
 
   /// Reparent `target` to `node`. No client-side pre-guard for the §8.1/§8.10
@@ -249,9 +252,10 @@ func containerDeleteWarning(title: String, descendantCount: Int) -> String {
   /// truth (the identical rule the client optimistic write and the server
   /// reconcile both run); this surfaces whatever it decides via
   /// ``errorMessage``, exactly like every other rejection in the app.
-  @discardableResult public func setParent(_ node: ContainerNode, for target: ContainerDetailTarget)
-    -> Bool
-  {
+  @discardableResult public func setParent(
+    _ node: ContainerNode,
+    for target: ContainerDetailTarget
+  ) -> Bool {
     switch target {
     case .project(let project):
       let parent: ProjectParent
@@ -352,8 +356,10 @@ public struct ContainerDetailView: View {
   @State private var isConfirmingDelete = false
 
   public init(
-    container: ContainerDetailTarget, childCounts: ContainerChildCounts,
-    descendantCount: @escaping () -> Int, model: ContainerDetailModel,
+    container: ContainerDetailTarget,
+    childCounts: ContainerChildCounts,
+    descendantCount: @escaping () -> Int,
+    model: ContainerDetailModel,
     onDelete: @escaping () -> Void
   ) {
     self.container = container
@@ -372,11 +378,14 @@ public struct ContainerDetailView: View {
       VStack(alignment: .leading, spacing: 16) {
         Text("New \(containerCreate.kind.displayName)").font(.caption).foregroundStyle(.secondary)
         ContainerCreateForm(
-          model: containerCreate, onCommit: { model.commitCreateContainer(for: container) })
+          model: containerCreate,
+          onCommit: { model.commitCreateContainer(for: container) }
+        )
         HStack {
           Spacer()
           Button("Cancel", role: .cancel, action: model.cancelCreateContainer).keyboardShortcut(
-            .cancelAction)
+            .cancelAction
+          )
           Button("Create") { model.commitCreateContainer(for: container) }.keyboardShortcut(
             .defaultAction
           ).disabled(!containerCreate.canCreate)
@@ -447,7 +456,8 @@ public struct ContainerDetailView: View {
             isConfirmingDelete = true
           }
         }.confirmationDialog(
-          "Delete \u{201C}\(container.title)\u{201D}?", isPresented: $isConfirmingDelete,
+          "Delete \u{201C}\(container.title)\u{201D}?",
+          isPresented: $isConfirmingDelete,
           titleVisibility: .visible
         ) {
           Button("Delete", role: .destructive, action: onDelete)

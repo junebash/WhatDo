@@ -70,7 +70,8 @@ public struct TagMembership: Codable, Sendable, Equatable, Hashable, Identifiabl
 
   public init(
     id: SharedUtilities.EntityID<TagMembership> = .generate(),
-    actionID: SharedUtilities.EntityID<Action>, tagID: SharedUtilities.EntityID<Tag>,
+    actionID: SharedUtilities.EntityID<Action>,
+    tagID: SharedUtilities.EntityID<Tag>,
     createdAt: Date = currentDate()
   ) {
     self.id = id

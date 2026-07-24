@@ -69,8 +69,10 @@ public struct BlocksLink: Codable, Sendable, Equatable, Hashable, Identifiable {
   public var createdAt: Date
 
   public init(
-    id: SharedUtilities.EntityID<BlocksLink> = .generate(), from: BlocksEndpoint,
-    to: BlocksEndpoint, createdAt: Date = currentDate()
+    id: SharedUtilities.EntityID<BlocksLink> = .generate(),
+    from: BlocksEndpoint,
+    to: BlocksEndpoint,
+    createdAt: Date = currentDate()
   ) {
     self.id = id
     self.from = from

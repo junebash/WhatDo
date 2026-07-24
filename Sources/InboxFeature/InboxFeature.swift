@@ -74,7 +74,8 @@ public struct InboxView: View {
   /// `.constant(nil)` for the same reason (DO-94): only `AppFeature` passes a
   /// real binding, to ``AppFeature/AppModel/selectedActionID``.
   public init(
-    model: InboxModel = InboxModel(), onClarify: @escaping (Action) -> Void = { _ in },
+    model: InboxModel = InboxModel(),
+    onClarify: @escaping (Action) -> Void = { _ in },
     selection: Binding<SharedUtilities.EntityID<Action>?> = .constant(nil)
   ) {
     _model = State(wrappedValue: model)
@@ -86,8 +87,10 @@ public struct InboxView: View {
     List(selection: $selection) {
       if model.isEmpty {
         ContentUnavailableView(
-          "Inbox zero", systemImage: "tray",
-          description: Text("Captured items land here until they're clarified."))
+          "Inbox zero",
+          systemImage: "tray",
+          description: Text("Captured items land here until they're clarified.")
+        )
       } else {
         ForEach(model.triageActions) { action in
           InboxRow(action: action, onClarify: { onClarify(action) }).tag(action.id)
@@ -112,7 +115,8 @@ private struct InboxRow: View {
             .foregroundStyle(.secondary)
           if let dueDate = action.dueDate {
             Text("Due \(dueDate, format: .dateTime.month().day())").font(.caption).foregroundStyle(
-              .secondary)
+              .secondary
+            )
           }
         }
       }

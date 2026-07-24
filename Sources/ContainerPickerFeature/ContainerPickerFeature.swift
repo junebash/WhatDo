@@ -75,8 +75,11 @@ import SwiftUI
     areaRecords.filter { $0.parent == parentID }.flatMap { area in
       [
         ContainerPickerRow(
-          node: .area(SharedUtilities.EntityID(rawValue: area.id)), title: area.title, depth: depth,
-          isOnHold: area.status == .onHold)
+          node: .area(SharedUtilities.EntityID(rawValue: area.id)),
+          title: area.title,
+          depth: depth,
+          isOnHold: area.status == .onHold
+        )
       ] + areaRows(under: area.id, depth: depth + 1)
         + (includesProjects
           ? projectRows(under: .area(SharedUtilities.EntityID(rawValue: area.id)), depth: depth + 1)
@@ -88,11 +91,16 @@ import SwiftUI
     projectRecords.filter { $0.parent == parent }.flatMap { project in
       [
         ContainerPickerRow(
-          node: .project(SharedUtilities.EntityID(rawValue: project.id)), title: project.title,
-          depth: depth, isOnHold: project.status == .onHold)
+          node: .project(SharedUtilities.EntityID(rawValue: project.id)),
+          title: project.title,
+          depth: depth,
+          isOnHold: project.status == .onHold
+        )
       ]
         + projectRows(
-          under: .project(SharedUtilities.EntityID(rawValue: project.id)), depth: depth + 1)
+          under: .project(SharedUtilities.EntityID(rawValue: project.id)),
+          depth: depth + 1
+        )
     }
   }
 
@@ -181,10 +189,18 @@ extension AreaStatusCategory {
     case .active: return nil
     case .onHold:
       return ContainerStatusIssue(
-        kind: .area, title: title, statusWord: "On Hold", isTerminal: false)
+        kind: .area,
+        title: title,
+        statusWord: "On Hold",
+        isTerminal: false
+      )
     case .retired:
       return ContainerStatusIssue(
-        kind: .area, title: title, statusWord: "Retired", isTerminal: true)
+        kind: .area,
+        title: title,
+        statusWord: "Retired",
+        isTerminal: true
+      )
     }
   }
 }
@@ -196,13 +212,25 @@ extension ProjectStatusCategory {
     case .active: return nil
     case .onHold:
       return ContainerStatusIssue(
-        kind: .project, title: title, statusWord: "On Hold", isTerminal: false)
+        kind: .project,
+        title: title,
+        statusWord: "On Hold",
+        isTerminal: false
+      )
     case .done:
       return ContainerStatusIssue(
-        kind: .project, title: title, statusWord: "Done", isTerminal: true)
+        kind: .project,
+        title: title,
+        statusWord: "Done",
+        isTerminal: true
+      )
     case .cancelled:
       return ContainerStatusIssue(
-        kind: .project, title: title, statusWord: "Cancelled", isTerminal: true)
+        kind: .project,
+        title: title,
+        statusWord: "Cancelled",
+        isTerminal: true
+      )
     }
   }
 }
@@ -260,7 +288,8 @@ public struct ContainerTreePicker: View {
   @FocusState private var listFocused: Bool
 
   public init(
-    model: ContainerPickerModel, onCreateNew: @escaping (ContainerKind) -> Void,
+    model: ContainerPickerModel,
+    onCreateNew: @escaping (ContainerKind) -> Void,
     onDoubleClickCommit: (() -> Void)? = nil
   ) {
     self.model = model
@@ -275,7 +304,8 @@ public struct ContainerTreePicker: View {
         // file the item into it"), not a rare edge case — the "New…" menu below
         // stays visible so the user can act on it directly.
         ContentUnavailableView(
-          "No areas or projects yet", systemImage: "hexagon",
+          "No areas or projects yet",
+          systemImage: "hexagon",
           description: Text("Create one below to file this item into.")
         ).frame(maxWidth: .infinity)
       } else {
@@ -330,5 +360,7 @@ private struct ContainerPickerRowView: View {
     }
   }
   ContainerTreePicker(model: ContainerPickerModel(), onCreateNew: { _ in }).frame(
-    width: 320, height: 400)
+    width: 320,
+    height: 400
+  )
 }

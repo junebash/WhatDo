@@ -46,13 +46,20 @@ import Tagged
 public enum EngageVisibility {
   /// Whether `context.action` is visible in an engage list at `now`.
   public static func isVisible(
-    for context: UrgencyContext, now: Date, includeInbox: Bool = false,
-    actionsByID: [EntityID<Action>: Action] = [:], blocksLinks: [BlocksLink] = []
+    for context: UrgencyContext,
+    now: Date,
+    includeInbox: Bool = false,
+    actionsByID: [EntityID<Action>: Action] = [:],
+    blocksLinks: [BlocksLink] = []
   ) -> Bool {
     let status = context.action.status
     guard status == .toDo || (includeInbox && status == .triage) else { return false }
     return Availability.isAvailable(
-      for: context, now: now, actionsByID: actionsByID, blocksLinks: blocksLinks)
+      for: context,
+      now: now,
+      actionsByID: actionsByID,
+      blocksLinks: blocksLinks
+    )
   }
 
   /// Convenience for callers with only an `Action` in hand — mirrors

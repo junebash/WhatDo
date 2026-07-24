@@ -36,8 +36,14 @@ extension ViewSpec {
       conditions: [
         .planned(.isOnOrBefore(.today)), .due(.isOnOrBefore(.today)),
         .topUrgency(count: defaultTodayTopUrgencyCount),
-      ]), sort: .urgencyDescending, grouping: .none, displayMode: .rankedList, includeInbox: true,
-    limit: .all)
+      ]
+    ),
+    sort: .urgencyDescending,
+    grouping: .none,
+    displayMode: .rankedList,
+    includeInbox: true,
+    limit: .all
+  )
 }
 
 extension Preset {
@@ -52,7 +58,8 @@ extension Preset {
   /// ``SharedMutationsTests/FieldChangeWireTests``' fixture-id pattern) — it
   /// is never expected to actually trigger.
   public static let todayID = EntityID<Preset>(
-    rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000700D") ?? UUID())
+    rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000700D") ?? UUID()
+  )
 
   /// The Today preset as a value: seeded, not deletable, editable, at
   /// ``todayID``. Actually *seeding* it (insert-if-absent into synced
@@ -60,7 +67,12 @@ extension Preset {
   /// concerns; this is the value that seeding writes and "Reset to default"
   /// (DO-99 §3.5) restores.
   public static let today = Preset(
-    id: todayID, name: "Today", view: .today, sortIndex: 0, isSeeded: true)
+    id: todayID,
+    name: "Today",
+    view: .today,
+    sortIndex: 0,
+    isSeeded: true
+  )
 
   /// Every shipped-default preset, at its well-known id (DO-110). Only Today
   /// exists today; a future seeded preset joins this array the same way it

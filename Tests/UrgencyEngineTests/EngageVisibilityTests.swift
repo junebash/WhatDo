@@ -13,12 +13,13 @@ import Testing
 /// NOT be visible — is the primary regression target here; the rest cover
 /// each axis this predicate composes.
 @Suite(
-  "EngageVisibility (DO-41/DO-112)", .dependency(\.uuid, .incrementing),
+  "EngageVisibility (DO-41/DO-112)",
+  .dependency(\.uuid, .incrementing),
   // `BlocksLink`'s default `createdAt` resolves through `currentDate()`
   // (`@Dependency(\.date)`) — pin it so link construction doesn't need an
   // explicit timestamp in every test.
-  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))))
-struct EngageVisibilityTests {
+  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000)))
+) struct EngageVisibilityTests {
   static let now = Date(timeIntervalSince1970: 1_000_000)
 
   @Test("a To Do, available action is visible") func toDoAvailableIsVisible() {
@@ -54,14 +55,21 @@ struct EngageVisibilityTests {
   func includeInboxStillRespectsAvailability() {
     let futureDefer = Self.now.addingTimeInterval(86400)
     let action = Action(
-      title: "captured, deferred", status: .triage, deferDate: futureDefer, createdAt: Self.now)
+      title: "captured, deferred",
+      status: .triage,
+      deferDate: futureDefer,
+      createdAt: Self.now
+    )
     #expect(!EngageVisibility.isVisible(for: action, now: Self.now, includeInbox: true))
   }
 
   @Test("a future-deferred To Do action is not visible") func deferredToDoNotVisible() {
     let action = Action(
-      title: "later", status: .toDo, deferDate: Self.now.addingTimeInterval(86400),
-      createdAt: Self.now)
+      title: "later",
+      status: .toDo,
+      deferDate: Self.now.addingTimeInterval(86400),
+      createdAt: Self.now
+    )
     #expect(!EngageVisibility.isVisible(for: action, now: Self.now))
   }
 
@@ -71,8 +79,11 @@ struct EngageVisibilityTests {
     let link = BlocksLink(from: .action(blocker.id), to: .action(blocked.id))
 
     let visible = EngageVisibility.isVisible(
-      for: UrgencyContext(action: blocked), now: Self.now, actionsByID: [blocker.id: blocker],
-      blocksLinks: [link])
+      for: UrgencyContext(action: blocked),
+      now: Self.now,
+      actionsByID: [blocker.id: blocker],
+      blocksLinks: [link]
+    )
     #expect(!visible)
   }
 
@@ -81,12 +92,19 @@ struct EngageVisibilityTests {
     let project = Project(title: "P", status: .active)
     let blocker = Action(title: "blocker", status: .toDo, createdAt: Self.now)
     let sibling = Action(
-      title: "sibling", status: .toDo, parent: .project(project.id), createdAt: Self.now)
+      title: "sibling",
+      status: .toDo,
+      parent: .project(project.id),
+      createdAt: Self.now
+    )
     let link = BlocksLink(from: .action(blocker.id), to: .project(project.id))
 
     let visible = EngageVisibility.isVisible(
-      for: UrgencyContext(action: sibling, projectsByID: [project.id: project]), now: Self.now,
-      actionsByID: [blocker.id: blocker], blocksLinks: [link])
+      for: UrgencyContext(action: sibling, projectsByID: [project.id: project]),
+      now: Self.now,
+      actionsByID: [blocker.id: blocker],
+      blocksLinks: [link]
+    )
     #expect(!visible)
   }
 
@@ -95,12 +113,20 @@ struct EngageVisibilityTests {
     let area = Area(title: "on hold area", status: .onHold)
     let project = Project(title: "active project", status: .active, parent: .area(area.id))
     let action = Action(
-      title: "deep", status: .toDo, parent: .project(project.id), createdAt: Self.now)
+      title: "deep",
+      status: .toDo,
+      parent: .project(project.id),
+      createdAt: Self.now
+    )
 
     let visible = EngageVisibility.isVisible(
       for: UrgencyContext(
-        action: action, areasByID: [area.id: area], projectsByID: [project.id: project]),
-      now: Self.now)
+        action: action,
+        areasByID: [area.id: area],
+        projectsByID: [project.id: project]
+      ),
+      now: Self.now
+    )
     #expect(!visible)
   }
 
@@ -109,12 +135,20 @@ struct EngageVisibilityTests {
     let area = Area(title: "retired area", status: .retired)
     let project = Project(title: "active project", status: .active, parent: .area(area.id))
     let action = Action(
-      title: "deep", status: .toDo, parent: .project(project.id), createdAt: Self.now)
+      title: "deep",
+      status: .toDo,
+      parent: .project(project.id),
+      createdAt: Self.now
+    )
 
     let visible = EngageVisibility.isVisible(
       for: UrgencyContext(
-        action: action, areasByID: [area.id: area], projectsByID: [project.id: project]),
-      now: Self.now)
+        action: action,
+        areasByID: [area.id: area],
+        projectsByID: [project.id: project]
+      ),
+      now: Self.now
+    )
     #expect(!visible)
   }
 
@@ -122,12 +156,20 @@ struct EngageVisibilityTests {
     let area = Area(title: "active area", status: .active)
     let project = Project(title: "active project", status: .active, parent: .area(area.id))
     let action = Action(
-      title: "deep", status: .toDo, parent: .project(project.id), createdAt: Self.now)
+      title: "deep",
+      status: .toDo,
+      parent: .project(project.id),
+      createdAt: Self.now
+    )
 
     let visible = EngageVisibility.isVisible(
       for: UrgencyContext(
-        action: action, areasByID: [area.id: area], projectsByID: [project.id: project]),
-      now: Self.now)
+        action: action,
+        areasByID: [area.id: area],
+        projectsByID: [project.id: project]
+      ),
+      now: Self.now
+    )
     #expect(visible)
   }
 }

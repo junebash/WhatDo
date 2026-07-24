@@ -19,15 +19,18 @@ extension EnergyOption {
   /// fallback exists only to keep this non-throwing and force-unwrap-free,
   /// and is never expected to actually trigger.
   public static let highID = EntityID<EnergyOption>(
-    rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000EE01") ?? UUID())
+    rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000EE01") ?? UUID()
+  )
 
   /// Medium's stable, well-known id.
   public static let mediumID = EntityID<EnergyOption>(
-    rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000EE02") ?? UUID())
+    rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000EE02") ?? UUID()
+  )
 
   /// Low's stable, well-known id.
   public static let lowID = EntityID<EnergyOption>(
-    rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000EE03") ?? UUID())
+    rawValue: UUID(uuidString: "00000000-0000-0000-0000-00000000EE03") ?? UUID()
+  )
 
   /// A fixed, non-"now" creation timestamp shared by every shipped default.
   /// Two devices that each independently seed before ever syncing must mint

@@ -146,7 +146,8 @@ public struct CaptureSheet: View {
         Spacer()
         Button("Cancel", role: .cancel, action: onCancel).keyboardShortcut(.cancelAction)
         Button("Capture", action: onCommit).keyboardShortcut(.defaultAction).disabled(
-          !model.canCapture)
+          !model.canCapture
+        )
       }
     }.padding(24).modifier(AdaptiveSheetWidth()).task { titleFocused = true }
   }
@@ -194,7 +195,8 @@ private struct OptionalDateRow: View {
       Toggle(label, isOn: Binding(get: { date != nil }, set: { date = $0 ? .now : nil }))
       if date != nil {
         DatePicker(
-          "", selection: Binding(get: { date ?? .now }, set: { date = $0 }),
+          "",
+          selection: Binding(get: { date ?? .now }, set: { date = $0 }),
           displayedComponents: .date
         ).labelsHidden()
       }

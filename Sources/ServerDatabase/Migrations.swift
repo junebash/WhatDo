@@ -28,7 +28,8 @@ public struct Migration: Sendable {
 public enum Migrations {
   public static let all: [Migration] = [
     Migration(
-      version: 1, name: "create_mutation_log_and_actions",
+      version: 1,
+      name: "create_mutation_log_and_actions",
       statements: [
         """
         CREATE TABLE IF NOT EXISTS mutation_log (
@@ -60,9 +61,11 @@ public enum Migrations {
           tombstoned   BOOLEAN NOT NULL DEFAULT false
         )
         """,
-      ]),
+      ]
+    ),
     Migration(
-      version: 2, name: "create_projects_and_areas",
+      version: 2,
+      name: "create_projects_and_areas",
       statements: [
         """
         CREATE TABLE IF NOT EXISTS projects (
@@ -87,16 +90,20 @@ public enum Migrations {
           tombstoned BOOLEAN NOT NULL DEFAULT false
         )
         """,
-      ]),
+      ]
+    ),
     Migration(
-      version: 3, name: "add_time_available_to_actions",
+      version: 3,
+      name: "add_time_available_to_actions",
       statements: [
         """
         ALTER TABLE actions ADD COLUMN IF NOT EXISTS time_available BIGINT
         """
-      ]),
+      ]
+    ),
     Migration(
-      version: 4, name: "add_urgency_coefficient_to_projects_and_areas",
+      version: 4,
+      name: "add_urgency_coefficient_to_projects_and_areas",
       statements: [
         """
         ALTER TABLE projects ADD COLUMN IF NOT EXISTS urgency_coefficient DOUBLE PRECISION
@@ -104,9 +111,11 @@ public enum Migrations {
         """
         ALTER TABLE areas ADD COLUMN IF NOT EXISTS urgency_coefficient DOUBLE PRECISION
         """,
-      ]),
+      ]
+    ),
     Migration(
-      version: 5, name: "create_tags_and_tag_memberships",
+      version: 5,
+      name: "create_tags_and_tag_memberships",
       statements: [
         """
         CREATE TABLE IF NOT EXISTS tags (
@@ -134,9 +143,11 @@ public enum Migrations {
         CREATE INDEX IF NOT EXISTS tag_memberships_tag_idx
           ON tag_memberships (tag_id) WHERE tombstoned = false
         """,
-      ]),
+      ]
+    ),
     Migration(
-      version: 6, name: "create_energy_options_and_add_energy_to_actions",
+      version: 6,
+      name: "create_energy_options_and_add_energy_to_actions",
       statements: [
         """
         CREATE TABLE IF NOT EXISTS energy_options (
@@ -150,9 +161,11 @@ public enum Migrations {
         """
         ALTER TABLE actions ADD COLUMN IF NOT EXISTS energy UUID
         """,
-      ]),
+      ]
+    ),
     Migration(
-      version: 7, name: "create_blocks_and_relates_to_links",
+      version: 7,
+      name: "create_blocks_and_relates_to_links",
       statements: [
         """
         CREATE TABLE IF NOT EXISTS blocks_links (
@@ -172,9 +185,11 @@ public enum Migrations {
           tombstoned   BOOLEAN NOT NULL DEFAULT false
         )
         """,
-      ]),
+      ]
+    ),
     Migration(
-      version: 8, name: "create_presets",
+      version: 8,
+      name: "create_presets",
       statements: [
         """
         CREATE TABLE IF NOT EXISTS presets (
@@ -186,9 +201,11 @@ public enum Migrations {
           tombstoned BOOLEAN NOT NULL DEFAULT false
         )
         """
-      ]),
+      ]
+    ),
     Migration(
-      version: 9, name: "add_review_fields_to_projects_and_areas",
+      version: 9,
+      name: "add_review_fields_to_projects_and_areas",
       statements: [
         """
         ALTER TABLE projects
@@ -210,7 +227,8 @@ public enum Migrations {
         """
         ALTER TABLE areas ADD COLUMN IF NOT EXISTS review_date TIMESTAMPTZ
         """,
-      ]),
+      ]
+    ),
   ]
 }
 
@@ -219,7 +237,8 @@ public enum Migrations {
 public enum MigrationRunner {
   /// Open a client from `configuration` and apply all pending migrations.
   public static func migrate(
-    configuration: PostgresClient.Configuration, logger: Logger,
+    configuration: PostgresClient.Configuration,
+    logger: Logger,
     migrations: [Migration] = Migrations.all
   ) async throws {
     try await PostgresDatabase.withClient(configuration: configuration, logger: logger) { client in
@@ -229,7 +248,9 @@ public enum MigrationRunner {
 
   /// Apply all pending migrations using an already-running client.
   public static func migrate(
-    client: PostgresClient, logger: Logger, migrations: [Migration] = Migrations.all
+    client: PostgresClient,
+    logger: Logger,
+    migrations: [Migration] = Migrations.all
   ) async throws {
     try await client.query(
       """
@@ -238,10 +259,14 @@ public enum MigrationRunner {
         name       TEXT NOT NULL,
         applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )
-      """, logger: logger)
+      """,
+      logger: logger
+    )
 
     let appliedRows = try await client.query(
-      "SELECT version FROM schema_migrations", logger: logger)
+      "SELECT version FROM schema_migrations",
+      logger: logger
+    )
     var applied: Set<Int> = []
     for try await row in appliedRows { applied.insert(Int(try row.decode(Int64.self))) }
 
@@ -255,7 +280,9 @@ public enum MigrationRunner {
           """
           INSERT INTO schema_migrations (version, name)
           VALUES (\(Int64(migration.version)), \(migration.name))
-          """, logger: logger)
+          """,
+          logger: logger
+        )
       }
       logger.info("Applied migration \(migration.version) — \(migration.name)")
     }

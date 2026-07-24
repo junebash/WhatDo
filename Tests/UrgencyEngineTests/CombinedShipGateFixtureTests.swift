@@ -32,7 +32,8 @@ import Testing
 /// defaults, so a future DO-104 retune cannot silently change what this
 /// fixture asserts. See ``pinnedScorer`` for the knob→value mapping.
 @Suite(
-  "DO-96 combined ship-gate fixture", .dependency(\.uuid, .incrementing),
+  "DO-96 combined ship-gate fixture",
+  .dependency(\.uuid, .incrementing),
   // Every entity/link/membership constructor below relies on its default
   // `createdAt: Date = currentDate()` rather than threading an explicit
   // timestamp through every call site — pinning `\.date` here is what makes
@@ -40,8 +41,8 @@ import Testing
   // literal, not `Self.now`/`CombinedShipGateFixtureTests.now`: referencing
   // the type being defined from inside its own `@Suite` argument list is a
   // circular reference the macro cannot resolve.
-  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))))
-struct CombinedShipGateFixtureTests {
+  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000)))
+) struct CombinedShipGateFixtureTests {
   /// 1970-01-12 13:46:40 UTC — the same anchor `UrgencyEngineTests`/
   /// `AvailabilityTests` use. Deliberately mid-afternoon UTC, not midnight:
   /// every date below is offset from this instant by a whole number of days,
@@ -74,10 +75,14 @@ struct CombinedShipGateFixtureTests {
   /// - `blocking`: T-BLOCK — coefficient 5
   static let pinnedScorer = UrgencyScorer.standard(
     priority: PriorityTerm(coefficients: PriorityTerm.defaultCoefficients),
-    age: AgeTerm(coefficientPerDay: 0.1), due: DueDateTerm(coefficient: 0.5, horizonDays: 14),
+    age: AgeTerm(coefficientPerDay: 0.1),
+    due: DueDateTerm(coefficient: 0.5, horizonDays: 14),
     planned: PlannedDateTerm(coefficient: 1, baseBoost: 3, growthPerDayReceded: 0.5, cap: 10),
-    triage: TriageModifierTerm(coefficient: 8), inheritance: InheritanceTerm(),
-    tags: TagCoefficientTerm(), blocking: BlockingTerm(coefficient: 5))
+    triage: TriageModifierTerm(coefficient: 8),
+    inheritance: InheritanceTerm(),
+    tags: TagCoefficientTerm(),
+    blocking: BlockingTerm(coefficient: 5)
+  )
 
   @Test(
     "combined blocks-chain + deferred item + inherited coefficient + tags: total and every per-term contribution"
@@ -107,7 +112,10 @@ struct CombinedShipGateFixtureTests {
     let someday = Tag(name: "@someday", coefficient: 0)
 
     let longRun = Action(
-      title: "Long run", status: .toDo, priority: .high, parent: .project(marathon.id),
+      title: "Long run",
+      status: .toDo,
+      priority: .high,
+      parent: .project(marathon.id),
       // Due in 3 days: within DueDateTerm's 14-day horizon, still ramping.
       dueDate: Self.now.addingTimeInterval(3 * 86400),
       // Available 6 days ago: AgeTerm accrues from this date, not `createdAt`
@@ -118,11 +126,15 @@ struct CombinedShipGateFixtureTests {
       // Created well before its defer date — if AgeTerm ever regressed to
       // reading `createdAt` instead of `deferDate`, this would silently
       // inflate the age contribution far past the fixture's expected 0.6.
-      createdAt: Self.now.addingTimeInterval(-20 * 86400))
+      createdAt: Self.now.addingTimeInterval(-20 * 86400)
+    )
 
     let shoes = Action(
-      title: "Buy new running shoes", status: .toDo, parent: .project(marathon.id),
-      deferDate: Self.now.addingTimeInterval(5 * 86400))
+      title: "Buy new running shoes",
+      status: .toDo,
+      parent: .project(marathon.id),
+      deferDate: Self.now.addingTimeInterval(5 * 86400)
+    )
 
     let blocksLink = BlocksLink(from: .project(marathon.id), to: .action(waiver.id))
 
@@ -140,9 +152,14 @@ struct CombinedShipGateFixtureTests {
     )
 
     let longRunContext = UrgencyContext(
-      action: longRun, areasByID: sharedMaps.areasByID, projectsByID: sharedMaps.projectsByID,
-      actionsByID: sharedMaps.actionsByID, blocksLinks: sharedMaps.blocksLinks,
-      tagsByID: sharedMaps.tagsByID, tagMemberships: tagMemberships)
+      action: longRun,
+      areasByID: sharedMaps.areasByID,
+      projectsByID: sharedMaps.projectsByID,
+      actionsByID: sharedMaps.actionsByID,
+      blocksLinks: sharedMaps.blocksLinks,
+      tagsByID: sharedMaps.tagsByID,
+      tagMemberships: tagMemberships
+    )
 
     // MARK: Per-term contributions (every term, asserted by name)
 
@@ -195,7 +212,8 @@ struct CombinedShipGateFixtureTests {
     #expect(blocking.contribution == 5)
     #expect(
       blocking.detail
-        == "blocking Project Marathon Training, which blocks Action Sign the race waiver (+5.0)")
+        == "blocking Project Marathon Training, which blocks Action Sign the race waiver (+5.0)"
+    )
 
     // MARK: Total
     //
@@ -212,8 +230,12 @@ struct CombinedShipGateFixtureTests {
     // actions") must exclude it: this is the fixture's proof that the gate
     // is live, not merely present in the term's source.
     let shoesContext = UrgencyContext(
-      action: shoes, areasByID: sharedMaps.areasByID, projectsByID: sharedMaps.projectsByID,
-      actionsByID: sharedMaps.actionsByID, blocksLinks: sharedMaps.blocksLinks)
+      action: shoes,
+      areasByID: sharedMaps.areasByID,
+      projectsByID: sharedMaps.projectsByID,
+      actionsByID: sharedMaps.actionsByID,
+      blocksLinks: sharedMaps.blocksLinks
+    )
     let shoesBlocking = BlockingTerm(coefficient: 5).term(for: shoesContext, now: Self.now)
     #expect(shoesBlocking.contribution == 0)
     #expect(shoesBlocking.detail == "not blocking anything")

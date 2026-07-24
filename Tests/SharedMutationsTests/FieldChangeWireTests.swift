@@ -13,9 +13,11 @@ import ViewSpec
 /// respells a flat case.
 @Suite("FieldChange wire format") struct FieldChangeWireTests {
   private static let areaID = EntityID<Area>(
-    rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID())
+    rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID()
+  )
   private static let projectID = EntityID<Project>(
-    rawValue: UUID(uuidString: "22222222-2222-2222-2222-222222222222") ?? UUID())
+    rawValue: UUID(uuidString: "22222222-2222-2222-2222-222222222222") ?? UUID()
+  )
 
   private static let pinned: [(json: String, expected: FieldChange)] = [
     (#"{"title":{"_0":"Buy milk"}}"#, .title("Buy milk")),

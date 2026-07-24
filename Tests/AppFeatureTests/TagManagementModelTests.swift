@@ -23,8 +23,8 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct TagManagementModelTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct TagManagementModelTests {
   // MARK: rows (list projection)
 
   @Test("rows lists every live tag with its coefficient and a zero usage count when untagged")
@@ -105,7 +105,8 @@ import Testing
     #expect(tag.name == "@calls")
 
     let row = try #require(
-      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) })
+      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) }
+    )
     #expect(row.name == "@calls")
     #expect(row.coefficient == 0)
   }
@@ -167,7 +168,8 @@ import Testing
     #expect(changes == [.tagName("@shopping")])
 
     let row = try #require(
-      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) })
+      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) }
+    )
     #expect(row.name == "@shopping")
   }
 
@@ -191,7 +193,8 @@ import Testing
     #expect(model.rename(tag.id, to: "@calls") == true)
 
     let row = try #require(
-      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) })
+      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) }
+    )
     #expect(row.name == "@calls")
   }
 
@@ -215,7 +218,8 @@ import Testing
     #expect(changes == [.tagCoefficient(3.5)])
 
     let row = try #require(
-      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) })
+      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) }
+    )
     #expect(row.coefficient == 3.5)
   }
 
@@ -228,7 +232,8 @@ import Testing
     #expect(model.setCoefficient(tag.id, to: -1.5) == true)
 
     let row = try #require(
-      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) })
+      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) }
+    )
     #expect(row.coefficient == -1.5)
   }
 
@@ -272,10 +277,12 @@ import Testing
     // mutation, the tag by its own delete (minted last, per ReferenceCascade's
     // ordering contract).
     let tagRow = try #require(
-      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) })
+      try await database.read { try TagRecord.find(tag.id.rawValue).fetchOne($0) }
+    )
     #expect(tagRow.tombstoned == true)
     let membershipRow = try #require(
-      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) })
+      try await database.read { try TagMembershipRecord.find(membership.id.rawValue).fetchOne($0) }
+    )
     #expect(membershipRow.tombstoned == true)
     // The outbox carries cleanup-then-delete, in that order.
     let mutations = try databaseClient.pendingMutations()
@@ -304,9 +311,11 @@ import Testing
 // `SharedModels.Tag` is qualified below — bare `Tag` is ambiguous against
 // `Testing.Tag` (Swift Testing's own test-tagging type), which this file's
 // `import Testing` also brings into scope.
-@MainActor private func seedTag(name: String, coefficient: Double = 0, tombstoned: Bool = false)
-  throws -> SharedModels.Tag
-{
+@MainActor private func seedTag(
+  name: String,
+  coefficient: Double = 0,
+  tombstoned: Bool = false
+) throws -> SharedModels.Tag {
   @Dependency(\.defaultDatabase) var database
   let tag = SharedModels.Tag(name: name, coefficient: coefficient)
   try database.write { db in
@@ -324,9 +333,10 @@ import Testing
   return action
 }
 
-@MainActor private func seedTagMembership(action: Action, tag: SharedModels.Tag) throws
-  -> TagMembership
-{
+@MainActor private func seedTagMembership(
+  action: Action,
+  tag: SharedModels.Tag
+) throws -> TagMembership {
   @Dependency(\.defaultDatabase) var database
   let membership = TagMembership(actionID: action.id, tagID: tag.id)
   try database.write { db in

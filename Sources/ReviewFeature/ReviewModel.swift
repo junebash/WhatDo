@@ -204,7 +204,8 @@ import SyncEngine
         var changes: [FieldChange] = [.areaReviewFrequency(frequency)]
         if shouldWriteDate { changes.append(.areaReviewDate(dateValue)) }
         return changes
-      })
+      }
+    )
   }
 
   /// Replace a node's flat review checklist (DO-27).

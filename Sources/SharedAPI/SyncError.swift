@@ -86,8 +86,10 @@ extension SyncRejectionReason: Codable {
     let container = try decoder.container(keyedBy: WireKey.self)
     guard let key = container.allKeys.first else {
       throw DecodingError.dataCorruptedError(
-        forKey: WireKey(stringValue: ""), in: container,
-        debugDescription: "SyncRejectionReason payload has no case key.")
+        forKey: WireKey(stringValue: ""),
+        in: container,
+        debugDescription: "SyncRejectionReason payload has no case key."
+      )
     }
 
     switch key.stringValue {
@@ -140,10 +142,14 @@ extension SyncRejectionReason: Codable {
       try container.encode(EmptyPayload(), forKey: WireKey(stringValue: "wouldOrphanChildren"))
     case .terminalRequiresResolvedDescendants:
       try container.encode(
-        EmptyPayload(), forKey: WireKey(stringValue: "terminalRequiresResolvedDescendants"))
+        EmptyPayload(),
+        forKey: WireKey(stringValue: "terminalRequiresResolvedDescendants")
+      )
     case .other(let detail):
       var nested = container.nestedContainer(
-        keyedBy: WireKey.self, forKey: WireKey(stringValue: "other"))
+        keyedBy: WireKey.self,
+        forKey: WireKey(stringValue: "other")
+      )
       try nested.encode(detail, forKey: WireKey(stringValue: "_0"))
     }
   }

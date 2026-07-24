@@ -33,13 +33,16 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependency(\.calendar, {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = TimeZone(identifier: "UTC")!
-    return calendar
-  }()),
-  .dependencies { try $0.bootstrapDatabase() }) struct NotificationReschedulingTests
-{
+  .dependency(
+    \.calendar,
+    {
+      var calendar = Calendar(identifier: .gregorian)
+      calendar.timeZone = TimeZone(identifier: "UTC")!
+      return calendar
+    }()
+  ),
+  .dependencies { try $0.bootstrapDatabase() }
+) struct NotificationReschedulingTests {
   // The time limit bounds this test's deliberate hang-on-failure design (see
   // the loop comment below): event delivery here rides the main actor, which
   // the full parallel suite saturates — observed ~3 min under full-suite load
@@ -47,8 +50,8 @@ import Testing
   // regression wedges the whole runner instead of failing this one test.
   @Test(
     "start() runs an initial reschedule pass, and a live ActionRecord change triggers a second one",
-    .timeLimit(.minutes(10))) func reschedulesOnActionRecordChange() async throws
-  {
+    .timeLimit(.minutes(10))
+  ) func reschedulesOnActionRecordChange() async throws {
     let (callStream, callContinuation) = AsyncStream<Void>.makeStream()
     let scheduledBatches = LockIsolated<[[PlannedNotification]]>([])
 
@@ -75,7 +78,9 @@ import Testing
         schedule: { notifications in
           scheduledBatches.withValue { $0.append(notifications) }
           callContinuation.yield(())
-        }, cancel: { _ in })
+        },
+        cancel: { _ in }
+      )
     } operation: {
       let model = NotificationReschedulerModel()
       var calls = callStream.makeAsyncIterator()
@@ -91,7 +96,8 @@ import Testing
       // the table directly.
       try insert(
         Action(
-          title: "Reactively scheduled", status: .toDo,
+          title: "Reactively scheduled",
+          status: .toDo,
           // A full day out, not merely an hour: the planner now canonicalizes
           // to `morningReminderHour` on the due date's own calendar day (DO-24
           // review), so an hour-out due date landing before that hour on
@@ -100,7 +106,9 @@ import Testing
           // rearm fires, so a due date on a later calendar day sidesteps that
           // entirely.
           dueDate: Date(timeIntervalSince1970: 1_000_000 + 2 * 86_400),
-          createdAt: Date(timeIntervalSince1970: 1_000_000)))
+          createdAt: Date(timeIntervalSince1970: 1_000_000)
+        )
+      )
 
       // GRDB's `ValueObservation` can deliver more than one settling
       // notification around a subscribe/load boundary, so more than one
@@ -144,12 +152,12 @@ import Testing
             return $0
           }
           enteredContinuation.yield(())
-          if callIndex == 1 {
-            for await _ in gate { break }
-          }
+          if callIndex == 1 { for await _ in gate { break } }
           return []
-        }, schedule: { notifications in scheduledBatches.withValue { $0.append(notifications) } },
-        cancel: { _ in })
+        },
+        schedule: { notifications in scheduledBatches.withValue { $0.append(notifications) } },
+        cancel: { _ in }
+      )
     } operation: {
       let model = NotificationReschedulerModel()
       try await model.load()
@@ -172,9 +180,12 @@ import Testing
       // first pass's stale snapshot, would ever see this.
       try insert(
         Action(
-          title: "Seen only by the coalesced trailing pass", status: .toDo,
+          title: "Seen only by the coalesced trailing pass",
+          status: .toDo,
           dueDate: Date(timeIntervalSince1970: 1_000_000 + 2 * 86_400),
-          createdAt: Date(timeIntervalSince1970: 1_000_000)))
+          createdAt: Date(timeIntervalSince1970: 1_000_000)
+        )
+      )
 
       gateContinuation.yield(())
       gateContinuation.finish()
@@ -184,7 +195,8 @@ import Testing
       // dropped) and not a runaway repeat (a stale flag never clearing).
       #expect(pendingIdentifiersCallCount.value == 2)
       #expect(
-        scheduledBatches.value.last?.map(\.title) == ["Seen only by the coalesced trailing pass"])
+        scheduledBatches.value.last?.map(\.title) == ["Seen only by the coalesced trailing pass"]
+      )
     }
   }
 }

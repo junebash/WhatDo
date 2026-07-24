@@ -37,7 +37,9 @@ public struct Tag: Codable, Sendable, Equatable, Hashable, Identifiable {
   public var createdAt: Date
 
   public init(
-    id: SharedUtilities.EntityID<Tag> = .generate(), name: String, coefficient: Double = 0,
+    id: SharedUtilities.EntityID<Tag> = .generate(),
+    name: String,
+    coefficient: Double = 0,
     createdAt: Date = currentDate()
   ) {
     self.id = id

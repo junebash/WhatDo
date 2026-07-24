@@ -55,10 +55,14 @@ public struct CoefficientConfigSnapshot: Sendable, Equatable {
   public var blockingMagnitudeCoefficient: Double?
 
   public init(
-    priorityCoefficients: [Priority: Double] = [:], dueCoefficient: Double? = nil,
-    plannedCoefficient: Double? = nil, plannedBaseBoost: Double? = nil,
-    plannedGrowthPerDay: Double? = nil, plannedCap: Double? = nil,
-    triageModifierCoefficient: Double? = nil, blockingMagnitudeCoefficient: Double? = nil
+    priorityCoefficients: [Priority: Double] = [:],
+    dueCoefficient: Double? = nil,
+    plannedCoefficient: Double? = nil,
+    plannedBaseBoost: Double? = nil,
+    plannedGrowthPerDay: Double? = nil,
+    plannedCap: Double? = nil,
+    triageModifierCoefficient: Double? = nil,
+    blockingMagnitudeCoefficient: Double? = nil
   ) {
     self.priorityCoefficients = priorityCoefficients
     self.dueCoefficient = dueCoefficient
@@ -188,14 +192,22 @@ public struct WorldState: Sendable, Equatable {
   public var tombstonedPresets: Set<EntityID<Preset>>
 
   public init(
-    actions: [EntityID<Action>: Action] = [:], tombstonedActions: Set<EntityID<Action>> = [],
-    coefficients: [Priority: Double] = [:], dueCoefficient: Double? = nil,
-    plannedCoefficient: Double? = nil, plannedBaseBoost: Double? = nil,
-    plannedGrowthPerDay: Double? = nil, plannedCap: Double? = nil,
-    triageModifierCoefficient: Double? = nil, blockingMagnitudeCoefficient: Double? = nil,
-    projects: [EntityID<Project>: Project] = [:], tombstonedProjects: Set<EntityID<Project>> = [],
-    areas: [EntityID<Area>: Area] = [:], tombstonedAreas: Set<EntityID<Area>> = [],
-    tags: [EntityID<Tag>: Tag] = [:], tombstonedTags: Set<EntityID<Tag>> = [],
+    actions: [EntityID<Action>: Action] = [:],
+    tombstonedActions: Set<EntityID<Action>> = [],
+    coefficients: [Priority: Double] = [:],
+    dueCoefficient: Double? = nil,
+    plannedCoefficient: Double? = nil,
+    plannedBaseBoost: Double? = nil,
+    plannedGrowthPerDay: Double? = nil,
+    plannedCap: Double? = nil,
+    triageModifierCoefficient: Double? = nil,
+    blockingMagnitudeCoefficient: Double? = nil,
+    projects: [EntityID<Project>: Project] = [:],
+    tombstonedProjects: Set<EntityID<Project>> = [],
+    areas: [EntityID<Area>: Area] = [:],
+    tombstonedAreas: Set<EntityID<Area>> = [],
+    tags: [EntityID<Tag>: Tag] = [:],
+    tombstonedTags: Set<EntityID<Tag>> = [],
     tagMemberships: [EntityID<TagMembership>: TagMembership] = [:],
     tombstonedTagMemberships: Set<EntityID<TagMembership>> = [],
     energyOptions: [EntityID<EnergyOption>: EnergyOption] = [:],
@@ -204,7 +216,8 @@ public struct WorldState: Sendable, Equatable {
     tombstonedBlocksLinks: Set<EntityID<BlocksLink>> = [],
     relatesToLinks: [EntityID<RelatesToLink>: RelatesToLink] = [:],
     tombstonedRelatesToLinks: Set<EntityID<RelatesToLink>> = [],
-    presets: [EntityID<Preset>: Preset] = [:], tombstonedPresets: Set<EntityID<Preset>> = []
+    presets: [EntityID<Preset>: Preset] = [:],
+    tombstonedPresets: Set<EntityID<Preset>> = []
   ) {
     self.actions = actions
     self.tombstonedActions = tombstonedActions
@@ -284,9 +297,12 @@ public struct WorldState: Sendable, Equatable {
   /// what a caller must delete **all** of to fully untag the pair (see
   /// ``SharedModels/TagMembership``). Ordinarily zero or one; more than one
   /// only when two devices independently tagged the same pair while offline.
-  public func tagMembershipIDs(actionID: EntityID<Action>, tagID: EntityID<Tag>) -> Set<
-    EntityID<TagMembership>
-  > { Set(tagMemberships.values.filter { $0.actionID == actionID && $0.tagID == tagID }.map(\.id)) }
+  public func tagMembershipIDs(
+    actionID: EntityID<Action>,
+    tagID: EntityID<Tag>
+  ) -> Set<EntityID<TagMembership>> {
+    Set(tagMemberships.values.filter { $0.actionID == actionID && $0.tagID == tagID }.map(\.id))
+  }
 
   /// Live energy options in display order (DO-52): ascending `sortIndex`,
   /// then `createdAt`, then `id` — the tiebreak two concurrently-set equal
@@ -306,11 +322,15 @@ public struct WorldState: Sendable, Equatable {
   /// always agree (see the parity tests).
   public var coefficientConfig: CoefficientConfigSnapshot {
     CoefficientConfigSnapshot(
-      priorityCoefficients: coefficients, dueCoefficient: dueCoefficient,
-      plannedCoefficient: plannedCoefficient, plannedBaseBoost: plannedBaseBoost,
-      plannedGrowthPerDay: plannedGrowthPerDay, plannedCap: plannedCap,
+      priorityCoefficients: coefficients,
+      dueCoefficient: dueCoefficient,
+      plannedCoefficient: plannedCoefficient,
+      plannedBaseBoost: plannedBaseBoost,
+      plannedGrowthPerDay: plannedGrowthPerDay,
+      plannedCap: plannedCap,
       triageModifierCoefficient: triageModifierCoefficient,
-      blockingMagnitudeCoefficient: blockingMagnitudeCoefficient)
+      blockingMagnitudeCoefficient: blockingMagnitudeCoefficient
+    )
   }
 
   /// Live blocks links, as an array — the collection
@@ -369,9 +389,10 @@ public struct WorldState: Sendable, Equatable {
     return liveDescendants(of: node, visited: &visited)
   }
 
-  private func liveDescendants(of node: ContainerNode, visited: inout Set<UUID>)
-    -> [ContainmentDescendant]
-  {
+  private func liveDescendants(
+    of node: ContainerNode,
+    visited: inout Set<UUID>
+  ) -> [ContainmentDescendant] {
     guard visited.insert(node.id).inserted else { return [] }
     switch node {
     case .project(let id): return liveDescendants(ofProject: id, visited: &visited)
@@ -382,9 +403,10 @@ public struct WorldState: Sendable, Equatable {
   /// Actions and sub-projects filed directly under `id`, plus each
   /// sub-project's own descendants in turn. Areas never nest under a project
   /// (PRD §8.1), so a project's descendant set is actions and projects only.
-  private func liveDescendants(ofProject id: EntityID<Project>, visited: inout Set<UUID>)
-    -> [ContainmentDescendant]
-  {
+  private func liveDescendants(
+    ofProject id: EntityID<Project>,
+    visited: inout Set<UUID>
+  ) -> [ContainmentDescendant] {
     var result: [ContainmentDescendant] = []
     for action in liveActions where action.parent == .project(id) {
       result.append(.action(action.id, action.status))
@@ -401,9 +423,10 @@ public struct WorldState: Sendable, Equatable {
   /// sub-areas). An area may parent an action or a project directly (PRD
   /// §8.1's "file into an area now, process later"), not only via a project,
   /// so both must be scanned at every level.
-  private func liveDescendants(ofArea id: EntityID<Area>, visited: inout Set<UUID>)
-    -> [ContainmentDescendant]
-  {
+  private func liveDescendants(
+    ofArea id: EntityID<Area>,
+    visited: inout Set<UUID>
+  ) -> [ContainmentDescendant] {
     var result: [ContainmentDescendant] = []
     for action in liveActions where action.parent == .area(id) {
       result.append(.action(action.id, action.status))
@@ -760,9 +783,10 @@ extension WorldState {
     let actionID = EntityID<Action>(rawValue: entityID)
     let projectID = EntityID<Project>(rawValue: entityID)
     switch convertOutcome(
-      source: actions[actionID], destinationTombstoned: tombstonedProjects.contains(projectID),
-      mapping: { Project(converting: $0) })
-    {
+      source: actions[actionID],
+      destinationTombstoned: tombstonedProjects.contains(projectID),
+      mapping: { Project(converting: $0) }
+    ) {
     case .skip: return
     case .convert(let project):
       actions[actionID] = nil
@@ -777,9 +801,10 @@ extension WorldState {
     let actionID = EntityID<Action>(rawValue: entityID)
     let projectID = EntityID<Project>(rawValue: entityID)
     switch convertOutcome(
-      source: projects[projectID], destinationTombstoned: tombstonedActions.contains(actionID),
-      mapping: { Action(converting: $0) })
-    {
+      source: projects[projectID],
+      destinationTombstoned: tombstonedActions.contains(actionID),
+      mapping: { Action(converting: $0) }
+    ) {
     case .skip: return
     case .convert(let action):
       projects[projectID] = nil
@@ -871,7 +896,8 @@ extension WorldState {
   /// option is tombstoned or has not been created yet — mirroring
   /// ``applyActionField(_:id:)``.
   private mutating func applyEnergyOptionField(
-    _ field: FieldChange.EnergyOptionField, id: EntityID<EnergyOption>
+    _ field: FieldChange.EnergyOptionField,
+    id: EntityID<EnergyOption>
   ) {
     guard !tombstonedEnergyOptions.contains(id), var option = energyOptions[id] else { return }
     switch field {

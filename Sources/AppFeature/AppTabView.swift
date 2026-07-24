@@ -129,7 +129,8 @@
               if let first = Self.moreDestinations.first { model.selectedView = first }
             }
           }
-        })
+        }
+      )
     }
 
     /// DO-14's on-screen capture affordance, shared by every tab's
@@ -171,12 +172,16 @@
         Task { await model.syncThenSeedOnActivate() }
       }.inspector(isPresented: $model.isInspectorPresented) {
         InspectorView(
-          action: model.selectedAction, container: model.selectedContainer,
+          action: model.selectedAction,
+          container: model.selectedContainer,
           childCounts: model.selectedContainerChildCounts,
           containerDescendantCount: {
             model.selectedContainerNode.map(model.liveDescendantCount) ?? 0
-          }, fieldsModel: model.actionFields, containerDetailModel: model.containerDetail,
-          onDeleteContainer: { node in Task { await model.deleteContainer(node) } })
+          },
+          fieldsModel: model.actionFields,
+          containerDetailModel: model.containerDetail,
+          onDeleteContainer: { node in Task { await model.deleteContainer(node) } }
+        )
       }.onChange(of: model.isInspectorPresented) { _, presented in
         // A user-driven dismiss (swipe-down / collapse) writes `false` through
         // the binding above. Route it to the model so the selection clears and
@@ -204,16 +209,22 @@
         switch destination {
         case .capture(let captureModel):
           CaptureSheet(
-            model: captureModel, onCommit: { Task { await model.commitCapture() } },
-            onCancel: { model.cancelCapture() })
+            model: captureModel,
+            onCommit: { Task { await model.commitCapture() } },
+            onCancel: { model.cancelCapture() }
+          )
         case .clarify(let clarifyModel):
           ClarifyView(
-            model: clarifyModel, onCommit: { Task { await model.commitClarify() } },
-            onCancel: { model.cancelClarify() })
+            model: clarifyModel,
+            onCommit: { Task { await model.commitClarify() } },
+            onCancel: { model.cancelClarify() }
+          )
         case .containerCreate(let containerModel):
           ContainerCreateSheet(
-            model: containerModel, onCommit: { Task { await model.commitContainerCreate() } },
-            onCancel: { model.cancelContainerCreate() })
+            model: containerModel,
+            onCommit: { Task { await model.commitContainerCreate() } },
+            onCancel: { model.cancelContainerCreate() }
+          )
         }
       }
     }
@@ -252,7 +263,10 @@
       case .engage: ListView(model: model.list, selection: $model.selectedActionID)
       case .inbox:
         InboxView(
-          model: model.inbox, onClarify: model.beginClarify, selection: $model.selectedActionID)
+          model: model.inbox,
+          onClarify: model.beginClarify,
+          selection: $model.selectedActionID
+        )
       case .tags: TagManagementView(model: model.tagManagement)
       // DO-122 gave Settings (DO-21) and Tags (above) their iOS entry point:
       // both render here exactly as they always did, reached via `moreTab`
@@ -262,8 +276,10 @@
       // stretch — same wiring as the macOS `AppView` content switch.
       case .planning:
         PlanningView(
-          model: model.planning, selectedID: model.planningSelection,
-          onSelect: model.selectPlanningNode)
+          model: model.planning,
+          selectedID: model.planningSelection,
+          onSelect: model.selectPlanningNode
+        )
       case .review: ReviewView(model: model.review)
       }
     }

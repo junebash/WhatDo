@@ -22,7 +22,8 @@ let package = Package(
   // iOS, so the iOS app target Tuist generates (`Project.swift`) can depend on
   // the same `AppFeature`/`ListFeature`/etc. products the macOS app uses — no
   // forked "iOS-flavored" copies of the shared modules.
-  name: "WhatDo", platforms: [.macOS("26.0"), .iOS("26.0")],
+  name: "WhatDo",
+  platforms: [.macOS("26.0"), .iOS("26.0")],
   products: [
     .library(name: "SharedModels", targets: ["SharedModels"]),
     .library(name: "SharedMutations", targets: ["SharedMutations"]),
@@ -64,13 +65,15 @@ let package = Package(
     // MARK: Shared (imported by both client and server)
     .target(
       name: "SharedModels",
-      dependencies: ["SharedUtilities", .product(name: "Tagged", package: "swift-tagged")]),
+      dependencies: ["SharedUtilities", .product(name: "Tagged", package: "swift-tagged")]
+    ),
     .target(
       name: "SharedMutations",
       dependencies: [
         "SharedModels", "SharedUtilities", "ViewSpec",
         .product(name: "Tagged", package: "swift-tagged"),
-      ]),
+      ]
+    ),
     .target(
       name: "SharedAPI",
       dependencies: [
@@ -78,13 +81,15 @@ let package = Package(
         .product(name: "URLRouting", package: "swift-url-routing"),
         .product(name: "CasePaths", package: "swift-case-paths"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]),
+      ]
+    ),
     .target(
       name: "SharedUtilities",
       dependencies: [
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]),
+      ]
+    ),
 
     // MARK: Presentation (client-only, but kept out of the "Client" section
     // below since it has no DatabaseClient/SyncEngine knowledge — a leaf
@@ -99,14 +104,16 @@ let package = Package(
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]),
+      ]
+    ),
     .target(
       name: "ApiClient",
       dependencies: [
         "SharedAPI", "SharedMutations", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "URLRouting", package: "swift-url-routing"),
-      ]),
+      ]
+    ),
     .target(
       // DO-24: the local-notification scheduling core. A thin, unmocked
       // `NotificationClient` wrapper over `UNUserNotificationCenter` (the
@@ -118,28 +125,32 @@ let package = Package(
       dependencies: [
         "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .target(
       name: "SyncEngine",
       dependencies: [
         "DatabaseClient", "ApiClient", "SharedAPI", "SharedMutations", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]),
+      ]
+    ),
     .target(
       name: "UrgencyEngine",
       dependencies: [
         "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]),
+      ]
+    ),
     .target(
       name: "ViewSpec",
       dependencies: [
         "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]),
+      ]
+    ),
     .target(
       name: "ListFeature",
       dependencies: [
@@ -147,41 +158,47 @@ let package = Package(
         "SharedModels", "SharedMutations", "SharedAPI", "SharedUtilities",
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .target(
       name: "CaptureFeature",
       dependencies: [
         "SyncEngine", "SharedModels", "SharedMutations", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .target(
       name: "InboxFeature",
       dependencies: [
         "DatabaseClient", "SharedModels", "SharedUtilities",
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .target(
       name: "PlanningFeature",
       dependencies: [
         "DatabaseClient", "SyncEngine", "UrgencyEngine", "DesignSystem", "SharedModels",
         "SharedMutations", "SharedUtilities", .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .target(
       name: "ReviewFeature",
       dependencies: [
         "DatabaseClient", "SyncEngine", "DesignSystem", "SharedModels", "SharedMutations",
         "SharedUtilities", .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .target(
       name: "ContainerPickerFeature",
       dependencies: [
         "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .target(
       name: "AppFeature",
       dependencies: [
@@ -191,14 +208,16 @@ let package = Package(
         "SharedUtilities", "UrgencyEngine",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
-      ]),
+      ]
+    ),
     .target(
       name: "SeedDefaults",
       dependencies: [
         "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities", "ViewSpec",
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
 
     // The DO-91 multi-writer spike: a standalone CLI that opens the client
     // store (via `DatabaseClient.bootstrapDatabase(path:configuration:)`) from
@@ -211,7 +230,8 @@ let package = Package(
         "DatabaseClient", "SharedModels", "SharedMutations", "SharedUtilities",
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
 
     // MARK: Server
     .target(
@@ -221,7 +241,8 @@ let package = Package(
         .product(name: "PostgresNIO", package: "postgres-nio"),
         .product(name: "Logging", package: "swift-log"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]),
+      ]
+    ),
     .target(
       name: "ServerCore",
       dependencies: [
@@ -229,30 +250,36 @@ let package = Package(
         .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "Logging", package: "swift-log"),
         .product(name: "URLRouting", package: "swift-url-routing"),
-      ]),
+      ]
+    ),
     .executableTarget(
       name: "server",
       dependencies: [
         "ServerCore", "ServerDatabase", .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "Logging", package: "swift-log"),
-      ]),
+      ]
+    ),
 
     // MARK: Tests
     .testTarget(name: "SharedModelsTests", dependencies: ["SharedModels", "SharedUtilities"]),
     .testTarget(
-      name: "DesignSystemTests", dependencies: ["DesignSystem", "SharedModels", "SharedUtilities"]),
+      name: "DesignSystemTests",
+      dependencies: ["DesignSystem", "SharedModels", "SharedUtilities"]
+    ),
     .testTarget(
       name: "SharedMutationsTests",
       dependencies: [
         "SharedMutations", "SharedModels", "SharedUtilities", "ViewSpec",
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "SharedAPITests",
       dependencies: [
         "SharedAPI", "SharedMutations", "SharedModels", "SharedUtilities",
         .product(name: "URLRouting", package: "swift-url-routing"),
-      ]), .testTarget(name: "SharedUtilitiesTests", dependencies: ["SharedUtilities"]),
+      ]
+    ), .testTarget(name: "SharedUtilitiesTests", dependencies: ["SharedUtilities"]),
     .testTarget(
       name: "DatabaseClientTests",
       dependencies: [
@@ -261,7 +288,8 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "ApiClientTests",
       dependencies: [
@@ -269,14 +297,16 @@ let package = Package(
         "SharedUtilities", .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "HummingbirdTesting", package: "hummingbird"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "NotificationSchedulingTests",
       dependencies: [
         "NotificationScheduling", "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "SyncEngineTests",
       dependencies: [
@@ -285,21 +315,24 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "UrgencyEngineTests",
       dependencies: [
         "UrgencyEngine", "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "ViewSpecTests",
       dependencies: [
         "ViewSpec", "SharedModels", "SharedUtilities",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "ListFeatureTests",
       dependencies: [
@@ -308,7 +341,8 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "Clocks", package: "swift-clocks"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "CaptureFeatureTests",
       dependencies: [
@@ -317,7 +351,8 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "Clocks", package: "swift-clocks"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "InboxFeatureTests",
       dependencies: [
@@ -325,7 +360,8 @@ let package = Package(
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "PlanningFeatureTests",
       dependencies: [
@@ -335,7 +371,8 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "Clocks", package: "swift-clocks"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "ReviewFeatureTests",
       dependencies: [
@@ -344,7 +381,8 @@ let package = Package(
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "Clocks", package: "swift-clocks"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "ContainerPickerFeatureTests",
       dependencies: [
@@ -352,7 +390,8 @@ let package = Package(
         "SharedUtilities", .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "AppFeatureTests",
       dependencies: [
@@ -363,7 +402,8 @@ let package = Package(
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Clocks", package: "swift-clocks"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "SeedDefaultsTests",
       dependencies: [
@@ -371,21 +411,24 @@ let package = Package(
         "ViewSpec", .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "ServerDatabaseTests",
       dependencies: [
         "ServerDatabase", "SharedModels", "SharedMutations", "SharedUtilities", "ViewSpec",
         .product(name: "Dependencies", package: "swift-dependencies"),
         .product(name: "Tagged", package: "swift-tagged"),
-      ]),
+      ]
+    ),
     .testTarget(
       name: "ServerCoreTests",
       dependencies: [
         "ServerCore", "ServerDatabase", "SharedAPI", "SharedMutations", "SharedModels",
         "SharedUtilities", .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "HummingbirdTesting", package: "hummingbird"),
-      ]),
+      ]
+    ),
 
     // The §8.11 acceptance loop, driven against a *live* server (real
     // Hummingbird + Postgres). Opt-in: skipped unless `WHATDO_INTEGRATION_SERVER`
@@ -397,5 +440,7 @@ let package = Package(
         "SharedMutations", "SharedUtilities", "ViewSpec",
         .product(name: "SQLiteData", package: "sqlite-data"),
         .product(name: "Dependencies", package: "swift-dependencies"),
-      ]),
-  ])
+      ]
+    ),
+  ]
+)

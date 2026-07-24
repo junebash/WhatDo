@@ -43,7 +43,9 @@ public struct EnergyOption: Codable, Sendable, Equatable, Hashable, Identifiable
   public var createdAt: Date
 
   public init(
-    id: SharedUtilities.EntityID<EnergyOption> = .generate(), name: String, sortIndex: Int,
+    id: SharedUtilities.EntityID<EnergyOption> = .generate(),
+    name: String,
+    sortIndex: Int,
     createdAt: Date = currentDate()
   ) {
     self.id = id

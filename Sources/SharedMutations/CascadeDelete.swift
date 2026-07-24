@@ -62,23 +62,35 @@ public enum CascadeDelete {
   /// never needs to separately think about "but what did the things inside
   /// this container reference."
   public static func mutations(
-    deleting node: ContainerNode, in state: WorldState, author: DeviceID = .local,
+    deleting node: ContainerNode,
+    in state: WorldState,
+    author: DeviceID = .local,
     timestamp: Date = currentDate()
   ) -> [Mutation] {
     var mutations: [Mutation] = []
     for descendant in state.liveDescendants(of: node) {
       mutations += ReferenceCascade.mutations(
-        cleaningReferencesTo: descendant, in: state, author: author, timestamp: timestamp)
+        cleaningReferencesTo: descendant,
+        in: state,
+        author: author,
+        timestamp: timestamp
+      )
       mutations.append(deleteMutation(for: descendant, author: author, timestamp: timestamp))
     }
     mutations += ReferenceCascade.mutations(
-      cleaningReferencesTo: node, in: state, author: author, timestamp: timestamp)
+      cleaningReferencesTo: node,
+      in: state,
+      author: author,
+      timestamp: timestamp
+    )
     mutations.append(deleteMutation(for: node, author: author, timestamp: timestamp))
     return mutations
   }
 
   private static func deleteMutation(
-    for descendant: ContainmentDescendant, author: DeviceID, timestamp: Date
+    for descendant: ContainmentDescendant,
+    author: DeviceID,
+    timestamp: Date
   ) -> Mutation {
     switch descendant {
     case .action(let id, _): return .deleteAction(id, author: author, timestamp: timestamp)
@@ -87,9 +99,11 @@ public enum CascadeDelete {
     }
   }
 
-  private static func deleteMutation(for node: ContainerNode, author: DeviceID, timestamp: Date)
-    -> Mutation
-  {
+  private static func deleteMutation(
+    for node: ContainerNode,
+    author: DeviceID,
+    timestamp: Date
+  ) -> Mutation {
     switch node {
     case .project(let id): return .deleteProject(id, author: author, timestamp: timestamp)
     case .area(let id): return .deleteArea(id, author: author, timestamp: timestamp)

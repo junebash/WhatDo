@@ -8,7 +8,8 @@ import ServerDatabase
 /// Doesn't start the server — call `.runService()` (or `.run()`) on the result,
 /// as `server/main.swift` does.
 public func buildApplication(
-  mutationStore: some MutationStore, logger: Logger = Logger(label: "whatdo.server"),
+  mutationStore: some MutationStore,
+  logger: Logger = Logger(label: "whatdo.server"),
   configuration: ApplicationConfiguration = ApplicationConfiguration(serverName: "whatdo-server")
 ) -> some ApplicationProtocol {
   let router = Router(context: BasicRequestContext.self)

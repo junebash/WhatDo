@@ -49,7 +49,9 @@ public struct SyncOutcome: Sendable, Equatable {
   public var rejectionLabels: [EntityID<Mutation>: String]
 
   public init(
-    accepted: Int = 0, pulled: Int = 0, rejections: [RejectedMutation] = [],
+    accepted: Int = 0,
+    pulled: Int = 0,
+    rejections: [RejectedMutation] = [],
     rejectionLabels: [EntityID<Mutation>: String] = [:]
   ) {
     self.accepted = accepted
@@ -133,7 +135,9 @@ extension SyncEngine {
         // Name each rejected mutation from the batch we just pushed, so the
         // rollback message can say which item it undid (the reject only has ids).
         let pendingByID = Dictionary(
-          pending.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+          pending.map { ($0.id, $0) },
+          uniquingKeysWith: { first, _ in first }
+        )
         for rejection in rejections {
           rejectionLabels[rejection.id] = pendingByID[rejection.id].map(rollbackLabel(for:))
         }
@@ -157,9 +161,13 @@ extension SyncEngine {
       }
 
       return SyncOutcome(
-        accepted: accepted, pulled: pulled, rejections: rejections, rejectionLabels: rejectionLabels
+        accepted: accepted,
+        pulled: pulled,
+        rejections: rejections,
+        rejectionLabels: rejectionLabels
       )
-    })
+    }
+  )
 
   /// A user-facing label naming a rejected mutation's target: the affected
   /// action's quoted title when the op carries one, else a short prefix of the
@@ -173,9 +181,10 @@ extension SyncEngine {
   /// comes back empty (or fails to advance), returning how many mutations were
   /// applied. ``DatabaseClient/applyServerMutations`` advances the cursor as it
   /// folds each batch, so each iteration reads the freshly-advanced cursor.
-  private static func drainPull(databaseClient: DatabaseClient, apiClient: ApiClient) async throws
-    -> Int
-  {
+  private static func drainPull(
+    databaseClient: DatabaseClient,
+    apiClient: ApiClient
+  ) async throws -> Int {
     var applied = 0
     while true {
       let cursor = try databaseClient.pullCursor()
@@ -196,7 +205,9 @@ extension SyncEngine {
   /// correct undo, since a rejected write leaves no compensating entry in the log
   /// to fold forward.
   private static func rollBack(
-    _ rejections: [RejectedMutation], databaseClient: DatabaseClient, apiClient: ApiClient
+    _ rejections: [RejectedMutation],
+    databaseClient: DatabaseClient,
+    apiClient: ApiClient
   ) async throws {
     try databaseClient.acknowledge(rejections.map(\.id))
 

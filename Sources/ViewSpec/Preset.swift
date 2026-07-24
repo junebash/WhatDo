@@ -28,7 +28,10 @@ public struct Preset: Codable, Equatable, Sendable, Hashable, Identifiable {
   public var isSeeded: Bool
 
   public init(
-    id: EntityID<Preset> = .generate(), name: String, view: ViewSpec, sortIndex: Int,
+    id: EntityID<Preset> = .generate(),
+    name: String,
+    view: ViewSpec,
+    sortIndex: Int,
     isSeeded: Bool = false
   ) {
     self.id = id

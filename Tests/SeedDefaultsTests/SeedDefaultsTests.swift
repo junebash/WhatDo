@@ -20,8 +20,8 @@ import ViewSpec
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct SeedDefaultsTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct SeedDefaultsTests {
   @Dependency(\.databaseClient) var databaseClient
   @Dependency(\.defaultDatabase) var database
 
@@ -47,7 +47,8 @@ import ViewSpec
         } else {
           return $0.entityKind == .energyOption
         }
-      })
+      }
+    )
   }
 
   @Test("a second call on an already-seeded store is a no-op: no new mutations are queued")
@@ -106,7 +107,8 @@ import ViewSpec
     try SeedDefaults.seedIfNeeded()
     try databaseClient.acknowledge(try databaseClient.pendingMutations().map(\.id))
     try databaseClient.enqueue(
-      .setPresetFields(Preset.todayID, [.presetName("My Today"), .presetSortIndex(5)]))
+      .setPresetFields(Preset.todayID, [.presetName("My Today"), .presetSortIndex(5)])
+    )
     try databaseClient.acknowledge(try databaseClient.pendingMutations().map(\.id))
 
     try SeedDefaults.resetPresetToDefault(Preset.todayID)
@@ -115,7 +117,8 @@ import ViewSpec
     #expect(pending.count == 1)
     guard case .setFields(let changes) = pending.first?.operation else {
       Issue.record(
-        "expected a setFields reset, got \(String(describing: pending.first?.operation))")
+        "expected a setFields reset, got \(String(describing: pending.first?.operation))"
+      )
       return
     }
     #expect(Set(changes) == Set([.presetName("Today"), .presetSortIndex(0)]))
@@ -141,7 +144,8 @@ import ViewSpec
     try SeedDefaults.seedIfNeeded()
     try databaseClient.acknowledge(try databaseClient.pendingMutations().map(\.id))
     try databaseClient.enqueue(
-      .setEnergyOptionFields(EnergyOption.highID, [.energyOptionName("Intense")]))
+      .setEnergyOptionFields(EnergyOption.highID, [.energyOptionName("Intense")])
+    )
     try databaseClient.acknowledge(try databaseClient.pendingMutations().map(\.id))
 
     try SeedDefaults.resetEnergyOptionToDefault(EnergyOption.highID)

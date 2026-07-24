@@ -42,7 +42,9 @@ import Testing
   {
     let action = Action(
       id: EntityID(rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID()),
-      title: "Triage me", createdAt: Self.fixedDate)
+      title: "Triage me",
+      createdAt: Self.fixedDate
+    )
 
     let data = try JSONEncoder.whatDo.encode(action)
     let decoded = try JSONDecoder.whatDo.decode(Action.self, from: data)
@@ -55,12 +57,18 @@ import Testing
   {
     let action = Action(
       id: EntityID(rawValue: UUID(uuidString: "22222222-2222-2222-2222-222222222222") ?? UUID()),
-      title: "Ship the slice", status: .toDo, priority: .high,
+      title: "Ship the slice",
+      status: .toDo,
+      priority: .high,
       parent: .project(
-        EntityID(rawValue: UUID(uuidString: "33333333-3333-3333-3333-333333333333") ?? UUID())),
+        EntityID(rawValue: UUID(uuidString: "33333333-3333-3333-3333-333333333333") ?? UUID())
+      ),
       dueDate: Self.fixedDate.addingTimeInterval(86_400),
-      deferDate: Self.fixedDate.addingTimeInterval(-86_400), plannedDate: Self.fixedDate,
-      createdAt: Self.fixedDate, timeAvailable: 1_800)
+      deferDate: Self.fixedDate.addingTimeInterval(-86_400),
+      plannedDate: Self.fixedDate,
+      createdAt: Self.fixedDate,
+      timeAvailable: 1_800
+    )
 
     let data = try JSONEncoder.whatDo.encode(action)
     let decoded = try JSONDecoder.whatDo.decode(Action.self, from: data)
@@ -73,10 +81,13 @@ import Testing
   func roundTripAreaParent() throws {
     let action = Action(
       id: EntityID(rawValue: UUID(uuidString: "44444444-4444-4444-4444-444444444444") ?? UUID()),
-      title: "Filed in an area", status: .backlog,
+      title: "Filed in an area",
+      status: .backlog,
       parent: .area(
-        EntityID(rawValue: UUID(uuidString: "55555555-5555-5555-5555-555555555555") ?? UUID())),
-      createdAt: Self.fixedDate)
+        EntityID(rawValue: UUID(uuidString: "55555555-5555-5555-5555-555555555555") ?? UUID())
+      ),
+      createdAt: Self.fixedDate
+    )
 
     let data = try JSONEncoder.whatDo.encode(action)
     let decoded = try JSONDecoder.whatDo.decode(Action.self, from: data)
@@ -86,8 +97,9 @@ import Testing
   }
 
   @Test(
-    "Every ActionStatusCategory round-trips through JSON", arguments: ActionStatusCategory.allCases)
-  func statusRoundTrip(_ category: ActionStatusCategory) throws {
+    "Every ActionStatusCategory round-trips through JSON",
+    arguments: ActionStatusCategory.allCases
+  ) func statusRoundTrip(_ category: ActionStatusCategory) throws {
     let data = try JSONEncoder.whatDo.encode(category)
     let decoded = try JSONDecoder.whatDo.decode(ActionStatusCategory.self, from: data)
 
@@ -137,7 +149,9 @@ import Testing
   {
     let project = Project(
       id: EntityID(rawValue: UUID(uuidString: "66666666-6666-6666-6666-666666666666") ?? UUID()),
-      title: "Someday/maybe", createdAt: Self.fixedDate)
+      title: "Someday/maybe",
+      createdAt: Self.fixedDate
+    )
 
     let data = try JSONEncoder.whatDo.encode(project)
     let decoded = try JSONDecoder.whatDo.decode(Project.self, from: data)
@@ -149,14 +163,20 @@ import Testing
   func projectRoundTripFull() throws {
     let project = Project(
       id: EntityID(rawValue: UUID(uuidString: "77777777-7777-7777-7777-777777777777") ?? UUID()),
-      title: "Ship the expansion", status: .active,
+      title: "Ship the expansion",
+      status: .active,
       parent: .area(
-        EntityID(rawValue: UUID(uuidString: "88888888-8888-8888-8888-888888888888") ?? UUID())),
+        EntityID(rawValue: UUID(uuidString: "88888888-8888-8888-8888-888888888888") ?? UUID())
+      ),
       dueDate: Self.fixedDate.addingTimeInterval(86_400),
-      deferDate: Self.fixedDate.addingTimeInterval(-86_400), plannedDate: Self.fixedDate,
-      createdAt: Self.fixedDate, urgencyCoefficient: 2.5,
-      reviewChecklist: ["Still on track?", "Blockers?"], reviewFrequency: .weekly,
-      reviewDate: Self.fixedDate.addingTimeInterval(86_400))
+      deferDate: Self.fixedDate.addingTimeInterval(-86_400),
+      plannedDate: Self.fixedDate,
+      createdAt: Self.fixedDate,
+      urgencyCoefficient: 2.5,
+      reviewChecklist: ["Still on track?", "Blockers?"],
+      reviewFrequency: .weekly,
+      reviewDate: Self.fixedDate.addingTimeInterval(86_400)
+    )
 
     let data = try JSONEncoder.whatDo.encode(project)
     let decoded = try JSONDecoder.whatDo.decode(Project.self, from: data)
@@ -174,8 +194,10 @@ import Testing
       id: EntityID(rawValue: UUID(uuidString: "99999999-9999-9999-9999-999999999999") ?? UUID()),
       title: "Nested under a project",
       parent: .project(
-        EntityID(rawValue: UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA") ?? UUID())),
-      createdAt: Self.fixedDate)
+        EntityID(rawValue: UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA") ?? UUID())
+      ),
+      createdAt: Self.fixedDate
+    )
 
     let data = try JSONEncoder.whatDo.encode(project)
     let decoded = try JSONDecoder.whatDo.decode(Project.self, from: data)
@@ -186,10 +208,8 @@ import Testing
 
   @Test(
     "Every ProjectStatusCategory round-trips through JSON",
-    arguments: ProjectStatusCategory.allCases) func projectStatusRoundTrip(
-      _ category: ProjectStatusCategory
-    ) throws
-  {
+    arguments: ProjectStatusCategory.allCases
+  ) func projectStatusRoundTrip(_ category: ProjectStatusCategory) throws {
     let data = try JSONEncoder.whatDo.encode(category)
     let decoded = try JSONDecoder.whatDo.decode(ProjectStatusCategory.self, from: data)
 
@@ -228,7 +248,9 @@ import Testing
   {
     let area = Area(
       id: EntityID(rawValue: UUID(uuidString: "BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB") ?? UUID()),
-      title: "Someday/maybe", createdAt: Self.fixedDate)
+      title: "Someday/maybe",
+      createdAt: Self.fixedDate
+    )
 
     let data = try JSONEncoder.whatDo.encode(area)
     let decoded = try JSONDecoder.whatDo.decode(Area.self, from: data)
@@ -241,11 +263,17 @@ import Testing
   {
     let area = Area(
       id: EntityID(rawValue: UUID(uuidString: "CCCCCCCC-CCCC-CCCC-CCCC-CCCCCCCCCCCC") ?? UUID()),
-      title: "Sub-area", status: .onHold,
+      title: "Sub-area",
+      status: .onHold,
       parent: EntityID(
-        rawValue: UUID(uuidString: "DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD") ?? UUID()),
-      createdAt: Self.fixedDate, urgencyCoefficient: 1.75, reviewChecklist: ["Balanced?"],
-      reviewFrequency: .monthly, reviewDate: Self.fixedDate)
+        rawValue: UUID(uuidString: "DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD") ?? UUID()
+      ),
+      createdAt: Self.fixedDate,
+      urgencyCoefficient: 1.75,
+      reviewChecklist: ["Balanced?"],
+      reviewFrequency: .monthly,
+      reviewDate: Self.fixedDate
+    )
 
     let data = try JSONEncoder.whatDo.encode(area)
     let decoded = try JSONDecoder.whatDo.decode(Area.self, from: data)
@@ -275,7 +303,10 @@ import Testing
       let blockerID = EntityID<Project>.generate()
       let blockedID = EntityID<Action>.generate()
       return BlocksLink(
-        from: .project(blockerID), to: .action(blockedID), createdAt: Self.fixedDate)
+        from: .project(blockerID),
+        to: .action(blockedID),
+        createdAt: Self.fixedDate
+      )
     }
 
     let data = try JSONEncoder.whatDo.encode(link)
@@ -344,8 +375,8 @@ import Testing
   // MARK: Blocks adjacency (DO-51)
 
   @Test(
-    "blocking(from:)/blockedBy(_:) read the correct one-hop neighbors, ignoring unrelated links")
-  func blocksAdjacencyReadsOneHopNeighbors() {
+    "blocking(from:)/blockedBy(_:) read the correct one-hop neighbors, ignoring unrelated links"
+  ) func blocksAdjacencyReadsOneHopNeighbors() {
     let a = EntityID<Project>(rawValue: UUID())
     let b = EntityID<Action>(rawValue: UUID())
     let c = EntityID<Action>(rawValue: UUID())
@@ -361,7 +392,10 @@ import Testing
       BlocksLink(id: linkID(1), from: .project(a), to: .action(b), createdAt: Self.fixedDate),
       BlocksLink(id: linkID(2), from: .project(a), to: .action(c), createdAt: Self.fixedDate),
       BlocksLink(
-        id: linkID(3), from: .project(unrelated), to: .project(unrelated), createdAt: Self.fixedDate
+        id: linkID(3),
+        from: .project(unrelated),
+        to: .project(unrelated),
+        createdAt: Self.fixedDate
       ),
     ]
 

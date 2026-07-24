@@ -33,9 +33,12 @@ public struct UrgencyScore: View {
     Text(score, format: Self.scoreFormat).font(
       DesignTokens.Typography.mono(DesignTokens.Typography.textXs, weight: .medium)
     ).monospacedDigit().foregroundStyle(heat.color).padding(
-      .horizontal, DesignTokens.Spacing.space2
+      .horizontal,
+      DesignTokens.Spacing.space2
     ).padding(.vertical, DesignTokens.Spacing.space0Point5).background(
-      heat.color.opacity(0.12), in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm))
+      heat.color.opacity(0.12),
+      in: RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+    )
   }
 
   /// One decimal place, no grouping separator — "24.4", never "24,4" or a

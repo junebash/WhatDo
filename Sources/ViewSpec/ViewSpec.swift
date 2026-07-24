@@ -65,8 +65,11 @@ public struct ViewSpec: Codable, Equatable, Sendable, Hashable {
   public var limit: ResultLimit
 
   public init(
-    filter: ViewFilter = ViewFilter(), sort: SortSpec = .urgencyDescending,
-    grouping: Grouping = .none, displayMode: DisplayMode = .rankedList, includeInbox: Bool = true,
+    filter: ViewFilter = ViewFilter(),
+    sort: SortSpec = .urgencyDescending,
+    grouping: Grouping = .none,
+    displayMode: DisplayMode = .rankedList,
+    includeInbox: Bool = true,
     limit: ResultLimit = .all
   ) {
     self.filter = filter

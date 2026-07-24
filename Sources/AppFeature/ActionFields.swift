@@ -171,13 +171,14 @@ import UrgencyEngine
   /// double-add reads back as one membership. Mirrors
   /// ``SharedMutations/WorldState/tagIDs(for:)`` at the client's materialized
   /// (record) layer rather than the reference `WorldState` layer.
-  public func tagIDs(for actionID: SharedUtilities.EntityID<Action>) -> Set<
-    SharedUtilities.EntityID<Tag>
-  > {
+  public func tagIDs(
+    for actionID: SharedUtilities.EntityID<Action>
+  ) -> Set<SharedUtilities.EntityID<Tag>> {
     Set(
       tagMembershipRecords.filter { $0.actionID == actionID.rawValue }.map {
         SharedUtilities.EntityID<Tag>(rawValue: $0.tagID)
-      })
+      }
+    )
   }
 
   // MARK: Urgency ledger (DO-33)
@@ -213,11 +214,15 @@ import UrgencyEngine
         baseBoost: snapshot.plannedBaseBoost ?? PlannedDateTerm.defaultBaseBoost,
         growthPerDayReceded: snapshot.plannedGrowthPerDay
           ?? PlannedDateTerm.defaultGrowthPerDayReceded,
-        cap: snapshot.plannedCap ?? PlannedDateTerm.defaultCap),
+        cap: snapshot.plannedCap ?? PlannedDateTerm.defaultCap
+      ),
       triage: TriageModifierTerm(
-        coefficient: snapshot.triageModifierCoefficient ?? TriageModifierTerm.defaultCoefficient),
+        coefficient: snapshot.triageModifierCoefficient ?? TriageModifierTerm.defaultCoefficient
+      ),
       blocking: BlockingTerm(
-        coefficient: snapshot.blockingMagnitudeCoefficient ?? BlockingTerm.defaultCoefficient))
+        coefficient: snapshot.blockingMagnitudeCoefficient ?? BlockingTerm.defaultCoefficient
+      )
+    )
   }
 
   /// The whole synced coefficient config (DO-43), assembled fresh from
@@ -225,7 +230,9 @@ import UrgencyEngine
   /// mirrors ``ListFeature/ListModel``'s identically-named private property.
   private var coefficientConfigSnapshot: CoefficientConfigSnapshot {
     CoefficientConfigSnapshot(
-      priorityRecords: coefficientRecords, configRow: coefficientConfigRecords.first)
+      priorityRecords: coefficientRecords,
+      configRow: coefficientConfigRecords.first
+    )
   }
 
   private var priorityCoefficients: [Priority: Double] {
@@ -239,21 +246,26 @@ import UrgencyEngine
   /// ``ListFeature/ListModel``'s identically-named private property.
   private var areasByID: [SharedUtilities.EntityID<Area>: Area] {
     Dictionary(
-      areaRecords.lazy.map { ($0.area.id, $0.area) }, uniquingKeysWith: { first, _ in first })
+      areaRecords.lazy.map { ($0.area.id, $0.area) },
+      uniquingKeysWith: { first, _ in first }
+    )
   }
 
   /// The project analogue of ``areasByID``.
   private var projectsByID: [SharedUtilities.EntityID<Project>: Project] {
     Dictionary(
       projectRecords.lazy.map { ($0.project.id, $0.project) },
-      uniquingKeysWith: { first, _ in first })
+      uniquingKeysWith: { first, _ in first }
+    )
   }
 
   /// Every live action keyed by id — ``UrgencyEngine/BlockingTerm``'s lookup
   /// table for blocked-entity titles and the propagated project walk.
   private var actionsByID: [SharedUtilities.EntityID<Action>: Action] {
     Dictionary(
-      actionRecords.lazy.map { ($0.action.id, $0.action) }, uniquingKeysWith: { first, _ in first })
+      actionRecords.lazy.map { ($0.action.id, $0.action) },
+      uniquingKeysWith: { first, _ in first }
+    )
   }
 
   /// Every live tag keyed by id — ``UrgencyEngine/TagCoefficientTerm``'s
@@ -270,9 +282,14 @@ import UrgencyEngine
   /// to catch exactly that).
   private func context(for action: Action) -> UrgencyContext {
     UrgencyContext(
-      action: action, areasByID: areasByID, projectsByID: projectsByID, actionsByID: actionsByID,
-      blocksLinks: blocksLinkRecords.map(\.link), tagsByID: tagsByID,
-      tagMemberships: tagMembershipRecords.map(\.membership))
+      action: action,
+      areasByID: areasByID,
+      projectsByID: projectsByID,
+      actionsByID: actionsByID,
+      blocksLinks: blocksLinkRecords.map(\.link),
+      tagsByID: tagsByID,
+      tagMemberships: tagMembershipRecords.map(\.membership)
+    )
   }
 
   // MARK: Field writes (each immediate, no staging)
@@ -281,9 +298,10 @@ import UrgencyEngine
   /// required; mirrors ``ListFeature/ListModel/addAction()``); returns whether a
   /// write was attempted so the view can revert its local draft on a no-op
   /// rather than leave the field showing unsaved blank text.
-  @discardableResult public func setTitle(_ title: String, for id: SharedUtilities.EntityID<Action>)
-    -> Bool
-  {
+  @discardableResult public func setTitle(
+    _ title: String,
+    for id: SharedUtilities.EntityID<Action>
+  ) -> Bool {
     let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return false }
     return write(.setActionFields(id, [.title(trimmed)]))
@@ -297,31 +315,36 @@ import UrgencyEngine
   /// foreseeable rejection (moving a still-parentless Triage action to
   /// Backlog/To Do) reads as guidance, not a surprise.
   @discardableResult public func setStatus(
-    _ status: ActionStatusCategory, for id: SharedUtilities.EntityID<Action>
+    _ status: ActionStatusCategory,
+    for id: SharedUtilities.EntityID<Action>
   ) -> Bool { write(.setActionFields(id, [.status(status)])) }
 
   /// Write a new parent. Called by the view's `.onChange(of: picker.selection)`,
   /// already guarded there against the action's current parent (so re-seeding
   /// and equal picks never write) and against a `nil` pick.
   @discardableResult public func setParent(
-    _ parent: ActionParent, for id: SharedUtilities.EntityID<Action>
+    _ parent: ActionParent,
+    for id: SharedUtilities.EntityID<Action>
   ) -> Bool { write(.setActionFields(id, [.parent(parent)])) }
 
   // MARK: Dates (DO-23 — all three are independently clearable to nil)
 
   /// Set (or clear) an action's hard deadline.
-  @discardableResult public func setDueDate(_ date: Date?, for id: SharedUtilities.EntityID<Action>)
-    -> Bool
-  { write(.setActionFields(id, [.dueDate(date)])) }
+  @discardableResult public func setDueDate(
+    _ date: Date?,
+    for id: SharedUtilities.EntityID<Action>
+  ) -> Bool { write(.setActionFields(id, [.dueDate(date)])) }
 
   /// Set (or clear) an action's available/defer date.
   @discardableResult public func setDeferDate(
-    _ date: Date?, for id: SharedUtilities.EntityID<Action>
+    _ date: Date?,
+    for id: SharedUtilities.EntityID<Action>
   ) -> Bool { write(.setActionFields(id, [.deferDate(date)])) }
 
   /// Set (or clear) an action's soft "do this when" date.
   @discardableResult public func setPlannedDate(
-    _ date: Date?, for id: SharedUtilities.EntityID<Action>
+    _ date: Date?,
+    for id: SharedUtilities.EntityID<Action>
   ) -> Bool { write(.setActionFields(id, [.plannedDate(date)])) }
 
   // MARK: Time available (T-TIME — see TimeAvailableBucket)
@@ -331,14 +354,16 @@ import UrgencyEngine
   /// value — see that type's doc for why a *write* always lands on a bucket
   /// boundary even though the stored field keeps full-precision `Int` seconds.
   @discardableResult public func setTimeAvailable(
-    _ bucket: TimeAvailableBucket?, for id: SharedUtilities.EntityID<Action>
+    _ bucket: TimeAvailableBucket?,
+    for id: SharedUtilities.EntityID<Action>
   ) -> Bool { write(.setActionFields(id, [.timeAvailable(bucket?.seconds)])) }
 
   // MARK: Energy
 
   /// Set (or clear) the energy option an action is tagged with.
   @discardableResult public func setEnergy(
-    _ energyID: SharedUtilities.EntityID<EnergyOption>?, for id: SharedUtilities.EntityID<Action>
+    _ energyID: SharedUtilities.EntityID<EnergyOption>?,
+    for id: SharedUtilities.EntityID<Action>
   ) -> Bool { write(.setActionFields(id, [.energy(energyID)])) }
 
   // MARK: Tags (DO-23 — OR-set add/remove; see SharedModels/TagMembership)
@@ -350,9 +375,10 @@ import UrgencyEngine
   /// would be harmless but wasteful, not incorrect); a no-op returns `true`
   /// since the action ends up tagged either way, which is what the caller
   /// actually asked for.
-  @discardableResult public func addTag(_ tag: Tag, to actionID: SharedUtilities.EntityID<Action>)
-    -> Bool
-  {
+  @discardableResult public func addTag(
+    _ tag: Tag,
+    to actionID: SharedUtilities.EntityID<Action>
+  ) -> Bool {
     guard !tagIDs(for: actionID).contains(tag.id) else { return true }
     return write(.create(TagMembership(actionID: actionID, tagID: tag.id)))
   }
@@ -371,7 +397,8 @@ import UrgencyEngine
   /// create-then-file shape: the first write's failure short-circuits before
   /// attempting the second.
   @discardableResult public func createAndAddTag(
-    named name: String, for actionID: SharedUtilities.EntityID<Action>
+    named name: String,
+    for actionID: SharedUtilities.EntityID<Action>
   ) -> Bool {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return false }
@@ -396,7 +423,8 @@ import UrgencyEngine
   /// alone would let a trailing success null it back out even though an
   /// earlier row's delete failed.
   @discardableResult public func removeTag(
-    _ tagID: SharedUtilities.EntityID<Tag>, from actionID: SharedUtilities.EntityID<Action>
+    _ tagID: SharedUtilities.EntityID<Tag>,
+    from actionID: SharedUtilities.EntityID<Action>
   ) -> Bool {
     let rows = tagMembershipRecords.filter {
       $0.actionID == actionID.rawValue && $0.tagID == tagID.rawValue
@@ -505,7 +533,8 @@ public struct ActionFieldsView: View {
     _plannedEnabled = State(initialValue: action.plannedDate != nil)
     _plannedDateDraft = State(initialValue: action.plannedDate ?? .now)
     _timeAvailableDraft = State(
-      initialValue: action.timeAvailable.map(TimeAvailableBucket.init(nearestTo:)))
+      initialValue: action.timeAvailable.map(TimeAvailableBucket.init(nearestTo:))
+    )
     _energyDraft = State(initialValue: action.energy)
   }
 
@@ -518,11 +547,14 @@ public struct ActionFieldsView: View {
       VStack(alignment: .leading, spacing: 16) {
         Text("New \(containerCreate.kind.displayName)").font(.caption).foregroundStyle(.secondary)
         ContainerCreateForm(
-          model: containerCreate, onCommit: { model.commitCreateContainer(for: action.id) })
+          model: containerCreate,
+          onCommit: { model.commitCreateContainer(for: action.id) }
+        )
         HStack {
           Spacer()
           Button("Cancel", role: .cancel, action: model.cancelCreateContainer).keyboardShortcut(
-            .cancelAction)
+            .cancelAction
+          )
           Button("Create") { model.commitCreateContainer(for: action.id) }.keyboardShortcut(
             .defaultAction
           ).disabled(!containerCreate.canCreate)
@@ -581,7 +613,8 @@ public struct ActionFieldsView: View {
         Section("Dates") {
           OptionalDateField(label: "Defer until", enabled: $deferEnabled, date: $deferDateDraft)
             .onChange(of: deferEnabled) { _, _ in commitDeferDate() }.onChange(of: deferDateDraft) {
-              _, _ in commitDeferDate()
+              _,
+              _ in commitDeferDate()
             }
           OptionalDateField(label: "Due", enabled: $dueEnabled, date: $dueDateDraft).onChange(
             of: dueEnabled
@@ -616,7 +649,8 @@ public struct ActionFieldsView: View {
               Text("Not set").tag(SharedUtilities.EntityID<EnergyOption>?.none)
               ForEach(model.energyOptionRecords) { record in
                 Text(record.name).tag(
-                  Optional(SharedUtilities.EntityID<EnergyOption>(rawValue: record.id)))
+                  Optional(SharedUtilities.EntityID<EnergyOption>(rawValue: record.id))
+                )
               }
             }.labelsHidden().pickerStyle(.inline).onChange(of: energyDraft) { _, newValue in
               commitEnergy(newValue)
@@ -641,9 +675,11 @@ public struct ActionFieldsView: View {
           }
 
           TagPickerButton(
-            tags: model.tagRecords.map(\.tag), excluding: appliedIDs,
+            tags: model.tagRecords.map(\.tag),
+            excluding: appliedIDs,
             onSelect: { model.addTag($0, to: action.id) },
-            onCreate: { model.createAndAddTag(named: $0, for: action.id) })
+            onCreate: { model.createAndAddTag(named: $0, for: action.id) }
+          )
         }
 
         // DO-33: the urgency ledger, read-only — every term the engine

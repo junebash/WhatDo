@@ -186,7 +186,9 @@ public struct ContainerCreateSheet: View {
   var onCancel: () -> Void
 
   public init(
-    model: ContainerCreateModel, onCommit: @escaping () -> Void, onCancel: @escaping () -> Void
+    model: ContainerCreateModel,
+    onCommit: @escaping () -> Void,
+    onCancel: @escaping () -> Void
   ) {
     self.model = model
     self.onCommit = onCommit
@@ -203,7 +205,8 @@ public struct ContainerCreateSheet: View {
         Spacer()
         Button("Cancel", role: .cancel, action: onCancel).keyboardShortcut(.cancelAction)
         Button("Create", action: onCommit).keyboardShortcut(.defaultAction).disabled(
-          !model.canCreate)
+          !model.canCreate
+        )
       }
     }.padding(24).frame(width: 420)
   }

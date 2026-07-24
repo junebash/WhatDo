@@ -20,8 +20,8 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct SidebarModelTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct SidebarModelTests {
   @Test("a root area with no projects is a single depth-0 row") func rootAreaAloneIsDepthZero()
     async throws
   {
@@ -34,9 +34,15 @@ import Testing
     #expect(
       model.containerTree == [
         ContainerTreeRow(
-          id: "area-\(area.id.rawValue.uuidString)", title: "Health", kind: .area, depth: 0,
-          isOnHold: false, node: .area(area.id))
-      ])
+          id: "area-\(area.id.rawValue.uuidString)",
+          title: "Health",
+          kind: .area,
+          depth: 0,
+          isOnHold: false,
+          node: .area(area.id)
+        )
+      ]
+    )
   }
 
   @Test("a project directly filed under an area nests one level beneath it")
@@ -59,7 +65,10 @@ import Testing
     let area = Area(title: "Health")
     let parentProject = Project(title: "Run a 5k", status: .active, parent: .area(area.id))
     let subProject = Project(
-      title: "Build a training plan", status: .active, parent: .project(parentProject.id))
+      title: "Build a training plan",
+      status: .active,
+      parent: .project(parentProject.id)
+    )
     try insert(area)
     try insert(parentProject)
     try insert(subProject)
@@ -125,7 +134,8 @@ import Testing
     #expect(changes == [.projectStatus(.onHold)])
 
     let row = try #require(
-      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) })
+      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .onHold)
     #expect(model.errorMessage == nil)
   }
@@ -140,7 +150,8 @@ import Testing
     model.setProjectStatus(.active, for: project.id)
 
     let row = try #require(
-      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) })
+      try await database.read { try ProjectRecord.find(project.id.rawValue).fetchOne($0) }
+    )
     #expect(row.status == .active)
     #expect(model.errorMessage == nil)
   }

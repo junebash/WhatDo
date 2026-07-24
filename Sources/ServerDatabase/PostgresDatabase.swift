@@ -27,8 +27,13 @@ public enum PostgresDatabase {
 
     let database = components.path.hasPrefix("/") ? String(components.path.dropFirst()) : ""
     return PostgresClient.Configuration(
-      host: host, port: components.port ?? 5432, username: components.user ?? "whatdo",
-      password: components.password, database: database.isEmpty ? nil : database, tls: .disable)
+      host: host,
+      port: components.port ?? 5432,
+      username: components.user ?? "whatdo",
+      password: components.password,
+      database: database.isEmpty ? nil : database,
+      tls: .disable
+    )
   }
 
   /// Run a `PostgresClient` for the duration of `body`.
@@ -38,7 +43,8 @@ public enum PostgresDatabase {
   /// live client to `body`, then cancels the run task to shut the pool down —
   /// whether `body` returns or throws.
   public static func withClient<T: Sendable>(
-    configuration: PostgresClient.Configuration, logger: Logger,
+    configuration: PostgresClient.Configuration,
+    logger: Logger,
     _ body: @Sendable (PostgresClient) async throws -> T
   ) async throws -> T {
     let client = PostgresClient(configuration: configuration)

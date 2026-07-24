@@ -156,7 +156,10 @@ public enum NotificationPlanner {
   /// stale notification DO-24 asks to be cleaned up, not merely tolerated
   /// until reconciled away.
   public static func plan(
-    actions: [Action], preferences: NotificationTogglePreferences, now: Date, calendar: Calendar
+    actions: [Action],
+    preferences: NotificationTogglePreferences,
+    now: Date,
+    calendar: Calendar
   ) -> [PlannedNotification] {
     actions.flatMap { action -> [PlannedNotification] in
       guard !action.status.isTerminal else { return [] }
@@ -165,8 +168,13 @@ public enum NotificationPlanner {
         let fireDate = canonicalFireDate(for: date, calendar: calendar)
         guard fireDate > now else { return nil }
         return PlannedNotification(
-          identifier: identifier(for: action.id, kind: kind), actionID: action.id, kind: kind,
-          fireDate: fireDate, title: action.title, body: kind.bodyText)
+          identifier: identifier(for: action.id, kind: kind),
+          actionID: action.id,
+          kind: kind,
+          fireDate: fireDate,
+          title: action.title,
+          body: kind.bodyText
+        )
       }
     }
   }
@@ -211,9 +219,10 @@ public enum NotificationPlanner {
   /// an action deleted (``SharedModels/Action`` deletions already drop out of
   /// `actions` before this is called, since callers source `actions` from a
   /// live/non-tombstoned query).
-  public static func reconcile(desired: [PlannedNotification], pendingIdentifiers: Set<String>) -> (
-    toSchedule: [PlannedNotification], toCancel: Set<String>
-  ) {
+  public static func reconcile(
+    desired: [PlannedNotification],
+    pendingIdentifiers: Set<String>
+  ) -> (toSchedule: [PlannedNotification], toCancel: Set<String>) {
     let desiredIdentifiers = Set(desired.map(\.identifier))
     return (toSchedule: desired, toCancel: pendingIdentifiers.subtracting(desiredIdentifiers))
   }

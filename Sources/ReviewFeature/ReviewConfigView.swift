@@ -26,8 +26,10 @@ struct ReviewConfigView: View {
         }
         if model.configurableNodes.isEmpty {
           ContentUnavailableView(
-            "No areas or projects", systemImage: LucideIcon.listTree.systemName,
-            description: Text("Create an area or project first, then set up its review here."))
+            "No areas or projects",
+            systemImage: LucideIcon.listTree.systemName,
+            description: Text("Create an area or project first, then set up its review here.")
+          )
         } else {
           ForEach(model.configurableNodes) { node in ReviewConfigRow(node: node, model: model) }
         }
@@ -54,7 +56,8 @@ private struct ReviewConfigRow: View {
       HStack(spacing: DesignTokens.Spacing.space2) {
         Image(node.kind == .area ? .hexagon : .box).foregroundStyle(DesignTokens.Color.textTertiary)
         Text(node.title).font(
-          DesignTokens.Typography.sans(DesignTokens.Typography.textSm, weight: .semibold))
+          DesignTokens.Typography.sans(DesignTokens.Typography.textSm, weight: .semibold)
+        )
         Spacer()
         Text(node.reviewFrequency?.displayName ?? "No reviews").font(
           DesignTokens.Typography.sans(DesignTokens.Typography.text2xs)
@@ -100,9 +103,11 @@ private struct ReviewConfigRow: View {
 
       HStack(spacing: DesignTokens.Spacing.space2) {
         TextField("Add a prompt…", text: $newPrompt).textFieldStyle(.roundedBorder).onSubmit(
-          addPrompt)
+          addPrompt
+        )
         Button("Add", action: addPrompt).disabled(
-          newPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+          newPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        )
       }
     }
   }

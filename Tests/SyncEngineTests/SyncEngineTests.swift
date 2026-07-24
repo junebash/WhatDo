@@ -15,8 +15,8 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct SyncEngineTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct SyncEngineTests {
   @Dependency(\.databaseClient) var databaseClient
   @Dependency(\.defaultDatabase) var database
 
@@ -41,8 +41,8 @@ import Testing
   // MARK: Push / pull round-trip
 
   @Test(
-    "an offline write survives a push/pull round-trip: cleared from the outbox, cursor advances")
-  func pushPullRoundTrip() async throws {
+    "an offline write survives a push/pull round-trip: cleared from the outbox, cursor advances"
+  ) func pushPullRoundTrip() async throws {
     let action = Action(title: "Buy milk")
     let mutation = Mutation.create(action)
 
@@ -58,7 +58,9 @@ import Testing
           // Everything the client pushed is already known optimistically and the
           // cursor jumped past it, so the tail after it is empty.
           .success(PullResponse(mutations: [], cursor: PullCursor(lastSequence: 1)))
-        ], onPush: { mutations in pushed.withValue { $0 = mutations } })
+        ],
+        onPush: { mutations in pushed.withValue { $0 = mutations } }
+      )
     } operation: {
       @Dependency(\.syncEngine) var syncEngine
 
@@ -95,8 +97,10 @@ import Testing
       $0.apiClient = .mock(pullResponses: [
         .success(
           PullResponse(
-            mutations: [createFirst, renameFirst, createSecond], cursor: PullCursor(lastSequence: 3)
-          )), .success(PullResponse(mutations: [], cursor: PullCursor(lastSequence: 3))),
+            mutations: [createFirst, renameFirst, createSecond],
+            cursor: PullCursor(lastSequence: 3)
+          )
+        ), .success(PullResponse(mutations: [], cursor: PullCursor(lastSequence: 3))),
       ])
     } operation: {
       @Dependency(\.syncEngine) var syncEngine
@@ -133,7 +137,9 @@ import Testing
             PushResponse(
               accepted: [keptMutation.id],
               rejected: [RejectedMutation(id: doomedMutation.id, reason: .tombstonedReference)],
-              cursor: PullCursor(lastSequence: 1)))
+              cursor: PullCursor(lastSequence: 1)
+            )
+          )
         ],
         pullResponses: [
           // drainPull after the push (cursor already at 1): empty tail.
@@ -142,7 +148,8 @@ import Testing
           // accepted mutation is in it — the rejected one never made the log.
           .success(PullResponse(mutations: [orderedKept], cursor: PullCursor(lastSequence: 1))),
           .success(PullResponse(mutations: [], cursor: PullCursor(lastSequence: 1))),
-        ])
+        ]
+      )
     } operation: {
       @Dependency(\.syncEngine) var syncEngine
 
@@ -157,11 +164,13 @@ import Testing
       #expect(
         outcome.rejections == [
           RejectedMutation(id: doomedMutation.id, reason: .tombstonedReference)
-        ])
+        ]
+      )
       #expect(outcome.didRollBack)
       #expect(
         outcome.rejectionMessage
-          == "\"Rejected\" was rolled back: references an item that's no longer available.")
+          == "\"Rejected\" was rolled back: references an item that's no longer available."
+      )
     }
 
     // The rejected action is gone; the accepted one survives from authoritative
@@ -203,10 +212,13 @@ import Testing
   @Test("a single rejection names the affected item by its quoted title") func singleNamesTitle() {
     let rejected = rejection(.unknownEntity)
     let outcome = SyncOutcome(
-      rejections: [rejected], rejectionLabels: [rejected.id: "\"Water the plants\""])
+      rejections: [rejected],
+      rejectionLabels: [rejected.id: "\"Water the plants\""]
+    )
 
     #expect(
-      outcome.rejectionMessage == "\"Water the plants\" was rolled back: targets an unknown item.")
+      outcome.rejectionMessage == "\"Water the plants\" was rolled back: targets an unknown item."
+    )
   }
 
   @Test("a rejection with no resolvable label falls back to a generic phrase")
@@ -223,12 +235,14 @@ import Testing
     let second = rejection(.cycle)
     let outcome = SyncOutcome(
       rejections: [first, second],
-      rejectionLabels: [first.id: "\"Water the plants\"", second.id: "item 12345678"])
+      rejectionLabels: [first.id: "\"Water the plants\"", second.id: "item 12345678"]
+    )
 
     #expect(
       outcome.rejectionMessage
         == "2 changes were rolled back: \"Water the plants\": targets an unknown item; "
-        + "item 12345678: would create a cycle.")
+        + "item 12345678: would create a cycle."
+    )
   }
 
   @Test("a clean pass has no rollback message") func cleanPassIsSilent() {
@@ -239,8 +253,8 @@ import Testing
 /// ``Mutation/targetTitle`` picks the title the engine uses to label a rollback.
 @Suite(
   .dependency(\.uuid, .incrementing),
-  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))))
-struct MutationTargetTitleTests {
+  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000)))
+) struct MutationTargetTitleTests {
   @Test("a create carries its snapshot title") func createTitle() {
     #expect(Mutation.create(Action(title: "Water the plants")).targetTitle == "Water the plants")
   }

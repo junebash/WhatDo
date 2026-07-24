@@ -65,10 +65,15 @@ public struct Area: Codable, Sendable, Equatable, Hashable, Identifiable {
   public var reviewDate: Date?
 
   public init(
-    id: SharedUtilities.EntityID<Area> = .generate(), title: String,
-    status: AreaStatusCategory = .active, parent: SharedUtilities.EntityID<Area>? = nil,
-    createdAt: Date = currentDate(), urgencyCoefficient: Double? = nil,
-    reviewChecklist: [String] = [], reviewFrequency: ReviewFrequency? = nil, reviewDate: Date? = nil
+    id: SharedUtilities.EntityID<Area> = .generate(),
+    title: String,
+    status: AreaStatusCategory = .active,
+    parent: SharedUtilities.EntityID<Area>? = nil,
+    createdAt: Date = currentDate(),
+    urgencyCoefficient: Double? = nil,
+    reviewChecklist: [String] = [],
+    reviewFrequency: ReviewFrequency? = nil,
+    reviewDate: Date? = nil
   ) {
     self.id = id
     self.title = title

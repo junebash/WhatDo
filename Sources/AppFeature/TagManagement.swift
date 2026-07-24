@@ -128,7 +128,8 @@ public struct TagManagementRow: Identifiable, Equatable, Sendable {
     return tagRecords.map { record in
       let actionIDs = Set(
         tagMembershipRecords.filter { $0.tagID == record.id && liveActionIDs.contains($0.actionID) }
-          .map(\.actionID))
+          .map(\.actionID)
+      )
       return TagManagementRow(tag: record.tag, usageCount: actionIDs.count)
     }
   }
@@ -170,9 +171,10 @@ public struct TagManagementRow: Identifiable, Equatable, Sendable {
   /// Project/Area titles — already permits same-name siblings with no
   /// invented uniqueness rule; inventing one for tags alone here would be a
   /// bespoke constraint no other entity in the app enforces).
-  @discardableResult public func rename(_ tagID: SharedUtilities.EntityID<Tag>, to name: String)
-    -> Bool
-  {
+  @discardableResult public func rename(
+    _ tagID: SharedUtilities.EntityID<Tag>,
+    to name: String
+  ) -> Bool {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return false }
     return write(.setTagFields(tagID, [.tagName(trimmed)]))
@@ -186,7 +188,8 @@ public struct TagManagementRow: Identifiable, Equatable, Sendable {
   /// imposes one (a tag's coefficient, like a Project/Area's, is a signed
   /// multiplier — negative de-emphasizes, per PRD §8.3's worked examples).
   @discardableResult public func setCoefficient(
-    _ tagID: SharedUtilities.EntityID<Tag>, to value: Double
+    _ tagID: SharedUtilities.EntityID<Tag>,
+    to value: Double
   ) -> Bool { write(.setTagFields(tagID, [.tagCoefficient(value)])) }
 
   // MARK: Delete
@@ -202,7 +205,8 @@ public struct TagManagementRow: Identifiable, Equatable, Sendable {
     var state = WorldState()
     state.tagMemberships = Dictionary(
       tagMembershipRecords.lazy.map { ($0.membership.id, $0.membership) },
-      uniquingKeysWith: { first, _ in first })
+      uniquingKeysWith: { first, _ in first }
+    )
     for mutation in ReferenceCascade.mutations(deletingTag: tagID, in: state) {
       guard write(mutation) else { return false }
     }
@@ -241,7 +245,8 @@ public struct TagManagementView: View {
       Divider()
       if model.rows.isEmpty {
         ContentUnavailableView(
-          "No tags yet", systemImage: "tag",
+          "No tags yet",
+          systemImage: "tag",
           description: Text("Create a tag above to start weighting actions by context.")
         ).frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
@@ -259,7 +264,8 @@ public struct TagManagementView: View {
         $newTagFieldFocused
       ).onSubmit(createTag)
       Button("Add", action: createTag).disabled(
-        newTagName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        newTagName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      )
     }.padding(DesignTokens.Spacing.space4)
   }
 
@@ -312,7 +318,9 @@ private struct TagManagementRowView: View {
 
       HStack(spacing: DesignTokens.Spacing.space1) {
         TextField(
-          "Coefficient", value: $coefficientDraft, format: .number.precision(.fractionLength(0...2))
+          "Coefficient",
+          value: $coefficientDraft,
+          format: .number.precision(.fractionLength(0...2))
         ).textFieldStyle(.plain).multilineTextAlignment(.trailing).frame(width: 52).focused(
           $coefficientFocused
         ).onSubmit(commitCoefficientDraft).onChange(of: coefficientFocused) { _, focused in
@@ -331,7 +339,8 @@ private struct TagManagementRowView: View {
         // synchronously, on every tap (see `adjustCoefficient(by:)`), so it
         // never lags behind the user's own gestures.
         Stepper(
-          "Coefficient stepper", onIncrement: { adjustCoefficient(by: Self.coefficientStep) },
+          "Coefficient stepper",
+          onIncrement: { adjustCoefficient(by: Self.coefficientStep) },
           onDecrement: { adjustCoefficient(by: -Self.coefficientStep) }
         ).labelsHidden()
       }
@@ -341,7 +350,8 @@ private struct TagManagementRowView: View {
       } label: {
         Image(systemName: "trash")
       }.buttonStyle(.plain).help("Delete \(row.tag.name)").confirmationDialog(
-        "Delete \u{201C}\(row.tag.name)\u{201D}?", isPresented: $isConfirmingDelete,
+        "Delete \u{201C}\(row.tag.name)\u{201D}?",
+        isPresented: $isConfirmingDelete,
         titleVisibility: .visible
       ) {
         Button("Delete", role: .destructive) { model.delete(row.tag.id) }

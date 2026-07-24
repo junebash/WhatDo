@@ -37,9 +37,9 @@ public struct PostgresMutationStore: MutationStore {
     }
   }
 
-  @discardableResult public func appendBatch(_ mutations: [Mutation]) async throws
-    -> BatchAppendResult
-  {
+  @discardableResult public func appendBatch(
+    _ mutations: [Mutation]
+  ) async throws -> BatchAppendResult {
     guard !mutations.isEmpty else { return BatchAppendResult(accepted: [], rejected: []) }
     return try await client.withTransaction(logger: logger) { connection in
       // One ordered transaction for the whole push (PRD §8.10, JB-258): the
@@ -82,10 +82,14 @@ public struct PostgresMutationStore: MutationStore {
   /// Look up whether `mutationID` is already in the log (the idempotency key,
   /// PRD §8.10) and, if so, its assigned sequence.
   private static func existingSequence(
-    for mutationID: UUID, on connection: PostgresConnection, logger: Logger
+    for mutationID: UUID,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> Int64? {
     let rows = try await connection.query(
-      "SELECT sequence FROM mutation_log WHERE mutation_id = \(mutationID)", logger: logger)
+      "SELECT sequence FROM mutation_log WHERE mutation_id = \(mutationID)",
+      logger: logger
+    )
     for try await row in rows { return try row.decode(Int64.self) }
     return nil
   }
@@ -94,10 +98,16 @@ public struct PostgresMutationStore: MutationStore {
   /// projection table (JB-260). The coefficient config has no create/delete
   /// lifecycle, so it is always `.live`.
   private static func targetStatus(
-    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+    for mutation: Mutation,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> EntityStatus {
     try await status(
-      for: mutation.entityKind, entityID: mutation.entityID, on: connection, logger: logger)
+      for: mutation.entityKind,
+      entityID: mutation.entityID,
+      on: connection,
+      logger: logger
+    )
   }
 
   /// The materialized status of `kind`'s row at `entityID`, per its projection
@@ -107,38 +117,59 @@ public struct PostgresMutationStore: MutationStore {
   /// — a new create/delete-lifecycle kind adds an arm here (the compiler flags
   /// the gap).
   private static func status(
-    for kind: EntityKind, entityID: UUID, on connection: PostgresConnection, logger: Logger
+    for kind: EntityKind,
+    entityID: UUID,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> EntityStatus {
     let rows: PostgresRowSequence
     switch kind {
     case .coefficientConfig: return .live
     case .action:
       rows = try await connection.query(
-        "SELECT tombstoned FROM actions WHERE id = \(entityID)", logger: logger)
+        "SELECT tombstoned FROM actions WHERE id = \(entityID)",
+        logger: logger
+      )
     case .project:
       rows = try await connection.query(
-        "SELECT tombstoned FROM projects WHERE id = \(entityID)", logger: logger)
+        "SELECT tombstoned FROM projects WHERE id = \(entityID)",
+        logger: logger
+      )
     case .area:
       rows = try await connection.query(
-        "SELECT tombstoned FROM areas WHERE id = \(entityID)", logger: logger)
+        "SELECT tombstoned FROM areas WHERE id = \(entityID)",
+        logger: logger
+      )
     case .tag:
       rows = try await connection.query(
-        "SELECT tombstoned FROM tags WHERE id = \(entityID)", logger: logger)
+        "SELECT tombstoned FROM tags WHERE id = \(entityID)",
+        logger: logger
+      )
     case .tagMembership:
       rows = try await connection.query(
-        "SELECT tombstoned FROM tag_memberships WHERE id = \(entityID)", logger: logger)
+        "SELECT tombstoned FROM tag_memberships WHERE id = \(entityID)",
+        logger: logger
+      )
     case .energyOption:
       rows = try await connection.query(
-        "SELECT tombstoned FROM energy_options WHERE id = \(entityID)", logger: logger)
+        "SELECT tombstoned FROM energy_options WHERE id = \(entityID)",
+        logger: logger
+      )
     case .blocksLink:
       rows = try await connection.query(
-        "SELECT tombstoned FROM blocks_links WHERE id = \(entityID)", logger: logger)
+        "SELECT tombstoned FROM blocks_links WHERE id = \(entityID)",
+        logger: logger
+      )
     case .relatesToLink:
       rows = try await connection.query(
-        "SELECT tombstoned FROM relates_to_links WHERE id = \(entityID)", logger: logger)
+        "SELECT tombstoned FROM relates_to_links WHERE id = \(entityID)",
+        logger: logger
+      )
     case .preset:
       rows = try await connection.query(
-        "SELECT tombstoned FROM presets WHERE id = \(entityID)", logger: logger)
+        "SELECT tombstoned FROM presets WHERE id = \(entityID)",
+        logger: logger
+      )
     }
     for try await row in rows { return try row.decode(Bool.self) ? .tombstoned : .live }
     return .unknown
@@ -149,7 +180,9 @@ public struct PostgresMutationStore: MutationStore {
   /// — 0 extra `SELECT`s for a `setFields`/`delete`, 1 for a convert, 2 for a
   /// create.
   private static func foreignStatusMap(
-    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+    for mutation: Mutation,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> [EntityKind: EntityStatus] {
     let foreignKinds = MutationValidation.relevantForeignKinds(mutation)
     guard !foreignKinds.isEmpty else { return [:] }
@@ -157,7 +190,11 @@ public struct PostgresMutationStore: MutationStore {
     var map: [EntityKind: EntityStatus] = [:]
     for kind in foreignKinds {
       map[kind] = try await status(
-        for: kind, entityID: mutation.entityID, on: connection, logger: logger)
+        for: kind,
+        entityID: mutation.entityID,
+        on: connection,
+        logger: logger
+      )
     }
     return map
   }
@@ -168,19 +205,24 @@ public struct PostgresMutationStore: MutationStore {
   /// action not currently live — a `createAction` carries its own snapshot, and
   /// an unknown/tombstoned target is caught by the existence pass first.
   private static func currentActionContainment(
-    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+    for mutation: Mutation,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> ActionContainment? {
     guard mutation.entityKind == .action else { return nil }
     let rows = try await connection.query(
       "SELECT status, parent::text FROM actions WHERE id = \(mutation.entityID) AND tombstoned = false",
-      logger: logger)
+      logger: logger
+    )
     for try await row in rows {
       let (status, parent) = try row.decode((String, String?).self)
       guard let statusCategory = ActionStatusCategory(rawValue: status) else {
         throw MutationStoreError.corruptRow("unknown action status '\(status)'")
       }
       return ActionContainment(
-        status: statusCategory, parent: try decodeJSONB(parent, context: "action parent"))
+        status: statusCategory,
+        parent: try decodeJSONB(parent, context: "action parent")
+      )
     }
     return nil
   }
@@ -199,7 +241,9 @@ public struct PostgresMutationStore: MutationStore {
   /// container that inherits the source action's parent edge, so its cycle walk
   /// needs the ancestor map too (FU-03).
   private static func containerParentMap(
-    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+    for mutation: Mutation,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> [ContainerNode: ContainerNode] {
     let isConvertToProject: Bool
     if case .convertToProject = mutation.operation {
@@ -213,7 +257,9 @@ public struct PostgresMutationStore: MutationStore {
     var map: [ContainerNode: ContainerNode] = [:]
 
     let projectRows = try await connection.query(
-      "SELECT id, parent::text FROM projects WHERE tombstoned = false", logger: logger)
+      "SELECT id, parent::text FROM projects WHERE tombstoned = false",
+      logger: logger
+    )
     for try await row in projectRows {
       let (id, parent) = try row.decode((UUID, String?).self)
       if let parent: ProjectParent = try decodeJSONB(parent, context: "project parent") {
@@ -222,7 +268,9 @@ public struct PostgresMutationStore: MutationStore {
     }
 
     let areaRows = try await connection.query(
-      "SELECT id, parent::text FROM areas WHERE tombstoned = false", logger: logger)
+      "SELECT id, parent::text FROM areas WHERE tombstoned = false",
+      logger: logger
+    )
     for try await row in areaRows {
       let (id, parent) = try row.decode((UUID, String?).self)
       if let parent: EntityID<Area> = try decodeJSONB(parent, context: "area parent") {
@@ -241,13 +289,16 @@ public struct PostgresMutationStore: MutationStore {
   /// no query at all (mirroring how ``containerParentMap(for:on:logger:)`` gates
   /// its own prefetch).
   private static func liveBlocksLinks(
-    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+    for mutation: Mutation,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> [BlocksLink] {
     guard MutationValidation.mayCloseBlocksCycle(mutation) else { return [] }
     var links: [BlocksLink] = []
     let rows = try await connection.query(
       "SELECT id, from_endpoint::text, to_endpoint::text, created_at FROM blocks_links WHERE tombstoned = false",
-      logger: logger)
+      logger: logger
+    )
     for try await row in rows {
       let (id, from, to, createdAt) = try row.decode((UUID, String?, String?, Date).self)
       guard let fromEndpoint: BlocksEndpoint = try decodeJSONB(from, context: "blocks from"),
@@ -255,7 +306,12 @@ public struct PostgresMutationStore: MutationStore {
       else { continue }
       links.append(
         BlocksLink(
-          id: EntityID(rawValue: id), from: fromEndpoint, to: toEndpoint, createdAt: createdAt))
+          id: EntityID(rawValue: id),
+          from: fromEndpoint,
+          to: toEndpoint,
+          createdAt: createdAt
+        )
+      )
     }
     return links
   }
@@ -268,13 +324,17 @@ public struct PostgresMutationStore: MutationStore {
   /// a convert still resolves to whatever is live at that id. Fetched only for a
   /// mutation that can close a `blocks` cycle; empty otherwise.
   private static func containmentParentByID(
-    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+    for mutation: Mutation,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> [UUID: ContainerNode] {
     guard MutationValidation.mayCloseBlocksCycle(mutation) else { return [:] }
     var map: [UUID: ContainerNode] = [:]
 
     let projectRows = try await connection.query(
-      "SELECT id, parent::text FROM projects WHERE tombstoned = false", logger: logger)
+      "SELECT id, parent::text FROM projects WHERE tombstoned = false",
+      logger: logger
+    )
     for try await row in projectRows {
       let (id, parent) = try row.decode((UUID, String?).self)
       if let parent: ProjectParent = try decodeJSONB(parent, context: "project parent") {
@@ -283,7 +343,9 @@ public struct PostgresMutationStore: MutationStore {
     }
 
     let areaRows = try await connection.query(
-      "SELECT id, parent::text FROM areas WHERE tombstoned = false", logger: logger)
+      "SELECT id, parent::text FROM areas WHERE tombstoned = false",
+      logger: logger
+    )
     for try await row in areaRows {
       let (id, parent) = try row.decode((UUID, String?).self)
       if let parent: EntityID<Area> = try decodeJSONB(parent, context: "area parent") {
@@ -292,7 +354,9 @@ public struct PostgresMutationStore: MutationStore {
     }
 
     let actionRows = try await connection.query(
-      "SELECT id, parent::text FROM actions WHERE tombstoned = false", logger: logger)
+      "SELECT id, parent::text FROM actions WHERE tombstoned = false",
+      logger: logger
+    )
     for try await row in actionRows {
       let (id, parent) = try row.decode((UUID, String?).self)
       if let parent: ActionParent = try decodeJSONB(parent, context: "action parent") {
@@ -312,7 +376,9 @@ public struct PostgresMutationStore: MutationStore {
   /// which already folds in `currentAction` for a `setFields` — so every other
   /// write (and a Triage or parentless result) issues no query at all.
   private static func referencedParentStatus(
-    for mutation: Mutation, currentAction: ActionContainment?, on connection: PostgresConnection,
+    for mutation: Mutation,
+    currentAction: ActionContainment?,
+    on connection: PostgresConnection,
     logger: Logger
   ) async throws -> [ContainerNode: EntityStatus] {
     guard
@@ -326,16 +392,22 @@ public struct PostgresMutationStore: MutationStore {
   /// with `tombstoned = true` is `.tombstoned`; a live row is `.live`; a missing
   /// row is `.unknown`.
   private static func containerStatus(
-    of node: ContainerNode, on connection: PostgresConnection, logger: Logger
+    of node: ContainerNode,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> EntityStatus {
     let rows: PostgresRowSequence
     switch node {
     case .project(let id):
       rows = try await connection.query(
-        "SELECT tombstoned FROM projects WHERE id = \(id.rawValue)", logger: logger)
+        "SELECT tombstoned FROM projects WHERE id = \(id.rawValue)",
+        logger: logger
+      )
     case .area(let id):
       rows = try await connection.query(
-        "SELECT tombstoned FROM areas WHERE id = \(id.rawValue)", logger: logger)
+        "SELECT tombstoned FROM areas WHERE id = \(id.rawValue)",
+        logger: logger
+      )
     }
     for try await row in rows { return try row.decode(Bool.self) ? .tombstoned : .live }
     return .unknown
@@ -348,7 +420,9 @@ public struct PostgresMutationStore: MutationStore {
   /// issues no query at all. The one node is `.project(entityID)`; areas never
   /// convert and are area-parented only, so no area is ever a child here.
   private static func hasChildrenMap(
-    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+    for mutation: Mutation,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> [ContainerNode: Bool] {
     guard case .convertToAction = mutation.operation, mutation.entityKind == .project else {
       return [:]
@@ -363,7 +437,9 @@ public struct PostgresMutationStore: MutationStore {
   /// project at `id`. Compared as `jsonb` against the same-encoded parent value,
   /// so key ordering and whitespace in the stored payload never matter.
   private static func projectHasLiveChildren(
-    id: UUID, on connection: PostgresConnection, logger: Logger
+    id: UUID,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> Bool {
     guard let actionParent = try encodeJSONB(ActionParent.project(EntityID(rawValue: id))),
       let projectParent = try encodeJSONB(ProjectParent.project(EntityID(rawValue: id)))
@@ -377,7 +453,9 @@ public struct PostgresMutationStore: MutationStore {
         OR EXISTS (
           SELECT 1 FROM projects WHERE tombstoned = false AND parent = \(projectParent)::jsonb
         )
-      """, logger: logger)
+      """,
+      logger: logger
+    )
     for try await row in rows { return try row.decode(Bool.self) }
     return false
   }
@@ -395,14 +473,20 @@ public struct PostgresMutationStore: MutationStore {
   /// only the 0–2 entities a link/membership create or an energy write
   /// actually names are ever queried.
   private static func referencedEntityStatusMap(
-    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+    for mutation: Mutation,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> [EntityKind: [UUID: EntityStatus]] {
     let references = MutationValidation.referencedEntities(mutation)
     guard !references.isEmpty else { return [:] }
     var map: [EntityKind: [UUID: EntityStatus]] = [:]
     for reference in references {
       map[reference.kind, default: [:]][reference.id] = try await status(
-        for: reference.kind, entityID: reference.id, on: connection, logger: logger)
+        for: reference.kind,
+        entityID: reference.id,
+        on: connection,
+        logger: logger
+      )
     }
     return map
   }
@@ -417,7 +501,9 @@ public struct PostgresMutationStore: MutationStore {
   /// ``hasChildrenMap(for:on:logger:)`` and ``liveBlocksLinks(for:on:logger:)``
   /// each gate their own (comparatively expensive) prefetch.
   private static func hasNonTerminalDescendantMap(
-    for mutation: Mutation, on connection: PostgresConnection, logger: Logger
+    for mutation: Mutation,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> [ContainerNode: Bool] {
     guard let node = MutationValidation.terminalTransitionNode(mutation) else { return [:] }
     return [node: try await hasNonTerminalDescendant(of: node, on: connection, logger: logger)]
@@ -439,12 +525,15 @@ public struct PostgresMutationStore: MutationStore {
   /// container — see ``SharedMutations/WorldState/liveDescendants(of:)``'s doc
   /// for why a Cancelled sub-project's own live To Do action must still count.
   private static func hasNonTerminalDescendant(
-    of node: ContainerNode, on connection: PostgresConnection, logger: Logger
+    of node: ContainerNode,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> Bool {
     var actionsByParent: [UUID: [Bool]] = [:]
     let actionRows = try await connection.query(
       "SELECT parent::text, status FROM actions WHERE tombstoned = false AND parent IS NOT NULL",
-      logger: logger)
+      logger: logger
+    )
     for try await row in actionRows {
       let (parent, status) = try row.decode((String?, String).self)
       guard let parent: ActionParent = try decodeJSONB(parent, context: "action parent"),
@@ -455,19 +544,24 @@ public struct PostgresMutationStore: MutationStore {
 
     var projectsByParent: [UUID: [(id: UUID, isTerminal: Bool)]] = [:]
     let projectRows = try await connection.query(
-      "SELECT id, parent::text, status FROM projects WHERE tombstoned = false", logger: logger)
+      "SELECT id, parent::text, status FROM projects WHERE tombstoned = false",
+      logger: logger
+    )
     for try await row in projectRows {
       let (id, parent, status) = try row.decode((UUID, String?, String).self)
       guard let category = ProjectStatusCategory(rawValue: status),
         let parent: ProjectParent = try decodeJSONB(parent, context: "project parent")
       else { continue }
       projectsByParent[ContainerNode(parent).id, default: []].append(
-        (id: id, isTerminal: category.isTerminal))
+        (id: id, isTerminal: category.isTerminal)
+      )
     }
 
     var areasByParent: [UUID: [(id: UUID, isTerminal: Bool)]] = [:]
     let areaRows = try await connection.query(
-      "SELECT id, parent::text, status FROM areas WHERE tombstoned = false", logger: logger)
+      "SELECT id, parent::text, status FROM areas WHERE tombstoned = false",
+      logger: logger
+    )
     for try await row in areaRows {
       let (id, parent, status) = try row.decode((UUID, String?, String).self)
       guard let category = AreaStatusCategory(rawValue: status),
@@ -503,11 +597,15 @@ public struct PostgresMutationStore: MutationStore {
   /// application caused (e.g. a retried delete after the entity it just
   /// tombstoned). Must run inside ``lockLog(on:logger:)``.
   private static func appendOne(
-    _ mutation: Mutation, on connection: PostgresConnection, logger: Logger
+    _ mutation: Mutation,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws -> AppendOutcome {
     if let sequence = try await existingSequence(
-      for: mutation.id.rawValue, on: connection, logger: logger)
-    {
+      for: mutation.id.rawValue,
+      on: connection,
+      logger: logger
+    ) {
       var ordered = mutation
       ordered.sequence = Int(sequence)
       return .accepted(ordered)
@@ -515,30 +613,54 @@ public struct PostgresMutationStore: MutationStore {
 
     let status = try await targetStatus(for: mutation, on: connection, logger: logger)
     let containment = try await currentActionContainment(
-      for: mutation, on: connection, logger: logger)
+      for: mutation,
+      on: connection,
+      logger: logger
+    )
     let foreignStatuses = try await foreignStatusMap(for: mutation, on: connection, logger: logger)
     let containerParents = try await containerParentMap(
-      for: mutation, on: connection, logger: logger)
+      for: mutation,
+      on: connection,
+      logger: logger
+    )
     let parentStatuses = try await referencedParentStatus(
-      for: mutation, currentAction: containment, on: connection, logger: logger)
+      for: mutation,
+      currentAction: containment,
+      on: connection,
+      logger: logger
+    )
     let hasChildren = try await hasChildrenMap(for: mutation, on: connection, logger: logger)
     let blocksLinks = try await liveBlocksLinks(for: mutation, on: connection, logger: logger)
     let containmentParents = try await containmentParentByID(
-      for: mutation, on: connection, logger: logger)
+      for: mutation,
+      on: connection,
+      logger: logger
+    )
     let nonTerminalDescendants = try await hasNonTerminalDescendantMap(
-      for: mutation, on: connection, logger: logger)
+      for: mutation,
+      on: connection,
+      logger: logger
+    )
     let referencedStatuses = try await referencedEntityStatusMap(
-      for: mutation, on: connection, logger: logger)
+      for: mutation,
+      on: connection,
+      logger: logger
+    )
     if let reason = MutationValidation.reject(
-      mutation, targetStatus: status, currentAction: containment,
-      foreignStatus: { foreignStatuses[$0] ?? .unknown }, containerParent: { containerParents[$0] },
-      parentStatus: { parentStatuses[$0] ?? .unknown }, rejectAbsentParent: true,
-      hasLiveChildren: { hasChildren[$0] ?? false }, liveBlocksLinks: blocksLinks,
+      mutation,
+      targetStatus: status,
+      currentAction: containment,
+      foreignStatus: { foreignStatuses[$0] ?? .unknown },
+      containerParent: { containerParents[$0] },
+      parentStatus: { parentStatuses[$0] ?? .unknown },
+      rejectAbsentParent: true,
+      hasLiveChildren: { hasChildren[$0] ?? false },
+      liveBlocksLinks: blocksLinks,
       containmentParent: { containmentParents[$0] },
       hasNonTerminalDescendant: { nonTerminalDescendants[$0] ?? false },
       referencedStatus: { kind, id in referencedStatuses[kind]?[id] ?? .unknown },
-      rejectAbsentReference: true)
-    {
+      rejectAbsentReference: true
+    ) {
       return .rejected(RejectedAppend(id: mutation.id, reason: reason))
     }
 
@@ -551,7 +673,9 @@ public struct PostgresMutationStore: MutationStore {
         (\(mutation.id.rawValue), \(mutation.entityID), \(mutation.entityKind.rawValue),
          \(mutation.author.rawValue), \(mutation.timestamp), \(payload)::jsonb)
       RETURNING sequence
-      """, logger: logger)
+      """,
+      logger: logger
+    )
 
     var sequence: Int64?
     for try await row in rows { sequence = try row.decode(Int64.self) }
@@ -572,7 +696,9 @@ public struct PostgresMutationStore: MutationStore {
       WHERE sequence > \(after)
       ORDER BY sequence ASC
       LIMIT \(Int64(mutationPullPageSize))
-      """, logger: logger)
+      """,
+      logger: logger
+    )
 
     var result: [Mutation] = []
     for try await row in rows {
@@ -590,7 +716,9 @@ public struct PostgresMutationStore: MutationStore {
       FROM actions
       WHERE tombstoned = false
       ORDER BY created_at ASC, id ASC
-      """, logger: logger)
+      """,
+      logger: logger
+    )
 
     var result: [Action] = []
     for try await row in rows { result.append(try Self.decodeAction(row)) }
@@ -604,7 +732,9 @@ public struct PostgresMutationStore: MutationStore {
         time_available, energy
       FROM actions
       WHERE id = \(id.rawValue) AND tombstoned = false
-      """, logger: logger)
+      """,
+      logger: logger
+    )
 
     for try await row in rows { return try Self.decodeAction(row) }
     return nil
@@ -618,7 +748,9 @@ public struct PostgresMutationStore: MutationStore {
       FROM projects
       WHERE tombstoned = false
       ORDER BY created_at ASC, id ASC
-      """, logger: logger)
+      """,
+      logger: logger
+    )
 
     var result: [Project] = []
     for try await row in rows { result.append(try Self.decodeProject(row)) }
@@ -632,7 +764,9 @@ public struct PostgresMutationStore: MutationStore {
         urgency_coefficient, review_checklist::text, review_frequency, review_date
       FROM projects
       WHERE id = \(id.rawValue) AND tombstoned = false
-      """, logger: logger)
+      """,
+      logger: logger
+    )
 
     for try await row in rows { return try Self.decodeProject(row) }
     return nil
@@ -646,7 +780,9 @@ public struct PostgresMutationStore: MutationStore {
       FROM areas
       WHERE tombstoned = false
       ORDER BY created_at ASC, id ASC
-      """, logger: logger)
+      """,
+      logger: logger
+    )
 
     var result: [Area] = []
     for try await row in rows { result.append(try Self.decodeArea(row)) }
@@ -660,7 +796,9 @@ public struct PostgresMutationStore: MutationStore {
         review_checklist::text, review_frequency, review_date
       FROM areas
       WHERE id = \(id.rawValue) AND tombstoned = false
-      """, logger: logger)
+      """,
+      logger: logger
+    )
 
     for try await row in rows { return try Self.decodeArea(row) }
     return nil
@@ -692,9 +830,11 @@ extension PostgresMutationStore {
   /// routes on ``SharedMutations/Mutation/entityKind``, and each field routes on
   /// its ``SharedMutations/FieldChange`` case — so a new entity kind is a
   /// copy-and-adapt of the `Action` seams below, not a rewrite.
-  static func materialize(_ mutation: Mutation, on connection: PostgresConnection, logger: Logger)
-    async throws
-  {
+  static func materialize(
+    _ mutation: Mutation,
+    on connection: PostgresConnection,
+    logger: Logger
+  ) async throws {
     switch mutation.operation {
     case .createAction(let action):
       guard mutation.entityKind == .action else { return }
@@ -735,13 +875,21 @@ extension PostgresMutationStore {
     case .setFields(let changes):
       for change in changes {
         try await apply(
-          change, entityID: mutation.entityID, kind: mutation.entityKind, on: connection,
-          logger: logger)
+          change,
+          entityID: mutation.entityID,
+          kind: mutation.entityKind,
+          on: connection,
+          logger: logger
+        )
       }
 
     case .delete:
       try await applyDelete(
-        entityID: mutation.entityID, kind: mutation.entityKind, on: connection, logger: logger)
+        entityID: mutation.entityID,
+        kind: mutation.entityKind,
+        on: connection,
+        logger: logger
+      )
 
     case .convertToProject:
       guard mutation.entityKind == .action else { return }
@@ -765,7 +913,9 @@ extension PostgresMutationStore {
   /// a no-op (and validation rejects such a write as `unknownEntity` before it
   /// is ever ordered).
   private static func convertActionToProject(
-    entityID: UUID, on connection: PostgresConnection, logger: Logger
+    entityID: UUID,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     let actionRows = try await connection.query(
       """
@@ -773,19 +923,24 @@ extension PostgresMutationStore {
         time_available, energy
       FROM actions
       WHERE id = \(entityID) AND tombstoned = false
-      """, logger: logger)
+      """,
+      logger: logger
+    )
     var action: Action?
     for try await row in actionRows { action = try decodeAction(row) }
 
     var destinationTombstoned = false
     let tombstoneRows = try await connection.query(
-      "SELECT tombstoned FROM projects WHERE id = \(entityID)", logger: logger)
+      "SELECT tombstoned FROM projects WHERE id = \(entityID)",
+      logger: logger
+    )
     for try await row in tombstoneRows { destinationTombstoned = try row.decode(Bool.self) }
 
     switch convertOutcome(
-      source: action, destinationTombstoned: destinationTombstoned,
-      mapping: { Project(converting: $0) })
-    {
+      source: action,
+      destinationTombstoned: destinationTombstoned,
+      mapping: { Project(converting: $0) }
+    ) {
     case .skip: return
     case .convert(let project):
       try await connection.query("DELETE FROM actions WHERE id = \(entityID)", logger: logger)
@@ -797,7 +952,9 @@ extension PostgresMutationStore {
   /// ``convertActionToProject(entityID:on:logger:)``, with the identical
   /// semantics and the shared mapping on ``SharedModels/Action/init(converting:)``.
   private static func convertProjectToAction(
-    entityID: UUID, on connection: PostgresConnection, logger: Logger
+    entityID: UUID,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     let projectRows = try await connection.query(
       """
@@ -805,19 +962,24 @@ extension PostgresMutationStore {
         urgency_coefficient, review_checklist::text, review_frequency, review_date
       FROM projects
       WHERE id = \(entityID) AND tombstoned = false
-      """, logger: logger)
+      """,
+      logger: logger
+    )
     var project: Project?
     for try await row in projectRows { project = try decodeProject(row) }
 
     var destinationTombstoned = false
     let tombstoneRows = try await connection.query(
-      "SELECT tombstoned FROM actions WHERE id = \(entityID)", logger: logger)
+      "SELECT tombstoned FROM actions WHERE id = \(entityID)",
+      logger: logger
+    )
     for try await row in tombstoneRows { destinationTombstoned = try row.decode(Bool.self) }
 
     switch convertOutcome(
-      source: project, destinationTombstoned: destinationTombstoned,
-      mapping: { Action(converting: $0) })
-    {
+      source: project,
+      destinationTombstoned: destinationTombstoned,
+      mapping: { Action(converting: $0) }
+    ) {
     case .skip: return
     case .convert(let action):
       try await connection.query("DELETE FROM projects WHERE id = \(entityID)", logger: logger)
@@ -839,7 +1001,10 @@ extension PostgresMutationStore {
   /// rejects a delete-against-unknown as `unknownEntity` before materialize); it
   /// exists for fold parity with the reference and the client fold.
   private static func applyDelete(
-    entityID: UUID, kind: EntityKind, on connection: PostgresConnection, logger: Logger
+    entityID: UUID,
+    kind: EntityKind,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     switch kind {
     case .action:
@@ -848,7 +1013,9 @@ extension PostgresMutationStore {
         INSERT INTO actions (id, title, status, priority, created_at, tombstoned)
         VALUES (\(entityID), '', 'triage', 'none', 'epoch'::timestamptz, true)
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
-        """, logger: logger)
+        """,
+        logger: logger
+      )
 
     case .project:
       try await connection.query(
@@ -856,7 +1023,9 @@ extension PostgresMutationStore {
         INSERT INTO projects (id, title, status, created_at, tombstoned)
         VALUES (\(entityID), '', 'active', 'epoch'::timestamptz, true)
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
-        """, logger: logger)
+        """,
+        logger: logger
+      )
 
     case .area:
       try await connection.query(
@@ -864,7 +1033,9 @@ extension PostgresMutationStore {
         INSERT INTO areas (id, title, status, created_at, tombstoned)
         VALUES (\(entityID), '', 'active', 'epoch'::timestamptz, true)
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
-        """, logger: logger)
+        """,
+        logger: logger
+      )
 
     case .tag:
       try await connection.query(
@@ -872,7 +1043,9 @@ extension PostgresMutationStore {
         INSERT INTO tags (id, name, coefficient, created_at, tombstoned)
         VALUES (\(entityID), '', 0, 'epoch'::timestamptz, true)
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
-        """, logger: logger)
+        """,
+        logger: logger
+      )
 
     case .tagMembership:
       try await connection.query(
@@ -880,7 +1053,9 @@ extension PostgresMutationStore {
         INSERT INTO tag_memberships (id, action_id, tag_id, created_at, tombstoned)
         VALUES (\(entityID), \(entityID), \(entityID), 'epoch'::timestamptz, true)
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
-        """, logger: logger)
+        """,
+        logger: logger
+      )
 
     case .energyOption:
       try await connection.query(
@@ -888,7 +1063,9 @@ extension PostgresMutationStore {
         INSERT INTO energy_options (id, name, sort_index, created_at, tombstoned)
         VALUES (\(entityID), '', 0, 'epoch'::timestamptz, true)
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
-        """, logger: logger)
+        """,
+        logger: logger
+      )
 
     case .blocksLink:
       let placeholder = try encodeJSONB(BlocksEndpoint.action(EntityID(rawValue: entityID)))
@@ -897,7 +1074,9 @@ extension PostgresMutationStore {
         INSERT INTO blocks_links (id, from_endpoint, to_endpoint, created_at, tombstoned)
         VALUES (\(entityID), \(placeholder)::jsonb, \(placeholder)::jsonb, 'epoch'::timestamptz, true)
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
-        """, logger: logger)
+        """,
+        logger: logger
+      )
 
     case .relatesToLink:
       let placeholder = try encodeJSONB(RelatesToEndpoint.action(EntityID(rawValue: entityID)))
@@ -906,7 +1085,9 @@ extension PostgresMutationStore {
         INSERT INTO relates_to_links (id, from_endpoint, to_endpoint, created_at, tombstoned)
         VALUES (\(entityID), \(placeholder)::jsonb, \(placeholder)::jsonb, 'epoch'::timestamptz, true)
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
-        """, logger: logger)
+        """,
+        logger: logger
+      )
 
     case .preset:
       // A default `ViewSpec()` placeholder — never surfaced (every read
@@ -918,7 +1099,9 @@ extension PostgresMutationStore {
         INSERT INTO presets (id, name, view, sort_index, is_seeded, tombstoned)
         VALUES (\(entityID), '', \(placeholderView)::jsonb, 0, false, true)
         ON CONFLICT (id) DO UPDATE SET tombstoned = true
-        """, logger: logger)
+        """,
+        logger: logger
+      )
 
     case .coefficientConfig:
       // The coefficient config has no create/delete lifecycle; nothing to
@@ -934,7 +1117,10 @@ extension PostgresMutationStore {
   /// field enum, so a mispaired write cannot reach the wrong projection by
   /// construction.
   private static func apply(
-    _ change: FieldChange, entityID: UUID, kind: EntityKind, on connection: PostgresConnection,
+    _ change: FieldChange,
+    entityID: UUID,
+    kind: EntityKind,
+    on connection: PostgresConnection,
     logger: Logger
   ) async throws {
     switch change.routed {
@@ -975,7 +1161,9 @@ extension PostgresMutationStore {
   }
 
   private static func upsertAction(
-    _ action: Action, on connection: PostgresConnection, logger: Logger
+    _ action: Action,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     let parent = try encodeJSONB(action.parent)
     // First-create-wins, matching
@@ -1001,61 +1189,77 @@ extension PostgresMutationStore {
          \(action.plannedDate), \(action.createdAt), \(action.timeAvailable),
          \(action.energy?.rawValue), false)
       ON CONFLICT (id) DO NOTHING
-      """, logger: logger)
+      """,
+      logger: logger
+    )
   }
 
   /// Apply one action-field write to the materialized row. Writes never touch a
   /// tombstoned row, and a write to an action that has not been created yet is a
   /// no-op (the `WHERE id` matches nothing) — mirroring ``SharedMutations/WorldState``.
   private static func applyActionField(
-    _ field: FieldChange.ActionField, actionID: UUID, on connection: PostgresConnection,
+    _ field: FieldChange.ActionField,
+    actionID: UUID,
+    on connection: PostgresConnection,
     logger: Logger
   ) async throws {
     switch field {
     case .title(let value):
       try await connection.query(
         "UPDATE actions SET title = \(value) WHERE id = \(actionID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .status(let value):
       try await connection.query(
         "UPDATE actions SET status = \(value.rawValue) WHERE id = \(actionID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .priority(let value):
       try await connection.query(
         """
         UPDATE actions SET priority = \(value.rawValue)
         WHERE id = \(actionID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     case .parent(let value):
       let parent = try encodeJSONB(value)
       try await connection.query(
         "UPDATE actions SET parent = \(parent)::jsonb WHERE id = \(actionID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .dueDate(let value):
       try await connection.query(
         "UPDATE actions SET due_date = \(value) WHERE id = \(actionID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .deferDate(let value):
       try await connection.query(
         "UPDATE actions SET defer_date = \(value) WHERE id = \(actionID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .plannedDate(let value):
       try await connection.query(
         "UPDATE actions SET planned_date = \(value) WHERE id = \(actionID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .timeAvailable(let value):
       try await connection.query(
         "UPDATE actions SET time_available = \(value) WHERE id = \(actionID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .energy(let value):
       try await connection.query(
         "UPDATE actions SET energy = \(value?.rawValue) WHERE id = \(actionID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     }
   }
 
   private static func upsertProject(
-    _ project: Project, on connection: PostgresConnection, logger: Logger
+    _ project: Project,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     let parent = try encodeJSONB(project.parent)
     let reviewChecklist = try encodeJSONB(project.reviewChecklist)
@@ -1073,7 +1277,9 @@ extension PostgresMutationStore {
          \(project.urgencyCoefficient), \(reviewChecklist)::jsonb, \(project.reviewFrequency?.rawValue),
          \(project.reviewDate), false)
       ON CONFLICT (id) DO NOTHING
-      """, logger: logger)
+      """,
+      logger: logger
+    )
   }
 
   /// Apply one project-field write to the materialized row. Writes never touch
@@ -1081,70 +1287,90 @@ extension PostgresMutationStore {
   /// is a no-op (the `WHERE id` matches nothing) — mirroring
   /// ``applyActionField(_:actionID:on:logger:)``.
   private static func applyProjectField(
-    _ field: FieldChange.ProjectField, projectID: UUID, on connection: PostgresConnection,
+    _ field: FieldChange.ProjectField,
+    projectID: UUID,
+    on connection: PostgresConnection,
     logger: Logger
   ) async throws {
     switch field {
     case .title(let value):
       try await connection.query(
         "UPDATE projects SET title = \(value) WHERE id = \(projectID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .status(let value):
       try await connection.query(
         """
         UPDATE projects SET status = \(value.rawValue)
         WHERE id = \(projectID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     case .parent(let value):
       let parent = try encodeJSONB(value)
       try await connection.query(
         """
         UPDATE projects SET parent = \(parent)::jsonb
         WHERE id = \(projectID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     case .dueDate(let value):
       try await connection.query(
         "UPDATE projects SET due_date = \(value) WHERE id = \(projectID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .deferDate(let value):
       try await connection.query(
         "UPDATE projects SET defer_date = \(value) WHERE id = \(projectID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .plannedDate(let value):
       try await connection.query(
         """
         UPDATE projects SET planned_date = \(value)
         WHERE id = \(projectID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     case .urgencyCoefficient(let value):
       try await connection.query(
         """
         UPDATE projects SET urgency_coefficient = \(value)
         WHERE id = \(projectID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     case .reviewChecklist(let value):
       let encoded = try encodeJSONB(value)
       try await connection.query(
         """
         UPDATE projects SET review_checklist = \(encoded)::jsonb
         WHERE id = \(projectID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     case .reviewFrequency(let value):
       try await connection.query(
         """
         UPDATE projects SET review_frequency = \(value?.rawValue)
         WHERE id = \(projectID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     case .reviewDate(let value):
       try await connection.query(
         "UPDATE projects SET review_date = \(value) WHERE id = \(projectID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     }
   }
 
-  private static func upsertArea(_ area: Area, on connection: PostgresConnection, logger: Logger)
-    async throws
-  {
+  private static func upsertArea(
+    _ area: Area,
+    on connection: PostgresConnection,
+    logger: Logger
+  ) async throws {
     let parent = try encodeJSONB(area.parent)
     let reviewChecklist = try encodeJSONB(area.reviewChecklist)
     // First-create-wins (`DO NOTHING` keeps any existing row, live or
@@ -1158,7 +1384,9 @@ extension PostgresMutationStore {
         \(area.createdAt), \(area.urgencyCoefficient), \(reviewChecklist)::jsonb,
         \(area.reviewFrequency?.rawValue), \(area.reviewDate), false)
       ON CONFLICT (id) DO NOTHING
-      """, logger: logger)
+      """,
+      logger: logger
+    )
   }
 
   /// Apply one area-field write to the materialized row. Writes never touch a
@@ -1166,55 +1394,71 @@ extension PostgresMutationStore {
   /// no-op (the `WHERE id` matches nothing) — mirroring
   /// ``applyActionField(_:actionID:on:logger:)``.
   private static func applyAreaField(
-    _ field: FieldChange.AreaField, areaID: UUID, on connection: PostgresConnection, logger: Logger
+    _ field: FieldChange.AreaField,
+    areaID: UUID,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     switch field {
     case .title(let value):
       try await connection.query(
         "UPDATE areas SET title = \(value) WHERE id = \(areaID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .status(let value):
       try await connection.query(
         """
         UPDATE areas SET status = \(value.rawValue)
         WHERE id = \(areaID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     case .parent(let value):
       let parent = try encodeJSONB(value)
       try await connection.query(
         "UPDATE areas SET parent = \(parent)::jsonb WHERE id = \(areaID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .urgencyCoefficient(let value):
       try await connection.query(
         """
         UPDATE areas SET urgency_coefficient = \(value)
         WHERE id = \(areaID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     case .reviewChecklist(let value):
       let encoded = try encodeJSONB(value)
       try await connection.query(
         """
         UPDATE areas SET review_checklist = \(encoded)::jsonb
         WHERE id = \(areaID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     case .reviewFrequency(let value):
       try await connection.query(
         """
         UPDATE areas SET review_frequency = \(value?.rawValue)
         WHERE id = \(areaID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     case .reviewDate(let value):
       try await connection.query(
         "UPDATE areas SET review_date = \(value) WHERE id = \(areaID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     }
   }
 
   // MARK: - Tag projection (DO-53)
 
-  private static func upsertTag(_ tag: Tag, on connection: PostgresConnection, logger: Logger)
-    async throws
-  {
+  private static func upsertTag(
+    _ tag: Tag,
+    on connection: PostgresConnection,
+    logger: Logger
+  ) async throws {
     // First-create-wins (`DO NOTHING` keeps any existing row, live or
     // tombstoned) — mirroring ``upsertAction(_:on:logger:)``.
     try await connection.query(
@@ -1222,24 +1466,31 @@ extension PostgresMutationStore {
       INSERT INTO tags (id, name, coefficient, created_at, tombstoned)
       VALUES (\(tag.id.rawValue), \(tag.name), \(tag.coefficient), \(tag.createdAt), false)
       ON CONFLICT (id) DO NOTHING
-      """, logger: logger)
+      """,
+      logger: logger
+    )
   }
 
   /// Apply one tag-field write. Writes never touch a tombstoned row, and a
   /// write to a tag that has not been created yet is a no-op (the `WHERE id`
   /// matches nothing) — mirroring ``applyActionField(_:actionID:on:logger:)``.
   private static func applyTagField(
-    _ field: FieldChange.TagField, tagID: UUID, on connection: PostgresConnection, logger: Logger
+    _ field: FieldChange.TagField,
+    tagID: UUID,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     switch field {
     case .name(let value):
       try await connection.query(
-        "UPDATE tags SET name = \(value) WHERE id = \(tagID) AND tombstoned = false", logger: logger
+        "UPDATE tags SET name = \(value) WHERE id = \(tagID) AND tombstoned = false",
+        logger: logger
       )
     case .coefficient(let value):
       try await connection.query(
         "UPDATE tags SET coefficient = \(value) WHERE id = \(tagID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     }
   }
 
@@ -1248,7 +1499,9 @@ extension PostgresMutationStore {
   /// Insert a freshly-created membership row. No `setFields` counterpart — a
   /// membership either exists or doesn't (see ``SharedModels/TagMembership``).
   private static func upsertTagMembership(
-    _ membership: TagMembership, on connection: PostgresConnection, logger: Logger
+    _ membership: TagMembership,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     // A tombstone is terminal: an already-deleted row ignores a re-create (this
     // is distinct from re-tagging the same action/tag pair, which always mints
@@ -1269,13 +1522,17 @@ extension PostgresMutationStore {
         action_id = EXCLUDED.action_id, tag_id = EXCLUDED.tag_id,
         created_at = EXCLUDED.created_at
       WHERE tag_memberships.tombstoned = false
-      """, logger: logger)
+      """,
+      logger: logger
+    )
   }
 
   // MARK: - Energy-option projection (DO-52)
 
   private static func upsertEnergyOption(
-    _ option: EnergyOption, on connection: PostgresConnection, logger: Logger
+    _ option: EnergyOption,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     // First-create-wins (`DO NOTHING` keeps any existing row, live or
     // tombstoned) — mirroring ``upsertAction(_:on:logger:)``. One of the two
@@ -1287,7 +1544,9 @@ extension PostgresMutationStore {
       VALUES (\(option.id.rawValue), \(option.name), \(Int64(option.sortIndex)),
         \(option.createdAt), false)
       ON CONFLICT (id) DO NOTHING
-      """, logger: logger)
+      """,
+      logger: logger
+    )
   }
 
   /// Apply one energy-option field write (rename or reorder). Writes never
@@ -1295,20 +1554,25 @@ extension PostgresMutationStore {
   /// created yet is a no-op (the `WHERE id` matches nothing) — mirroring
   /// ``applyActionField(_:actionID:on:logger:)``.
   private static func applyEnergyOptionField(
-    _ field: FieldChange.EnergyOptionField, optionID: UUID, on connection: PostgresConnection,
+    _ field: FieldChange.EnergyOptionField,
+    optionID: UUID,
+    on connection: PostgresConnection,
     logger: Logger
   ) async throws {
     switch field {
     case .name(let value):
       try await connection.query(
         "UPDATE energy_options SET name = \(value) WHERE id = \(optionID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .sortIndex(let value):
       try await connection.query(
         """
         UPDATE energy_options SET sort_index = \(Int64(value))
         WHERE id = \(optionID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     }
   }
 
@@ -1318,7 +1582,9 @@ extension PostgresMutationStore {
   /// link is only ever created or deleted, never edited in place (see
   /// ``SharedModels/BlocksLink``).
   private static func upsertBlocksLink(
-    _ link: BlocksLink, on connection: PostgresConnection, logger: Logger
+    _ link: BlocksLink,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     let from = try encodeJSONB(link.from)
     let to = try encodeJSONB(link.to)
@@ -1336,7 +1602,9 @@ extension PostgresMutationStore {
         from_endpoint = EXCLUDED.from_endpoint, to_endpoint = EXCLUDED.to_endpoint,
         created_at = EXCLUDED.created_at
       WHERE blocks_links.tombstoned = false
-      """, logger: logger)
+      """,
+      logger: logger
+    )
   }
 
   // MARK: - Relates-to-link projection (DO-51)
@@ -1345,7 +1613,9 @@ extension PostgresMutationStore {
   /// ``upsertBlocksLink(_:on:logger:)`` (including the live-duplicate-id
   /// overwrite semantics).
   private static func upsertRelatesToLink(
-    _ link: RelatesToLink, on connection: PostgresConnection, logger: Logger
+    _ link: RelatesToLink,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     let from = try encodeJSONB(link.from)
     let to = try encodeJSONB(link.to)
@@ -1357,13 +1627,17 @@ extension PostgresMutationStore {
         from_endpoint = EXCLUDED.from_endpoint, to_endpoint = EXCLUDED.to_endpoint,
         created_at = EXCLUDED.created_at
       WHERE relates_to_links.tombstoned = false
-      """, logger: logger)
+      """,
+      logger: logger
+    )
   }
 
   // MARK: - Preset projection (DO-35)
 
   private static func upsertPreset(
-    _ preset: Preset, on connection: PostgresConnection, logger: Logger
+    _ preset: Preset,
+    on connection: PostgresConnection,
+    logger: Logger
   ) async throws {
     let view = try encodeJSONB(preset.view)
     // First-create-wins (`DO NOTHING` keeps any existing row, live or
@@ -1377,7 +1651,9 @@ extension PostgresMutationStore {
       VALUES (\(preset.id.rawValue), \(preset.name), \(view)::jsonb, \(Int64(preset.sortIndex)),
         \(preset.isSeeded), false)
       ON CONFLICT (id) DO NOTHING
-      """, logger: logger)
+      """,
+      logger: logger
+    )
   }
 
   /// Apply one preset-field write. Writes never touch a tombstoned row, and a
@@ -1387,25 +1663,31 @@ extension PostgresMutationStore {
   /// ``ViewSpec/Preset/isSeeded``'s doc), so no `FieldChange.PresetField`
   /// case ever reaches here for it.
   private static func applyPresetField(
-    _ field: FieldChange.PresetField, presetID: UUID, on connection: PostgresConnection,
+    _ field: FieldChange.PresetField,
+    presetID: UUID,
+    on connection: PostgresConnection,
     logger: Logger
   ) async throws {
     switch field {
     case .name(let value):
       try await connection.query(
         "UPDATE presets SET name = \(value) WHERE id = \(presetID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .view(let value):
       let view = try encodeJSONB(value)
       try await connection.query(
         "UPDATE presets SET view = \(view)::jsonb WHERE id = \(presetID) AND tombstoned = false",
-        logger: logger)
+        logger: logger
+      )
     case .sortIndex(let value):
       try await connection.query(
         """
         UPDATE presets SET sort_index = \(Int64(value))
         WHERE id = \(presetID) AND tombstoned = false
-        """, logger: logger)
+        """,
+        logger: logger
+      )
     }
   }
 }
@@ -1456,7 +1738,8 @@ extension PostgresMutationStore {
       id, title, status, priority, parent, dueDate, deferDate, plannedDate, createdAt,
       timeAvailable, energy
     ) = try row.decode(
-      (UUID, String, String, String, String?, Date?, Date?, Date?, Date, Int?, UUID?).self)
+      (UUID, String, String, String, String?, Date?, Date?, Date?, Date, Int?, UUID?).self
+    )
 
     guard let statusCategory = ActionStatusCategory(rawValue: status) else {
       throw MutationStoreError.corruptRow("unknown action status '\(status)'")
@@ -1466,10 +1749,18 @@ extension PostgresMutationStore {
     }
 
     return Action(
-      id: EntityID<Action>(rawValue: id), title: title, status: statusCategory,
-      priority: priorityLevel, parent: try decodeJSONB(parent, context: "action parent"),
-      dueDate: dueDate, deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt,
-      timeAvailable: timeAvailable, energy: energy.map(EntityID<EnergyOption>.init(rawValue:)))
+      id: EntityID<Action>(rawValue: id),
+      title: title,
+      status: statusCategory,
+      priority: priorityLevel,
+      parent: try decodeJSONB(parent, context: "action parent"),
+      dueDate: dueDate,
+      deferDate: deferDate,
+      plannedDate: plannedDate,
+      createdAt: createdAt,
+      timeAvailable: timeAvailable,
+      energy: energy.map(EntityID<EnergyOption>.init(rawValue:))
+    )
   }
 
   static func decodeProject(_ row: PostgresRow) throws -> Project {
@@ -1478,19 +1769,27 @@ extension PostgresMutationStore {
       reviewChecklist, reviewFrequency, reviewDate
     ) = try row.decode(
       (UUID, String, String, String?, Date?, Date?, Date?, Date, Double?, String?, String?, Date?)
-        .self)
+        .self
+    )
 
     guard let statusCategory = ProjectStatusCategory(rawValue: status) else {
       throw MutationStoreError.corruptRow("unknown project status '\(status)'")
     }
 
     return Project(
-      id: EntityID<Project>(rawValue: id), title: title, status: statusCategory,
-      parent: try decodeJSONB(parent, context: "project parent"), dueDate: dueDate,
-      deferDate: deferDate, plannedDate: plannedDate, createdAt: createdAt,
+      id: EntityID<Project>(rawValue: id),
+      title: title,
+      status: statusCategory,
+      parent: try decodeJSONB(parent, context: "project parent"),
+      dueDate: dueDate,
+      deferDate: deferDate,
+      plannedDate: plannedDate,
+      createdAt: createdAt,
       urgencyCoefficient: urgencyCoefficient,
       reviewChecklist: try decodeReviewChecklist(reviewChecklist),
-      reviewFrequency: try decodeReviewFrequency(reviewFrequency), reviewDate: reviewDate)
+      reviewFrequency: try decodeReviewFrequency(reviewFrequency),
+      reviewDate: reviewDate
+    )
   }
 
   static func decodeArea(_ row: PostgresRow) throws -> Area {
@@ -1504,11 +1803,16 @@ extension PostgresMutationStore {
     }
 
     return Area(
-      id: EntityID<Area>(rawValue: id), title: title, status: statusCategory,
-      parent: try decodeJSONB(parent, context: "area parent"), createdAt: createdAt,
+      id: EntityID<Area>(rawValue: id),
+      title: title,
+      status: statusCategory,
+      parent: try decodeJSONB(parent, context: "area parent"),
+      createdAt: createdAt,
       urgencyCoefficient: urgencyCoefficient,
       reviewChecklist: try decodeReviewChecklist(reviewChecklist),
-      reviewFrequency: try decodeReviewFrequency(reviewFrequency), reviewDate: reviewDate)
+      reviewFrequency: try decodeReviewFrequency(reviewFrequency),
+      reviewDate: reviewDate
+    )
   }
 
   /// Decode a `review_checklist::text` cell into the flat checklist (DO-27). A

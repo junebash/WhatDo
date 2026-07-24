@@ -59,17 +59,27 @@ public enum Availability {
   /// discipline ``UrgencyEngine/UrgencyContext`` documents for its own
   /// ancestor maps.
   public static func isAvailable(
-    for context: UrgencyContext, now: Date, actionsByID: [EntityID<Action>: Action] = [:],
+    for context: UrgencyContext,
+    now: Date,
+    actionsByID: [EntityID<Action>: Action] = [:],
     blocksLinks: [BlocksLink] = []
   ) -> Bool {
     let action = context.action
     return deferHasPassed(action.deferDate, now: now)
       && !isBlocked(
-        .action(action.id), actionsByID: actionsByID, projectsByID: context.projectsByID,
-        blocksLinks: blocksLinks)
+        .action(action.id),
+        actionsByID: actionsByID,
+        projectsByID: context.projectsByID,
+        blocksLinks: blocksLinks
+      )
       && everyAncestorActiveAndUnblocked(
-        from: action.parent, now: now, areasByID: context.areasByID,
-        projectsByID: context.projectsByID, actionsByID: actionsByID, blocksLinks: blocksLinks)
+        from: action.parent,
+        now: now,
+        areasByID: context.areasByID,
+        projectsByID: context.projectsByID,
+        actionsByID: actionsByID,
+        blocksLinks: blocksLinks
+      )
   }
 
   /// Convenience for callers with only an `Action` in hand (no resolved
@@ -131,8 +141,10 @@ public enum Availability {
   ///   read as dead code to remove on the strength of the DO-113 closure; doing
   ///   so would re-strand actions blocked by a since-deleted entity.
   private static func isBlocked(
-    _ endpoint: BlocksEndpoint, actionsByID: [EntityID<Action>: Action],
-    projectsByID: [EntityID<Project>: Project], blocksLinks: [BlocksLink]
+    _ endpoint: BlocksEndpoint,
+    actionsByID: [EntityID<Action>: Action],
+    projectsByID: [EntityID<Project>: Project],
+    blocksLinks: [BlocksLink]
   ) -> Bool {
     blocksLinks.blockedBy(endpoint).contains {
       countsAsActiveBlocker($0, actionsByID: actionsByID, projectsByID: projectsByID)
@@ -158,7 +170,8 @@ public enum Availability {
   /// to name the blocker actually holding it — a terminal (completed) blocker
   /// whose ``SharedModels/BlocksLink`` row is still live must count for neither.
   public static func countsAsActiveBlocker(
-    _ endpoint: BlocksEndpoint, actionsByID: [EntityID<Action>: Action],
+    _ endpoint: BlocksEndpoint,
+    actionsByID: [EntityID<Action>: Action],
     projectsByID: [EntityID<Project>: Project]
   ) -> Bool {
     switch endpoint {
@@ -209,8 +222,11 @@ public enum Availability {
   /// mutation layer forbids cycles, but a derived, recomputed-every-tick
   /// predicate must never hang on corrupt local state.
   private static func everyAncestorActiveAndUnblocked(
-    from parent: ActionParent?, now: Date, areasByID: [EntityID<Area>: Area],
-    projectsByID: [EntityID<Project>: Project], actionsByID: [EntityID<Action>: Action],
+    from parent: ActionParent?,
+    now: Date,
+    areasByID: [EntityID<Area>: Area],
+    projectsByID: [EntityID<Project>: Project],
+    actionsByID: [EntityID<Action>: Action],
     blocksLinks: [BlocksLink]
   ) -> Bool {
     enum Cursor {
@@ -247,8 +263,11 @@ public enum Availability {
         guard deferHasPassed(project.deferDate, now: now) else { return false }
         guard
           !isBlocked(
-            .project(id), actionsByID: actionsByID, projectsByID: projectsByID,
-            blocksLinks: blocksLinks)
+            .project(id),
+            actionsByID: actionsByID,
+            projectsByID: projectsByID,
+            blocksLinks: blocksLinks
+          )
         else { return false }
         switch project.parent {
         case .area(let parentID): cursor = .area(parentID)

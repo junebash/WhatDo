@@ -66,7 +66,8 @@ import SyncEngine
   /// toggle direction from the row's current state, so this same intent serves a
   /// fuller status control in P16 (DO-40) without change.
   public func setProjectStatus(
-    _ status: ProjectStatusCategory, for id: SharedUtilities.EntityID<Project>
+    _ status: ProjectStatusCategory,
+    for id: SharedUtilities.EntityID<Project>
   ) {
     do {
       try syncEngine.write(.setProjectFields(id, [.projectStatus(status)]))
@@ -80,8 +81,12 @@ import SyncEngine
     areaRecords.filter { $0.parent == parentID }.flatMap { area in
       [
         ContainerTreeRow(
-          id: "area-\(area.id.uuidString)", title: area.title, kind: .area, depth: depth,
-          isOnHold: area.status == .onHold, node: .area(SharedUtilities.EntityID(rawValue: area.id))
+          id: "area-\(area.id.uuidString)",
+          title: area.title,
+          kind: .area,
+          depth: depth,
+          isOnHold: area.status == .onHold,
+          node: .area(SharedUtilities.EntityID(rawValue: area.id))
         )
       ] + areaRows(under: area.id, depth: depth + 1)
         + projectRows(under: .area(SharedUtilities.EntityID(rawValue: area.id)), depth: depth + 1)
@@ -94,12 +99,18 @@ import SyncEngine
     projectRecords.filter { $0.parent == parent }.flatMap { project in
       [
         ContainerTreeRow(
-          id: "project-\(project.id.uuidString)", title: project.title, kind: .project,
-          depth: depth, isOnHold: project.status == .onHold,
-          node: .project(SharedUtilities.EntityID(rawValue: project.id)))
+          id: "project-\(project.id.uuidString)",
+          title: project.title,
+          kind: .project,
+          depth: depth,
+          isOnHold: project.status == .onHold,
+          node: .project(SharedUtilities.EntityID(rawValue: project.id))
+        )
       ]
         + projectRows(
-          under: .project(SharedUtilities.EntityID(rawValue: project.id)), depth: depth + 1)
+          under: .project(SharedUtilities.EntityID(rawValue: project.id)),
+          depth: depth + 1
+        )
     }
   }
 }

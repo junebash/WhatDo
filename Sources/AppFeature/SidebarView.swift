@@ -56,10 +56,14 @@ struct SidebarView: View {
         VStack(alignment: .leading, spacing: 20) {
           ViewsSection(selectedView: $selectedView, reviewDueCount: reviewDueCount)
           ContainerTreeSection(
-            rows: sidebar.containerTree, selection: selectedContainerNode,
-            onCreateContainer: onCreateContainer, onSetProjectStatus: sidebar.setProjectStatus,
-            onSelect: onSelectContainer, descendantCount: descendantCount,
-            onDeleteContainer: onDeleteContainer)
+            rows: sidebar.containerTree,
+            selection: selectedContainerNode,
+            onCreateContainer: onCreateContainer,
+            onSetProjectStatus: sidebar.setProjectStatus,
+            onSelect: onSelectContainer,
+            descendantCount: descendantCount,
+            onDeleteContainer: onDeleteContainer
+          )
         }.padding(.vertical, 12)
       }
 
@@ -68,7 +72,9 @@ struct SidebarView: View {
       // `list`) surfaces here instead.
       if let errorMessage = sidebar.errorMessage {
         Text(errorMessage).font(.caption).foregroundStyle(.red).padding(.horizontal, 12).padding(
-          .bottom, 4)
+          .bottom,
+          4
+        )
       }
 
       Divider()
@@ -111,8 +117,10 @@ private struct ViewsSection: View {
       VStack(alignment: .leading, spacing: 2) {
         ForEach(SidebarDestination.allCases) { destination in
           SidebarNavRow(
-            destination: destination, selection: $selectedView,
-            badgeCount: destination == .review ? reviewDueCount : 0)
+            destination: destination,
+            selection: $selectedView,
+            badgeCount: destination == .review ? reviewDueCount : 0
+          )
         }
       }.padding(.top, 4)
     } label: {
@@ -144,7 +152,8 @@ private struct SidebarNavRow: View {
         if badgeCount > 0 {
           Text("\(badgeCount)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             .padding(.horizontal, 6).padding(.vertical, 1).background(
-              Color.secondary.opacity(0.15), in: Capsule()
+              Color.secondary.opacity(0.15),
+              in: Capsule()
             ).accessibilityLabel("\(badgeCount) due for review")
         }
       }.padding(.vertical, 6).padding(.horizontal, 8).contentShape(Rectangle())
@@ -186,19 +195,26 @@ private struct ContainerTreeSection: View {
         } label: {
           Image(systemName: "plus")
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help(
-          "New area or project")
+          "New area or project"
+        )
       }.padding(.horizontal, 12)
 
       if rows.isEmpty {
         Text("No areas or projects yet.").font(.callout).foregroundStyle(.tertiary).padding(
-          .horizontal, 12)
+          .horizontal,
+          12
+        )
       } else {
         VStack(alignment: .leading, spacing: 2) {
           ForEach(rows) { row in
             ContainerTreeRowView(
-              row: row, isSelected: row.node == selection, onSetProjectStatus: onSetProjectStatus,
-              onSelect: onSelect, descendantCount: { descendantCount(row.node) },
-              onDeleteContainer: onDeleteContainer)
+              row: row,
+              isSelected: row.node == selection,
+              onSetProjectStatus: onSetProjectStatus,
+              onSelect: onSelect,
+              descendantCount: { descendantCount(row.node) },
+              onDeleteContainer: onDeleteContainer
+            )
           }
         }
       }
@@ -250,7 +266,8 @@ private struct ContainerTreeRowView: View {
         projectStatusMenu
         Button("Delete…", systemImage: "trash", role: .destructive) { isConfirmingDelete = true }
       }.confirmationDialog(
-        "Delete \u{201C}\(row.title)\u{201D}?", isPresented: $isConfirmingDelete,
+        "Delete \u{201C}\(row.title)\u{201D}?",
+        isPresented: $isConfirmingDelete,
         titleVisibility: .visible
       ) {
         Button("Delete", role: .destructive) { onDeleteContainer(row.node) }
@@ -300,7 +317,9 @@ private struct SyncIndicator: View {
 
   private var status: SyncIndicatorStatus {
     SyncIndicatorStatus(
-      lastWriteErrorMessage: list.lastWriteErrorMessage, lastSyncedAt: list.lastSyncedAt)
+      lastWriteErrorMessage: list.lastWriteErrorMessage,
+      lastSyncedAt: list.lastSyncedAt
+    )
   }
 
   var body: some View {
@@ -320,6 +339,7 @@ private struct SectionLabel: View {
 
   var body: some View {
     Text(title.uppercased()).font(.system(size: 11, weight: .medium)).tracking(0.4).foregroundStyle(
-      .tertiary)
+      .tertiary
+    )
   }
 }

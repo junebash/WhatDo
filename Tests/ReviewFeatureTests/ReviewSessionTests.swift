@@ -17,14 +17,19 @@ private let sessionTestPast = sessionTestNow.addingTimeInterval(-86_400)
 /// configure write intents (DO-27's "marking reviewed advances the date").
 @MainActor
 @Suite(
-  .dependency(\.uuid, .incrementing), .dependency(\.date, .constant(sessionTestNow)),
-  .dependencies { try $0.bootstrapDatabase() }) struct ReviewSessionTests
-{
+  .dependency(\.uuid, .incrementing),
+  .dependency(\.date, .constant(sessionTestNow)),
+  .dependencies { try $0.bootstrapDatabase() }
+) struct ReviewSessionTests {
   @Test("marking reviewed advances the next-review date by the node's frequency")
   func markReviewedAdvances() async throws {
     @Dependency(\.defaultDatabase) var database
     let project = Project(
-      title: "Kitchen", status: .active, reviewFrequency: .weekly, reviewDate: sessionTestPast)
+      title: "Kitchen",
+      status: .active,
+      reviewFrequency: .weekly,
+      reviewDate: sessionTestPast
+    )
     try await database.write { db in try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
     }
 
@@ -79,7 +84,11 @@ private let sessionTestPast = sessionTestNow.addingTimeInterval(-86_400)
   func setFrequencyNilClearsDate() async throws {
     @Dependency(\.defaultDatabase) var database
     let project = Project(
-      title: "Kitchen", status: .active, reviewFrequency: .weekly, reviewDate: sessionTestPast)
+      title: "Kitchen",
+      status: .active,
+      reviewFrequency: .weekly,
+      reviewDate: sessionTestPast
+    )
     try await database.write { db in try ProjectRecord.upsert { ProjectRecord(project) }.execute(db)
     }
 
@@ -106,13 +115,15 @@ private let sessionTestPast = sessionTestNow.addingTimeInterval(-86_400)
     try await model.load()
     model.setChecklist(
       ["Still balanced?", "Any new commitments?"],
-      for: try #require(model.node(for: .area(area.id))))
+      for: try #require(model.node(for: .area(area.id)))
+    )
     try await model.load()
 
     #expect(
       model.node(for: .area(area.id))?.reviewChecklist == [
         "Still balanced?", "Any new commitments?",
-      ])
+      ]
+    )
   }
 
   @Test("a session steps through the due set, marking and skipping") func sessionSteps()
@@ -120,11 +131,17 @@ private let sessionTestPast = sessionTestNow.addingTimeInterval(-86_400)
   {
     @Dependency(\.defaultDatabase) var database
     let ancient = Area(
-      title: "Ancient", status: .active, reviewFrequency: .weekly,
-      reviewDate: sessionTestNow.addingTimeInterval(-864_000))
+      title: "Ancient",
+      status: .active,
+      reviewFrequency: .weekly,
+      reviewDate: sessionTestNow.addingTimeInterval(-864_000)
+    )
     let recent = Project(
-      title: "Recent", status: .active, reviewFrequency: .weekly,
-      reviewDate: sessionTestNow.addingTimeInterval(-3_600))
+      title: "Recent",
+      status: .active,
+      reviewFrequency: .weekly,
+      reviewDate: sessionTestNow.addingTimeInterval(-3_600)
+    )
     try await database.write { db in
       try AreaRecord.upsert { AreaRecord(ancient) }.execute(db)
       try ProjectRecord.upsert { ProjectRecord(recent) }.execute(db)
@@ -145,7 +162,8 @@ private let sessionTestPast = sessionTestNow.addingTimeInterval(-86_400)
     #expect(model.currentSessionNode?.title == "Recent")
     #expect(
       model.node(for: .area(ancient.id))?.reviewDate
-        == ReviewFrequency.weekly.nextDate(after: sessionTestNow))
+        == ReviewFrequency.weekly.nextDate(after: sessionTestNow)
+    )
 
     // Skip the second → session complete, none marked for it.
     model.skipCurrent()
@@ -170,11 +188,20 @@ private let sessionTestPast = sessionTestNow.addingTimeInterval(-86_400)
     @Dependency(\.defaultDatabase) var database
     @Dependency(\.syncEngine) var syncEngine
     let first = Area(
-      title: "First", status: .active, reviewDate: sessionTestNow.addingTimeInterval(-3 * 86_400))
+      title: "First",
+      status: .active,
+      reviewDate: sessionTestNow.addingTimeInterval(-3 * 86_400)
+    )
     let second = Project(
-      title: "Second", status: .active, reviewDate: sessionTestNow.addingTimeInterval(-2 * 86_400))
+      title: "Second",
+      status: .active,
+      reviewDate: sessionTestNow.addingTimeInterval(-2 * 86_400)
+    )
     let third = Project(
-      title: "Third", status: .active, reviewDate: sessionTestNow.addingTimeInterval(-86_400))
+      title: "Third",
+      status: .active,
+      reviewDate: sessionTestNow.addingTimeInterval(-86_400)
+    )
     try await database.write { db in
       try AreaRecord.upsert { AreaRecord(first) }.execute(db)
       try ProjectRecord.upsert { ProjectRecord(second) }.execute(db)

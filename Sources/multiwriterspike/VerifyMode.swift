@@ -59,7 +59,9 @@ func runVerify(path: String, expectations: [(label: String, count: Int)]) -> Nev
             sql: """
               SELECT COUNT(*) FROM "actions"
               WHERE substr("title", 1, length(?)) = ? AND "tombstoned" = 0
-              """, arguments: [prefix, prefix])
+              """,
+            arguments: [prefix, prefix]
+          )
         } ?? 0
       if actual != count {
         failures.append("writer \(label): \(actual) live actions present, expected \(count)")
@@ -74,7 +76,8 @@ func runVerify(path: String, expectations: [(label: String, count: Int)]) -> Nev
       } ?? 0
     if actionsTotal != expectedActionCount {
       failures.append(
-        "actions table has \(actionsTotal) live rows, expected \(expectedActionCount)")
+        "actions table has \(actionsTotal) live rows, expected \(expectedActionCount)"
+      )
     }
   } catch { failures.append("actions row-count query failed: \(error)") }
 

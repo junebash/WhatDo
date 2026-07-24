@@ -20,8 +20,11 @@ import Testing
   @Test("match-all with zero conditions admits everything") func matchAllEmptyAdmitsAll() {
     let candidates = [TestCandidate(id: "a"), TestCandidate(id: "b")]
     let result = evaluate(
-      view: ViewSpec(filter: ViewFilter(match: .all, conditions: [])), candidates: candidates,
-      scores: [:], now: .now)
+      view: ViewSpec(filter: ViewFilter(match: .all, conditions: [])),
+      candidates: candidates,
+      scores: [:],
+      now: .now
+    )
     #expect(result.flattened.map(\.id) == ["a", "b"])
   }
 
@@ -29,8 +32,11 @@ import Testing
   func matchAnyEmptyAdmitsNothing() {
     let candidates = [TestCandidate(id: "a"), TestCandidate(id: "b")]
     let result = evaluate(
-      view: ViewSpec(filter: ViewFilter(match: .any, conditions: [])), candidates: candidates,
-      scores: [:], now: .now)
+      view: ViewSpec(filter: ViewFilter(match: .any, conditions: [])),
+      candidates: candidates,
+      scores: [:],
+      now: .now
+    )
     #expect(result.flattened.isEmpty)
   }
 
@@ -46,9 +52,14 @@ import Testing
       conditions: [
         .priority(SetMatch(op: .anyOf, values: [.high])),
         .priority(SetMatch(op: .anyOf, values: [.low])),
-      ])
+      ]
+    )
     let result = evaluate(
-      view: ViewSpec(filter: filter), candidates: candidates, scores: [:], now: .now)
+      view: ViewSpec(filter: filter),
+      candidates: candidates,
+      scores: [:],
+      now: .now
+    )
     #expect(Set(result.flattened.map(\.id)) == ["highPriority", "lowPriority"])
   }
 
@@ -62,13 +73,18 @@ import Testing
       match: .all,
       conditions: [
         .priority(SetMatch(op: .anyOf, values: [.high])), .timeAvailable(.lessThanOrEqual(1_800)),
-      ])
+      ]
+    )
     // Neither candidate has `timeAvailable <= 1800`: "both" has none set
     // (excluded per RangeMatch's documented "unset never matches" rule) and
     // "priorityOnly" is set but over the bound — proves AND requires every
     // condition, not just the named one.
     let result = evaluate(
-      view: ViewSpec(filter: filter), candidates: candidates, scores: [:], now: .now)
+      view: ViewSpec(filter: filter),
+      candidates: candidates,
+      scores: [:],
+      now: .now
+    )
     #expect(result.flattened.isEmpty)
   }
 
@@ -94,10 +110,15 @@ import Testing
 
     let filter = ViewFilter(
       match: .all,
-      conditions: [.status(SetMatch(op: .anyOf, values: [.toDo])), .topUrgency(count: 1)])
+      conditions: [.status(SetMatch(op: .anyOf, values: [.toDo])), .topUrgency(count: 1)]
+    )
     let result = evaluate(
-      view: ViewSpec(filter: filter), candidates: [x, y, z, w], scores: scores, now: .now,
-      visibility: { _, _ in true })
+      view: ViewSpec(filter: filter),
+      candidates: [x, y, z, w],
+      scores: scores,
+      now: .now,
+      visibility: { _, _ in true }
+    )
     #expect(result.flattened.isEmpty)
   }
 
@@ -107,7 +128,11 @@ import Testing
     let scores: [String: Double] = ["c1": 5, "c2": 4, "c3": 3, "c4": 2, "c5": 1]
     let filter = ViewFilter(match: .any, conditions: [.topUrgency(count: 2)])
     let result = evaluate(
-      view: ViewSpec(filter: filter), candidates: candidates, scores: scores, now: .now)
+      view: ViewSpec(filter: filter),
+      candidates: candidates,
+      scores: scores,
+      now: .now
+    )
     #expect(Set(result.flattened.map(\.id)) == ["c1", "c2"])
   }
 
@@ -122,17 +147,20 @@ import Testing
 
     let dayBefore = utcDate(year: 2_026, month: 3, day: 9)
     #expect(
-      evaluate(view: view, candidates: [candidate], scores: [:], now: dayBefore).flattened.isEmpty)
+      evaluate(view: view, candidates: [candidate], scores: [:], now: dayBefore).flattened.isEmpty
+    )
 
     let onDay = utcDate(year: 2_026, month: 3, day: 10)
     #expect(
       evaluate(view: view, candidates: [candidate], scores: [:], now: onDay).flattened.map(\.id)
-        == ["a"])
+        == ["a"]
+    )
 
     let dayAfter = utcDate(year: 2_026, month: 3, day: 11)
     #expect(
       evaluate(view: view, candidates: [candidate], scores: [:], now: dayAfter).flattened.map(\.id)
-        == ["a"])
+        == ["a"]
+    )
   }
 
   // MARK: - includeInbox × visibility predicate seam
@@ -142,7 +170,12 @@ import Testing
     let candidate = TestCandidate(id: "a", status: .backlog)
     let view = ViewSpec(filter: ViewFilter(match: .all, conditions: []), includeInbox: true)
     let result = evaluate(
-      view: view, candidates: [candidate], scores: [:], now: .now, visibility: { _, _ in false })
+      view: view,
+      candidates: [candidate],
+      scores: [:],
+      now: .now,
+      visibility: { _, _ in false }
+    )
     #expect(result.flattened.isEmpty)
   }
 
@@ -152,8 +185,12 @@ import Testing
     let view = ViewSpec(filter: ViewFilter(match: .all, conditions: []), includeInbox: true)
     // A stand-in for DO-41's real gate: it excludes Triage outright.
     let result = evaluate(
-      view: view, candidates: [candidate], scores: [:], now: .now,
-      visibility: { candidate, _ in candidate.status == .toDo })
+      view: view,
+      candidates: [candidate],
+      scores: [:],
+      now: .now,
+      visibility: { candidate, _ in candidate.status == .toDo }
+    )
     #expect(result.flattened.map(\.id) == ["a"])
   }
 
@@ -162,8 +199,12 @@ import Testing
     let candidate = TestCandidate(id: "a", status: .triage)
     let view = ViewSpec(filter: ViewFilter(match: .all, conditions: []), includeInbox: false)
     let result = evaluate(
-      view: view, candidates: [candidate], scores: [:], now: .now,
-      visibility: { candidate, _ in candidate.status == .toDo })
+      view: view,
+      candidates: [candidate],
+      scores: [:],
+      now: .now,
+      visibility: { candidate, _ in candidate.status == .toDo }
+    )
     #expect(result.flattened.isEmpty)
   }
 
@@ -181,8 +222,11 @@ import Testing
     // `.unknown`'s own always-`false` verdict fed straight into `allSatisfy`
     // and forced this to empty.
     let matchAll = evaluate(
-      view: ViewSpec(filter: ViewFilter(match: .all, conditions: [raw])), candidates: [candidate],
-      scores: [:], now: .now)
+      view: ViewSpec(filter: ViewFilter(match: .all, conditions: [raw])),
+      candidates: [candidate],
+      scores: [:],
+      now: .now
+    )
     #expect(matchAll.flattened.map(\.id) == ["a"])
   }
 
@@ -193,7 +237,9 @@ import Testing
     let nonMatching = TestCandidate(id: "doesNotMatch", status: .triage)
     let raw = Condition.unknown(RawCondition(field: "somethingNewer", payload: .bool(true)))
     let filter = ViewFilter(
-      match: .all, conditions: [.status(SetMatch(op: .anyOf, values: [.toDo])), raw])
+      match: .all,
+      conditions: [.status(SetMatch(op: .anyOf, values: [.toDo])), raw]
+    )
 
     // Before the fix, the unknown condition's always-`false` verdict vetoed
     // `allSatisfy` for every candidate, including `matching` — a synced
@@ -201,7 +247,11 @@ import Testing
     // silently render empty even for rows that satisfy every condition it
     // does understand.
     let result = evaluate(
-      view: ViewSpec(filter: filter), candidates: [matching, nonMatching], scores: [:], now: .now)
+      view: ViewSpec(filter: filter),
+      candidates: [matching, nonMatching],
+      scores: [:],
+      now: .now
+    )
     #expect(result.flattened.map(\.id) == ["matches"])
   }
 
@@ -213,8 +263,14 @@ import Testing
     let matchAny = evaluate(
       view: ViewSpec(
         filter: ViewFilter(
-          match: .any, conditions: [raw, .priority(SetMatch(op: .anyOf, values: [.none]))])),
-      candidates: [candidate], scores: [:], now: .now)
+          match: .any,
+          conditions: [raw, .priority(SetMatch(op: .anyOf, values: [.none]))]
+        )
+      ),
+      candidates: [candidate],
+      scores: [:],
+      now: .now
+    )
     // The known sibling condition still admits the candidate — `unknown`
     // being inert doesn't poison the rest of a match-any union.
     #expect(matchAny.flattened.map(\.id) == ["a"])
@@ -227,7 +283,11 @@ import Testing
     let candidates = [TestCandidate(id: "a"), TestCandidate(id: "b"), TestCandidate(id: "c")]
     let scores: [String: Double] = ["a": 1, "b": 3, "c": 1]
     let result = evaluate(
-      view: ViewSpec(sort: .urgencyDescending), candidates: candidates, scores: scores, now: .now)
+      view: ViewSpec(sort: .urgencyDescending),
+      candidates: candidates,
+      scores: scores,
+      now: .now
+    )
     // b (3) first; a and c tie at 1 and keep their original relative order.
     #expect(result.flattened.map(\.id) == ["b", "a", "c"])
   }
@@ -236,8 +296,11 @@ import Testing
     let candidates = (1...4).map { TestCandidate(id: "c\($0)") }
     let scores: [String: Double] = ["c1": 1, "c2": 4, "c3": 3, "c4": 2]
     let result = evaluate(
-      view: ViewSpec(sort: .urgencyDescending, limit: .top(2)), candidates: candidates,
-      scores: scores, now: .now)
+      view: ViewSpec(sort: .urgencyDescending, limit: .top(2)),
+      candidates: candidates,
+      scores: scores,
+      now: .now
+    )
     #expect(result.flattened.map(\.id) == ["c2", "c3"])
     // `matchedCount` still reports every filter-matched candidate, pre-limit
     // — the numerator a "Showing N of M" footer needs before the cap.
@@ -254,7 +317,11 @@ import Testing
       TestCandidate(id: "none", dueDate: nil),
     ]
     let result = evaluate(
-      view: ViewSpec(grouping: .due), candidates: candidates, scores: [:], now: today)
+      view: ViewSpec(grouping: .due),
+      candidates: candidates,
+      scores: [:],
+      now: today
+    )
     let keys = result.groups.map(\.key)
     #expect(keys.contains(.due(.today)))
     #expect(keys.contains(.due(.thisWeek)))
@@ -267,14 +334,20 @@ import Testing
   @Test("grouping by tag puts a multi-tagged candidate into every one of its tag groups")
   func groupByTagMultiMembership() {
     let tagA = EntityID<SharedModels.Tag>(
-      rawValue: UUID(uuidString: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") ?? UUID())
+      rawValue: UUID(uuidString: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa") ?? UUID()
+    )
     let tagB = EntityID<SharedModels.Tag>(
-      rawValue: UUID(uuidString: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb") ?? UUID())
+      rawValue: UUID(uuidString: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb") ?? UUID()
+    )
     let candidates = [
       TestCandidate(id: "both", tagIDs: [tagA, tagB]), TestCandidate(id: "untagged", tagIDs: []),
     ]
     let result = evaluate(
-      view: ViewSpec(grouping: .tag), candidates: candidates, scores: [:], now: .now)
+      view: ViewSpec(grouping: .tag),
+      candidates: candidates,
+      scores: [:],
+      now: .now
+    )
     let tagGroups = result.groups.filter { $0.key != .tag(nil) }
     #expect(tagGroups.count == 2)
     #expect(tagGroups.allSatisfy { $0.candidates.map(\.id) == ["both"] })

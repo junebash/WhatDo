@@ -36,7 +36,8 @@ struct ReviewSessionView: View {
       if node.reviewChecklist.isEmpty {
         Text("No checklist yet — review this \(node.kind == .area ? "area" : "project") freely.")
           .font(DesignTokens.Typography.sans(DesignTokens.Typography.textSm)).foregroundStyle(
-            DesignTokens.Color.textTertiary)
+            DesignTokens.Color.textTertiary
+          )
       } else {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.space2) {
           ForEach(Array(node.reviewChecklist.enumerated()), id: \.offset) { index, prompt in
@@ -60,7 +61,8 @@ struct ReviewSessionView: View {
       HStack(spacing: DesignTokens.Spacing.space2) {
         Image(node.kind == .area ? .hexagon : .box).foregroundStyle(DesignTokens.Color.textTertiary)
         Text(node.title).font(
-          DesignTokens.Typography.sans(DesignTokens.Typography.textLg, weight: .semibold))
+          DesignTokens.Typography.sans(DesignTokens.Typography.textLg, weight: .semibold)
+        )
       }
       Text(nextReviewCaption(for: node)).font(
         DesignTokens.Typography.sans(DesignTokens.Typography.text2xs)
@@ -81,7 +83,8 @@ struct ReviewSessionView: View {
         Image(systemName: checkedPrompts.contains(index) ? "checkmark.circle.fill" : "circle")
           .foregroundStyle(
             checkedPrompts.contains(index)
-              ? DesignTokens.Color.textSecondary : DesignTokens.Color.textTertiary)
+              ? DesignTokens.Color.textSecondary : DesignTokens.Color.textTertiary
+          )
         Text(prompt).font(DesignTokens.Typography.sans(DesignTokens.Typography.textSm))
           .foregroundStyle(DesignTokens.Color.textPrimary)
         Spacer(minLength: 0)
@@ -94,7 +97,8 @@ struct ReviewSessionView: View {
       Button("Skip") { model.skipCurrent() }.help("Leave this due and move on")
       Spacer()
       Button("Mark reviewed") { model.markCurrentReviewed() }.keyboardShortcut(.defaultAction).help(
-        "Advance its next review and move on")
+        "Advance its next review and move on"
+      )
     }
   }
 

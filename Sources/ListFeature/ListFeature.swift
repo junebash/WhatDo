@@ -307,21 +307,36 @@ import ViewSpec
     let scored = actionRecords.map {
       record -> (candidate: EngageCandidate, context: UrgencyContext) in
       let context = UrgencyContext(
-        action: record.action, areasByID: areasByID, projectsByID: projectsByID,
-        actionsByID: actionsByID, blocksLinks: liveBlocksLinks, tagsByID: tagsByID,
-        tagMemberships: tagMemberships)
+        action: record.action,
+        areasByID: areasByID,
+        projectsByID: projectsByID,
+        actionsByID: actionsByID,
+        blocksLinks: liveBlocksLinks,
+        tagsByID: tagsByID,
+        tagMemberships: tagMemberships
+      )
       let available = UrgencyEngine.Availability.isAvailable(
-        for: context, now: now, actionsByID: actionsByID, blocksLinks: liveBlocksLinks)
+        for: context,
+        now: now,
+        actionsByID: actionsByID,
+        blocksLinks: liveBlocksLinks
+      )
       let candidate = EngageCandidate(
-        action: record.action, tagIDs: membershipsByAction[record.action.id] ?? [],
+        action: record.action,
+        tagIDs: membershipsByAction[record.action.id] ?? [],
         availability: EngageCandidate.availability(
-          for: record.action, isAvailable: available, now: now))
+          for: record.action,
+          isAvailable: available,
+          now: now
+        )
+      )
       return (candidate, context)
     }.sorted { $0.candidate.id < $1.candidate.id }
 
     let scores = Dictionary(
       scored.map { ($0.candidate.id, scorer.score(for: $0.context, now: now)) },
-      uniquingKeysWith: { first, _ in first })
+      uniquingKeysWith: { first, _ in first }
+    )
 
     // The engage-visibility gate, with NO Triage escape: `evaluate` owns
     // inbox admission via `activeView.includeInbox` (see the doc comment).
@@ -330,13 +345,22 @@ import ViewSpec
     let visibleIDs = Set(
       scored.lazy.filter {
         EngageVisibility.isVisible(
-          for: $0.context, now: now, includeInbox: false, actionsByID: actionsByID,
-          blocksLinks: liveBlocksLinks)
-      }.map(\.candidate.id))
+          for: $0.context,
+          now: now,
+          includeInbox: false,
+          actionsByID: actionsByID,
+          blocksLinks: liveBlocksLinks
+        )
+      }.map(\.candidate.id)
+    )
 
     let result = evaluate(
-      view: activeView, candidates: scored.map(\.candidate), scores: scores, now: now,
-      visibility: { candidate, _ in visibleIDs.contains(candidate.id) })
+      view: activeView,
+      candidates: scored.map(\.candidate),
+      scores: scores,
+      now: now,
+      visibility: { candidate, _ in visibleIDs.contains(candidate.id) }
+    )
     // Dedupe by id: `.tag` grouping emits a candidate once per tag it
     // carries, and this flat consumer feeds a SwiftUI `ForEach` keyed by
     // `Action.id` — duplicate ids there drop/glitch rows and desync the
@@ -421,11 +445,15 @@ import ViewSpec
         baseBoost: snapshot.plannedBaseBoost ?? PlannedDateTerm.defaultBaseBoost,
         growthPerDayReceded: snapshot.plannedGrowthPerDay
           ?? PlannedDateTerm.defaultGrowthPerDayReceded,
-        cap: snapshot.plannedCap ?? PlannedDateTerm.defaultCap),
+        cap: snapshot.plannedCap ?? PlannedDateTerm.defaultCap
+      ),
       triage: TriageModifierTerm(
-        coefficient: snapshot.triageModifierCoefficient ?? TriageModifierTerm.defaultCoefficient),
+        coefficient: snapshot.triageModifierCoefficient ?? TriageModifierTerm.defaultCoefficient
+      ),
       blocking: BlockingTerm(
-        coefficient: snapshot.blockingMagnitudeCoefficient ?? BlockingTerm.defaultCoefficient))
+        coefficient: snapshot.blockingMagnitudeCoefficient ?? BlockingTerm.defaultCoefficient
+      )
+    )
   }
 
   /// The whole synced coefficient config (DO-43), assembled fresh from
@@ -437,7 +465,9 @@ import ViewSpec
   /// accessor exists for non-reactive callers — see its own doc comment).
   private var coefficientConfigSnapshot: CoefficientConfigSnapshot {
     CoefficientConfigSnapshot(
-      priorityRecords: coefficientRecords, configRow: coefficientConfigRecords.first)
+      priorityRecords: coefficientRecords,
+      configRow: coefficientConfigRecords.first
+    )
   }
 
   /// The coefficient (a raw dictionary, not the full snapshot type) this
@@ -457,14 +487,17 @@ import ViewSpec
   /// ``UrgencyEngine/UrgencyContext``.
   private var areasByID: [EntityID<Area>: Area] {
     Dictionary(
-      areaRecords.lazy.map { ($0.area.id, $0.area) }, uniquingKeysWith: { first, _ in first })
+      areaRecords.lazy.map { ($0.area.id, $0.area) },
+      uniquingKeysWith: { first, _ in first }
+    )
   }
 
   /// The project analogue of ``areasByID``.
   private var projectsByID: [EntityID<Project>: Project] {
     Dictionary(
       projectRecords.lazy.map { ($0.project.id, $0.project) },
-      uniquingKeysWith: { first, _ in first })
+      uniquingKeysWith: { first, _ in first }
+    )
   }
 
   /// Every live action, keyed by id — DO-42's "is my blocker still live"
@@ -476,7 +509,9 @@ import ViewSpec
   /// needed to resolve it.
   private var actionsByID: [EntityID<Action>: Action] {
     Dictionary(
-      actionRecords.lazy.map { ($0.action.id, $0.action) }, uniquingKeysWith: { first, _ in first })
+      actionRecords.lazy.map { ($0.action.id, $0.action) },
+      uniquingKeysWith: { first, _ in first }
+    )
   }
 
   /// Every live tag, keyed by id — resolved fresh from ``tagRecords`` on
@@ -505,9 +540,14 @@ import ViewSpec
   /// identical data — one context builder, not a copy per caller.
   private func context(for action: Action) -> UrgencyContext {
     UrgencyContext(
-      action: action, areasByID: areasByID, projectsByID: projectsByID, actionsByID: actionsByID,
-      blocksLinks: blocksLinkRecords.map(\.link), tagsByID: tagsByID,
-      tagMemberships: tagMembershipRecords.map(\.membership))
+      action: action,
+      areasByID: areasByID,
+      projectsByID: projectsByID,
+      actionsByID: actionsByID,
+      blocksLinks: blocksLinkRecords.map(\.link),
+      tagsByID: tagsByID,
+      tagMemberships: tagMembershipRecords.map(\.membership)
+    )
   }
 
   // MARK: Intents
@@ -547,12 +587,16 @@ import ViewSpec
     var state = WorldState()
     state.tagMemberships = Dictionary(
       tagMembershipRecords.lazy.map { ($0.membership.id, $0.membership) },
-      uniquingKeysWith: { first, _ in first })
+      uniquingKeysWith: { first, _ in first }
+    )
     state.blocksLinks = Dictionary(
-      blocksLinkRecords.lazy.map { ($0.link.id, $0.link) }, uniquingKeysWith: { first, _ in first })
+      blocksLinkRecords.lazy.map { ($0.link.id, $0.link) },
+      uniquingKeysWith: { first, _ in first }
+    )
     state.relatesToLinks = Dictionary(
       relatesToLinkRecords.lazy.map { ($0.link.id, $0.link) },
-      uniquingKeysWith: { first, _ in first })
+      uniquingKeysWith: { first, _ in first }
+    )
     for mutation in ReferenceCascade.mutations(deletingAction: action.id, in: state) {
       write(mutation)
       guard lastWriteErrorMessage == nil else { return }
@@ -596,14 +640,19 @@ import ViewSpec
         setSyncSummary(rejection, autoDismiss: false)
       } else {
         setSyncSummary(
-          "Synced — \(outcome.accepted) pushed, \(outcome.pulled) pulled.", autoDismiss: true)
+          "Synced — \(outcome.accepted) pushed, \(outcome.pulled) pulled.",
+          autoDismiss: true
+        )
       }
     } catch {
       switch Self.classify(error) {
       case .offline: surface(.offline, message: offlineMessage(), autoDismiss: true)
       case .otherError:
         surface(
-          .otherError, message: "Sync failed: \(error.localizedDescription)", autoDismiss: false)
+          .otherError,
+          message: "Sync failed: \(error.localizedDescription)",
+          autoDismiss: false
+        )
       }
     }
   }
@@ -889,9 +938,11 @@ struct EngageCandidate: ViewCandidate {
   /// boolean, so this distinguishes only the one reason cheaply recoverable
   /// from the action itself; it is presentation/filter metadata, never the
   /// gate of record (that stays ``UrgencyEngine/EngageVisibility``).
-  static func availability(for action: Action, isAvailable: Bool, now: Date)
-    -> CandidateAvailability
-  {
+  static func availability(
+    for action: Action,
+    isAvailable: Bool,
+    now: Date
+  ) -> CandidateAvailability {
     if isAvailable { return .available }
     if let deferDate = action.deferDate, deferDate > now { return .deferred }
     return .blocked
@@ -937,8 +988,11 @@ public struct ListView: View {
   public var body: some View {
     VStack(spacing: 0) {
       PresetPillBar(
-        presets: model.presets, activeID: model.resolvedActivePresetID,
-        isConfigPanelOpen: $isConfigPanelOpen, onSelect: model.selectPreset)
+        presets: model.presets,
+        activeID: model.resolvedActivePresetID,
+        isConfigPanelOpen: $isConfigPanelOpen,
+        onSelect: model.selectPreset
+      )
       if isConfigPanelOpen { PresetConfigPanelHost() }
       list
     }.toolbar { Button("Sync now") { Task { await model.syncNow() } } }
@@ -952,21 +1006,26 @@ public struct ListView: View {
           TextField("New task", text: $model.newActionTitle).textFieldStyle(.roundedBorder).onSubmit
           { model.addAction() }
           Button("Add") { model.addAction() }.disabled(
-            model.newActionTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            model.newActionTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          )
         }
       }
 
       Section("Engage") {
         if model.engageActions.isEmpty {
           ContentUnavailableView(
-            "Nothing to engage", systemImage: "checkmark.circle",
-            description: Text("Add a task above and it shows up here, urgency-sorted."))
+            "Nothing to engage",
+            systemImage: "checkmark.circle",
+            description: Text("Add a task above and it shows up here, urgency-sorted.")
+          )
         }
         ForEach(model.engageActions) { action in
           ActionRow(
-            action: action, urgency: model.urgency(for: action),
+            action: action,
+            urgency: model.urgency(for: action),
             onSetPriority: { model.setPriority($0, for: action) },
-            onComplete: { model.complete(action) }, onDelete: { model.delete(action) }
+            onComplete: { model.complete(action) },
+            onDelete: { model.delete(action) }
           ).tag(action.id)
         }.onDelete { indexSet in for index in indexSet { model.delete(model.engageActions[index]) }
         }
@@ -992,7 +1051,10 @@ private struct PresetPillBar: View {
         HStack(spacing: DesignTokens.Spacing.space1Point5) {
           ForEach(presets) { preset in
             PresetPill(
-              name: preset.name, isActive: preset.id == activeID, action: { onSelect(preset.id) })
+              name: preset.name,
+              isActive: preset.id == activeID,
+              action: { onSelect(preset.id) }
+            )
           }
         }.padding(.vertical, DesignTokens.Spacing.space1)
       }
@@ -1003,7 +1065,9 @@ private struct PresetPillBar: View {
         Image(systemName: "slider.horizontal.3")
       }.buttonStyle(.borderless).help("Configure presets").accessibilityLabel("Configure presets")
     }.padding(.horizontal, DesignTokens.Spacing.space3).padding(
-      .vertical, DesignTokens.Spacing.space1Point5)
+      .vertical,
+      DesignTokens.Spacing.space1Point5
+    )
   }
 }
 
@@ -1019,9 +1083,12 @@ private struct PresetPill: View {
     Button(action: action) {
       Text(name).font(
         DesignTokens.Typography.sans(
-          DesignTokens.Typography.textSm, weight: isActive ? .semibold : .regular)
+          DesignTokens.Typography.textSm,
+          weight: isActive ? .semibold : .regular
+        )
       ).padding(.horizontal, DesignTokens.Spacing.space2Point5).padding(
-        .vertical, DesignTokens.Spacing.space1
+        .vertical,
+        DesignTokens.Spacing.space1
       ).background(
         isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary.opacity(0.15)),
         in: Capsule()
@@ -1043,9 +1110,12 @@ private struct PresetConfigPanelHost: View {
       ).foregroundStyle(.secondary)
       Spacer()
     }.padding(DesignTokens.Spacing.space3).background(
-      Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 8)
+      Color.secondary.opacity(0.1),
+      in: RoundedRectangle(cornerRadius: 8)
     ).padding(.horizontal, DesignTokens.Spacing.space3).padding(
-      .bottom, DesignTokens.Spacing.space2)
+      .bottom,
+      DesignTokens.Spacing.space2
+    )
   }
 }
 

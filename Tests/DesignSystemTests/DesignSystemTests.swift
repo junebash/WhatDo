@@ -44,32 +44,38 @@ import Testing
     arguments: [
       (ActionStatusCategory.triage, StatusStyle.triage), (.backlog, .backlog), (.toDo, .toDo),
       (.done, .done), (.cancelled, .cancelled),
-    ]) func actionStatusMapping(status: ActionStatusCategory, expected: StatusStyle)
-  { #expect(StatusStyle(status) == expected) }
+    ]
+  ) func actionStatusMapping(status: ActionStatusCategory, expected: StatusStyle) {
+    #expect(StatusStyle(status) == expected)
+  }
 
   @Test(
     "ProjectStatusCategory maps to its matching StatusStyle",
     arguments: [
       (ProjectStatusCategory.active, StatusStyle.active), (.onHold, .onHold), (.done, .done),
       (.cancelled, .cancelled),
-    ]) func projectStatusMapping(status: ProjectStatusCategory, expected: StatusStyle)
-  { #expect(StatusStyle(status) == expected) }
+    ]
+  ) func projectStatusMapping(status: ProjectStatusCategory, expected: StatusStyle) {
+    #expect(StatusStyle(status) == expected)
+  }
 
   @Test(
     "AreaStatusCategory maps to its matching StatusStyle",
     arguments: [
       (AreaStatusCategory.active, StatusStyle.active), (.onHold, .onHold), (.retired, .retired),
-    ]) func areaStatusMapping(status: AreaStatusCategory, expected: StatusStyle)
-  { #expect(StatusStyle(status) == expected) }
+    ]
+  ) func areaStatusMapping(status: AreaStatusCategory, expected: StatusStyle) {
+    #expect(StatusStyle(status) == expected)
+  }
 
   // MARK: EnergyLevel filled-bar encoding
 
   @Test(
     "EnergyLevel's filled-bar count is monotonic with level",
-    arguments: [(EnergyLevel.low, 1), (.medium, 2), (.high, 3)]) func energyFilledBarCount(
-      level: EnergyLevel, expectedCount: Int
-    )
-  { #expect(level.filledBarCount == expectedCount) }
+    arguments: [(EnergyLevel.low, 1), (.medium, 2), (.high, 3)]
+  ) func energyFilledBarCount(level: EnergyLevel, expectedCount: Int) {
+    #expect(level.filledBarCount == expectedCount)
+  }
 
   /// DO-52's provisional `EnergyOption` → `EnergyLevel` mapping (see the
   /// type's doc comment for why it can't be an exhaustive domain switch like
@@ -81,12 +87,15 @@ import Testing
     arguments: [
       ("High", EnergyLevel.high), (" high ", .high), ("HIGH", .high), ("Low", .low), ("low", .low),
       ("Medium", .medium), ("Deep focus", .medium), ("", .medium),
-    ]) func energyLevelFromOption(name: String, expected: EnergyLevel)
-  {
+    ]
+  ) func energyLevelFromOption(name: String, expected: EnergyLevel) {
     let id = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     let option = EnergyOption(
-      id: SharedUtilities.EntityID(rawValue: id), name: name, sortIndex: 0,
-      createdAt: Date(timeIntervalSince1970: 0))
+      id: SharedUtilities.EntityID(rawValue: id),
+      name: name,
+      sortIndex: 0,
+      createdAt: Date(timeIntervalSince1970: 0)
+    )
     #expect(EnergyLevel(option) == expected)
   }
 
@@ -99,10 +108,10 @@ import Testing
   // comma-decimal under fr_FR/de_DE-style ambient locales.
   @Test(
     "UrgencyScore's format style renders one decimal place with a literal '.', regardless of ambient locale",
-    arguments: [(24.4, "24.4"), (1234.4, "1234.4")]) func urgencyScoreFormatIsLocaleInvariant(
-      score: Double, expected: String
-    )
-  { #expect(score.formatted(UrgencyScore.scoreFormat) == expected) }
+    arguments: [(24.4, "24.4"), (1234.4, "1234.4")]
+  ) func urgencyScoreFormatIsLocaleInvariant(score: Double, expected: String) {
+    #expect(score.formatted(UrgencyScore.scoreFormat) == expected)
+  }
 
   // MARK: UrgencyHeat provisional bucketing
 
@@ -114,6 +123,8 @@ import Testing
     arguments: [
       (-1.0, UrgencyHeat.none), (0.0, .none), (0.999, .none), (1.0, .low), (4.999, .low),
       (5.0, .med), (14.999, .med), (15.0, .high), (29.999, .high), (30.0, .crit), (1000.0, .crit),
-    ]) func provisionalHeatBucketing(score: Double, expected: UrgencyHeat)
-  { #expect(UrgencyHeat(provisionalScore: score) == expected) }
+    ]
+  ) func provisionalHeatBucketing(score: Double, expected: UrgencyHeat) {
+    #expect(UrgencyHeat(provisionalScore: score) == expected)
+  }
 }

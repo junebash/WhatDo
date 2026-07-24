@@ -58,7 +58,8 @@ extension Color {
         NSColor(name: nil) { appearance in
           appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
             ? NSColor(dark) : NSColor(light)
-        })
+        }
+      )
     #else
       light
     #endif
@@ -111,7 +112,8 @@ extension DesignTokens {
     public static let surfaceActive = SwiftUI.Color.adaptive(light: zinc150, dark: zinc700)
     public static let scrim = SwiftUI.Color.adaptive(
       light: SwiftUI.Color(hex: 0x18181B, opacity: 0.32),
-      dark: SwiftUI.Color(hex: 0x000000, opacity: 0.5))
+      dark: SwiftUI.Color(hex: 0x000000, opacity: 0.5)
+    )
 
     // MARK: Borders — these do the heavy lifting; shadows stay subtle
 
@@ -135,16 +137,21 @@ extension DesignTokens {
     public static let accentHover = SwiftUI.Color.adaptive(light: indigo600, dark: indigo400)
     public static let accentActive = SwiftUI.Color.adaptive(light: indigo700, dark: indigo300)
     public static let accentTint = SwiftUI.Color.adaptive(
-      light: indigo100, dark: indigo500.opacity(0.24))
+      light: indigo100,
+      dark: indigo500.opacity(0.24)
+    )
     public static let accentTintFaint = SwiftUI.Color.adaptive(
-      light: indigo50, dark: indigo500.opacity(0.12))
+      light: indigo50,
+      dark: indigo500.opacity(0.12)
+    )
     public static let accentContrast = SwiftUI.Color.white
 
     // MARK: Focus ring
 
     public static let focusRing = SwiftUI.Color.adaptive(
       light: SwiftUI.Color(hex: 0x5B6BFF, opacity: 0.45),
-      dark: SwiftUI.Color(hex: 0x828DFF, opacity: 0.55))
+      dark: SwiftUI.Color(hex: 0x828DFF, opacity: 0.55)
+    )
     public static let focusRingWidth: CGFloat = 3
 
     // MARK: Ledger / trace semantics — see ``UrgencyHeat`` for the total's heat
@@ -161,6 +168,8 @@ extension DesignTokens {
     /// Fallback total color when no heat has been computed yet; real totals
     /// use ``UrgencyHeat/color``.
     public static let ledgerTotalFallback = SwiftUI.Color.adaptive(
-      light: indigo600, dark: indigo400)
+      light: indigo600,
+      dark: indigo400
+    )
   }
 }

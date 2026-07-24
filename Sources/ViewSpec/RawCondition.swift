@@ -40,7 +40,9 @@ public indirect enum JSONValue: Codable, Equatable, Sendable, Hashable {
       self = .object(value)
     } else {
       throw DecodingError.dataCorruptedError(
-        in: container, debugDescription: "Unsupported JSON value")
+        in: container,
+        debugDescription: "Unsupported JSON value"
+      )
     }
   }
 

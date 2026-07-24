@@ -34,7 +34,8 @@ public struct PlanningView: View {
   /// real router to the shell's inspector selection and the current selection
   /// back for highlighting.
   public init(
-    model: PlanningModel = PlanningModel(), selectedID: PlanningNodeID? = nil,
+    model: PlanningModel = PlanningModel(),
+    selectedID: PlanningNodeID? = nil,
     onSelect: @escaping (PlanningNodeID) -> Void = { _ in }
   ) {
     _model = State(wrappedValue: model)
@@ -46,14 +47,19 @@ public struct PlanningView: View {
     List {
       if model.rows.isEmpty {
         ContentUnavailableView(
-          "Nothing to plan yet", systemImage: LucideIcon.listTree.systemName,
-          description: Text("Areas and projects you create show up here as an outline."))
+          "Nothing to plan yet",
+          systemImage: LucideIcon.listTree.systemName,
+          description: Text("Areas and projects you create show up here as an outline.")
+        )
       } else {
         ForEach(model.rows) { row in
           PlanningRowView(
-            row: row, isSelected: row.id == selectedID, onSelect: { onSelect(row.id) },
+            row: row,
+            isSelected: row.id == selectedID,
+            onSelect: { onSelect(row.id) },
             onToggleExpansion: { model.toggleExpansion(row.id) },
-            onComplete: { action in model.complete(action) })
+            onComplete: { action in model.complete(action) }
+          )
         }
       }
     }.toolbar {
@@ -114,7 +120,8 @@ private struct PlanningRowView: View {
           DesignTokens.Color.textTertiary
         ).rotationEffect(.degrees(row.isExpanded ? 90 : 0))
       }.buttonStyle(.plain).frame(width: DesignTokens.Spacing.space3).accessibilityLabel(
-        row.isExpanded ? "Collapse" : "Expand")
+        row.isExpanded ? "Collapse" : "Expand"
+      )
     } else {
       Color.clear.frame(width: DesignTokens.Spacing.space3, height: 0)
     }
@@ -124,12 +131,18 @@ private struct PlanningRowView: View {
     switch row.content {
     case .area(let area):
       ContainerRowBody(
-        icon: .hexagon, title: area.title, style: StatusStyle(area.status),
-        isOnHold: area.status == .onHold)
+        icon: .hexagon,
+        title: area.title,
+        style: StatusStyle(area.status),
+        isOnHold: area.status == .onHold
+      )
     case .project(let project):
       ContainerRowBody(
-        icon: .box, title: project.title, style: StatusStyle(project.status),
-        isOnHold: project.status == .onHold)
+        icon: .box,
+        title: project.title,
+        style: StatusStyle(project.status),
+        isOnHold: project.status == .onHold
+      )
     case .action(let action, let engagement):
       ActionRowBody(action: action, engagement: engagement, onComplete: { onComplete(action) })
     }
@@ -148,7 +161,8 @@ private struct ContainerRowBody: View {
   var body: some View {
     HStack(spacing: DesignTokens.Spacing.space1Point5) {
       Image(icon).foregroundStyle(
-        isOnHold ? DesignTokens.Color.textFaint : DesignTokens.Color.textTertiary)
+        isOnHold ? DesignTokens.Color.textFaint : DesignTokens.Color.textTertiary
+      )
       Text(title).font(
         DesignTokens.Typography.sans(DesignTokens.Typography.textSm, weight: .semibold)
       ).foregroundStyle(isOnHold ? DesignTokens.Color.textFaint : DesignTokens.Color.textPrimary)
@@ -202,9 +216,12 @@ private struct ExclusionPill: View {
       Image(icon).font(.system(size: DesignTokens.Typography.text2xs))
       Text(caption).font(DesignTokens.Typography.sans(DesignTokens.Typography.text2xs))
     }.foregroundStyle(DesignTokens.Color.textTertiary).padding(
-      .horizontal, DesignTokens.Spacing.space2
+      .horizontal,
+      DesignTokens.Spacing.space2
     ).padding(.vertical, DesignTokens.Spacing.space0Point5).background(
-      DesignTokens.Color.textTertiary.opacity(0.1), in: Capsule())
+      DesignTokens.Color.textTertiary.opacity(0.1),
+      in: Capsule()
+    )
   }
 
   private var icon: LucideIcon {

@@ -54,8 +54,10 @@ public struct RelatesToLink: Codable, Sendable, Equatable, Hashable, Identifiabl
   public var createdAt: Date
 
   public init(
-    id: SharedUtilities.EntityID<RelatesToLink> = .generate(), from: RelatesToEndpoint,
-    to: RelatesToEndpoint, createdAt: Date = currentDate()
+    id: SharedUtilities.EntityID<RelatesToLink> = .generate(),
+    from: RelatesToEndpoint,
+    to: RelatesToEndpoint,
+    createdAt: Date = currentDate()
   ) {
     self.id = id
     self.from = from

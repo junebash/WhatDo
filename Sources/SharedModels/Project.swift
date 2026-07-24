@@ -77,11 +77,18 @@ public struct Project: Codable, Sendable, Equatable, Hashable, Identifiable {
   public var reviewDate: Date?
 
   public init(
-    id: SharedUtilities.EntityID<Project> = .generate(), title: String,
-    status: ProjectStatusCategory = .onHold, parent: ProjectParent? = nil, dueDate: Date? = nil,
-    deferDate: Date? = nil, plannedDate: Date? = nil, createdAt: Date = currentDate(),
-    urgencyCoefficient: Double? = nil, reviewChecklist: [String] = [],
-    reviewFrequency: ReviewFrequency? = nil, reviewDate: Date? = nil
+    id: SharedUtilities.EntityID<Project> = .generate(),
+    title: String,
+    status: ProjectStatusCategory = .onHold,
+    parent: ProjectParent? = nil,
+    dueDate: Date? = nil,
+    deferDate: Date? = nil,
+    plannedDate: Date? = nil,
+    createdAt: Date = currentDate(),
+    urgencyCoefficient: Double? = nil,
+    reviewChecklist: [String] = [],
+    reviewFrequency: ReviewFrequency? = nil,
+    reviewDate: Date? = nil
   ) {
     self.id = id
     self.title = title

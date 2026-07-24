@@ -15,11 +15,14 @@ import Testing
 /// wire shape rather than a guessed one.
 @Suite("Condition wire format") struct ConditionWireTests {
   private static let tagID = EntityID<SharedModels.Tag>(
-    rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID())
+    rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID()
+  )
   private static let areaID = EntityID<Area>(
-    rawValue: UUID(uuidString: "22222222-2222-2222-2222-222222222222") ?? UUID())
+    rawValue: UUID(uuidString: "22222222-2222-2222-2222-222222222222") ?? UUID()
+  )
   private static let energyID = EntityID<EnergyOption>(
-    rawValue: UUID(uuidString: "33333333-3333-3333-3333-333333333333") ?? UUID())
+    rawValue: UUID(uuidString: "33333333-3333-3333-3333-333333333333") ?? UUID()
+  )
 
   private static let pinned: [(json: String, expected: Condition)] = [
     (
@@ -91,7 +94,11 @@ import Testing
       decoded
         == .unknown(
           RawCondition(
-            field: "futureField", payload: .object(["op": .string("weird"), "n": .number(2)]))))
+            field: "futureField",
+            payload: .object(["op": .string("weird"), "n": .number(2)])
+          )
+        )
+    )
   }
 
   @Test("an unrecognized condition round-trips, never dropped")
@@ -125,8 +132,8 @@ import Testing
   }
 
   @Test(
-    "a known field name with a malformed payload also degrades to .unknown, not a decode failure")
-  func malformedKnownPayloadDegradesToUnknown() throws {
+    "a known field name with a malformed payload also degrades to .unknown, not a decode failure"
+  ) func malformedKnownPayloadDegradesToUnknown() throws {
     // `status`'s payload should be a `SetMatch<ActionStatusCategory>` object,
     // not a bare string — this exercises the "known key, unparseable shape"
     // branch of the try-Known-then-raw fallback (see `Condition.swift`'s

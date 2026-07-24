@@ -19,8 +19,8 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct ContainerPickerFeatureTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct ContainerPickerFeatureTests {
   @Test("an empty tree has no rows") func emptyTreeHasNoRows() async throws {
     let model = ContainerPickerModel()
     try await model.load()
@@ -39,7 +39,8 @@ import Testing
     #expect(
       model.rows == [
         ContainerPickerRow(node: .area(area.id), title: "Health", depth: 0, isOnHold: false)
-      ])
+      ]
+    )
   }
 
   @Test("a project directly filed under an area nests one level beneath it")
@@ -62,7 +63,10 @@ import Testing
     let area = Area(title: "Health")
     let parentProject = Project(title: "Run a 5k", status: .active, parent: .area(area.id))
     let subProject = Project(
-      title: "Build a training plan", status: .active, parent: .project(parentProject.id))
+      title: "Build a training plan",
+      status: .active,
+      parent: .project(parentProject.id)
+    )
     try insert(area)
     try insert(parentProject)
     try insert(subProject)

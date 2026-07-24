@@ -85,7 +85,8 @@ extension DependencyValues {
   /// most importantly ``AppModel`` and its ``ListFeature/ListModel`` `@FetchAll`
   /// graph — may be constructed until after this runs (see ``AppBootstrapModel``).
   public mutating func installLiveApp(
-    database: any DatabaseWriter, baseURL: URL = ApiClient.defaultBaseURL
+    database: any DatabaseWriter,
+    baseURL: URL = ApiClient.defaultBaseURL
   ) {
     defaultDatabase = database
     apiClient = .live(baseURL: baseURL)
@@ -423,9 +424,12 @@ extension DependencyValues {
   @ObservationIgnored @Dependency(\.syncEngine) private var syncEngine
 
   public init(
-    list: ListModel = ListModel(), sidebar: SidebarModel = SidebarModel(),
-    inbox: InboxModel = InboxModel(), planning: PlanningModel = PlanningModel(),
-    review: ReviewModel = ReviewModel(), actionFields: ActionFieldsModel = ActionFieldsModel(),
+    list: ListModel = ListModel(),
+    sidebar: SidebarModel = SidebarModel(),
+    inbox: InboxModel = InboxModel(),
+    planning: PlanningModel = PlanningModel(),
+    review: ReviewModel = ReviewModel(),
+    actionFields: ActionFieldsModel = ActionFieldsModel(),
     containerDetail: ContainerDetailModel = ContainerDetailModel(),
     tagManagement: TagManagementModel = TagManagementModel(),
     settings: SettingsModel = SettingsModel(),
@@ -636,24 +640,32 @@ extension DependencyValues {
     var state = WorldState()
     state.areas = Dictionary(
       list.areaRecords.lazy.map { (SharedUtilities.EntityID<Area>(rawValue: $0.id), $0.area) },
-      uniquingKeysWith: { first, _ in first })
+      uniquingKeysWith: { first, _ in first }
+    )
     state.projects = Dictionary(
       list.projectRecords.lazy.map {
         (SharedUtilities.EntityID<Project>(rawValue: $0.id), $0.project)
-      }, uniquingKeysWith: { first, _ in first })
+      },
+      uniquingKeysWith: { first, _ in first }
+    )
     state.actions = Dictionary(
       list.actionRecords.lazy.map {
         (SharedUtilities.EntityID<Action>(rawValue: $0.id), $0.action)
-      }, uniquingKeysWith: { first, _ in first })
+      },
+      uniquingKeysWith: { first, _ in first }
+    )
     state.tagMemberships = Dictionary(
       list.tagMembershipRecords.lazy.map { ($0.membership.id, $0.membership) },
-      uniquingKeysWith: { first, _ in first })
+      uniquingKeysWith: { first, _ in first }
+    )
     state.blocksLinks = Dictionary(
       list.blocksLinkRecords.lazy.map { ($0.link.id, $0.link) },
-      uniquingKeysWith: { first, _ in first })
+      uniquingKeysWith: { first, _ in first }
+    )
     state.relatesToLinks = Dictionary(
       list.relatesToLinkRecords.lazy.map { ($0.link.id, $0.link) },
-      uniquingKeysWith: { first, _ in first })
+      uniquingKeysWith: { first, _ in first }
+    )
     return state
   }
 
@@ -690,9 +702,9 @@ extension DependencyValues {
   /// ``commitContainerCreate()``: this write goes through ``syncEngine``
   /// directly rather than ``list``'s own debounced-auto-sync `write(_:)`, so
   /// nothing else arms that debounce for it.
-  @discardableResult public func deleteContainer(_ node: SharedMutations.ContainerNode) async
-    -> Bool
-  {
+  @discardableResult public func deleteContainer(
+    _ node: SharedMutations.ContainerNode
+  ) async -> Bool {
     let state = cascadeWorldState
     let descendants = state.liveDescendants(of: node)
     for mutation in CascadeDelete.mutations(deleting: node, in: state) {
@@ -739,7 +751,8 @@ extension DependencyValues {
   /// toggled open over no selection at all (nothing was cleared, so the
   /// first conjunct fails; without it, both-nil alone would fire here).
   private func clearSelection(
-    afterDeleting node: SharedMutations.ContainerNode, descendants: [ContainmentDescendant]
+    afterDeleting node: SharedMutations.ContainerNode,
+    descendants: [ContainmentDescendant]
   ) {
     var clearedSelection = false
     if let selectedContainerNode,
@@ -797,9 +810,13 @@ public struct AppView: View {
   public var body: some View {
     NavigationSplitView(columnVisibility: $columnVisibility) {
       SidebarView(
-        selectedView: $model.selectedView, sidebar: model.sidebar, list: model.list,
-        reviewDueCount: model.review.dueCount, selectedContainerNode: model.selectedContainerNode,
-        onCapture: model.presentCapture, onCreateContainer: model.presentContainerCreate,
+        selectedView: $model.selectedView,
+        sidebar: model.sidebar,
+        list: model.list,
+        reviewDueCount: model.review.dueCount,
+        selectedContainerNode: model.selectedContainerNode,
+        onCapture: model.presentCapture,
+        onCreateContainer: model.presentContainerCreate,
         onSelectContainer: { model.selectedContainerNode = $0 },
         descendantCount: model.liveDescendantCount,
         onDeleteContainer: { node in Task { await model.deleteContainer(node) } }
@@ -831,11 +848,14 @@ public struct AppView: View {
         }
       }.inspector(isPresented: $model.isInspectorPresented) {
         InspectorView(
-          action: model.selectedAction, container: model.selectedContainer,
+          action: model.selectedAction,
+          container: model.selectedContainer,
           childCounts: model.selectedContainerChildCounts,
           containerDescendantCount: {
             model.selectedContainerNode.map(model.liveDescendantCount) ?? 0
-          }, fieldsModel: model.actionFields, containerDetailModel: model.containerDetail,
+          },
+          fieldsModel: model.actionFields,
+          containerDetailModel: model.containerDetail,
           onDeleteContainer: { node in Task { await model.deleteContainer(node) } }
         ).inspectorColumnWidth(372)
       }
@@ -861,16 +881,22 @@ public struct AppView: View {
       switch destination {
       case .capture(let captureModel):
         CaptureSheet(
-          model: captureModel, onCommit: { Task { await model.commitCapture() } },
-          onCancel: { model.cancelCapture() })
+          model: captureModel,
+          onCommit: { Task { await model.commitCapture() } },
+          onCancel: { model.cancelCapture() }
+        )
       case .clarify(let clarifyModel):
         ClarifyView(
-          model: clarifyModel, onCommit: { Task { await model.commitClarify() } },
-          onCancel: { model.cancelClarify() })
+          model: clarifyModel,
+          onCommit: { Task { await model.commitClarify() } },
+          onCancel: { model.cancelClarify() }
+        )
       case .containerCreate(let containerModel):
         ContainerCreateSheet(
-          model: containerModel, onCommit: { Task { await model.commitContainerCreate() } },
-          onCancel: { model.cancelContainerCreate() })
+          model: containerModel,
+          onCommit: { Task { await model.commitContainerCreate() } },
+          onCancel: { model.cancelContainerCreate() }
+        )
       }
     }
   }
@@ -887,13 +913,18 @@ public struct AppView: View {
     case .engage: ListView(model: model.list, selection: $model.selectedActionID)
     case .inbox:
       InboxView(
-        model: model.inbox, onClarify: model.beginClarify, selection: $model.selectedActionID)
+        model: model.inbox,
+        onClarify: model.beginClarify,
+        selection: $model.selectedActionID
+      )
     case .tags: TagManagementView(model: model.tagManagement)
     case .settings: SettingsView(model: model.settings)
     case .planning:
       PlanningView(
-        model: model.planning, selectedID: model.planningSelection,
-        onSelect: model.selectPlanningNode)
+        model: model.planning,
+        selectedID: model.planningSelection,
+        onSelect: model.selectPlanningNode
+      )
     case .review: ReviewView(model: model.review)
     }
   }

@@ -71,7 +71,8 @@ extension AppBootstrap {
   public static let liveApp = AppBootstrap(
     resolveLiveDatabase: { try WhatDoDatabase.openAppGroupStore() },
     installLive: { database in prepareDependencies { $0.installLiveApp(database: database) } },
-    installFallback: { prepareDependencies { $0.installInMemoryFallback() } })
+    installFallback: { prepareDependencies { $0.installInMemoryFallback() } }
+  )
 }
 
 // MARK: - Bootstrap state machine
@@ -146,7 +147,8 @@ extension AppBootstrap {
   ///     gate data-touching effects on ``AppModel/persistenceWarning`` so the
   ///     degraded throwaway store never drives them (e.g. notification reconcile).
   public init(
-    bootstrap: AppBootstrap = .liveApp, timeout: Duration = .seconds(15),
+    bootstrap: AppBootstrap = .liveApp,
+    timeout: Duration = .seconds(15),
     onReady: @escaping @MainActor (AppModel) -> Void = { _ in }
   ) {
     self.bootstrap = bootstrap
@@ -195,7 +197,8 @@ extension AppBootstrap {
   /// scope exit, so the parked child would hang this function forever even after
   /// the timeout fired.
   private static func resolveRacingTimeout(
-    _ operation: @escaping @Sendable () async throws -> any DatabaseWriter, timeout: Duration
+    _ operation: @escaping @Sendable () async throws -> any DatabaseWriter,
+    timeout: Duration
   ) async -> Result<any DatabaseWriter, any Error> {
     @Dependency(\.continuousClock) var clock
 

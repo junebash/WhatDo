@@ -29,8 +29,13 @@ public struct ReviewNode: Identifiable, Equatable, Sendable, Reviewable {
   public var id: ContainerNode { node }
 
   public init(
-    node: ContainerNode, kind: Kind, title: String, reviewChecklist: [String],
-    reviewFrequency: ReviewFrequency?, reviewDate: Date?, isReviewStatusTerminal: Bool
+    node: ContainerNode,
+    kind: Kind,
+    title: String,
+    reviewChecklist: [String],
+    reviewFrequency: ReviewFrequency?,
+    reviewDate: Date?,
+    isReviewStatusTerminal: Bool
   ) {
     self.node = node
     self.kind = kind
@@ -46,16 +51,26 @@ extension ReviewNode {
   /// Project an ``SharedModels/Area`` into a review node.
   public init(area: Area) {
     self.init(
-      node: .area(area.id), kind: .area, title: area.title, reviewChecklist: area.reviewChecklist,
-      reviewFrequency: area.reviewFrequency, reviewDate: area.reviewDate,
-      isReviewStatusTerminal: area.isReviewStatusTerminal)
+      node: .area(area.id),
+      kind: .area,
+      title: area.title,
+      reviewChecklist: area.reviewChecklist,
+      reviewFrequency: area.reviewFrequency,
+      reviewDate: area.reviewDate,
+      isReviewStatusTerminal: area.isReviewStatusTerminal
+    )
   }
 
   /// Project a ``SharedModels/Project`` into a review node.
   public init(project: Project) {
     self.init(
-      node: .project(project.id), kind: .project, title: project.title,
-      reviewChecklist: project.reviewChecklist, reviewFrequency: project.reviewFrequency,
-      reviewDate: project.reviewDate, isReviewStatusTerminal: project.isReviewStatusTerminal)
+      node: .project(project.id),
+      kind: .project,
+      title: project.title,
+      reviewChecklist: project.reviewChecklist,
+      reviewFrequency: project.reviewFrequency,
+      reviewDate: project.reviewDate,
+      isReviewStatusTerminal: project.isReviewStatusTerminal
+    )
   }
 }

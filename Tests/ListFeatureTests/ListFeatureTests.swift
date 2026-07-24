@@ -21,8 +21,9 @@ import ViewSpec
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
   // A never-advanced clock parks the debounced auto-sync so tests that don't
   // exercise it aren't disturbed by it (the tests that do install their own).
-  .dependency(\.continuousClock, TestClock()), .dependencies { try $0.bootstrapDatabase() })
-struct ListFeatureTests {
+  .dependency(\.continuousClock, TestClock()),
+  .dependencies { try $0.bootstrapDatabase() }
+) struct ListFeatureTests {
   // MARK: Done-when acceptance
 
   @Test("adding tasks then tuning a coefficient reorders the engage list by urgency")
@@ -384,7 +385,8 @@ struct ListFeatureTests {
   func offlineFailureDoesNotRespawn() async throws {
     let clock = TestClock()
     let outcome = LockIsolated<Result<SyncOutcome, any Error>>(
-      .failure(URLError(.notConnectedToInternet)))
+      .failure(URLError(.notConnectedToInternet))
+    )
     try await withDependencies {
       $0.continuousClock = clock
       $0.syncEngine.sync = { try outcome.value.get() }
@@ -456,7 +458,10 @@ struct ListFeatureTests {
     let area = Area(title: "Health")
     let parentProject = Project(title: "Held parent", status: .onHold, parent: .area(area.id))
     let subProject = Project(
-      title: "Active child", status: .active, parent: .project(parentProject.id))
+      title: "Active child",
+      status: .active,
+      parent: .project(parentProject.id)
+    )
     try insert(area)
     try insert(parentProject)
     try insert(subProject)
@@ -560,9 +565,11 @@ struct ListFeatureTests {
     try insert(plainArea)
     try insert(boostedArea)
     try insert(
-      Action(title: "High priority", status: .toDo, priority: .high, parent: .area(plainArea.id)))
+      Action(title: "High priority", status: .toDo, priority: .high, parent: .area(plainArea.id))
+    )
     try insert(
-      Action(title: "Low priority", status: .toDo, priority: .low, parent: .area(boostedArea.id)))
+      Action(title: "Low priority", status: .toDo, priority: .low, parent: .area(boostedArea.id))
+    )
 
     let model = ListModel()
     try await model.load()
@@ -617,9 +624,15 @@ struct ListFeatureTests {
     try insert(plainProject)
     try insert(BlocksLink(from: .project(blockingProject.id), to: .action(blockedTarget.id)))
     let boosted = Action(
-      title: "Under blocking project", status: .toDo, parent: .project(blockingProject.id))
+      title: "Under blocking project",
+      status: .toDo,
+      parent: .project(blockingProject.id)
+    )
     let plain = Action(
-      title: "Under plain project", status: .toDo, parent: .project(plainProject.id))
+      title: "Under plain project",
+      status: .toDo,
+      parent: .project(plainProject.id)
+    )
     try insert(boosted)
     try insert(plain)
 
@@ -656,7 +669,8 @@ struct ListFeatureTests {
     try insert(area)
     try insert(project)
     try insert(
-      Action(title: "Deep under retired area", status: .toDo, parent: .project(project.id)))
+      Action(title: "Deep under retired area", status: .toDo, parent: .project(project.id))
+    )
 
     let model = ListModel()
     try await model.load()
@@ -669,7 +683,8 @@ struct ListFeatureTests {
     let area = Area(title: "On hold area", status: .onHold)
     try insert(area)
     try insert(
-      Action(title: "Filed straight under held area", status: .toDo, parent: .area(area.id)))
+      Action(title: "Filed straight under held area", status: .toDo, parent: .area(area.id))
+    )
 
     let model = ListModel()
     try await model.load()
@@ -684,8 +699,12 @@ struct ListFeatureTests {
     try insert(area)
     try insert(
       Action(
-        title: "Deferred", status: .toDo, parent: .area(area.id),
-        deferDate: base.addingTimeInterval(86400)))
+        title: "Deferred",
+        status: .toDo,
+        parent: .area(area.id),
+        deferDate: base.addingTimeInterval(86400)
+      )
+    )
 
     // Still before the defer date: hidden.
     try await withDependencies {
@@ -721,8 +740,12 @@ struct ListFeatureTests {
     try insert(area)
     try insert(
       Action(
-        title: "Deferred", status: .toDo, parent: .area(area.id),
-        deferDate: base.addingTimeInterval(86_400)))
+        title: "Deferred",
+        status: .toDo,
+        parent: .area(area.id),
+        deferDate: base.addingTimeInterval(86_400)
+      )
+    )
 
     try await withDependencies {
       $0.date = DateGenerator { now.value }
@@ -767,8 +790,11 @@ struct ListFeatureTests {
     let clock = TestClock()
     let area = Area(title: "Some area")
     let project = Project(
-      title: "Deferred project", status: .active, parent: .area(area.id),
-      deferDate: base.addingTimeInterval(86_400))
+      title: "Deferred project",
+      status: .active,
+      parent: .area(area.id),
+      deferDate: base.addingTimeInterval(86_400)
+    )
     try insert(area)
     try insert(project)
     // The child action itself carries no defer date — only its ancestor
@@ -898,7 +924,10 @@ struct ListFeatureTests {
     // A user preset whose filter admits only high-priority actions.
     let highOnly = ViewSpec(
       filter: ViewFilter(
-        match: .all, conditions: [.priority(SetMatch(op: .anyOf, values: [.high]))]))
+        match: .all,
+        conditions: [.priority(SetMatch(op: .anyOf, values: [.high]))]
+      )
+    )
     let preset = Preset(name: "High only", view: highOnly, sortIndex: 1)
     try insert(Preset.today)
     try insert(preset)

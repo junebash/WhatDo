@@ -123,7 +123,8 @@ extension DatabaseClient {
         let currentAction = try currentActionContainment(mutation, in: db)
         var parentLookupError: (any Error)?
         let containment = MutationValidation.containmentReason(
-          mutation, currentAction: currentAction
+          mutation,
+          currentAction: currentAction
         ) { node in
           do { return try containerStatus(of: node, in: db) } catch {
             parentLookupError = error
@@ -158,7 +159,8 @@ extension DatabaseClient {
           let liveBlocksLinks = try BlocksLinkRecord.live.fetchAll(db).map(\.link)
           var blocksLookupError: (any Error)?
           let blocksCycle = MutationValidation.blocksCycleReason(
-            mutation, liveBlocksLinks: liveBlocksLinks
+            mutation,
+            liveBlocksLinks: liveBlocksLinks
           ) { id in
             do { return try containmentParent(ofID: id, in: db) } catch {
               blocksLookupError = error
@@ -250,7 +252,8 @@ extension DatabaseClient {
     setPullCursor: { cursor in
       @Dependency(\.defaultDatabase) var database
       try database.write { db in try writeCursor(cursor, into: db) }
-    })
+    }
+  )
 }
 
 // MARK: - Validation
@@ -260,9 +263,10 @@ extension DatabaseClient {
   /// the optimistic-write path can run ``SharedMutations/MutationValidation``'s
   /// containment rule against the resulting state (JB-276). `nil` for a
   /// non-action target or an action not currently live in the local projection.
-  static func currentActionContainment(_ mutation: Mutation, in db: Database) throws
-    -> ActionContainment?
-  {
+  static func currentActionContainment(
+    _ mutation: Mutation,
+    in db: Database
+  ) throws -> ActionContainment? {
     guard mutation.entityKind == .action,
       let record = try ActionRecord.where({ $0.id.eq(mutation.entityID) }).where({ !$0.tombstoned })
         .fetchOne(db)
@@ -374,9 +378,11 @@ extension DatabaseClient {
   /// link/membership kinds, presets, and the coefficient config are never
   /// named by ``SharedMutations/MutationValidation/referencedEntities(_:)``,
   /// so they fall through to the permissive default without a table to check.
-  static func referencedEntityStatus(of kind: EntityKind, id: UUID, in db: Database) throws
-    -> EntityStatus
-  {
+  static func referencedEntityStatus(
+    of kind: EntityKind,
+    id: UUID,
+    in db: Database
+  ) throws -> EntityStatus {
     switch kind {
     case .action:
       guard let record = try ActionRecord.find(id).fetchOne(db) else { return .unknown }
@@ -508,12 +514,14 @@ extension DatabaseClient {
   /// is dropped.
   private static func convertActionToProject(entityID: UUID, into db: Database) throws {
     let source = try ActionRecord.where({ $0.id.eq(entityID) }).where({ !$0.tombstoned }).fetchOne(
-      db)
+      db
+    )
     let destinationTombstoned = try ProjectRecord.find(entityID).fetchOne(db)?.tombstoned == true
     switch convertOutcome(
-      source: source, destinationTombstoned: destinationTombstoned,
-      mapping: { Project(converting: $0.action) })
-    {
+      source: source,
+      destinationTombstoned: destinationTombstoned,
+      mapping: { Project(converting: $0.action) }
+    ) {
     case .skip: return
     case .convert(let project):
       try ActionRecord.where { $0.id.eq(entityID) }.delete().execute(db)
@@ -526,12 +534,14 @@ extension DatabaseClient {
   /// and the shared mapping on ``SharedModels/Action/init(converting:)``.
   private static func convertProjectToAction(entityID: UUID, into db: Database) throws {
     let source = try ProjectRecord.where({ $0.id.eq(entityID) }).where({ !$0.tombstoned }).fetchOne(
-      db)
+      db
+    )
     let destinationTombstoned = try ActionRecord.find(entityID).fetchOne(db)?.tombstoned == true
     switch convertOutcome(
-      source: source, destinationTombstoned: destinationTombstoned,
-      mapping: { Action(converting: $0.project) })
-    {
+      source: source,
+      destinationTombstoned: destinationTombstoned,
+      mapping: { Action(converting: $0.project) }
+    ) {
     case .skip: return
     case .convert(let action):
       try ProjectRecord.where { $0.id.eq(entityID) }.delete().execute(db)
@@ -558,9 +568,19 @@ extension DatabaseClient {
       if try ActionRecord.find(entityID).fetchOne(db) == nil {
         try ActionRecord.upsert {
           ActionRecord(
-            id: entityID, title: "", status: .triage, priority: .none, parent: nil, dueDate: nil,
-            deferDate: nil, plannedDate: nil, createdAt: Date(timeIntervalSince1970: 0),
-            timeAvailable: nil, energy: nil, tombstoned: true)
+            id: entityID,
+            title: "",
+            status: .triage,
+            priority: .none,
+            parent: nil,
+            dueDate: nil,
+            deferDate: nil,
+            plannedDate: nil,
+            createdAt: Date(timeIntervalSince1970: 0),
+            timeAvailable: nil,
+            energy: nil,
+            tombstoned: true
+          )
         }.execute(db)
       } else {
         try ActionRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
@@ -570,9 +590,20 @@ extension DatabaseClient {
       if try ProjectRecord.find(entityID).fetchOne(db) == nil {
         try ProjectRecord.upsert {
           ProjectRecord(
-            id: entityID, title: "", status: .active, parent: nil, dueDate: nil, deferDate: nil,
-            plannedDate: nil, createdAt: Date(timeIntervalSince1970: 0), urgencyCoefficient: nil,
-            reviewChecklist: [], reviewFrequency: nil, reviewDate: nil, tombstoned: true)
+            id: entityID,
+            title: "",
+            status: .active,
+            parent: nil,
+            dueDate: nil,
+            deferDate: nil,
+            plannedDate: nil,
+            createdAt: Date(timeIntervalSince1970: 0),
+            urgencyCoefficient: nil,
+            reviewChecklist: [],
+            reviewFrequency: nil,
+            reviewDate: nil,
+            tombstoned: true
+          )
         }.execute(db)
       } else {
         try ProjectRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
@@ -582,9 +613,17 @@ extension DatabaseClient {
       if try AreaRecord.find(entityID).fetchOne(db) == nil {
         try AreaRecord.upsert {
           AreaRecord(
-            id: entityID, title: "", status: .active, parent: nil,
-            createdAt: Date(timeIntervalSince1970: 0), urgencyCoefficient: nil, reviewChecklist: [],
-            reviewFrequency: nil, reviewDate: nil, tombstoned: true)
+            id: entityID,
+            title: "",
+            status: .active,
+            parent: nil,
+            createdAt: Date(timeIntervalSince1970: 0),
+            urgencyCoefficient: nil,
+            reviewChecklist: [],
+            reviewFrequency: nil,
+            reviewDate: nil,
+            tombstoned: true
+          )
         }.execute(db)
       } else {
         try AreaRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
@@ -594,8 +633,12 @@ extension DatabaseClient {
       if try TagRecord.find(entityID).fetchOne(db) == nil {
         try TagRecord.upsert {
           TagRecord(
-            id: entityID, name: "", coefficient: 0, createdAt: Date(timeIntervalSince1970: 0),
-            tombstoned: true)
+            id: entityID,
+            name: "",
+            coefficient: 0,
+            createdAt: Date(timeIntervalSince1970: 0),
+            tombstoned: true
+          )
         }.execute(db)
       } else {
         try TagRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
@@ -605,8 +648,12 @@ extension DatabaseClient {
       if try TagMembershipRecord.find(entityID).fetchOne(db) == nil {
         try TagMembershipRecord.upsert {
           TagMembershipRecord(
-            id: entityID, actionID: UUID(), tagID: UUID(),
-            createdAt: Date(timeIntervalSince1970: 0), tombstoned: true)
+            id: entityID,
+            actionID: UUID(),
+            tagID: UUID(),
+            createdAt: Date(timeIntervalSince1970: 0),
+            tombstoned: true
+          )
         }.execute(db)
       } else {
         try TagMembershipRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }
@@ -617,12 +664,17 @@ extension DatabaseClient {
       if try EnergyOptionRecord.find(entityID).fetchOne(db) == nil {
         try EnergyOptionRecord.upsert {
           EnergyOptionRecord(
-            id: entityID, name: "", sortIndex: 0, createdAt: Date(timeIntervalSince1970: 0),
-            tombstoned: true)
+            id: entityID,
+            name: "",
+            sortIndex: 0,
+            createdAt: Date(timeIntervalSince1970: 0),
+            tombstoned: true
+          )
         }.execute(db)
       } else {
         try EnergyOptionRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(
-          db)
+          db
+        )
       }
 
     case .blocksLink:
@@ -630,12 +682,17 @@ extension DatabaseClient {
         let placeholder = BlocksEndpoint.action(SharedUtilities.EntityID(rawValue: entityID))
         try BlocksLinkRecord.upsert {
           BlocksLinkRecord(
-            id: entityID, from: placeholder, to: placeholder,
-            createdAt: Date(timeIntervalSince1970: 0), tombstoned: true)
+            id: entityID,
+            from: placeholder,
+            to: placeholder,
+            createdAt: Date(timeIntervalSince1970: 0),
+            tombstoned: true
+          )
         }.execute(db)
       } else {
         try BlocksLinkRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(
-          db)
+          db
+        )
       }
 
     case .relatesToLink:
@@ -643,8 +700,12 @@ extension DatabaseClient {
         let placeholder = RelatesToEndpoint.action(SharedUtilities.EntityID(rawValue: entityID))
         try RelatesToLinkRecord.upsert {
           RelatesToLinkRecord(
-            id: entityID, from: placeholder, to: placeholder,
-            createdAt: Date(timeIntervalSince1970: 0), tombstoned: true)
+            id: entityID,
+            from: placeholder,
+            to: placeholder,
+            createdAt: Date(timeIntervalSince1970: 0),
+            tombstoned: true
+          )
         }.execute(db)
       } else {
         try RelatesToLinkRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }
@@ -655,8 +716,13 @@ extension DatabaseClient {
       if try PresetRecord.find(entityID).fetchOne(db) == nil {
         try PresetRecord.upsert {
           PresetRecord(
-            id: entityID, name: "", view: ViewSpec(), sortIndex: 0, isSeeded: false,
-            tombstoned: true)
+            id: entityID,
+            name: "",
+            view: ViewSpec(),
+            sortIndex: 0,
+            isSeeded: false,
+            tombstoned: true
+          )
         }.execute(db)
       } else {
         try PresetRecord.where { $0.id.eq(entityID) }.update { $0.tombstoned = true }.execute(db)
@@ -678,7 +744,10 @@ extension DatabaseClient {
   /// applier receives a per-kind field enum, so a mispaired write cannot reach
   /// the wrong table by construction.
   private static func apply(
-    _ change: FieldChange, entityID: UUID, kind: EntityKind, into db: Database
+    _ change: FieldChange,
+    entityID: UUID,
+    kind: EntityKind,
+    into db: Database
   ) throws {
     switch change.routed {
     case .coefficientConfig(let field):
@@ -731,7 +800,8 @@ extension DatabaseClient {
   /// entity has no create lifecycle, so a field's first write is what brings
   /// it into existence.
   private static func applyCoefficientConfigField(
-    _ field: FieldChange.CoefficientConfigField, into db: Database
+    _ field: FieldChange.CoefficientConfigField,
+    into db: Database
   ) throws {
     switch field {
     case .priority(let priority, let value):
@@ -749,7 +819,8 @@ extension DatabaseClient {
     case .plannedCoefficient(let value):
       try ensureCoefficientConfigRow(in: db)
       try CoefficientConfigRecord.current.update { $0.plannedCoefficient = #bind(value) }.execute(
-        db)
+        db
+      )
 
     case .plannedBaseBoost(let value):
       try ensureCoefficientConfigRow(in: db)
@@ -758,7 +829,8 @@ extension DatabaseClient {
     case .plannedGrowthPerDay(let value):
       try ensureCoefficientConfigRow(in: db)
       try CoefficientConfigRecord.current.update { $0.plannedGrowthPerDay = #bind(value) }.execute(
-        db)
+        db
+      )
 
     case .plannedCap(let value):
       try ensureCoefficientConfigRow(in: db)
@@ -802,7 +874,9 @@ extension DatabaseClient {
   /// Apply one action-field write. Never touches a tombstoned row, and a write to
   /// an action not yet created is a no-op (the `WHERE` matches nothing).
   private static func applyActionField(
-    _ field: FieldChange.ActionField, actionID: UUID, into db: Database
+    _ field: FieldChange.ActionField,
+    actionID: UUID,
+    into db: Database
   ) throws {
     let live = ActionRecord.where { $0.id.eq(actionID) }.where { !$0.tombstoned }
     switch field {
@@ -832,7 +906,9 @@ extension DatabaseClient {
   /// to a project not yet created is a no-op (the `WHERE` matches nothing) —
   /// mirroring ``applyActionField(_:actionID:into:)``.
   private static func applyProjectField(
-    _ field: FieldChange.ProjectField, projectID: UUID, into db: Database
+    _ field: FieldChange.ProjectField,
+    projectID: UUID,
+    into db: Database
   ) throws {
     let live = ProjectRecord.where { $0.id.eq(projectID) }.where { !$0.tombstoned }
     switch field {
@@ -865,7 +941,9 @@ extension DatabaseClient {
   /// an area not yet created is a no-op (the `WHERE` matches nothing) —
   /// mirroring ``applyActionField(_:actionID:into:)``.
   private static func applyAreaField(
-    _ field: FieldChange.AreaField, areaID: UUID, into db: Database
+    _ field: FieldChange.AreaField,
+    areaID: UUID,
+    into db: Database
   ) throws {
     let live = AreaRecord.where { $0.id.eq(areaID) }.where { !$0.tombstoned }
     switch field {
@@ -894,9 +972,11 @@ extension DatabaseClient {
   /// Apply one tag-field write. Never touches a tombstoned row, and a write to
   /// a tag not yet created is a no-op (the `WHERE` matches nothing) —
   /// mirroring ``applyActionField(_:actionID:into:)``.
-  private static func applyTagField(_ field: FieldChange.TagField, tagID: UUID, into db: Database)
-    throws
-  {
+  private static func applyTagField(
+    _ field: FieldChange.TagField,
+    tagID: UUID,
+    into db: Database
+  ) throws {
     let live = TagRecord.where { $0.id.eq(tagID) }.where { !$0.tombstoned }
     switch field {
     case .name(let value): try live.update { $0.name = value }.execute(db)
@@ -938,7 +1018,9 @@ extension DatabaseClient {
   /// tombstoned row, and a write to an option not yet created is a no-op (the
   /// `WHERE` matches nothing) — mirroring ``applyActionField(_:actionID:into:)``.
   private static func applyEnergyOptionField(
-    _ field: FieldChange.EnergyOptionField, optionID: UUID, into db: Database
+    _ field: FieldChange.EnergyOptionField,
+    optionID: UUID,
+    into db: Database
   ) throws {
     let live = EnergyOptionRecord.where { $0.id.eq(optionID) }.where { !$0.tombstoned }
     switch field {
@@ -996,7 +1078,9 @@ extension DatabaseClient {
   /// ``ViewSpec/Preset/isSeeded``'s doc), so no `FieldChange.PresetField`
   /// case exists for it.
   private static func applyPresetField(
-    _ field: FieldChange.PresetField, presetID: UUID, into db: Database
+    _ field: FieldChange.PresetField,
+    presetID: UUID,
+    into db: Database
   ) throws {
     let live = PresetRecord.where { $0.id.eq(presetID) }.where { !$0.tombstoned }
     switch field {

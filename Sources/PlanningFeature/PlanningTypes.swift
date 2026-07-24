@@ -63,7 +63,11 @@ public struct PlanningRow: Identifiable, Equatable, Sendable {
   public let isExpanded: Bool
 
   public init(
-    id: PlanningNodeID, depth: Int, content: PlanningRowContent, hasChildren: Bool, isExpanded: Bool
+    id: PlanningNodeID,
+    depth: Int,
+    content: PlanningRowContent,
+    hasChildren: Bool,
+    isExpanded: Bool
   ) {
     self.id = id
     self.depth = depth

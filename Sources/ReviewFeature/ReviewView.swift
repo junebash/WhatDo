@@ -37,8 +37,10 @@ public struct ReviewView: View {
       }
       if model.dueNodes.isEmpty {
         ContentUnavailableView(
-          "Nothing to review", systemImage: LucideIcon.circleCheck.systemName,
-          description: Text("Areas and projects show up here when their review date arrives."))
+          "Nothing to review",
+          systemImage: LucideIcon.circleCheck.systemName,
+          description: Text("Areas and projects show up here when their review date arrives.")
+        )
       } else {
         ForEach(model.dueNodes) { node in
           Button {
@@ -78,7 +80,8 @@ struct ReviewNodeRow: View {
       Image(node.kind == .area ? .hexagon : .box).foregroundStyle(DesignTokens.Color.textTertiary)
       VStack(alignment: .leading, spacing: DesignTokens.Spacing.space0Point5) {
         Text(node.title).font(
-          DesignTokens.Typography.sans(DesignTokens.Typography.textSm, weight: .semibold))
+          DesignTokens.Typography.sans(DesignTokens.Typography.textSm, weight: .semibold)
+        )
         if let caption = dueCaption {
           Text(caption).font(DesignTokens.Typography.sans(DesignTokens.Typography.text2xs))
             .foregroundStyle(DesignTokens.Color.textTertiary)

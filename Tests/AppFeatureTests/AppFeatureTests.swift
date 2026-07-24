@@ -24,10 +24,10 @@ import ViewSpec
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
   // A never-advanced clock parks the ListModel's debounced auto-sync; these
   // smoke tests drive sync explicitly via syncOnActivate() instead.
-  .dependency(\.continuousClock, TestClock()), .dependencies { try $0.bootstrapDatabase() },
+  .dependency(\.continuousClock, TestClock()),
+  .dependencies { try $0.bootstrapDatabase() },
   .timeLimit(.minutes(1))
-)
-struct AppFeatureTests {
+) struct AppFeatureTests {
   @Test("AppModel defaults to the Engage view with the inspector closed")
   func defaultsToEngageWithInspectorClosed() {
     let model = AppModel()
@@ -73,20 +73,25 @@ struct AppFeatureTests {
     """
     DO-114: syncThenSeedOnActivate runs sync BEFORE seed — a device joining an existing \
     account never pushes a default Today ahead of learning the account's own (renamed) one
-    """) func seedRunsAfterSyncSoAnExistingAccountsPresetIsNeverClobbered() async throws
-  {
+    """
+  ) func seedRunsAfterSyncSoAnExistingAccountsPresetIsNeverClobbered() async throws {
     // Simulate joining an account that already has a customized Today, seeded
     // from another device before this one ever ran.
     let accountsToday = Preset(
-      id: Preset.todayID, name: "Renamed by another device", view: .today, sortIndex: 0,
-      isSeeded: true)
+      id: Preset.todayID,
+      name: "Renamed by another device",
+      view: .today,
+      sortIndex: 0,
+      isSeeded: true
+    )
     var createAccountsToday = Mutation.create(accountsToday)
     createAccountsToday.sequence = 1
 
     try await withDependencies {
       $0.apiClient = .mock(pullResponses: [
         .success(
-          PullResponse(mutations: [createAccountsToday], cursor: PullCursor(lastSequence: 1)))
+          PullResponse(mutations: [createAccountsToday], cursor: PullCursor(lastSequence: 1))
+        )
       ])
     } operation: {
       let model = AppModel()
@@ -109,7 +114,8 @@ struct AppFeatureTests {
       #expect(
         !pending.contains {
           if case .createPreset = $0.operation { return true } else { return false }
-        })
+        }
+      )
     }
   }
 
@@ -117,8 +123,8 @@ struct AppFeatureTests {
     """
     DO-114: an offline first launch still seeds — the pull fails, but seedDefaultsIfNeeded \
     runs anyway and queues the default create, the exact state the create-fold's no-op makes safe
-    """) func offlineFirstLaunchStillSeeds() async throws
-  {
+    """
+  ) func offlineFirstLaunchStillSeeds() async throws {
     try await withDependencies {
       // A fully-offline first launch: the launch pull throws, so
       // ``syncOnActivate()`` surfaces a failure and materializes nothing.
@@ -141,7 +147,8 @@ struct AppFeatureTests {
       #expect(
         pending.contains {
           if case .createPreset = $0.operation { return true } else { return false }
-        })
+        }
+      )
     }
   }
 
@@ -155,12 +162,16 @@ struct AppFeatureTests {
               accepted: [],
               rejected: [
                 RejectedMutation(id: EntityID<Mutation>.generate(), reason: .unknownEntity)
-              ], cursor: .initial))
+              ],
+              cursor: .initial
+            )
+          )
         ],
         pullResponses: [
           .success(PullResponse(mutations: [], cursor: .initial)),
           .success(PullResponse(mutations: [], cursor: .initial)),
-        ])
+        ]
+      )
     } operation: {
       let model = AppModel()
       model.list.newActionTitle = "Will be rejected"
@@ -288,10 +299,8 @@ struct AppFeatureTests {
 
   @Test(
     "capture is reachable from every top-level screen — presentCapture is not screen-gated",
-    arguments: SidebarDestination.allCases) func captureReachableFromEveryScreen(
-      destination: SidebarDestination
-    )
-  {
+    arguments: SidebarDestination.allCases
+  ) func captureReachableFromEveryScreen(destination: SidebarDestination) {
     let model = AppModel()
     model.selectedView = destination
 
@@ -843,8 +852,8 @@ struct AppFeatureTests {
   // MARK: DO-22 child counts
 
   @Test(
-    "selectedContainerChildCounts counts direct sub-areas, sub-projects, and actions under an Area")
-  func selectedContainerChildCountsForArea() async throws {
+    "selectedContainerChildCounts counts direct sub-areas, sub-projects, and actions under an Area"
+  ) func selectedContainerChildCountsForArea() async throws {
     @Dependency(\.defaultDatabase) var database
     let area = Area(title: "Health")
     let subArea = Area(title: "Fitness", parent: area.id)
@@ -959,7 +968,8 @@ struct AppFeatureTests {
     try await withDependencies {
       $0.apiClient = .mock(
         pushResponses: [.success(PushResponse(accepted: [], rejected: [], cursor: .initial))],
-        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))]
+      )
     } operation: {
       let model = AppModel()
       try await model.list.load()
@@ -1011,7 +1021,8 @@ struct AppFeatureTests {
     try await withDependencies {
       $0.apiClient = .mock(
         pushResponses: [.success(PushResponse(accepted: [], rejected: [], cursor: .initial))],
-        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))]
+      )
     } operation: {
       let model = AppModel()
       try await model.list.load()
@@ -1045,7 +1056,8 @@ struct AppFeatureTests {
     try await withDependencies {
       $0.apiClient = .mock(
         pushResponses: [.success(PushResponse(accepted: [], rejected: [], cursor: .initial))],
-        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))]
+      )
     } operation: {
       let model = AppModel()
       try await model.list.load()
@@ -1067,8 +1079,8 @@ struct AppFeatureTests {
   }
 
   @Test(
-    "a deleteContainer write failure surfaces via bannerMessage, returns false, leaves rows live")
-  func deleteContainerWriteFailureSurfacesError() async throws {
+    "a deleteContainer write failure surfaces via bannerMessage, returns false, leaves rows live"
+  ) func deleteContainerWriteFailureSurfacesError() async throws {
     @Dependency(\.defaultDatabase) var database
     let area = Area(title: "Health")
     try await database.write { db in try AreaRecord.upsert { AreaRecord(area) }.execute(db) }
@@ -1158,7 +1170,8 @@ struct AppFeatureTests {
     try await withDependencies {
       $0.apiClient = .mock(
         pushResponses: [.success(PushResponse(accepted: [], rejected: [], cursor: .initial))],
-        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))])
+        pullResponses: [.success(PullResponse(mutations: [], cursor: .initial))]
+      )
     } operation: {
       let model = AppModel()
       try await model.list.load()
@@ -1196,7 +1209,8 @@ struct AppFeatureTests {
         pullResponses: [
           .success(PullResponse(mutations: [], cursor: .initial)),
           .success(PullResponse(mutations: [], cursor: .initial)),
-        ])
+        ]
+      )
     } operation: {
       let model = AppModel()
       try await model.list.load()

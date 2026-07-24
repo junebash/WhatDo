@@ -30,36 +30,56 @@ import Testing
   /// incidental time-of-day it carries) canonicalizes to a fire instant that
   /// is still in this suite's future, and a due date on the *previous*
   /// calendar day canonicalizes to one already in the past.
-  private static let now = Self.calendar.date(from: DateComponents(
-    year: 2024, month: 3, day: 10, hour: 8, minute: 0))!
+  private static let now = Self.calendar.date(
+    from: DateComponents(year: 2024, month: 3, day: 10, hour: 8, minute: 0)
+  )!
   /// Same calendar day as ``now``, but late in the evening — the whole point
   /// being that this incidental time-of-day must NOT survive into the
   /// scheduled fire date; only the calendar day does.
-  private static let future = Self.calendar.date(from: DateComponents(
-    year: 2024, month: 3, day: 10, hour: 23, minute: 13))!
+  private static let future = Self.calendar.date(
+    from: DateComponents(year: 2024, month: 3, day: 10, hour: 23, minute: 13)
+  )!
   /// The previous calendar day — its ``NotificationPlanner/morningReminderHour``
   /// instant has already elapsed relative to ``now``, regardless of the raw
   /// time-of-day stored here.
-  private static let past = Self.calendar.date(from: DateComponents(
-    year: 2024, month: 3, day: 9, hour: 20, minute: 0))!
+  private static let past = Self.calendar.date(
+    from: DateComponents(year: 2024, month: 3, day: 9, hour: 20, minute: 0)
+  )!
   /// ``now``'s own calendar day, canonicalized — the fire instant every
   /// `future`-dated candidate in this suite is expected to resolve to.
-  private static let canonicalFutureFireDate = Self.calendar.date(from: DateComponents(
-    year: 2024, month: 3, day: 10, hour: NotificationPlanner.morningReminderHour, minute: 0))!
+  private static let canonicalFutureFireDate = Self.calendar.date(
+    from: DateComponents(
+      year: 2024,
+      month: 3,
+      day: 10,
+      hour: NotificationPlanner.morningReminderHour,
+      minute: 0
+    )
+  )!
 
   private static let allEnabled = NotificationTogglePreferences(
-    dueEnabled: true, plannedEnabled: true, deferEnabled: true)
+    dueEnabled: true,
+    plannedEnabled: true,
+    deferEnabled: true
+  )
 
   private static func action(
-    status: ActionStatusCategory = .toDo, dueDate: Date? = nil, deferDate: Date? = nil,
+    status: ActionStatusCategory = .toDo,
+    dueDate: Date? = nil,
+    deferDate: Date? = nil,
     plannedDate: Date? = nil
   ) -> Action {
     withDependencies {
       $0.uuid = .incrementing
     } operation: {
       Action(
-        title: "Some action", status: status, dueDate: dueDate, deferDate: deferDate,
-        plannedDate: plannedDate, createdAt: Self.now)
+        title: "Some action",
+        status: status,
+        dueDate: dueDate,
+        deferDate: deferDate,
+        plannedDate: plannedDate,
+        createdAt: Self.now
+      )
     }
   }
 
@@ -70,7 +90,11 @@ import Testing
     let action = Self.action(dueDate: Self.future, deferDate: Self.future, plannedDate: Self.future)
 
     let planned = NotificationPlanner.plan(
-      actions: [action], preferences: Self.allEnabled, now: Self.now, calendar: Self.calendar)
+      actions: [action],
+      preferences: Self.allEnabled,
+      now: Self.now,
+      calendar: Self.calendar
+    )
 
     #expect(Set(planned.map(\.kind)) == Set(ActionDateKind.allCases))
     #expect(planned.allSatisfy { $0.actionID == action.id })
@@ -85,12 +109,15 @@ import Testing
     // One picked in the early morning, one late at night — the exact DO-24
     // review scenario: two rows toggled on at different times of day, both
     // set to "the same day."
-    let earlyPick = Self.calendar.date(from: DateComponents(
-      year: 2024, month: 3, day: 12, hour: 6, minute: 5))!
-    let latePick = Self.calendar.date(from: DateComponents(
-      year: 2024, month: 3, day: 12, hour: 23, minute: 47))!
-    let now = Self.calendar.date(from: DateComponents(
-      year: 2024, month: 3, day: 12, hour: 0, minute: 0))!
+    let earlyPick = Self.calendar.date(
+      from: DateComponents(year: 2024, month: 3, day: 12, hour: 6, minute: 5)
+    )!
+    let latePick = Self.calendar.date(
+      from: DateComponents(year: 2024, month: 3, day: 12, hour: 23, minute: 47)
+    )!
+    let now = Self.calendar.date(
+      from: DateComponents(year: 2024, month: 3, day: 12, hour: 0, minute: 0)
+    )!
 
     // Minted inside one `.incrementing` scope for guaranteed-distinct ids —
     // see `identifiersAreDistinctPerActionAndKind` for why.
@@ -104,7 +131,11 @@ import Testing
     }
 
     let planned = NotificationPlanner.plan(
-      actions: [early, late], preferences: Self.allEnabled, now: now, calendar: Self.calendar)
+      actions: [early, late],
+      preferences: Self.allEnabled,
+      now: now,
+      calendar: Self.calendar
+    )
 
     #expect(planned.count == 2)
     #expect(Set(planned.map(\.fireDate)).count == 1)
@@ -114,10 +145,17 @@ import Testing
   func disabledToggleIsExcluded() {
     let action = Self.action(dueDate: Self.future, deferDate: Self.future, plannedDate: Self.future)
     let preferences = NotificationTogglePreferences(
-      dueEnabled: false, plannedEnabled: true, deferEnabled: true)
+      dueEnabled: false,
+      plannedEnabled: true,
+      deferEnabled: true
+    )
 
     let planned = NotificationPlanner.plan(
-      actions: [action], preferences: preferences, now: Self.now, calendar: Self.calendar)
+      actions: [action],
+      preferences: preferences,
+      now: Self.now,
+      calendar: Self.calendar
+    )
 
     #expect(!planned.contains { $0.kind == .due })
     #expect(planned.contains { $0.kind == .planned })
@@ -129,7 +167,11 @@ import Testing
     let action = Self.action(dueDate: Self.past)
 
     let planned = NotificationPlanner.plan(
-      actions: [action], preferences: Self.allEnabled, now: Self.now, calendar: Self.calendar)
+      actions: [action],
+      preferences: Self.allEnabled,
+      now: Self.now,
+      calendar: Self.calendar
+    )
 
     #expect(planned.isEmpty)
   }
@@ -144,8 +186,11 @@ import Testing
     let action = Self.action(dueDate: Self.now)
 
     let planned = NotificationPlanner.plan(
-      actions: [action], preferences: Self.allEnabled, now: Self.canonicalFutureFireDate,
-      calendar: Self.calendar)
+      actions: [action],
+      preferences: Self.allEnabled,
+      now: Self.canonicalFutureFireDate,
+      calendar: Self.calendar
+    )
 
     #expect(planned.isEmpty)
   }
@@ -156,8 +201,11 @@ import Testing
     let cancelled = Self.action(status: .cancelled, dueDate: Self.future)
 
     let planned = NotificationPlanner.plan(
-      actions: [done, cancelled], preferences: Self.allEnabled, now: Self.now,
-      calendar: Self.calendar)
+      actions: [done, cancelled],
+      preferences: Self.allEnabled,
+      now: Self.now,
+      calendar: Self.calendar
+    )
 
     #expect(planned.isEmpty)
   }
@@ -166,7 +214,11 @@ import Testing
     let action = Self.action()
 
     let planned = NotificationPlanner.plan(
-      actions: [action], preferences: Self.allEnabled, now: Self.now, calendar: Self.calendar)
+      actions: [action],
+      preferences: Self.allEnabled,
+      now: Self.now,
+      calendar: Self.calendar
+    )
 
     #expect(planned.isEmpty)
   }
@@ -176,10 +228,17 @@ import Testing
     let action = Self.action(dueDate: Self.future)
 
     let first = NotificationPlanner.plan(
-      actions: [action], preferences: Self.allEnabled, now: Self.now, calendar: Self.calendar)
+      actions: [action],
+      preferences: Self.allEnabled,
+      now: Self.now,
+      calendar: Self.calendar
+    )
     let second = NotificationPlanner.plan(
-      actions: [action], preferences: Self.allEnabled, now: Self.now.addingTimeInterval(60),
-      calendar: Self.calendar)
+      actions: [action],
+      preferences: Self.allEnabled,
+      now: Self.now.addingTimeInterval(60),
+      calendar: Self.calendar
+    )
 
     #expect(first.map(\.identifier) == second.map(\.identifier))
   }
@@ -195,15 +254,21 @@ import Testing
     } operation: {
       (
         Action(
-          title: "First", status: .toDo, dueDate: Self.future, plannedDate: Self.future,
-          createdAt: Self.now),
-        Action(title: "Second", status: .toDo, dueDate: Self.future, createdAt: Self.now)
+          title: "First",
+          status: .toDo,
+          dueDate: Self.future,
+          plannedDate: Self.future,
+          createdAt: Self.now
+        ), Action(title: "Second", status: .toDo, dueDate: Self.future, createdAt: Self.now)
       )
     }
 
     let planned = NotificationPlanner.plan(
-      actions: [first, second], preferences: Self.allEnabled, now: Self.now,
-      calendar: Self.calendar)
+      actions: [first, second],
+      preferences: Self.allEnabled,
+      now: Self.now,
+      calendar: Self.calendar
+    )
 
     #expect(Set(planned.map(\.identifier)).count == planned.count)
   }
@@ -214,7 +279,11 @@ import Testing
   func reconcileAlwaysSchedulesDesired() {
     let action = Self.action(dueDate: Self.future)
     let desired = NotificationPlanner.plan(
-      actions: [action], preferences: Self.allEnabled, now: Self.now, calendar: Self.calendar)
+      actions: [action],
+      preferences: Self.allEnabled,
+      now: Self.now,
+      calendar: Self.calendar
+    )
     let alreadyPending = Set(desired.map(\.identifier))
 
     let result = NotificationPlanner.reconcile(desired: desired, pendingIdentifiers: alreadyPending)
@@ -254,10 +323,16 @@ import Testing
     var completed = action
     completed.status = .done
     let desired = NotificationPlanner.plan(
-      actions: [completed], preferences: Self.allEnabled, now: Self.now, calendar: Self.calendar)
+      actions: [completed],
+      preferences: Self.allEnabled,
+      now: Self.now,
+      calendar: Self.calendar
+    )
 
     let result = NotificationPlanner.reconcile(
-      desired: desired, pendingIdentifiers: previouslyPending)
+      desired: desired,
+      pendingIdentifiers: previouslyPending
+    )
 
     #expect(result.toSchedule.isEmpty)
     #expect(result.toCancel == [liveIdentifier])

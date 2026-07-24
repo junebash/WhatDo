@@ -110,9 +110,17 @@
       // One `kEventHotKeyPressed` spec only: capture is a discrete press→summon
       // gesture, not press-and-hold, so the release event has nothing to do.
       var eventType = EventTypeSpec(
-        eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        eventClass: OSType(kEventClassKeyboard),
+        eventKind: UInt32(kEventHotKeyPressed)
+      )
       let handlerStatus = InstallEventHandler(
-        GetEventDispatcherTarget(), globalHotKeyTrampoline, 1, &eventType, nil, &eventHandlerRef)
+        GetEventDispatcherTarget(),
+        globalHotKeyTrampoline,
+        1,
+        &eventType,
+        nil,
+        &eventHandlerRef
+      )
       if handlerStatus != noErr {
         NSLog("DO-30 GlobalHotKeyCenter: InstallEventHandler failed, status \(handlerStatus)")
         return
@@ -120,7 +128,13 @@
 
       let hotKeyID = EventHotKeyID(signature: fourCharCode("WHDO"), id: 1)
       let status = RegisterEventHotKey(
-        hotKey.keyCode, hotKey.modifiers, hotKeyID, GetEventDispatcherTarget(), 0, &hotKeyRef)
+        hotKey.keyCode,
+        hotKey.modifiers,
+        hotKeyID,
+        GetEventDispatcherTarget(),
+        0,
+        &hotKeyRef
+      )
       if status != noErr {
         // PRD §8.10's "never silent" governs sync/mutation rejects the user acted
         // on — not a hotkey the OS declined to grant, for which WhatDo has no
@@ -152,7 +166,9 @@
   /// context, and a named function is the least version-fragile way to satisfy
   /// that — the pattern `soffes/HotKey` uses for this exact API.
   private func globalHotKeyTrampoline(
-    _ nextHandler: EventHandlerCallRef?, _ event: EventRef?, _ userData: UnsafeMutableRawPointer?
+    _ nextHandler: EventHandlerCallRef?,
+    _ event: EventRef?,
+    _ userData: UnsafeMutableRawPointer?
   ) -> OSStatus {
     // Carbon delivers this on the main run loop (the thread AppKit/SwiftUI events
     // arrive on) — every reference implementation of this API relies on that. The
@@ -169,8 +185,9 @@
   private func fourCharCode(_ string: StaticString) -> FourCharCode {
     var result: FourCharCode = 0
     for byte in UnsafeBufferPointer(
-      start: string.utf8Start, count: min(string.utf8CodeUnitCount, 4))
-    { result = (result << 8) + FourCharCode(byte) }
+      start: string.utf8Start,
+      count: min(string.utf8CodeUnitCount, 4)
+    ) { result = (result << 8) + FourCharCode(byte) }
     return result
   }
 

@@ -206,7 +206,10 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
       let record = coefficientRecords.first { $0.priority == priority }
       let kind = CoefficientKnobKind.priority(priority)
       return CoefficientKnobRow(
-        kind: kind, value: record?.value ?? kind.defaultValue, isOverridden: record != nil)
+        kind: kind,
+        value: record?.value ?? kind.defaultValue,
+        isOverridden: record != nil
+      )
     }
   }
 
@@ -227,7 +230,10 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
 
   private func knobRow(_ kind: CoefficientKnobKind, override: Double?) -> CoefficientKnobRow {
     CoefficientKnobRow(
-      kind: kind, value: override ?? kind.defaultValue, isOverridden: override != nil)
+      kind: kind,
+      value: override ?? kind.defaultValue,
+      isOverridden: override != nil
+    )
   }
 
   /// Write a new value for `kind` — an optimistic write straight through the
@@ -293,7 +299,8 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
 
   /// Write a new name for `optionID`. Blank/whitespace-only is a no-op.
   @discardableResult public func rename(
-    _ optionID: SharedUtilities.EntityID<EnergyOption>, to name: String
+    _ optionID: SharedUtilities.EntityID<EnergyOption>,
+    to name: String
   ) -> Bool {
     let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return false }
@@ -312,9 +319,9 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
 
   /// The mirror of ``moveUp(_:)``, one place later. Returns `false`, writing
   /// nothing, if `optionID` is already last.
-  @discardableResult public func moveDown(_ optionID: SharedUtilities.EntityID<EnergyOption>)
-    -> Bool
-  { move(optionID, by: 1) }
+  @discardableResult public func moveDown(
+    _ optionID: SharedUtilities.EntityID<EnergyOption>
+  ) -> Bool { move(optionID, by: 1) }
 
   private func move(_ optionID: SharedUtilities.EntityID<EnergyOption>, by offset: Int) -> Bool {
     guard let index = energyOptionRecords.firstIndex(where: { $0.id == optionID.rawValue }) else {
@@ -326,10 +333,16 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
     let neighbor = energyOptionRecords[swapIndex]
     let movedWrote = write(
       .setEnergyOptionFields(
-        SharedUtilities.EntityID(rawValue: moved.id), [.energyOptionSortIndex(neighbor.sortIndex)]))
+        SharedUtilities.EntityID(rawValue: moved.id),
+        [.energyOptionSortIndex(neighbor.sortIndex)]
+      )
+    )
     let neighborWrote = write(
       .setEnergyOptionFields(
-        SharedUtilities.EntityID(rawValue: neighbor.id), [.energyOptionSortIndex(moved.sortIndex)]))
+        SharedUtilities.EntityID(rawValue: neighbor.id),
+        [.energyOptionSortIndex(moved.sortIndex)]
+      )
+    )
     return movedWrote && neighborWrote
   }
 
@@ -354,7 +367,9 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
   {
     var state = WorldState()
     state.actions = Dictionary(
-      actionRecords.lazy.map { ($0.action.id, $0.action) }, uniquingKeysWith: { first, _ in first })
+      actionRecords.lazy.map { ($0.action.id, $0.action) },
+      uniquingKeysWith: { first, _ in first }
+    )
     for mutation in ReferenceCascade.mutations(deletingEnergyOption: optionID, in: state) {
       guard write(mutation) else { return false }
     }
@@ -431,7 +446,11 @@ public struct SettingsView: View {
     } else {
       ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
         EnergyOptionRowView(
-          option: option, isFirst: index == 0, isLast: index == options.count - 1, model: model)
+          option: option,
+          isFirst: index == 0,
+          isLast: index == options.count - 1,
+          model: model
+        )
       }
     }
   }
@@ -442,7 +461,8 @@ public struct SettingsView: View {
         $newEnergyOptionFieldFocused
       ).onSubmit(createEnergyOption)
       Button("Add", action: createEnergyOption).disabled(
-        newEnergyOptionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        newEnergyOptionName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      )
     }
   }
 
@@ -491,7 +511,8 @@ private struct CoefficientKnobRowView: View {
             $valueFocused
           ).onSubmit(commit).onChange(of: valueFocused) { _, focused in if !focused { commit() } }
         Stepper(
-          "Value stepper", onIncrement: { adjust(by: Self.step) },
+          "Value stepper",
+          onIncrement: { adjust(by: Self.step) },
           onDecrement: { adjust(by: -Self.step) }
         ).labelsHidden()
       }
@@ -582,7 +603,8 @@ private struct EnergyOptionRowView: View {
       } label: {
         Image(systemName: "trash")
       }.buttonStyle(.plain).help("Delete \(option.name)").confirmationDialog(
-        "Delete \u{201C}\(option.name)\u{201D}?", isPresented: $isConfirmingDelete,
+        "Delete \u{201C}\(option.name)\u{201D}?",
+        isPresented: $isConfirmingDelete,
         titleVisibility: .visible
       ) {
         Button("Delete", role: .destructive) { model.delete(option.id) }

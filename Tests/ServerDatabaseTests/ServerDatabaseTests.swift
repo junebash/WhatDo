@@ -14,7 +14,8 @@ import ViewSpec
 
   @Test("Parses a full postgres:// URL into a client configuration") func parsesURL() throws {
     let config = try PostgresDatabase.configuration(
-      from: "postgres://user:secret@db.example.com:6543/whatdo")
+      from: "postgres://user:secret@db.example.com:6543/whatdo"
+    )
     #expect(config.host == "db.example.com")
     #expect(config.port == 6543)
   }
@@ -171,28 +172,35 @@ import ViewSpec
           [
             .projectReviewChecklist(["Still worth doing?"]), .projectReviewFrequency(.weekly),
             .projectReviewDate(due),
-          ]))
+          ]
+        )
+      )
       _ = try await store.append(
         .setAreaFields(
           area.id,
           [
             .areaReviewChecklist(["Balanced?"]), .areaReviewFrequency(.monthly),
             .areaReviewDate(due),
-          ]))
+          ]
+        )
+      )
 
       #expect(
         try await store.materializedProject(id: project.id)?.reviewChecklist == [
           "Still worth doing?"
-        ])
+        ]
+      )
       #expect(try await store.materializedProject(id: project.id)?.reviewFrequency == .weekly)
       #expect(try await store.materializedProject(id: project.id)?.reviewDate == due)
       #expect(try await store.materializedArea(id: area.id)?.reviewFrequency == .monthly)
       #expect(try await store.materializedArea(id: area.id)?.reviewDate == due)
 
       _ = try await store.append(
-        .setProjectFields(project.id, [.projectReviewFrequency(nil), .projectReviewDate(nil)]))
+        .setProjectFields(project.id, [.projectReviewFrequency(nil), .projectReviewDate(nil)])
+      )
       _ = try await store.append(
-        .setAreaFields(area.id, [.areaReviewFrequency(nil), .areaReviewDate(nil)]))
+        .setAreaFields(area.id, [.areaReviewFrequency(nil), .areaReviewDate(nil)])
+      )
 
       #expect(try await store.materializedProject(id: project.id)?.reviewFrequency == nil)
       #expect(try await store.materializedProject(id: project.id)?.reviewDate == nil)
@@ -202,7 +210,8 @@ import ViewSpec
       #expect(
         try await store.materializedProject(id: project.id)?.reviewChecklist == [
           "Still worth doing?"
-        ])
+        ]
+      )
       #expect(try await store.materializedArea(id: area.id)?.reviewChecklist == ["Balanced?"])
     }
   }
@@ -222,7 +231,8 @@ import ViewSpec
       let created = try await store.append(.create(live))
       _ = try await store.append(.create(doomed))
       _ = try await store.append(
-        .setProjectFields(live.id, [.projectTitle("kept"), .projectStatus(.active)]))
+        .setProjectFields(live.id, [.projectTitle("kept"), .projectStatus(.active)])
+      )
       _ = try await store.append(.deleteProject(doomed.id))
 
       let projects = try await store.materializedProjects()
@@ -237,7 +247,8 @@ import ViewSpec
       // Pull: the ordered tail replays into the same projection the running
       // fold already produced.
       let tail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       #expect(try await store.materializedProjects() == WorldState.materialize(tail).liveProjects)
     }
   }
@@ -255,7 +266,8 @@ import ViewSpec
       let created = try await store.append(.create(live))
       _ = try await store.append(.create(doomed))
       _ = try await store.append(
-        .setAreaFields(live.id, [.areaTitle("kept"), .areaStatus(.onHold)]))
+        .setAreaFields(live.id, [.areaTitle("kept"), .areaStatus(.onHold)])
+      )
       _ = try await store.append(.deleteArea(doomed.id))
 
       let areas = try await store.materializedAreas()
@@ -268,7 +280,8 @@ import ViewSpec
       #expect(try await store.materializedArea(id: doomed.id) == nil)
 
       let tail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       #expect(try await store.materializedAreas() == WorldState.materialize(tail).liveAreas)
     }
   }
@@ -295,7 +308,8 @@ import ViewSpec
       _ = try await store.append(.deleteTag(doomed.id))
 
       let tail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       let state = WorldState.materialize(tail)
       #expect(state.liveTags.count == 1)
       #expect(state.tags[live.id]?.name == "kept")
@@ -326,7 +340,8 @@ import ViewSpec
       _ = try await store.append(.create(deviceB))
 
       let tail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       let afterBothTag = WorldState.materialize(tail)
       #expect(afterBothTag.tagMemberships.count == 2)
       #expect(afterBothTag.tagIDs(for: action.id) == [tag.id])
@@ -334,7 +349,8 @@ import ViewSpec
       _ = try await store.append(.deleteTagMembership(deviceA.id))
       _ = try await store.append(.deleteTagMembership(deviceB.id))
       let fullTail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       let reconciled = WorldState.materialize(fullTail)
       #expect(reconciled.tagIDs(for: action.id).isEmpty)
     }
@@ -349,8 +365,8 @@ import ViewSpec
   /// carve-out on ``MutationValidation/existenceReason(_:targetStatus:)``
   /// exists to prevent exactly that.
   @Test(
-    "Deleting the same tag-membership row from two devices is an idempotent no-op, not a reject")
-  func deletingSameTagMembershipRowTwiceIsIdempotent() async throws {
+    "Deleting the same tag-membership row from two devices is an idempotent no-op, not a reject"
+  ) func deletingSameTagMembershipRowTwiceIsIdempotent() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
       let action = Self.action(title: "renew passport")
@@ -386,11 +402,13 @@ import ViewSpec
       let created = try await store.append(.create(live))
       _ = try await store.append(.create(doomed))
       _ = try await store.append(
-        .setEnergyOptionFields(live.id, [.energyOptionName("Peak"), .energyOptionSortIndex(2)]))
+        .setEnergyOptionFields(live.id, [.energyOptionName("Peak"), .energyOptionSortIndex(2)])
+      )
       _ = try await store.append(.deleteEnergyOption(doomed.id))
 
       let tail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       let state = WorldState.materialize(tail)
       #expect(state.liveEnergyOptions.count == 1)
       #expect(state.energyOptions[live.id]?.name == "Peak")
@@ -414,11 +432,13 @@ import ViewSpec
       let store = InMemoryMutationStore()
 
       let created = try await store.append(
-        .setCoefficientConfigFields([.dueCoefficient(0.5), .plannedCap(10.0)]))
+        .setCoefficientConfigFields([.dueCoefficient(0.5), .plannedCap(10.0)])
+      )
       _ = try await store.append(.setCoefficientConfigFields([.plannedCap(12.0)]))
 
       let tail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       let state = WorldState.materialize(tail)
       #expect(state.coefficientConfig.dueCoefficient == 0.5)
       #expect(state.coefficientConfig.plannedCap == 12.0)
@@ -436,12 +456,15 @@ import ViewSpec
       let store = InMemoryMutationStore()
 
       let created = try await store.append(
-        .setCoefficientConfigFields([.coefficient(.high, 1.5), .dueCoefficient(0.5)]))
+        .setCoefficientConfigFields([.coefficient(.high, 1.5), .dueCoefficient(0.5)])
+      )
       _ = try await store.append(
-        .setCoefficientConfigFields([.coefficient(.high, nil), .dueCoefficient(nil)]))
+        .setCoefficientConfigFields([.coefficient(.high, nil), .dueCoefficient(nil)])
+      )
 
       let tail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       let state = WorldState.materialize(tail)
       #expect(state.coefficientConfig.priorityCoefficients[.high] == nil)
       #expect(state.coefficientConfig.dueCoefficient == nil)
@@ -465,11 +488,13 @@ import ViewSpec
       let created = try await store.append(.create(live))
       _ = try await store.append(.create(doomed))
       _ = try await store.append(
-        .setPresetFields(live.id, [.presetName("Today!"), .presetSortIndex(2)]))
+        .setPresetFields(live.id, [.presetName("Today!"), .presetSortIndex(2)])
+      )
       _ = try await store.append(.deletePreset(doomed.id))
 
       let tail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       let state = WorldState.materialize(tail)
       #expect(state.livePresets.count == 1)
       #expect(state.presets[live.id]?.name == "Today!")
@@ -498,8 +523,8 @@ import ViewSpec
     """
     DO-114: a duplicate default create for a live preset id is accepted (not rejected) and \
     folds as a no-op, so an offline seeder never clobbers a server-side rename
-    """) func inMemoryCreateOnLivePresetIsNoOp() async throws
-  {
+    """
+  ) func inMemoryCreateOnLivePresetIsNoOp() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
       let shippedDefault = Self.preset(name: "Today", isSeeded: true)
@@ -518,7 +543,8 @@ import ViewSpec
       #expect(accepted.sequence != nil)
 
       let tail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       let state = WorldState.materialize(tail)
       #expect(state.presets[shippedDefault.id]?.name == "My Today")
     }
@@ -539,14 +565,16 @@ import ViewSpec
       let created = try await store.append(.create(link))
 
       let tail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       let state = WorldState.materialize(tail)
       #expect(state.liveBlocksLinks == [link])
       #expect(state.liveBlocksLinks.blocking(from: .project(project.id)) == [.action(action.id)])
 
       _ = try await store.append(.deleteBlocksLink(link.id))
       let afterDelete = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       #expect(WorldState.materialize(afterDelete).liveBlocksLinks.isEmpty)
     }
   }
@@ -564,7 +592,8 @@ import ViewSpec
       let created = try await store.append(.create(link))
 
       let tail = try await store.mutations(
-        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+        since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+      )
       #expect(WorldState.materialize(tail).liveRelatesToLinks == [link])
     }
   }
@@ -611,20 +640,28 @@ import ViewSpec
       _ = try await store.append(.create(x, id: Self.mutationID(2)))
       _ = try await store.append(
         .create(
-          Self.blocksLink(from: .action(x.id), to: .project(project.id)), id: Self.mutationID(3)))
+          Self.blocksLink(from: .action(x.id), to: .project(project.id)),
+          id: Self.mutationID(3)
+        )
+      )
 
       // Re-filing X *under* P closes the loop (P waits on X, X now blocked by P).
       await #expect(throws: MutationStoreError.rejected(.cycle)) {
         _ = try await store.append(
           .setActionFields(
-            x.id, [.status(.toDo), .parent(.project(project.id))], id: Self.mutationID(4)))
+            x.id,
+            [.status(.toDo), .parent(.project(project.id))],
+            id: Self.mutationID(4)
+          )
+        )
       }
 
       // Re-filing X under an unrelated new area is accepted — no cycle.
       let area = Self.area(title: "Elsewhere")
       _ = try await store.append(.create(area, id: Self.mutationID(5)))
       _ = try await store.append(
-        .setActionFields(x.id, [.status(.toDo), .parent(.area(area.id))], id: Self.mutationID(6)))
+        .setActionFields(x.id, [.status(.toDo), .parent(.area(area.id))], id: Self.mutationID(6))
+      )
       #expect(try await store.materializedAction(id: x.id)?.parent == .area(area.id))
     }
   }
@@ -646,16 +683,23 @@ import ViewSpec
       _ = try await store.append(.deleteArea(area.id, id: Self.mutationID(4)))
 
       let staleProjectRename = Mutation.setProjectFields(
-        project.id, [.projectTitle("too late")], id: Self.mutationID(5))
+        project.id,
+        [.projectTitle("too late")],
+        id: Self.mutationID(5)
+      )
       let staleAreaRename = Mutation.setAreaFields(
-        area.id, [.areaTitle("too late")], id: Self.mutationID(6))
+        area.id,
+        [.areaTitle("too late")],
+        id: Self.mutationID(6)
+      )
 
       let result = try await store.appendBatch([staleProjectRename, staleAreaRename])
       #expect(
         result.rejected == [
           RejectedAppend(id: staleProjectRename.id, reason: .tombstonedReference),
           RejectedAppend(id: staleAreaRename.id, reason: .tombstonedReference),
-        ])
+        ]
+      )
       #expect(try await store.materializedProject(id: project.id) == nil)
       #expect(try await store.materializedArea(id: area.id) == nil)
     }
@@ -672,16 +716,23 @@ import ViewSpec
       let unknownAreaID = EntityID<Area>(rawValue: UUID())
 
       let badProjectRename = Mutation.setProjectFields(
-        unknownProjectID, [.projectTitle("ghost")], id: Self.mutationID(1))
+        unknownProjectID,
+        [.projectTitle("ghost")],
+        id: Self.mutationID(1)
+      )
       let badAreaRename = Mutation.setAreaFields(
-        unknownAreaID, [.areaTitle("ghost")], id: Self.mutationID(2))
+        unknownAreaID,
+        [.areaTitle("ghost")],
+        id: Self.mutationID(2)
+      )
 
       let result = try await store.appendBatch([badProjectRename, badAreaRename])
       #expect(
         result.rejected == [
           RejectedAppend(id: badProjectRename.id, reason: .unknownEntity),
           RejectedAppend(id: badAreaRename.id, reason: .unknownEntity),
-        ])
+        ]
+      )
       #expect(result.accepted.isEmpty)
     }
   }
@@ -701,7 +752,10 @@ import ViewSpec
       // Promoting it to To Do without a parent is rejected against the
       // materialized Triage/parentless state.
       let orphanPromote = Mutation.setActionFields(
-        action.id, [.status(.toDo)], id: Self.mutationID(2))
+        action.id,
+        [.status(.toDo)],
+        id: Self.mutationID(2)
+      )
       let rejected = try await store.appendBatch([orphanPromote])
       #expect(rejected.rejected == [RejectedAppend(id: orphanPromote.id, reason: .missingParent)])
 
@@ -712,17 +766,23 @@ import ViewSpec
       let area = Self.area(title: "home")
       _ = try await store.append(.create(area, id: Self.mutationID(3)))
       let filedPromote = Mutation.setActionFields(
-        action.id, [.status(.toDo), .parent(.area(area.id))], id: Self.mutationID(4))
+        action.id,
+        [.status(.toDo), .parent(.area(area.id))],
+        id: Self.mutationID(4)
+      )
       let accepted = try await store.appendBatch([filedPromote])
       #expect(accepted.rejected.isEmpty)
       #expect(try await store.materializedAction(id: action.id)?.status == .toDo)
 
       // A parentless non-Triage create is refused up front.
       let orphanCreate = Mutation.create(
-        Action(id: .generate(), title: "floating", status: .toDo), id: Self.mutationID(5))
+        Action(id: .generate(), title: "floating", status: .toDo),
+        id: Self.mutationID(5)
+      )
       let createResult = try await store.appendBatch([orphanCreate])
       #expect(
-        createResult.rejected == [RejectedAppend(id: orphanCreate.id, reason: .missingParent)])
+        createResult.rejected == [RejectedAppend(id: orphanCreate.id, reason: .missingParent)]
+      )
     }
   }
 
@@ -733,8 +793,8 @@ import ViewSpec
   /// loop once the first is folded into `state` ahead of the second — the
   /// concurrent-reconcile case a purely-local check could never catch.
   @Test(
-    "appendBatch rejects a reparent that only becomes a cycle once an earlier batch entry lands")
-  func appendBatchRejectsConcurrentCycle() async throws {
+    "appendBatch rejects a reparent that only becomes a cycle once an earlier batch entry lands"
+  ) func appendBatchRejectsConcurrentCycle() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
       let projectA = Self.project(title: "A")
@@ -747,9 +807,15 @@ import ViewSpec
       // but applied right after the first, together they close the loop
       // A -> B -> A.
       let reparentBUnderA = Mutation.setProjectFields(
-        projectB.id, [.projectParent(.project(projectA.id))], id: Self.mutationID(3))
+        projectB.id,
+        [.projectParent(.project(projectA.id))],
+        id: Self.mutationID(3)
+      )
       let reparentAUnderB = Mutation.setProjectFields(
-        projectA.id, [.projectParent(.project(projectB.id))], id: Self.mutationID(4))
+        projectA.id,
+        [.projectParent(.project(projectB.id))],
+        id: Self.mutationID(4)
+      )
 
       let result = try await store.appendBatch([reparentBUnderA, reparentAUnderB])
       #expect(result.accepted.map(\.id) == [reparentBUnderA.id])
@@ -776,12 +842,16 @@ import ViewSpec
       _ = try await store.append(.create(area1, id: Self.mutationID(1)))
       _ = try await store.append(.create(area2, id: Self.mutationID(2)))
       _ = try await store.append(
-        .setAreaFields(area2.id, [.areaParent(area1.id)], id: Self.mutationID(3)))
+        .setAreaFields(area2.id, [.areaParent(area1.id)], id: Self.mutationID(3))
+      )
 
       // area1 is now area2's parent; parenting area1 under area2 would close
       // the loop.
       let reparent = Mutation.setAreaFields(
-        area1.id, [.areaParent(area2.id)], id: Self.mutationID(4))
+        area1.id,
+        [.areaParent(area2.id)],
+        id: Self.mutationID(4)
+      )
       await #expect(throws: MutationStoreError.rejected(.cycle)) {
         try await store.append(reparent)
       }
@@ -807,16 +877,22 @@ import ViewSpec
       let createA = Mutation.create(Project(id: aProjectID, title: "A"), id: Self.mutationID(1))
       let convertAToAction = Mutation.convertToAction(aProjectID, id: Self.mutationID(2))
       let createB = Mutation.create(
-        Project(id: bProjectID, title: "B", parent: .project(aProjectID)), id: Self.mutationID(3))
+        Project(id: bProjectID, title: "B", parent: .project(aProjectID)),
+        id: Self.mutationID(3)
+      )
       let fileAUnderB = Mutation.setActionFields(
-        aActionID, [.status(.toDo), .parent(.project(bProjectID))], id: Self.mutationID(4))
+        aActionID,
+        [.status(.toDo), .parent(.project(bProjectID))],
+        id: Self.mutationID(4)
+      )
       let convertABack = Mutation.convertToProject(aActionID, id: Self.mutationID(5))
 
       let result = try await store.appendBatch([
         createA, convertAToAction, createB, fileAUnderB, convertABack,
       ])
       #expect(
-        result.accepted.map(\.id) == [createA.id, convertAToAction.id, createB.id, fileAUnderB.id])
+        result.accepted.map(\.id) == [createA.id, convertAToAction.id, createB.id, fileAUnderB.id]
+      )
       #expect(result.rejected == [RejectedAppend(id: convertABack.id, reason: .cycle)])
 
       // The rejected convert never landed: A is still a live action under B.
@@ -834,7 +910,10 @@ import ViewSpec
       let store = InMemoryMutationStore()
       let parent = Project(id: EntityID<Project>(rawValue: UUID()), title: "P")
       let child = Project(
-        id: EntityID<Project>(rawValue: UUID()), title: "C", parent: .project(parent.id))
+        id: EntityID<Project>(rawValue: UUID()),
+        title: "C",
+        parent: .project(parent.id)
+      )
 
       let createParent = Mutation.create(parent, id: Self.mutationID(1))
       let createChild = Mutation.create(child, id: Self.mutationID(2))
@@ -843,13 +922,15 @@ import ViewSpec
       let result = try await store.appendBatch([createParent, createChild, convertParent])
       #expect(result.accepted.map(\.id) == [createParent.id, createChild.id])
       #expect(
-        result.rejected == [RejectedAppend(id: convertParent.id, reason: .wouldOrphanChildren)])
+        result.rejected == [RejectedAppend(id: convertParent.id, reason: .wouldOrphanChildren)]
+      )
 
       // The refused convert left the project live and its child intact.
       #expect(try await store.materializedProject(id: parent.id)?.title == "P")
       #expect(
         try await store.materializedAction(id: EntityID<Action>(rawValue: parent.id.rawValue))
-          == nil)
+          == nil
+      )
     }
   }
 
@@ -868,7 +949,8 @@ import ViewSpec
       #expect(result.rejected.isEmpty)
       #expect(result.accepted.map(\.id) == [createSolo.id, convertSolo.id])
       #expect(
-        try await store.materializedAction(id: EntityID<Action>(rawValue: solo.id.rawValue)) != nil)
+        try await store.materializedAction(id: EntityID<Action>(rawValue: solo.id.rawValue)) != nil
+      )
       #expect(try await store.materializedProject(id: solo.id) == nil)
     }
   }
@@ -887,17 +969,25 @@ import ViewSpec
       let store = InMemoryMutationStore()
       let project = Self.project(title: "P")
       let child = Action(
-        id: .generate(), title: "child", status: .toDo, parent: .project(project.id))
+        id: .generate(),
+        title: "child",
+        status: .toDo,
+        parent: .project(project.id)
+      )
       _ = try await store.append(.create(project, id: Self.mutationID(1)))
       _ = try await store.append(.create(child, id: Self.mutationID(2)))
 
       let bareTerminal = Mutation.setProjectFields(
-        project.id, [.projectStatus(.done)], id: Self.mutationID(3))
+        project.id,
+        [.projectStatus(.done)],
+        id: Self.mutationID(3)
+      )
       let earlyResult = try await store.appendBatch([bareTerminal])
       #expect(
         earlyResult.rejected == [
           RejectedAppend(id: bareTerminal.id, reason: .terminalRequiresResolvedDescendants)
-        ])
+        ]
+      )
       // Untouched by the reject — still its pre-transition status.
       #expect(try await store.materializedProject(id: project.id)?.status == .onHold)
 
@@ -905,9 +995,15 @@ import ViewSpec
       // terminal write, ordered *after* the resolve in one batch — the
       // batching contract `CascadeResolution` documents.
       let resolveChild = Mutation.setActionFields(
-        child.id, [.status(.cancelled)], id: Self.mutationID(4))
+        child.id,
+        [.status(.cancelled)],
+        id: Self.mutationID(4)
+      )
       let terminal = Mutation.setProjectFields(
-        project.id, [.projectStatus(.done)], id: Self.mutationID(5))
+        project.id,
+        [.projectStatus(.done)],
+        id: Self.mutationID(5)
+      )
       let result = try await store.appendBatch([resolveChild, terminal])
       #expect(result.rejected.isEmpty)
       #expect(result.accepted.map(\.id) == [resolveChild.id, terminal.id])
@@ -942,9 +1038,15 @@ import ViewSpec
       state.actions = [a3.id: a3]
 
       let resolve = CascadeResolution.resolveRemainingMutations(
-        for: .project(p1.id), in: state, timestamp: Date(timeIntervalSince1970: 0))
+        for: .project(p1.id),
+        in: state,
+        timestamp: Date(timeIntervalSince1970: 0)
+      )
       let terminal = Mutation.setProjectFields(
-        p1.id, [.projectStatus(.done)], id: Self.mutationID(0xB4))
+        p1.id,
+        [.projectStatus(.done)],
+        id: Self.mutationID(0xB4)
+      )
       let result = try await store.appendBatch(resolve + [terminal])
 
       #expect(result.rejected.isEmpty)
@@ -965,18 +1067,26 @@ import ViewSpec
       let parentArea = Self.area(title: "Parent")
       let childArea = Area(id: .generate(), title: "Child", parent: parentArea.id)
       let action = Action(
-        id: .generate(), title: "leaf", status: .toDo, parent: .area(childArea.id))
+        id: .generate(),
+        title: "leaf",
+        status: .toDo,
+        parent: .area(childArea.id)
+      )
       _ = try await store.append(.create(parentArea, id: Self.mutationID(1)))
       _ = try await store.append(.create(childArea, id: Self.mutationID(2)))
       _ = try await store.append(.create(action, id: Self.mutationID(3)))
 
       let retire = Mutation.setAreaFields(
-        parentArea.id, [.areaStatus(.retired)], id: Self.mutationID(4))
+        parentArea.id,
+        [.areaStatus(.retired)],
+        id: Self.mutationID(4)
+      )
       let result = try await store.appendBatch([retire])
       #expect(
         result.rejected == [
           RejectedAppend(id: retire.id, reason: .terminalRequiresResolvedDescendants)
-        ])
+        ]
+      )
     }
   }
 
@@ -994,10 +1104,17 @@ import ViewSpec
       let store = InMemoryMutationStore()
       let project = Self.project(title: "P")
       let child = Action(
-        id: .generate(), title: "child", status: .toDo, parent: .project(project.id))
+        id: .generate(),
+        title: "child",
+        status: .toDo,
+        parent: .project(project.id)
+      )
       let subProject = Project(
-        id: EntityID<Project>(rawValue: UUID()), title: "sub", status: .done,
-        parent: .project(project.id))
+        id: EntityID<Project>(rawValue: UUID()),
+        title: "sub",
+        status: .done,
+        parent: .project(project.id)
+      )
       _ = try await store.append(.create(project, id: Self.mutationID(1)))
       _ = try await store.append(.create(child, id: Self.mutationID(2)))
       _ = try await store.append(.create(subProject, id: Self.mutationID(3)))
@@ -1021,7 +1138,8 @@ import ViewSpec
       let staleWrite = Mutation.setActionFields(child.id, [.title("too late")])
       let staleResult = try await store.appendBatch([staleWrite])
       #expect(
-        staleResult.rejected == [RejectedAppend(id: staleWrite.id, reason: .tombstonedReference)])
+        staleResult.rejected == [RejectedAppend(id: staleWrite.id, reason: .tombstonedReference)]
+      )
     }
   }
 
@@ -1041,7 +1159,11 @@ import ViewSpec
       let store = InMemoryMutationStore()
       let project = Self.project(title: "P")
       let child = Action(
-        id: .generate(), title: "child", status: .toDo, parent: .project(project.id))
+        id: .generate(),
+        title: "child",
+        status: .toDo,
+        parent: .project(project.id)
+      )
       let tag = Self.tag(name: "context")
       let membership = Self.membership(actionID: child.id, tagID: tag.id)
       let outsider = Self.action(title: "outsider")
@@ -1131,8 +1253,8 @@ import ViewSpec
   /// be rejected as a tombstoned reference rather than silently ordered under a
   /// dead project, and must never touch the log/sequence or the projection.
   @Test(
-    "appendBatch rejects a create or setFields whose resulting parent is a tombstoned container")
-  func appendBatchRejectsTombstonedParent() async throws {
+    "appendBatch rejects a create or setFields whose resulting parent is a tombstoned container"
+  ) func appendBatchRejectsTombstonedParent() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
       let project = Self.project(title: "container")
@@ -1142,7 +1264,11 @@ import ViewSpec
       _ = try await store.append(.create(area, id: Self.mutationID(2)))
       // A non-Triage action filed under the live project is accepted up front.
       let child = Action(
-        id: .generate(), title: "child", status: .toDo, parent: .project(project.id))
+        id: .generate(),
+        title: "child",
+        status: .toDo,
+        parent: .project(project.id)
+      )
       _ = try await store.append(.create(child, id: Self.mutationID(3)))
       // A second live action, parented elsewhere, we will try to reparent later.
       let sibling = Action(id: .generate(), title: "sibling", status: .toDo, parent: .area(area.id))
@@ -1159,9 +1285,13 @@ import ViewSpec
       // rejected as tombstoned references.
       let orphanCreate = Mutation.create(
         Action(id: .generate(), title: "too late", status: .toDo, parent: .project(project.id)),
-        id: Self.mutationID(6))
+        id: Self.mutationID(6)
+      )
       let staleReparent = Mutation.setActionFields(
-        sibling.id, [.parent(.project(project.id))], id: Self.mutationID(7))
+        sibling.id,
+        [.parent(.project(project.id))],
+        id: Self.mutationID(7)
+      )
 
       let result = try await store.appendBatch([orphanCreate, staleReparent])
       #expect(result.accepted.isEmpty)
@@ -1169,7 +1299,8 @@ import ViewSpec
         result.rejected == [
           RejectedAppend(id: orphanCreate.id, reason: .tombstonedReference),
           RejectedAppend(id: staleReparent.id, reason: .tombstonedReference),
-        ])
+        ]
+      )
 
       // Neither rejected write touched the log/sequence: no new id was ordered
       // and the max sequence is unchanged.
@@ -1207,9 +1338,13 @@ import ViewSpec
       let phantom = EntityID<Project>(rawValue: UUID())
       let orphanCreate = Mutation.create(
         Action(id: .generate(), title: "orphan", status: .toDo, parent: .project(phantom)),
-        id: Self.mutationID(3))
+        id: Self.mutationID(3)
+      )
       let staleReparent = Mutation.setActionFields(
-        sibling.id, [.parent(.project(phantom))], id: Self.mutationID(4))
+        sibling.id,
+        [.parent(.project(phantom))],
+        id: Self.mutationID(4)
+      )
 
       let result = try await store.appendBatch([orphanCreate, staleReparent])
       #expect(result.accepted.isEmpty)
@@ -1217,7 +1352,8 @@ import ViewSpec
         result.rejected == [
           RejectedAppend(id: orphanCreate.id, reason: .tombstonedReference),
           RejectedAppend(id: staleReparent.id, reason: .tombstonedReference),
-        ])
+        ]
+      )
 
       // Neither rejected write touched the log/sequence or the projection.
       let logAfter = try await store.mutations(since: .initial)
@@ -1262,18 +1398,20 @@ import ViewSpec
   /// (`convertIntoTombstonedDestinationIsDropped` in SharedMutationsTests keeps
   /// covering the fold-level drop as defense-in-depth for a hand-built log).
   @Test(
-    "appendBatch rejects a convertToProject whose destination id is already a tombstoned project")
-  func appendBatchRejectsConvertIntoTombstonedDestination() async throws {
+    "appendBatch rejects a convertToProject whose destination id is already a tombstoned project"
+  ) func appendBatchRejectsConvertIntoTombstonedDestination() async throws {
     try await Self.withFrozenClock {
       let store = InMemoryMutationStore()
       let doomedProjectID = EntityID<Project>(rawValue: UUID())
       let liveActionID = EntityID<Action>(rawValue: doomedProjectID.rawValue)
 
       _ = try await store.append(
-        .create(Project(id: doomedProjectID, title: "old life"), id: Self.mutationID(1)))
+        .create(Project(id: doomedProjectID, title: "old life"), id: Self.mutationID(1))
+      )
       _ = try await store.append(.deleteProject(doomedProjectID, id: Self.mutationID(2)))
       _ = try await store.append(
-        .create(Action(id: liveActionID, title: "still an action"), id: Self.mutationID(3)))
+        .create(Action(id: liveActionID, title: "still an action"), id: Self.mutationID(3))
+      )
 
       let logBefore = try await store.mutations(since: .initial)
 
@@ -1305,7 +1443,9 @@ import ViewSpec
       let logBefore = try await store.mutations(since: .initial)
 
       let conflictingProject = Project(
-        id: EntityID<Project>(rawValue: sharedID.rawValue), title: "usurper")
+        id: EntityID<Project>(rawValue: sharedID.rawValue),
+        title: "usurper"
+      )
       let createProject = Mutation.create(conflictingProject, id: Self.mutationID(2))
       let result = try await store.appendBatch([createProject])
       #expect(result.accepted.isEmpty)
@@ -1353,7 +1493,10 @@ import ViewSpec
 
       let create = Mutation.create(known, id: Self.mutationID(1))
       let validRename = Mutation.setActionFields(
-        known.id, [.title("renamed")], id: Self.mutationID(2))
+        known.id,
+        [.title("renamed")],
+        id: Self.mutationID(2)
+      )
       let badRename = Mutation.setActionFields(unknownID, [.title("ghost")], id: Self.mutationID(3))
 
       let result = try await store.appendBatch([create, validRename, badRename])
@@ -1382,7 +1525,10 @@ import ViewSpec
       _ = try await store.append(.deleteAction(action.id, id: Self.mutationID(2)))
 
       let staleRename = Mutation.setActionFields(
-        action.id, [.title("too late")], id: Self.mutationID(3))
+        action.id,
+        [.title("too late")],
+        id: Self.mutationID(3)
+      )
       let recreate = Mutation.create(Action(id: action.id, title: "reborn"), id: Self.mutationID(4))
 
       let result = try await store.appendBatch([staleRename, recreate])
@@ -1390,7 +1536,8 @@ import ViewSpec
         result.rejected == [
           RejectedAppend(id: staleRename.id, reason: .tombstonedReference),
           RejectedAppend(id: recreate.id, reason: .tombstonedReference),
-        ])
+        ]
+      )
       #expect(result.accepted.isEmpty)
       #expect(try await store.materializedAction(id: action.id) == nil)
     }
@@ -1407,7 +1554,10 @@ import ViewSpec
       _ = try await store.append(.create(action, id: Self.mutationID(1)))
 
       let malformed = Mutation.setActionFields(
-        action.id, [.coefficient(.high, 2)], id: Self.mutationID(2))
+        action.id,
+        [.coefficient(.high, 2)],
+        id: Self.mutationID(2)
+      )
 
       let result = try await store.appendBatch([malformed])
       #expect(result.rejected == [RejectedAppend(id: malformed.id, reason: .malformedOperation)])
@@ -1481,7 +1631,10 @@ import ViewSpec
       let batches = (0..<8).map { i in
         [
           Mutation.setActionFields(
-            action.id, [.title("title-\(i)")], id: Self.mutationID(UInt8(10 + i)))
+            action.id,
+            [.title("title-\(i)")],
+            id: Self.mutationID(UInt8(10 + i))
+          )
         ]
       }
 
@@ -1500,7 +1653,8 @@ import ViewSpec
       let winner = try #require(
         log.filter { if case .setFields = $0.operation { return true } else { return false } }.max {
           ($0.sequence ?? 0) < ($1.sequence ?? 0)
-        })
+        }
+      )
       guard case .setFields(let changes) = winner.operation,
         case .title(let winningTitle) = changes[0]
       else {
@@ -1542,9 +1696,10 @@ import ViewSpec
     SharedModels.Tag(id: .generate(), name: name, coefficient: coefficient)
   }
 
-  static func membership(actionID: EntityID<Action>, tagID: EntityID<SharedModels.Tag>)
-    -> TagMembership
-  { TagMembership(id: .generate(), actionID: actionID, tagID: tagID) }
+  static func membership(
+    actionID: EntityID<Action>,
+    tagID: EntityID<SharedModels.Tag>
+  ) -> TagMembership { TagMembership(id: .generate(), actionID: actionID, tagID: tagID) }
 
   static func energyOption(name: String, sortIndex: Int) -> EnergyOption {
     EnergyOption(id: .generate(), name: name, sortIndex: sortIndex)
@@ -1587,9 +1742,10 @@ import ViewSpec
 /// must not run concurrently with each other — only the concurrency *inside* a
 /// test (racing `appendBatch` calls) is under test.
 @Suite(
-  "ServerDatabase Postgres (opt-in)", .serialized,
-  .enabled(if: ProcessInfo.processInfo.environment["WHATDO_POSTGRES_TESTS"] == "1"))
-struct ServerDatabasePostgresTests {
+  "ServerDatabase Postgres (opt-in)",
+  .serialized,
+  .enabled(if: ProcessInfo.processInfo.environment["WHATDO_POSTGRES_TESTS"] == "1")
+) struct ServerDatabasePostgresTests {
   private static let logger = Logger(label: "whatdo.tests.serverdatabase")
 
   @Test("Postgres: migrate, append, and read back a mutation") func roundTrip() async throws {
@@ -1604,13 +1760,18 @@ struct ServerDatabasePostgresTests {
         // Random action id so the test re-runs against a dirty DB (a fixed id
         // would stay terminally tombstoned after the first run).
         let action = Action(
-          id: EntityID<Action>(rawValue: UUID()), title: "round-trip \(UUID())", priority: .medium)
+          id: EntityID<Action>(rawValue: UUID()),
+          title: "round-trip \(UUID())",
+          priority: .medium
+        )
         let created = try await store.append(
-          .create(action, id: EntityID<Mutation>(rawValue: UUID())))
+          .create(action, id: EntityID<Mutation>(rawValue: UUID()))
+        )
         #expect(created.sequence != nil)
 
         let tail = try await store.mutations(
-          since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+          since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+        )
         let readBack = try #require(tail.first { $0.id == created.id })
         #expect(readBack.sequence == created.sequence)
         #expect(readBack.entityID == action.id.rawValue)
@@ -1620,7 +1781,8 @@ struct ServerDatabasePostgresTests {
         #expect(materialized.priority == .medium)
 
         _ = try await store.append(
-          .deleteAction(action.id, id: EntityID<Mutation>(rawValue: UUID())))
+          .deleteAction(action.id, id: EntityID<Mutation>(rawValue: UUID()))
+        )
         #expect(try await store.materializedAction(id: action.id) == nil)
       }
     }
@@ -1649,14 +1811,19 @@ struct ServerDatabasePostgresTests {
         let created = try await store.append(
           .setCoefficientConfigFields(
             [.coefficient(.high, 1.5), .dueCoefficient(0.5)],
-            id: EntityID<Mutation>(rawValue: UUID())))
+            id: EntityID<Mutation>(rawValue: UUID())
+          )
+        )
         _ = try await store.append(
           .setCoefficientConfigFields(
             [.coefficient(.high, nil), .dueCoefficient(nil)],
-            id: EntityID<Mutation>(rawValue: UUID())))
+            id: EntityID<Mutation>(rawValue: UUID())
+          )
+        )
 
         let tail = try await store.mutations(
-          since: PullCursor(lastSequence: created.sequence.map { $0 - 1 }))
+          since: PullCursor(lastSequence: created.sequence.map { $0 - 1 })
+        )
         let state = WorldState.materialize(tail)
         #expect(state.coefficientConfig.priorityCoefficients[.high] == nil)
         #expect(state.coefficientConfig.dueCoefficient == nil)
@@ -1683,7 +1850,8 @@ struct ServerDatabasePostgresTests {
 
         let action = Action(id: EntityID<Action>(rawValue: UUID()), title: "never was \(UUID())")
         try await store.materializeDirect(
-          .deleteAction(action.id, id: EntityID<Mutation>(rawValue: UUID())))
+          .deleteAction(action.id, id: EntityID<Mutation>(rawValue: UUID()))
+        )
         try await store.materializeDirect(.create(action, id: EntityID<Mutation>(rawValue: UUID())))
 
         #expect(try await store.materializedAction(id: action.id) == nil)
@@ -1722,17 +1890,23 @@ struct ServerDatabasePostgresTests {
         // prior run against a dirty DB) — see the other Postgres tests'
         // "fresh random id" convention.
         let tag = SharedModels.Tag(
-          id: EntityID<SharedModels.Tag>(rawValue: UUID()), name: "@errands \(UUID())",
-          coefficient: 1.5)
+          id: EntityID<SharedModels.Tag>(rawValue: UUID()),
+          name: "@errands \(UUID())",
+          coefficient: 1.5
+        )
         _ = try await store.append(.create(tag, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(
           .setTagFields(
-            tag.id, [.tagName("@renamed \(UUID())"), .tagCoefficient(2.5)],
-            id: EntityID<Mutation>(rawValue: UUID())))
+            tag.id,
+            [.tagName("@renamed \(UUID())"), .tagCoefficient(2.5)],
+            id: EntityID<Mutation>(rawValue: UUID())
+          )
+        )
 
         let rows = try await client.query(
           "SELECT name, coefficient, tombstoned FROM tags WHERE id = \(tag.id.rawValue)",
-          logger: Self.logger)
+          logger: Self.logger
+        )
         var fetched: (name: String, coefficient: Double, tombstoned: Bool)?
         for try await row in rows { fetched = try row.decode((String, Double, Bool).self) }
         let (name, coefficient, tombstoned) = try #require(fetched)
@@ -1742,7 +1916,9 @@ struct ServerDatabasePostgresTests {
 
         _ = try await store.append(.deleteTag(tag.id, id: EntityID<Mutation>(rawValue: UUID())))
         let afterDelete = try await client.query(
-          "SELECT tombstoned FROM tags WHERE id = \(tag.id.rawValue)", logger: Self.logger)
+          "SELECT tombstoned FROM tags WHERE id = \(tag.id.rawValue)",
+          logger: Self.logger
+        )
         var deletedTombstoned = false
         for try await row in afterDelete { deletedTombstoned = try row.decode(Bool.self) }
         #expect(deletedTombstoned)
@@ -1763,16 +1939,23 @@ struct ServerDatabasePostgresTests {
         // Fresh random id — see the comment in
         // ``postgresTagFieldContentRoundTrips()``.
         let option = EnergyOption(
-          id: EntityID<EnergyOption>(rawValue: UUID()), name: "High \(UUID())", sortIndex: 3)
+          id: EntityID<EnergyOption>(rawValue: UUID()),
+          name: "High \(UUID())",
+          sortIndex: 3
+        )
         _ = try await store.append(.create(option, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(
           .setEnergyOptionFields(
-            option.id, [.energyOptionName("Peak \(UUID())"), .energyOptionSortIndex(9)],
-            id: EntityID<Mutation>(rawValue: UUID())))
+            option.id,
+            [.energyOptionName("Peak \(UUID())"), .energyOptionSortIndex(9)],
+            id: EntityID<Mutation>(rawValue: UUID())
+          )
+        )
 
         let rows = try await client.query(
           "SELECT name, sort_index, tombstoned FROM energy_options WHERE id = \(option.id.rawValue)",
-          logger: Self.logger)
+          logger: Self.logger
+        )
         var fetched: (name: String, sortIndex: Int64, tombstoned: Bool)?
         for try await row in rows { fetched = try row.decode((String, Int64, Bool).self) }
         let (name, sortIndex, tombstoned) = try #require(fetched)
@@ -1781,10 +1964,12 @@ struct ServerDatabasePostgresTests {
         #expect(tombstoned == false)
 
         _ = try await store.append(
-          .deleteEnergyOption(option.id, id: EntityID<Mutation>(rawValue: UUID())))
+          .deleteEnergyOption(option.id, id: EntityID<Mutation>(rawValue: UUID()))
+        )
         let afterDelete = try await client.query(
           "SELECT tombstoned FROM energy_options WHERE id = \(option.id.rawValue)",
-          logger: Self.logger)
+          logger: Self.logger
+        )
         var deletedTombstoned = false
         for try await row in afterDelete { deletedTombstoned = try row.decode(Bool.self) }
         #expect(deletedTombstoned)
@@ -1810,7 +1995,9 @@ struct ServerDatabasePostgresTests {
         // Fresh random ids — see the comment in
         // ``postgresTagFieldContentRoundTrips()``.
         let project = Project(
-          id: EntityID<Project>(rawValue: UUID()), title: "Reviewable \(UUID())")
+          id: EntityID<Project>(rawValue: UUID()),
+          title: "Reviewable \(UUID())"
+        )
         let area = Area(id: EntityID<Area>(rawValue: UUID()), title: "Reviewable \(UUID())")
         _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(area, id: EntityID<Mutation>(rawValue: UUID())))
@@ -1820,14 +2007,20 @@ struct ServerDatabasePostgresTests {
             [
               .projectReviewChecklist(["Still worth doing?", "Next action?"]),
               .projectReviewFrequency(.quarterly), .projectReviewDate(due),
-            ], id: EntityID<Mutation>(rawValue: UUID())))
+            ],
+            id: EntityID<Mutation>(rawValue: UUID())
+          )
+        )
         _ = try await store.append(
           .setAreaFields(
             area.id,
             [
               .areaReviewChecklist(["Balanced?"]), .areaReviewFrequency(.yearly),
               .areaReviewDate(due),
-            ], id: EntityID<Mutation>(rawValue: UUID())))
+            ],
+            id: EntityID<Mutation>(rawValue: UUID())
+          )
+        )
 
         let fetchedProject = try #require(try await store.materializedProject(id: project.id))
         #expect(fetchedProject.reviewChecklist == ["Still worth doing?", "Next action?"])
@@ -1842,8 +2035,11 @@ struct ServerDatabasePostgresTests {
         // Clearing the nullable fields reads back as nil; the checklist stays.
         _ = try await store.append(
           .setProjectFields(
-            project.id, [.projectReviewFrequency(nil), .projectReviewDate(nil)],
-            id: EntityID<Mutation>(rawValue: UUID())))
+            project.id,
+            [.projectReviewFrequency(nil), .projectReviewDate(nil)],
+            id: EntityID<Mutation>(rawValue: UUID())
+          )
+        )
         let cleared = try #require(try await store.materializedProject(id: project.id))
         #expect(cleared.reviewFrequency == nil)
         #expect(cleared.reviewDate == nil)
@@ -1859,8 +2055,8 @@ struct ServerDatabasePostgresTests {
   /// `is_seeded`, and the tombstone lifecycle are covered the same way the
   /// tag/energy-option Postgres tests cover their own scalar columns.
   @Test(
-    "Postgres: preset field content (name, view, sortIndex) round-trips through the presets table")
-  func postgresPresetFieldContentRoundTrips() async throws {
+    "Postgres: preset field content (name, view, sortIndex) round-trips through the presets table"
+  ) func postgresPresetFieldContentRoundTrips() async throws {
     let configuration = try PostgresDatabase.configurationFromEnvironment()
 
     try await ServerDatabaseTests.withFrozenClock {
@@ -1872,22 +2068,31 @@ struct ServerDatabasePostgresTests {
         // Fresh random id — see the comment in
         // ``postgresTagFieldContentRoundTrips()``.
         let preset = Preset(
-          id: EntityID<Preset>(rawValue: UUID()), name: "Today \(UUID())", view: .today,
-          sortIndex: 0, isSeeded: true)
+          id: EntityID<Preset>(rawValue: UUID()),
+          name: "Today \(UUID())",
+          view: .today,
+          sortIndex: 0,
+          isSeeded: true
+        )
         _ = try await store.append(.create(preset, id: EntityID<Mutation>(rawValue: UUID())))
 
         let newView = ViewSpec(
           filter: ViewFilter(match: .any, conditions: [.due(.isOnOrBefore(.today))]),
-          includeInbox: false, limit: .top(5))
+          includeInbox: false,
+          limit: .top(5)
+        )
         _ = try await store.append(
           .setPresetFields(
             preset.id,
             [.presetName("Renamed \(UUID())"), .presetView(newView), .presetSortIndex(7)],
-            id: EntityID<Mutation>(rawValue: UUID())))
+            id: EntityID<Mutation>(rawValue: UUID())
+          )
+        )
 
         let rows = try await client.query(
           "SELECT name, view::text, sort_index, is_seeded, tombstoned FROM presets WHERE id = \(preset.id.rawValue)",
-          logger: Self.logger)
+          logger: Self.logger
+        )
         var fetched:
           (name: String, view: String, sortIndex: Int64, isSeeded: Bool, tombstoned: Bool)?
         for try await row in rows {
@@ -1902,9 +2107,12 @@ struct ServerDatabasePostgresTests {
         #expect(decodedView == newView)
 
         _ = try await store.append(
-          .deletePreset(preset.id, id: EntityID<Mutation>(rawValue: UUID())))
+          .deletePreset(preset.id, id: EntityID<Mutation>(rawValue: UUID()))
+        )
         let afterDelete = try await client.query(
-          "SELECT tombstoned FROM presets WHERE id = \(preset.id.rawValue)", logger: Self.logger)
+          "SELECT tombstoned FROM presets WHERE id = \(preset.id.rawValue)",
+          logger: Self.logger
+        )
         var deletedTombstoned = false
         for try await row in afterDelete { deletedTombstoned = try row.decode(Bool.self) }
         #expect(deletedTombstoned)
@@ -1919,8 +2127,8 @@ struct ServerDatabasePostgresTests {
   /// user rename applied between the two creates is never reset to the shipped
   /// default. Preset stands in for all six keyed kinds; they share the clause.
   @Test(
-    "Postgres: a duplicate default create for a live preset id no-ops, keeping a rename (DO-114)")
-  func postgresCreateOnLivePresetIsNoOp() async throws {
+    "Postgres: a duplicate default create for a live preset id no-ops, keeping a rename (DO-114)"
+  ) func postgresCreateOnLivePresetIsNoOp() async throws {
     let configuration = try PostgresDatabase.configurationFromEnvironment()
 
     try await ServerDatabaseTests.withFrozenClock {
@@ -1933,14 +2141,21 @@ struct ServerDatabasePostgresTests {
         // ``postgresTagFieldContentRoundTrips()``.
         let id = EntityID<Preset>(rawValue: UUID())
         let shippedDefault = Preset(
-          id: id, name: "Today \(UUID())", view: .today, sortIndex: 0, isSeeded: true)
+          id: id,
+          name: "Today \(UUID())",
+          view: .today,
+          sortIndex: 0,
+          isSeeded: true
+        )
         let renamed = "My Today \(UUID())"
 
         // The account's seeded Today, since renamed by the user.
         _ = try await store.append(
-          .create(shippedDefault, id: EntityID<Mutation>(rawValue: UUID())))
+          .create(shippedDefault, id: EntityID<Mutation>(rawValue: UUID()))
+        )
         _ = try await store.append(
-          .setPresetFields(id, [.presetName(renamed)], id: EntityID<Mutation>(rawValue: UUID())))
+          .setPresetFields(id, [.presetName(renamed)], id: EntityID<Mutation>(rawValue: UUID()))
+        )
 
         // An offline device's duplicate default create at the same well-known
         // id, later in the total order. Validation accepts a create at a live
@@ -1949,11 +2164,18 @@ struct ServerDatabasePostgresTests {
         // tombstoned = false` would have reset `name` to the shipped default
         // here — that is the clobber this fixes.
         let duplicate = Preset(
-          id: id, name: shippedDefault.name, view: .today, sortIndex: 0, isSeeded: true)
+          id: id,
+          name: shippedDefault.name,
+          view: .today,
+          sortIndex: 0,
+          isSeeded: true
+        )
         _ = try await store.append(.create(duplicate, id: EntityID<Mutation>(rawValue: UUID())))
 
         let rows = try await client.query(
-          "SELECT name FROM presets WHERE id = \(id.rawValue)", logger: Self.logger)
+          "SELECT name FROM presets WHERE id = \(id.rawValue)",
+          logger: Self.logger
+        )
         var name: String?
         for try await row in rows { name = try row.decode(String.self) }
         #expect(name == renamed)
@@ -1987,9 +2209,13 @@ struct ServerDatabasePostgresTests {
         let actionOne = Action(id: EntityID<Action>(rawValue: UUID()), title: "one \(UUID())")
         let actionTwo = Action(id: EntityID<Action>(rawValue: UUID()), title: "two \(UUID())")
         let tagOne = SharedModels.Tag(
-          id: EntityID<SharedModels.Tag>(rawValue: UUID()), name: "tag one \(UUID())")
+          id: EntityID<SharedModels.Tag>(rawValue: UUID()),
+          name: "tag one \(UUID())"
+        )
         let tagTwo = SharedModels.Tag(
-          id: EntityID<SharedModels.Tag>(rawValue: UUID()), name: "tag two \(UUID())")
+          id: EntityID<SharedModels.Tag>(rawValue: UUID()),
+          name: "tag two \(UUID())"
+        )
         _ = try await store.append(.create(actionOne, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(actionTwo, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(tagOne, id: EntityID<Mutation>(rawValue: UUID())))
@@ -2011,7 +2237,8 @@ struct ServerDatabasePostgresTests {
 
         let rows = try await client.query(
           "SELECT action_id, tag_id, tombstoned FROM tag_memberships WHERE id = \(sharedID.rawValue)",
-          logger: Self.logger)
+          logger: Self.logger
+        )
         var fetched: (actionID: UUID, tagID: UUID, tombstoned: Bool)?
         for try await row in rows { fetched = try row.decode((UUID, UUID, Bool).self) }
         let (actionID, tagID, tombstoned) = try #require(fetched)
@@ -2032,12 +2259,14 @@ struct ServerDatabasePostgresTests {
         // ``deleteBeforeCreateIsTerminal()`` uses — to actually exercise the
         // guard clause on the upsert itself.
         _ = try await store.append(
-          .deleteTagMembership(sharedID, id: EntityID<Mutation>(rawValue: UUID())))
+          .deleteTagMembership(sharedID, id: EntityID<Mutation>(rawValue: UUID()))
+        )
         let third = TagMembership(id: sharedID, actionID: actionOne.id, tagID: tagOne.id)
         try await store.materializeDirect(.create(third, id: EntityID<Mutation>(rawValue: UUID())))
         let afterRecreate = try await client.query(
           "SELECT tombstoned FROM tag_memberships WHERE id = \(sharedID.rawValue)",
-          logger: Self.logger)
+          logger: Self.logger
+        )
         var stillTombstoned = false
         for try await row in afterRecreate { stillTombstoned = try row.decode(Bool.self) }
         #expect(stillTombstoned)
@@ -2071,9 +2300,15 @@ struct ServerDatabasePostgresTests {
         // is a real random id, not `.generate()`.
         let sharedID = EntityID<BlocksLink>(rawValue: UUID())
         let first = BlocksLink(
-          id: sharedID, from: .project(projectOne.id), to: .action(actionOne.id))
+          id: sharedID,
+          from: .project(projectOne.id),
+          to: .action(actionOne.id)
+        )
         let second = BlocksLink(
-          id: sharedID, from: .project(projectTwo.id), to: .action(actionTwo.id))
+          id: sharedID,
+          from: .project(projectTwo.id),
+          to: .action(actionTwo.id)
+        )
         _ = try await store.append(.create(first, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(second, id: EntityID<Mutation>(rawValue: UUID())))
 
@@ -2081,14 +2316,20 @@ struct ServerDatabasePostgresTests {
           """
           SELECT from_endpoint::text, to_endpoint::text, tombstoned FROM blocks_links
           WHERE id = \(sharedID.rawValue)
-          """, logger: Self.logger)
+          """,
+          logger: Self.logger
+        )
         var fetched: (fromText: String, toText: String, tombstoned: Bool)?
         for try await row in rows { fetched = try row.decode((String, String, Bool).self) }
         let (fromText, toText, tombstoned) = try #require(fetched)
         let from: BlocksEndpoint? = try PostgresMutationStore.decodeJSONB(
-          fromText, context: "blocks link from")
+          fromText,
+          context: "blocks link from"
+        )
         let to: BlocksEndpoint? = try PostgresMutationStore.decodeJSONB(
-          toText, context: "blocks link to")
+          toText,
+          context: "blocks link to"
+        )
         #expect(from == .project(projectTwo.id))
         #expect(to == .action(actionTwo.id))
         #expect(tombstoned == false)
@@ -2100,12 +2341,17 @@ struct ServerDatabasePostgresTests {
         // recreate goes through `materializeDirect` rather than the append
         // path.
         _ = try await store.append(
-          .deleteBlocksLink(sharedID, id: EntityID<Mutation>(rawValue: UUID())))
+          .deleteBlocksLink(sharedID, id: EntityID<Mutation>(rawValue: UUID()))
+        )
         let third = BlocksLink(
-          id: sharedID, from: .project(projectOne.id), to: .action(actionOne.id))
+          id: sharedID,
+          from: .project(projectOne.id),
+          to: .action(actionOne.id)
+        )
         try await store.materializeDirect(.create(third, id: EntityID<Mutation>(rawValue: UUID())))
         let afterRecreate = try await client.query(
-          "SELECT tombstoned FROM blocks_links WHERE id = \(sharedID.rawValue)", logger: Self.logger
+          "SELECT tombstoned FROM blocks_links WHERE id = \(sharedID.rawValue)",
+          logger: Self.logger
         )
         var stillTombstoned = false
         for try await row in afterRecreate { stillTombstoned = try row.decode(Bool.self) }
@@ -2140,9 +2386,15 @@ struct ServerDatabasePostgresTests {
         // is a real random id, not `.generate()`.
         let sharedID = EntityID<RelatesToLink>(rawValue: UUID())
         let first = RelatesToLink(
-          id: sharedID, from: .area(areaOne.id), to: .project(projectOne.id))
+          id: sharedID,
+          from: .area(areaOne.id),
+          to: .project(projectOne.id)
+        )
         let second = RelatesToLink(
-          id: sharedID, from: .area(areaTwo.id), to: .project(projectTwo.id))
+          id: sharedID,
+          from: .area(areaTwo.id),
+          to: .project(projectTwo.id)
+        )
         _ = try await store.append(.create(first, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(second, id: EntityID<Mutation>(rawValue: UUID())))
 
@@ -2150,14 +2402,20 @@ struct ServerDatabasePostgresTests {
           """
           SELECT from_endpoint::text, to_endpoint::text, tombstoned FROM relates_to_links
           WHERE id = \(sharedID.rawValue)
-          """, logger: Self.logger)
+          """,
+          logger: Self.logger
+        )
         var fetched: (fromText: String, toText: String, tombstoned: Bool)?
         for try await row in rows { fetched = try row.decode((String, String, Bool).self) }
         let (fromText, toText, tombstoned) = try #require(fetched)
         let from: RelatesToEndpoint? = try PostgresMutationStore.decodeJSONB(
-          fromText, context: "relates-to link from")
+          fromText,
+          context: "relates-to link from"
+        )
         let to: RelatesToEndpoint? = try PostgresMutationStore.decodeJSONB(
-          toText, context: "relates-to link to")
+          toText,
+          context: "relates-to link to"
+        )
         #expect(from == .area(areaTwo.id))
         #expect(to == .project(projectTwo.id))
         #expect(tombstoned == false)
@@ -2169,13 +2427,18 @@ struct ServerDatabasePostgresTests {
         // recreate goes through `materializeDirect` rather than the append
         // path.
         _ = try await store.append(
-          .deleteRelatesToLink(sharedID, id: EntityID<Mutation>(rawValue: UUID())))
+          .deleteRelatesToLink(sharedID, id: EntityID<Mutation>(rawValue: UUID()))
+        )
         let third = RelatesToLink(
-          id: sharedID, from: .area(areaOne.id), to: .project(projectOne.id))
+          id: sharedID,
+          from: .area(areaOne.id),
+          to: .project(projectOne.id)
+        )
         try await store.materializeDirect(.create(third, id: EntityID<Mutation>(rawValue: UUID())))
         let afterRecreate = try await client.query(
           "SELECT tombstoned FROM relates_to_links WHERE id = \(sharedID.rawValue)",
-          logger: Self.logger)
+          logger: Self.logger
+        )
         var stillTombstoned = false
         for try await row in afterRecreate { stillTombstoned = try row.decode(Bool.self) }
         #expect(stillTombstoned)
@@ -2189,8 +2452,8 @@ struct ServerDatabasePostgresTests {
   /// elsewhere in the same batch still lands and the tombstoned row stays
   /// tombstoned (never resurrected, never corrupted).
   @Test(
-    "Postgres: appendBatch rejects a write against a tombstoned entity, without corrupting state")
-  func rejectsTombstonedReference() async throws {
+    "Postgres: appendBatch rejects a write against a tombstoned entity, without corrupting state"
+  ) func rejectsTombstonedReference() async throws {
     let configuration = try PostgresDatabase.configurationFromEnvironment()
 
     try await ServerDatabaseTests.withFrozenClock {
@@ -2205,17 +2468,25 @@ struct ServerDatabasePostgresTests {
         _ = try await store.append(.create(doomed, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(known, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(
-          .deleteAction(doomed.id, id: EntityID<Mutation>(rawValue: UUID())))
+          .deleteAction(doomed.id, id: EntityID<Mutation>(rawValue: UUID()))
+        )
 
         let staleRename = Mutation.setActionFields(
-          doomed.id, [.title("too late")], id: EntityID<Mutation>(rawValue: UUID()))
+          doomed.id,
+          [.title("too late")],
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
         let validRename = Mutation.setActionFields(
-          known.id, [.title("renamed \(UUID())")], id: EntityID<Mutation>(rawValue: UUID()))
+          known.id,
+          [.title("renamed \(UUID())")],
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
 
         let result = try await store.appendBatch([staleRename, validRename])
         #expect(result.accepted.map(\.id) == [validRename.id])
         #expect(
-          result.rejected == [RejectedAppend(id: staleRename.id, reason: .tombstonedReference)])
+          result.rejected == [RejectedAppend(id: staleRename.id, reason: .tombstonedReference)]
+        )
 
         #expect(try await store.materializedAction(id: doomed.id) == nil)
         let renamed = try #require(try await store.materializedAction(id: known.id))
@@ -2249,18 +2520,30 @@ struct ServerDatabasePostgresTests {
         _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(area, id: EntityID<Mutation>(rawValue: UUID())))
         let sibling = Action(
-          id: EntityID<Action>(rawValue: UUID()), title: "sibling \(UUID())", status: .toDo,
-          parent: .area(area.id))
+          id: EntityID<Action>(rawValue: UUID()),
+          title: "sibling \(UUID())",
+          status: .toDo,
+          parent: .area(area.id)
+        )
         _ = try await store.append(.create(sibling, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(
-          .deleteProject(project.id, id: EntityID<Mutation>(rawValue: UUID())))
+          .deleteProject(project.id, id: EntityID<Mutation>(rawValue: UUID()))
+        )
 
         let orphanCreate = Mutation.create(
           Action(
-            id: EntityID<Action>(rawValue: UUID()), title: "too late \(UUID())", status: .toDo,
-            parent: .project(project.id)), id: EntityID<Mutation>(rawValue: UUID()))
+            id: EntityID<Action>(rawValue: UUID()),
+            title: "too late \(UUID())",
+            status: .toDo,
+            parent: .project(project.id)
+          ),
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
         let staleReparent = Mutation.setActionFields(
-          sibling.id, [.parent(.project(project.id))], id: EntityID<Mutation>(rawValue: UUID()))
+          sibling.id,
+          [.parent(.project(project.id))],
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
 
         let result = try await store.appendBatch([orphanCreate, staleReparent])
         #expect(result.accepted.isEmpty)
@@ -2268,7 +2551,8 @@ struct ServerDatabasePostgresTests {
           result.rejected == [
             RejectedAppend(id: orphanCreate.id, reason: .tombstonedReference),
             RejectedAppend(id: staleReparent.id, reason: .tombstonedReference),
-          ])
+          ]
+        )
         // The sibling keeps its original parent; the doomed create never landed.
         #expect(try await store.materializedAction(id: sibling.id)?.parent == .area(area.id))
       }
@@ -2294,15 +2578,22 @@ struct ServerDatabasePostgresTests {
         // lives under the very project it blocks.
         let project = Project(id: EntityID<Project>(rawValue: UUID()), title: "P \(UUID())")
         let a = Action(
-          id: EntityID<Action>(rawValue: UUID()), title: "A \(UUID())", status: .toDo,
-          parent: .project(project.id))
+          id: EntityID<Action>(rawValue: UUID()),
+          title: "A \(UUID())",
+          status: .toDo,
+          parent: .project(project.id)
+        )
         _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(a, id: EntityID<Mutation>(rawValue: UUID())))
 
         let deadlock = Mutation.create(
           BlocksLink(
-            id: EntityID<BlocksLink>(rawValue: UUID()), from: .action(a.id),
-            to: .project(project.id)), id: EntityID<Mutation>(rawValue: UUID()))
+            id: EntityID<BlocksLink>(rawValue: UUID()),
+            from: .action(a.id),
+            to: .project(project.id)
+          ),
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
         let result = try await store.appendBatch([deadlock])
         #expect(result.accepted.isEmpty)
         #expect(result.rejected == [RejectedAppend(id: deadlock.id, reason: .cycle)])
@@ -2314,11 +2605,18 @@ struct ServerDatabasePostgresTests {
         _ = try await store.append(
           .create(
             BlocksLink(
-              id: EntityID<BlocksLink>(rawValue: UUID()), from: .action(x.id),
-              to: .project(project.id)), id: EntityID<Mutation>(rawValue: UUID())))
+              id: EntityID<BlocksLink>(rawValue: UUID()),
+              from: .action(x.id),
+              to: .project(project.id)
+            ),
+            id: EntityID<Mutation>(rawValue: UUID())
+          )
+        )
         let reparent = Mutation.setActionFields(
-          x.id, [.status(.toDo), .parent(.project(project.id))],
-          id: EntityID<Mutation>(rawValue: UUID()))
+          x.id,
+          [.status(.toDo), .parent(.project(project.id))],
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
         let reparentResult = try await store.appendBatch([reparent])
         #expect(reparentResult.rejected == [RejectedAppend(id: reparent.id, reason: .cycle)])
         #expect(try await store.materializedAction(id: x.id)?.parent == nil)
@@ -2353,32 +2651,45 @@ struct ServerDatabasePostgresTests {
         let project = Project(id: EntityID<Project>(rawValue: UUID()), title: "P \(UUID())")
         _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
         let subProject = Project(
-          id: EntityID<Project>(rawValue: UUID()), title: "sub \(UUID())",
-          parent: .project(project.id))
+          id: EntityID<Project>(rawValue: UUID()),
+          title: "sub \(UUID())",
+          parent: .project(project.id)
+        )
         _ = try await store.append(.create(subProject, id: EntityID<Mutation>(rawValue: UUID())))
         let grandchild = Action(
-          id: EntityID<Action>(rawValue: UUID()), title: "leaf \(UUID())", status: .toDo,
-          parent: .project(subProject.id))
+          id: EntityID<Action>(rawValue: UUID()),
+          title: "leaf \(UUID())",
+          status: .toDo,
+          parent: .project(subProject.id)
+        )
         _ = try await store.append(.create(grandchild, id: EntityID<Mutation>(rawValue: UUID())))
 
         let bareTerminal = Mutation.setProjectFields(
-          project.id, [.projectStatus(.done)], id: EntityID<Mutation>(rawValue: UUID()))
+          project.id,
+          [.projectStatus(.done)],
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
         let earlyResult = try await store.appendBatch([bareTerminal])
         #expect(
           earlyResult.rejected == [
             RejectedAppend(id: bareTerminal.id, reason: .terminalRequiresResolvedDescendants)
-          ])
+          ]
+        )
 
         // Cancelling only the leaf is insufficient — confirm the sub-project's
         // own non-terminal status still blocks the parent.
         let resolveLeafOnly = Mutation.setActionFields(
-          grandchild.id, [.status(.cancelled)], id: EntityID<Mutation>(rawValue: UUID()))
+          grandchild.id,
+          [.status(.cancelled)],
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
         let stillBlockedResult = try await store.appendBatch([resolveLeafOnly, bareTerminal])
         #expect(stillBlockedResult.accepted.map(\.id) == [resolveLeafOnly.id])
         #expect(
           stillBlockedResult.rejected == [
             RejectedAppend(id: bareTerminal.id, reason: .terminalRequiresResolvedDescendants)
-          ])
+          ]
+        )
 
         // CascadeResolution resolves the whole remaining subtree (the
         // sub-project too), and the identical terminal write then succeeds in
@@ -2397,7 +2708,10 @@ struct ServerDatabasePostgresTests {
         #expect(resolveRemaining.count == 1)  // just the sub-project; the leaf is already terminal.
 
         let terminal = Mutation.setProjectFields(
-          project.id, [.projectStatus(.done)], id: EntityID<Mutation>(rawValue: UUID()))
+          project.id,
+          [.projectStatus(.done)],
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
         let result = try await store.appendBatch(resolveRemaining + [terminal])
         #expect(result.rejected.isEmpty)
         #expect(try await store.materializedProject(id: project.id)?.status == .done)
@@ -2423,11 +2737,17 @@ struct ServerDatabasePostgresTests {
 
         let project = Project(id: EntityID<Project>(rawValue: UUID()), title: "P \(UUID())")
         let child = Action(
-          id: EntityID<Action>(rawValue: UUID()), title: "child \(UUID())", status: .toDo,
-          parent: .project(project.id))
+          id: EntityID<Action>(rawValue: UUID()),
+          title: "child \(UUID())",
+          status: .toDo,
+          parent: .project(project.id)
+        )
         let subProject = Project(
-          id: EntityID<Project>(rawValue: UUID()), title: "sub \(UUID())", status: .done,
-          parent: .project(project.id))
+          id: EntityID<Project>(rawValue: UUID()),
+          title: "sub \(UUID())",
+          status: .done,
+          parent: .project(project.id)
+        )
         _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(child, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(subProject, id: EntityID<Mutation>(rawValue: UUID())))
@@ -2480,14 +2800,23 @@ struct ServerDatabasePostgresTests {
 
         let project = Project(id: EntityID<Project>(rawValue: UUID()), title: "P \(UUID())")
         let child = Action(
-          id: EntityID<Action>(rawValue: UUID()), title: "child \(UUID())", status: .toDo,
-          parent: .project(project.id))
+          id: EntityID<Action>(rawValue: UUID()),
+          title: "child \(UUID())",
+          status: .toDo,
+          parent: .project(project.id)
+        )
         let tag = SharedModels.Tag(id: EntityID(rawValue: UUID()), name: "context \(UUID())")
         let membership = TagMembership(
-          id: EntityID(rawValue: UUID()), actionID: child.id, tagID: tag.id)
+          id: EntityID(rawValue: UUID()),
+          actionID: child.id,
+          tagID: tag.id
+        )
         let outsider = Action(id: EntityID<Action>(rawValue: UUID()), title: "outsider \(UUID())")
         let blocks = BlocksLink(
-          id: EntityID(rawValue: UUID()), from: .project(project.id), to: .action(outsider.id))
+          id: EntityID(rawValue: UUID()),
+          from: .project(project.id),
+          to: .action(outsider.id)
+        )
 
         _ = try await store.append(.create(project, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(child, id: EntityID<Mutation>(rawValue: UUID())))
@@ -2521,9 +2850,13 @@ struct ServerDatabasePostgresTests {
         // proof the first one actually landed, without a materialized-tag-
         // membership accessor on the store protocol to read back directly.
         let redundantMembershipDelete = Mutation.deleteTagMembership(
-          membership.id, id: EntityID<Mutation>(rawValue: UUID()))
+          membership.id,
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
         let redundantBlocksDelete = Mutation.deleteBlocksLink(
-          blocks.id, id: EntityID<Mutation>(rawValue: UUID()))
+          blocks.id,
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
         let redundant = try await store.appendBatch([
           redundantMembershipDelete, redundantBlocksDelete,
         ])
@@ -2552,10 +2885,14 @@ struct ServerDatabasePostgresTests {
         _ = try await store.append(.create(blocker, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(.create(blocked, id: EntityID<Mutation>(rawValue: UUID())))
         _ = try await store.append(
-          .deleteProject(blocker.id, id: EntityID<Mutation>(rawValue: UUID())))
+          .deleteProject(blocker.id, id: EntityID<Mutation>(rawValue: UUID()))
+        )
 
         let link = BlocksLink(
-          id: EntityID(rawValue: UUID()), from: .project(blocker.id), to: .action(blocked.id))
+          id: EntityID(rawValue: UUID()),
+          from: .project(blocker.id),
+          to: .action(blocked.id)
+        )
         let create = Mutation.create(link, id: EntityID<Mutation>(rawValue: UUID()))
         let result = try await store.appendBatch([create])
         #expect(result.rejected == [RejectedAppend(id: create.id, reason: .tombstonedReference)])
@@ -2582,18 +2919,29 @@ struct ServerDatabasePostgresTests {
         let area = Area(id: EntityID<Area>(rawValue: UUID()), title: "elsewhere \(UUID())")
         _ = try await store.append(.create(area, id: EntityID<Mutation>(rawValue: UUID())))
         let sibling = Action(
-          id: EntityID<Action>(rawValue: UUID()), title: "sibling \(UUID())", status: .toDo,
-          parent: .area(area.id))
+          id: EntityID<Action>(rawValue: UUID()),
+          title: "sibling \(UUID())",
+          status: .toDo,
+          parent: .area(area.id)
+        )
         _ = try await store.append(.create(sibling, id: EntityID<Mutation>(rawValue: UUID())))
 
         // `phantom` is never created — the server has never seen it.
         let phantom = EntityID<Project>(rawValue: UUID())
         let orphanCreate = Mutation.create(
           Action(
-            id: EntityID<Action>(rawValue: UUID()), title: "orphan \(UUID())", status: .toDo,
-            parent: .project(phantom)), id: EntityID<Mutation>(rawValue: UUID()))
+            id: EntityID<Action>(rawValue: UUID()),
+            title: "orphan \(UUID())",
+            status: .toDo,
+            parent: .project(phantom)
+          ),
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
         let staleReparent = Mutation.setActionFields(
-          sibling.id, [.parent(.project(phantom))], id: EntityID<Mutation>(rawValue: UUID()))
+          sibling.id,
+          [.parent(.project(phantom))],
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
 
         let result = try await store.appendBatch([orphanCreate, staleReparent])
         #expect(result.accepted.isEmpty)
@@ -2601,7 +2949,8 @@ struct ServerDatabasePostgresTests {
           result.rejected == [
             RejectedAppend(id: orphanCreate.id, reason: .tombstonedReference),
             RejectedAppend(id: staleReparent.id, reason: .tombstonedReference),
-          ])
+          ]
+        )
         // The sibling keeps its original parent; the doomed create never landed.
         #expect(try await store.materializedAction(id: sibling.id)?.parent == .area(area.id))
       }
@@ -2614,8 +2963,8 @@ struct ServerDatabasePostgresTests {
   /// converting that action into a project must be refused as a tombstoned
   /// reference, never silently sequenced and dropped by materialization.
   @Test(
-    "Postgres: appendBatch rejects a convertToProject whose destination id is a tombstoned project")
-  func rejectsConvertIntoTombstonedDestination() async throws {
+    "Postgres: appendBatch rejects a convertToProject whose destination id is a tombstoned project"
+  ) func rejectsConvertIntoTombstonedDestination() async throws {
     let configuration = try PostgresDatabase.configurationFromEnvironment()
 
     try await ServerDatabaseTests.withFrozenClock {
@@ -2632,16 +2981,23 @@ struct ServerDatabasePostgresTests {
         _ = try await store.append(
           .create(
             Project(id: doomedProjectID, title: "old life \(UUID())"),
-            id: EntityID<Mutation>(rawValue: UUID())))
+            id: EntityID<Mutation>(rawValue: UUID())
+          )
+        )
         _ = try await store.append(
-          .deleteProject(doomedProjectID, id: EntityID<Mutation>(rawValue: UUID())))
+          .deleteProject(doomedProjectID, id: EntityID<Mutation>(rawValue: UUID()))
+        )
         _ = try await store.append(
           .create(
             Action(id: liveActionID, title: "still an action \(UUID())"),
-            id: EntityID<Mutation>(rawValue: UUID())))
+            id: EntityID<Mutation>(rawValue: UUID())
+          )
+        )
 
         let convert = Mutation.convertToProject(
-          liveActionID, id: EntityID<Mutation>(rawValue: UUID()))
+          liveActionID,
+          id: EntityID<Mutation>(rawValue: UUID())
+        )
         let result = try await store.appendBatch([convert])
         #expect(result.accepted.isEmpty)
         #expect(result.rejected == [RejectedAppend(id: convert.id, reason: .tombstonedReference)])
@@ -2787,8 +3143,11 @@ struct ServerDatabasePostgresTests {
         let batches: [[Mutation]] = (0..<12).map { i in
           [
             Mutation.setActionFields(
-              actionID, [.title("t-\(i)")], id: EntityID<Mutation>(rawValue: UUID()),
-              timestamp: Date(timeIntervalSince1970: 1_700_000_000 + Double(i)))
+              actionID,
+              [.title("t-\(i)")],
+              id: EntityID<Mutation>(rawValue: UUID()),
+              timestamp: Date(timeIntervalSince1970: 1_700_000_000 + Double(i))
+            )
           ]
         }
 
@@ -2803,7 +3162,8 @@ struct ServerDatabasePostgresTests {
         let winner = try #require(
           tail.filter { $0.entityID == actionID.rawValue }.filter {
             if case .setFields = $0.operation { return true } else { return false }
-          }.max { ($0.sequence ?? 0) < ($1.sequence ?? 0) })
+          }.max { ($0.sequence ?? 0) < ($1.sequence ?? 0) }
+        )
         guard case .setFields(let changes) = winner.operation,
           case .title(let winningTitle) = changes[0]
         else {
@@ -2815,7 +3175,8 @@ struct ServerDatabasePostgresTests {
         #expect(materialized.title == winningTitle)
 
         _ = try await store.append(
-          .deleteAction(actionID, id: EntityID<Mutation>(rawValue: UUID())))
+          .deleteAction(actionID, id: EntityID<Mutation>(rawValue: UUID()))
+        )
       }
     }
   }
@@ -2844,7 +3205,9 @@ struct ServerDatabasePostgresTests {
           _ = try await store.append(
             .create(
               Action(id: EntityID<Action>(rawValue: UUID()), title: "page-test", priority: .none),
-              id: mutationID))
+              id: mutationID
+            )
+          )
           pushed.append(mutationID)
         }
 

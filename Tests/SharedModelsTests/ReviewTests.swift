@@ -38,13 +38,16 @@ import Testing
     let anchor = Self.date(2026, 3, 15)
     #expect(
       ReviewFrequency.monthly.nextDate(after: anchor, calendar: Self.utcCalendar)
-        == Self.date(2026, 4, 15))
+        == Self.date(2026, 4, 15)
+    )
     #expect(
       ReviewFrequency.quarterly.nextDate(after: anchor, calendar: Self.utcCalendar)
-        == Self.date(2026, 6, 15))
+        == Self.date(2026, 6, 15)
+    )
     #expect(
       ReviewFrequency.yearly.nextDate(after: anchor, calendar: Self.utcCalendar)
-        == Self.date(2027, 3, 15))
+        == Self.date(2027, 3, 15)
+    )
   }
 
   @Test("monthly advance clamps to the shorter month, not a flat 30 days")
@@ -52,7 +55,9 @@ import Testing
     // Jan 31 + monthly → Feb 28 (2026 is not a leap year): calendar-clamped,
     // which a flat +30 days (→ Mar 2) would get wrong.
     let next = ReviewFrequency.monthly.nextDate(
-      after: Self.date(2026, 1, 31), calendar: Self.utcCalendar)
+      after: Self.date(2026, 1, 31),
+      calendar: Self.utcCalendar
+    )
     #expect(next == Self.date(2026, 2, 28))
   }
 
@@ -118,7 +123,8 @@ import Testing
       let weekly = Project(title: "Weekly", reviewFrequency: .weekly)
       #expect(
         weekly.nextReviewDate(reviewedAt: anchor, calendar: Self.utcCalendar)
-          == anchor.addingTimeInterval(7 * 86_400))
+          == anchor.addingTimeInterval(7 * 86_400)
+      )
 
       // No cadence → marking reviewed clears the one-off date.
       let oneOff = Project(title: "One-off", reviewFrequency: nil)

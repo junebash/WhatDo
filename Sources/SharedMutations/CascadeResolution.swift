@@ -44,7 +44,9 @@ public enum CascadeResolution {
   /// everything this returns is always sufficient (never over- or
   /// under-inclusive) to unblock it.
   public static func resolveRemainingMutations(
-    for node: ContainerNode, in state: WorldState, author: DeviceID = .local,
+    for node: ContainerNode,
+    in state: WorldState,
+    author: DeviceID = .local,
     timestamp: Date = currentDate()
   ) -> [Mutation] {
     // Deepest-first ordering is load-bearing: cancelling a non-terminal
@@ -61,14 +63,20 @@ public enum CascadeResolution {
   }
 
   private static func resolveMutation(
-    for descendant: ContainmentDescendant, author: DeviceID, timestamp: Date
+    for descendant: ContainmentDescendant,
+    author: DeviceID,
+    timestamp: Date
   ) -> Mutation {
     switch descendant {
     case .action(let id, _):
       return .setActionFields(id, [.status(.cancelled)], author: author, timestamp: timestamp)
     case .project(let id, _):
       return .setProjectFields(
-        id, [.projectStatus(.cancelled)], author: author, timestamp: timestamp)
+        id,
+        [.projectStatus(.cancelled)],
+        author: author,
+        timestamp: timestamp
+      )
     case .area(let id, _):
       return .setAreaFields(id, [.areaStatus(.retired)], author: author, timestamp: timestamp)
     }

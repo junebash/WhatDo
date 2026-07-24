@@ -14,12 +14,13 @@ import Testing
 /// that has gone terminal (or vanished) no longer blocks, and `defer == now`
 /// resolves as available.
 @Suite(
-  "Availability (DO-42)", .dependency(\.uuid, .incrementing),
+  "Availability (DO-42)",
+  .dependency(\.uuid, .incrementing),
   // `BlocksLink`'s default `createdAt` resolves through `currentDate()`
   // (`@Dependency(\.date)`) — pin it so link construction doesn't need an
   // explicit timestamp in every test.
-  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000)))) struct AvailabilityTests
-{
+  .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000)))
+) struct AvailabilityTests {
   static let now = Date(timeIntervalSince1970: 1_000_000)
 
   // MARK: Defer date
@@ -31,13 +32,19 @@ import Testing
 
   @Test("a future defer date is not yet available") func futureDeferIsUnavailable() {
     let action = Action(
-      title: "later", deferDate: Self.now.addingTimeInterval(86400), createdAt: Self.now)
+      title: "later",
+      deferDate: Self.now.addingTimeInterval(86400),
+      createdAt: Self.now
+    )
     #expect(!Availability.isAvailable(for: action, now: Self.now))
   }
 
   @Test("a past defer date is available") func pastDeferIsAvailable() {
     let action = Action(
-      title: "earlier", deferDate: Self.now.addingTimeInterval(-86400), createdAt: Self.now)
+      title: "earlier",
+      deferDate: Self.now.addingTimeInterval(-86400),
+      createdAt: Self.now
+    )
     #expect(Availability.isAvailable(for: action, now: Self.now))
   }
 
@@ -56,8 +63,11 @@ import Testing
     let link = BlocksLink(from: .action(blocker.id), to: .action(blocked.id))
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: blocked), now: Self.now, actionsByID: [blocker.id: blocker],
-      blocksLinks: [link])
+      for: UrgencyContext(action: blocked),
+      now: Self.now,
+      actionsByID: [blocker.id: blocker],
+      blocksLinks: [link]
+    )
     #expect(!available)
   }
 
@@ -68,8 +78,11 @@ import Testing
     let link = BlocksLink(from: .action(blocker.id), to: .action(blocked.id))
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: blocked), now: Self.now, actionsByID: [blocker.id: blocker],
-      blocksLinks: [link])
+      for: UrgencyContext(action: blocked),
+      now: Self.now,
+      actionsByID: [blocker.id: blocker],
+      blocksLinks: [link]
+    )
     #expect(available)
   }
 
@@ -79,8 +92,11 @@ import Testing
     let link = BlocksLink(from: .action(blocker.id), to: .action(blocked.id))
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: blocked), now: Self.now, actionsByID: [blocker.id: blocker],
-      blocksLinks: [link])
+      for: UrgencyContext(action: blocked),
+      now: Self.now,
+      actionsByID: [blocker.id: blocker],
+      blocksLinks: [link]
+    )
     #expect(available)
   }
 
@@ -94,7 +110,11 @@ import Testing
     // delete yet (§8.10), so a tombstoned/unsynced blocker's link row can
     // still be "live" while the entity it names is gone.
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: blocked), now: Self.now, actionsByID: [:], blocksLinks: [link])
+      for: UrgencyContext(action: blocked),
+      now: Self.now,
+      actionsByID: [:],
+      blocksLinks: [link]
+    )
     #expect(available)
   }
 
@@ -106,7 +126,9 @@ import Testing
 
     let available = Availability.isAvailable(
       for: UrgencyContext(action: blocked, projectsByID: [blockerProject.id: blockerProject]),
-      now: Self.now, blocksLinks: [link])
+      now: Self.now,
+      blocksLinks: [link]
+    )
     #expect(!available)
   }
 
@@ -117,7 +139,9 @@ import Testing
 
     let available = Availability.isAvailable(
       for: UrgencyContext(action: blocked, projectsByID: [blockerProject.id: blockerProject]),
-      now: Self.now, blocksLinks: [link])
+      now: Self.now,
+      blocksLinks: [link]
+    )
     #expect(available)
   }
 
@@ -128,8 +152,11 @@ import Testing
     let link = BlocksLink(from: .action(blocker.id), to: .action(someoneElse))
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: bystander), now: Self.now, actionsByID: [blocker.id: blocker],
-      blocksLinks: [link])
+      for: UrgencyContext(action: bystander),
+      now: Self.now,
+      actionsByID: [blocker.id: blocker],
+      blocksLinks: [link]
+    )
     #expect(available)
   }
 
@@ -147,14 +174,17 @@ import Testing
     let link = BlocksLink(from: .action(blocker.id), to: .project(project.id))
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: sibling, projectsByID: [project.id: project]), now: Self.now,
-      actionsByID: [blocker.id: blocker], blocksLinks: [link])
+      for: UrgencyContext(action: sibling, projectsByID: [project.id: project]),
+      now: Self.now,
+      actionsByID: [blocker.id: blocker],
+      blocksLinks: [link]
+    )
     #expect(!available)
   }
 
   @Test(
-    "an action blocking a project blocks actions in a sub-project too (propagates transitively)")
-  func actionBlockingParentProjectBlocksSubProjectActions() {
+    "an action blocking a project blocks actions in a sub-project too (propagates transitively)"
+  ) func actionBlockingParentProjectBlocksSubProjectActions() {
     let parent = Project(title: "P", status: .active)
     let sub = Project(title: "Q", status: .active, parent: .project(parent.id))
     let blocker = Action(title: "X (blocks P)", status: .toDo, createdAt: Self.now)
@@ -163,7 +193,10 @@ import Testing
 
     let available = Availability.isAvailable(
       for: UrgencyContext(action: deep, projectsByID: [parent.id: parent, sub.id: sub]),
-      now: Self.now, actionsByID: [blocker.id: blocker], blocksLinks: [link])
+      now: Self.now,
+      actionsByID: [blocker.id: blocker],
+      blocksLinks: [link]
+    )
     #expect(!available)
   }
 
@@ -175,8 +208,11 @@ import Testing
     let link = BlocksLink(from: .action(blocker.id), to: .project(project.id))
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: sibling, projectsByID: [project.id: project]), now: Self.now,
-      actionsByID: [blocker.id: blocker], blocksLinks: [link])
+      for: UrgencyContext(action: sibling, projectsByID: [project.id: project]),
+      now: Self.now,
+      actionsByID: [blocker.id: blocker],
+      blocksLinks: [link]
+    )
     #expect(available)
   }
 
@@ -190,8 +226,11 @@ import Testing
     let available = Availability.isAvailable(
       for: UrgencyContext(
         action: deep,
-        projectsByID: [blockerProject.id: blockerProject, blockedProject.id: blockedProject]),
-      now: Self.now, blocksLinks: [link])
+        projectsByID: [blockerProject.id: blockerProject, blockedProject.id: blockedProject]
+      ),
+      now: Self.now,
+      blocksLinks: [link]
+    )
     #expect(!available)
   }
 
@@ -203,7 +242,9 @@ import Testing
     let action = Action(title: "filed", parent: .project(project.id), createdAt: Self.now)
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: action, projectsByID: [project.id: project]), now: Self.now)
+      for: UrgencyContext(action: action, projectsByID: [project.id: project]),
+      now: Self.now
+    )
     #expect(!available)
   }
 
@@ -213,7 +254,9 @@ import Testing
     let action = Action(title: "filed", parent: .area(area.id), createdAt: Self.now)
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: action, areasByID: [area.id: area]), now: Self.now)
+      for: UrgencyContext(action: action, areasByID: [area.id: area]),
+      now: Self.now
+    )
     #expect(!available)
   }
 
@@ -223,7 +266,9 @@ import Testing
     let action = Action(title: "filed", parent: .area(area.id), createdAt: Self.now)
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: action, areasByID: [area.id: area]), now: Self.now)
+      for: UrgencyContext(action: action, areasByID: [area.id: area]),
+      now: Self.now
+    )
     #expect(!available)
   }
 
@@ -235,8 +280,12 @@ import Testing
 
     let available = Availability.isAvailable(
       for: UrgencyContext(
-        action: action, areasByID: [area.id: area], projectsByID: [project.id: project]),
-      now: Self.now)
+        action: action,
+        areasByID: [area.id: area],
+        projectsByID: [project.id: project]
+      ),
+      now: Self.now
+    )
     #expect(!available)
   }
 
@@ -247,8 +296,12 @@ import Testing
 
     let available = Availability.isAvailable(
       for: UrgencyContext(
-        action: action, areasByID: [area.id: area], projectsByID: [project.id: project]),
-      now: Self.now)
+        action: action,
+        areasByID: [area.id: area],
+        projectsByID: [project.id: project]
+      ),
+      now: Self.now
+    )
     #expect(available)
   }
 
@@ -271,7 +324,8 @@ import Testing
 
     let available = Availability.isAvailable(
       for: UrgencyContext(action: action, projectsByID: [idA: projectA, idB: projectB]),
-      now: Self.now)
+      now: Self.now
+    )
     #expect(!available)
   }
 
@@ -287,22 +341,32 @@ import Testing
     "a future-deferred Active project hides its own direct action (DO-116 — matches deferDate's doc comment)"
   ) func futureDeferredAncestorProjectHidesDirectAction() {
     let project = Project(
-      title: "next quarter", status: .active, deferDate: Self.now.addingTimeInterval(86400))
+      title: "next quarter",
+      status: .active,
+      deferDate: Self.now.addingTimeInterval(86400)
+    )
     let action = Action(title: "filed", parent: .project(project.id), createdAt: Self.now)
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: action, projectsByID: [project.id: project]), now: Self.now)
+      for: UrgencyContext(action: action, projectsByID: [project.id: project]),
+      now: Self.now
+    )
     #expect(!available)
   }
 
   @Test("a past-deferred Active project does NOT hide its action (defer already passed)")
   func pastDeferredAncestorProjectDoesNotHideAction() {
     let project = Project(
-      title: "already started", status: .active, deferDate: Self.now.addingTimeInterval(-86400))
+      title: "already started",
+      status: .active,
+      deferDate: Self.now.addingTimeInterval(-86400)
+    )
     let action = Action(title: "filed", parent: .project(project.id), createdAt: Self.now)
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: action, projectsByID: [project.id: project]), now: Self.now)
+      for: UrgencyContext(action: action, projectsByID: [project.id: project]),
+      now: Self.now
+    )
     #expect(available)
   }
 
@@ -313,7 +377,9 @@ import Testing
     let action = Action(title: "filed", parent: .project(project.id), createdAt: Self.now)
 
     let available = Availability.isAvailable(
-      for: UrgencyContext(action: action, projectsByID: [project.id: project]), now: Self.now)
+      for: UrgencyContext(action: action, projectsByID: [project.id: project]),
+      now: Self.now
+    )
     #expect(available)
   }
 
@@ -321,19 +387,23 @@ import Testing
     "a future-deferred grandparent project hides a deep action through an undeferred sub-project (nested chain propagates)"
   ) func futureDeferredGrandparentProjectHidesDeepAction() {
     let grandparent = Project(
-      title: "deferred parent", status: .active, deferDate: Self.now.addingTimeInterval(86400))
+      title: "deferred parent",
+      status: .active,
+      deferDate: Self.now.addingTimeInterval(86400)
+    )
     let sub = Project(title: "sub", status: .active, parent: .project(grandparent.id))
     let deep = Action(title: "deep", parent: .project(sub.id), createdAt: Self.now)
 
     let available = Availability.isAvailable(
       for: UrgencyContext(action: deep, projectsByID: [grandparent.id: grandparent, sub.id: sub]),
-      now: Self.now)
+      now: Self.now
+    )
     #expect(!available)
   }
 
   @Test(
-    "a fully-Active area/project chain (no deferDate anywhere) is unaffected by the DO-116 change")
-  func areaHasNoDeferDateToGateOn() {
+    "a fully-Active area/project chain (no deferDate anywhere) is unaffected by the DO-116 change"
+  ) func areaHasNoDeferDateToGateOn() {
     // Area carries no deferDate field at all (see its doc comment), so the
     // DO-116 ruling only ever touches the project branch of the walk — this
     // is the pre-existing "fully-Active chain" case, re-asserted here as a
@@ -344,8 +414,12 @@ import Testing
 
     let available = Availability.isAvailable(
       for: UrgencyContext(
-        action: action, areasByID: [area.id: area], projectsByID: [project.id: project]),
-      now: Self.now)
+        action: action,
+        areasByID: [area.id: area],
+        projectsByID: [project.id: project]
+      ),
+      now: Self.now
+    )
     #expect(available)
   }
 }

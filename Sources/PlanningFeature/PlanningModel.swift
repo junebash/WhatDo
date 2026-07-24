@@ -254,7 +254,8 @@ extension PlanningModel {
     let index = ContainmentIndex(
       areasByParent: Dictionary(grouping: areaRecords.map(\.area), by: \.parent),
       projectsByParent: Dictionary(grouping: projectRecords.map(\.project), by: \.parent),
-      actionsByParent: actionsByParent)
+      actionsByParent: actionsByParent
+    )
     let prune = ignoringFilter ? PlanningFilter.all : filter
     let roots =
       areaNodes(under: nil, context: context, index: index)
@@ -271,10 +272,14 @@ extension PlanningModel {
       planningActions.filter { action in
         guard let parent = action.parent else { return false }
         return !visitedParents.contains(parent)
-      })
+      }
+    )
     let orphanLeaves = orphans.map { action in
       PlanningTreeNode.leaf(
-        id: .action(action.id), action: action, engagement: .excluded(.parentMissing))
+        id: .action(action.id),
+        action: action,
+        engagement: .excluded(.parentMissing)
+      )
     }
     return (roots + orphanLeaves).compactMap { $0.pruned(by: prune) }
   }
@@ -302,7 +307,9 @@ extension PlanningModel {
   /// tree uses, with actions last so containers read as headers over their
   /// leaves.
   private func areaNodes(
-    under parentID: EntityID<Area>?, context: ScoringContext, index: ContainmentIndex
+    under parentID: EntityID<Area>?,
+    context: ScoringContext,
+    index: ContainmentIndex
   ) -> [PlanningTreeNode] {
     sortedByTitle(index.areasByParent[parentID, default: []]).map { area in
       let children =
@@ -317,7 +324,9 @@ extension PlanningModel {
   /// actions. `parent` is `nil` for the top-level projects that open the forest
   /// after the areas.
   private func projectNodes(
-    under parent: ProjectParent?, context: ScoringContext, index: ContainmentIndex
+    under parent: ProjectParent?,
+    context: ScoringContext,
+    index: ContainmentIndex
   ) -> [PlanningTreeNode] {
     sortedByTitle(index.projectsByParent[parent, default: []]).map { project in
       let children =
@@ -330,7 +339,9 @@ extension PlanningModel {
   /// The action leaves directly filed under one container, each carrying its
   /// engage-visibility verdict.
   private func actionLeaves(
-    under parent: ActionParent, context: ScoringContext, index: ContainmentIndex
+    under parent: ActionParent,
+    context: ScoringContext,
+    index: ContainmentIndex
   ) -> [PlanningTreeNode] {
     sortedByTitle(index.actionsByParent[parent, default: []]).map { action in
       .leaf(id: .action(action.id), action: action, engagement: context.engagement(for: action))
@@ -358,8 +369,13 @@ extension PlanningModel {
       let expanded = !collapsedNodeIDs.contains(node.id)
       rows.append(
         PlanningRow(
-          id: node.id, depth: depth, content: node.rowContent, hasChildren: node.hasChildren,
-          isExpanded: expanded))
+          id: node.id,
+          depth: depth,
+          content: node.rowContent,
+          hasChildren: node.hasChildren,
+          isExpanded: expanded
+        )
+      )
       if expanded, case .container(_, _, let children) = node {
         appendRows(of: children, depth: depth + 1, into: &rows)
       }
@@ -367,7 +383,8 @@ extension PlanningModel {
   }
 
   private func collectContainerIDs(
-    of nodes: [PlanningTreeNode], into ids: inout Set<PlanningNodeID>
+    of nodes: [PlanningTreeNode],
+    into ids: inout Set<PlanningNodeID>
   ) {
     for node in nodes where node.isContainer {
       ids.insert(node.id)
@@ -405,15 +422,20 @@ extension PlanningModel {
       self.scorer = model.scorer
       self.areasByID = Dictionary(
         model.areaRecords.lazy.map { ($0.area.id, $0.area) },
-        uniquingKeysWith: { first, _ in first })
+        uniquingKeysWith: { first, _ in first }
+      )
       self.projectsByID = Dictionary(
         model.projectRecords.lazy.map { ($0.project.id, $0.project) },
-        uniquingKeysWith: { first, _ in first })
+        uniquingKeysWith: { first, _ in first }
+      )
       self.actionsByID = Dictionary(
         model.actionRecords.lazy.map { ($0.action.id, $0.action) },
-        uniquingKeysWith: { first, _ in first })
+        uniquingKeysWith: { first, _ in first }
+      )
       self.tagsByID = Dictionary(
-        model.tagRecords.lazy.map { ($0.tag.id, $0.tag) }, uniquingKeysWith: { first, _ in first })
+        model.tagRecords.lazy.map { ($0.tag.id, $0.tag) },
+        uniquingKeysWith: { first, _ in first }
+      )
       self.tagMemberships = model.tagMembershipRecords.map(\.membership)
       self.blocksLinks = model.blocksLinkRecords.map(\.link)
     }
@@ -423,11 +445,21 @@ extension PlanningModel {
     /// same gate Engage uses, so "shows a score here" ⟺ "shows in Engage."
     func engagement(for action: Action) -> ActionEngagement {
       let urgencyContext = UrgencyContext(
-        action: action, areasByID: areasByID, projectsByID: projectsByID, actionsByID: actionsByID,
-        blocksLinks: blocksLinks, tagsByID: tagsByID, tagMemberships: tagMemberships)
+        action: action,
+        areasByID: areasByID,
+        projectsByID: projectsByID,
+        actionsByID: actionsByID,
+        blocksLinks: blocksLinks,
+        tagsByID: tagsByID,
+        tagMemberships: tagMemberships
+      )
       let visible = EngageVisibility.isVisible(
-        for: urgencyContext, now: now, includeInbox: false, actionsByID: actionsByID,
-        blocksLinks: blocksLinks)
+        for: urgencyContext,
+        now: now,
+        includeInbox: false,
+        actionsByID: actionsByID,
+        blocksLinks: blocksLinks
+      )
       if visible { return .engageVisible(score: scorer.score(for: urgencyContext, now: now)) }
       return .excluded(exclusion(for: action))
     }
@@ -497,7 +529,10 @@ extension PlanningModel {
           if let deferDate = project.deferDate, deferDate > now { return deferDate }
           let blocked = blocksLinks.blockedBy(.project(id)).contains {
             Availability.countsAsActiveBlocker(
-              $0, actionsByID: actionsByID, projectsByID: projectsByID)
+              $0,
+              actionsByID: actionsByID,
+              projectsByID: projectsByID
+            )
           }
           if blocked { return nil }
           switch project.parent {
@@ -524,8 +559,10 @@ extension PlanningModel {
       }
       for link in incoming
       where Availability.countsAsActiveBlocker(
-        link.from, actionsByID: actionsByID, projectsByID: projectsByID)
-      {
+        link.from,
+        actionsByID: actionsByID,
+        projectsByID: projectsByID
+      ) {
         switch link.from {
         case .action(let id): if let blocker = actionsByID[id] { return blocker.title }
         case .project(let id): if let blocker = projectsByID[id] { return blocker.title }
@@ -558,16 +595,22 @@ extension PlanningModel {
         baseBoost: snapshot.plannedBaseBoost ?? PlannedDateTerm.defaultBaseBoost,
         growthPerDayReceded: snapshot.plannedGrowthPerDay
           ?? PlannedDateTerm.defaultGrowthPerDayReceded,
-        cap: snapshot.plannedCap ?? PlannedDateTerm.defaultCap),
+        cap: snapshot.plannedCap ?? PlannedDateTerm.defaultCap
+      ),
       triage: TriageModifierTerm(
-        coefficient: snapshot.triageModifierCoefficient ?? TriageModifierTerm.defaultCoefficient),
+        coefficient: snapshot.triageModifierCoefficient ?? TriageModifierTerm.defaultCoefficient
+      ),
       blocking: BlockingTerm(
-        coefficient: snapshot.blockingMagnitudeCoefficient ?? BlockingTerm.defaultCoefficient))
+        coefficient: snapshot.blockingMagnitudeCoefficient ?? BlockingTerm.defaultCoefficient
+      )
+    )
   }
 
   private var coefficientConfigSnapshot: CoefficientConfigSnapshot {
     CoefficientConfigSnapshot(
-      priorityRecords: coefficientRecords, configRow: coefficientConfigRecords.first)
+      priorityRecords: coefficientRecords,
+      configRow: coefficientConfigRecords.first
+    )
   }
 
   private var priorityCoefficients: [Priority: Double] {

@@ -106,9 +106,12 @@ public struct UrgencyContext: Sendable, Equatable {
   public var tagMemberships: [TagMembership]
 
   public init(
-    action: Action, areasByID: [EntityID<Area>: Area] = [:],
-    projectsByID: [EntityID<Project>: Project] = [:], actionsByID: [EntityID<Action>: Action] = [:],
-    blocksLinks: [BlocksLink] = [], tagsByID: [EntityID<Tag>: Tag] = [:],
+    action: Action,
+    areasByID: [EntityID<Area>: Area] = [:],
+    projectsByID: [EntityID<Project>: Project] = [:],
+    actionsByID: [EntityID<Action>: Action] = [:],
+    blocksLinks: [BlocksLink] = [],
+    tagsByID: [EntityID<Tag>: Tag] = [:],
     tagMemberships: [TagMembership] = []
   ) {
     self.action = action
@@ -153,7 +156,8 @@ func dayNoun(_ count: Int) -> String { count == 1 ? "day" : "days" }
 /// trace fixtures assert on, not locale-facing UI prose.
 func formattedSigned(_ value: Double) -> String {
   let magnitude = abs(value).formatted(
-    .number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US_POSIX")))
+    .number.precision(.fractionLength(1)).locale(Locale(identifier: "en_US_POSIX"))
+  )
   return value < 0 ? "-\(magnitude)" : "+\(magnitude)"
 }
 
@@ -177,8 +181,11 @@ public struct PriorityTerm: UrgencyTermProviding, Sendable, Equatable {
   public func term(for context: UrgencyContext, now: Date) -> UrgencyTerm {
     let priority = context.action.priority
     return UrgencyTerm(
-      name: "priority", coefficient: coefficients[priority] ?? 0, magnitude: 1,
-      detail: "priority: \(priority.rawValue)")
+      name: "priority",
+      coefficient: coefficients[priority] ?? 0,
+      magnitude: 1,
+      detail: "priority: \(priority.rawValue)"
+    )
   }
 }
 
@@ -206,8 +213,11 @@ public struct AgeTerm: UrgencyTermProviding, Sendable, Equatable {
     // trace must read from the available date even when a defer date pushed
     // it later than creation.
     return UrgencyTerm(
-      name: "age", coefficient: coefficientPerDay, magnitude: ageInDays,
-      detail: "available \(roundedDays) \(dayNoun(roundedDays)) ago")
+      name: "age",
+      coefficient: coefficientPerDay,
+      magnitude: ageInDays,
+      detail: "available \(roundedDays) \(dayNoun(roundedDays)) ago"
+    )
   }
 }
 
@@ -238,7 +248,8 @@ public struct DueDateTerm: UrgencyTermProviding, Sendable, Equatable {
   public static let defaultHorizonDays: Double = 14
 
   public init(
-    coefficient: Double = Self.defaultCoefficient, horizonDays: Double = Self.defaultHorizonDays
+    coefficient: Double = Self.defaultCoefficient,
+    horizonDays: Double = Self.defaultHorizonDays
   ) {
     self.coefficient = coefficient
     self.horizonDays = horizonDays
@@ -314,8 +325,10 @@ public struct PlannedDateTerm: UrgencyTermProviding, Sendable, Equatable {
   public static let defaultCap: Double = 10
 
   public init(
-    coefficient: Double = Self.defaultCoefficient, baseBoost: Double = Self.defaultBaseBoost,
-    growthPerDayReceded: Double = Self.defaultGrowthPerDayReceded, cap: Double = Self.defaultCap
+    coefficient: Double = Self.defaultCoefficient,
+    baseBoost: Double = Self.defaultBaseBoost,
+    growthPerDayReceded: Double = Self.defaultGrowthPerDayReceded,
+    cap: Double = Self.defaultCap
   ) {
     self.coefficient = coefficient
     self.baseBoost = baseBoost
@@ -326,7 +339,11 @@ public struct PlannedDateTerm: UrgencyTermProviding, Sendable, Equatable {
   public func term(for context: UrgencyContext, now: Date) -> UrgencyTerm {
     guard let plannedDate = context.action.plannedDate else {
       return UrgencyTerm(
-        name: "planned", coefficient: coefficient, magnitude: 0, detail: "no planned date")
+        name: "planned",
+        coefficient: coefficient,
+        magnitude: 0,
+        detail: "no planned date"
+      )
     }
 
     let dayOffset = Self.calendarDayOffset(from: plannedDate, to: now)
@@ -349,7 +366,11 @@ public struct PlannedDateTerm: UrgencyTermProviding, Sendable, Equatable {
     }
 
     return UrgencyTerm(
-      name: "planned", coefficient: coefficient, magnitude: magnitude, detail: detail)
+      name: "planned",
+      coefficient: coefficient,
+      magnitude: magnitude,
+      detail: detail
+    )
   }
 
   /// A fixed UTC Gregorian calendar, deliberately independent of the host's
@@ -396,8 +417,11 @@ public struct TriageModifierTerm: UrgencyTermProviding, Sendable, Equatable {
   public func term(for context: UrgencyContext, now: Date) -> UrgencyTerm {
     let inTriage = context.action.status == .triage
     return UrgencyTerm(
-      name: "triage", coefficient: coefficient, magnitude: inTriage ? 1 : 0,
-      detail: inTriage ? "in Triage — needs processing" : "not in Triage")
+      name: "triage",
+      coefficient: coefficient,
+      magnitude: inTriage ? 1 : 0,
+      detail: inTriage ? "in Triage — needs processing" : "not in Triage"
+    )
   }
 }
 
@@ -444,11 +468,18 @@ public struct InheritanceTerm: UrgencyTermProviding, Sendable, Equatable {
   public func term(for context: UrgencyContext, now: Date) -> UrgencyTerm {
     guard let winner = Self.combine(Self.ancestorCoefficients(for: context)) else {
       return UrgencyTerm(
-        name: "inheritance", coefficient: 0, magnitude: 0, detail: "no inherited coefficient")
+        name: "inheritance",
+        coefficient: 0,
+        magnitude: 0,
+        detail: "no inherited coefficient"
+      )
     }
     return UrgencyTerm(
-      name: "inheritance", coefficient: winner.coefficient, magnitude: 1,
-      detail: "inherited from \(winner.label) (\(formattedSigned(winner.coefficient)))")
+      name: "inheritance",
+      coefficient: winner.coefficient,
+      magnitude: 1,
+      detail: "inherited from \(winner.label) (\(formattedSigned(winner.coefficient)))"
+    )
   }
 
   /// Ascend `context.action`'s containment chain to root, collecting every
@@ -489,7 +520,11 @@ public struct InheritanceTerm: UrgencyTermProviding, Sendable, Equatable {
         if let coefficient = area.urgencyCoefficient {
           sources.append(
             InheritedCoefficientSource(
-              label: "area \(area.title)", coefficient: coefficient, distance: distance))
+              label: "area \(area.title)",
+              coefficient: coefficient,
+              distance: distance
+            )
+          )
         }
         cursor = area.parent.map(Cursor.area)
 
@@ -500,7 +535,11 @@ public struct InheritanceTerm: UrgencyTermProviding, Sendable, Equatable {
         if let coefficient = project.urgencyCoefficient {
           sources.append(
             InheritedCoefficientSource(
-              label: "project \(project.title)", coefficient: coefficient, distance: distance))
+              label: "project \(project.title)",
+              coefficient: coefficient,
+              distance: distance
+            )
+          )
         }
         switch project.parent {
         case .area(let parentID): cursor = .area(parentID)
@@ -553,7 +592,8 @@ public struct TagCoefficientTerm: UrgencyTermProviding, Sendable, Equatable {
     }
     let total = tags.reduce(0) { $0 + $1.coefficient }
     let detail = tags.map { "\($0.name) \(formattedSigned($0.coefficient))" }.joined(
-      separator: ", ")
+      separator: ", "
+    )
     return UrgencyTerm(name: "tags", coefficient: total, magnitude: 1, detail: detail)
   }
 
@@ -572,9 +612,11 @@ public struct TagCoefficientTerm: UrgencyTermProviding, Sendable, Equatable {
   /// (DO-96), not shown as locale-facing UI prose.
   static func contributingTags(for context: UrgencyContext) -> [Tag] {
     let carriedTagIDs = Set(
-      context.tagMemberships.filter { $0.actionID == context.action.id }.map(\.tagID))
+      context.tagMemberships.filter { $0.actionID == context.action.id }.map(\.tagID)
+    )
     return carriedTagIDs.compactMap { context.tagsByID[$0] }.filter { $0.coefficient != 0 }.sorted {
-      lhs, rhs in
+      lhs,
+      rhs in
       if lhs.name != rhs.name { return lhs.name < rhs.name }
       return lhs.id.rawValue.uuidString < rhs.id.rawValue.uuidString
     }
@@ -641,7 +683,11 @@ public struct BlockingTerm: UrgencyTermProviding, Sendable, Equatable {
       return UrgencyTerm(name: "blocking", coefficient: coefficient, magnitude: 1, detail: detail)
     }
     return UrgencyTerm(
-      name: "blocking", coefficient: coefficient, magnitude: 0, detail: "not blocking anything")
+      name: "blocking",
+      coefficient: coefficient,
+      magnitude: 0,
+      detail: "not blocking anything"
+    )
   }
 
   /// The direct case: `context.action` blocking ≥1 live, non-terminal other
@@ -650,7 +696,10 @@ public struct BlockingTerm: UrgencyTermProviding, Sendable, Equatable {
   private static func directBlockDetail(for context: UrgencyContext) -> String? {
     let targets = context.blocksLinks.blocking(from: .action(context.action.id)).filter {
       Availability.countsAsActiveBlocker(
-        $0, actionsByID: context.actionsByID, projectsByID: context.projectsByID)
+        $0,
+        actionsByID: context.actionsByID,
+        projectsByID: context.projectsByID
+      )
     }
     guard !targets.isEmpty else { return nil }
     // Sorted for a deterministic breakdown string regardless of
@@ -667,11 +716,17 @@ public struct BlockingTerm: UrgencyTermProviding, Sendable, Equatable {
   /// or `context.action` isn't currently available to receive the propagated
   /// boost.
   private static func propagatedBlockDetail(
-    for context: UrgencyContext, now: Date, coefficient: Double
+    for context: UrgencyContext,
+    now: Date,
+    coefficient: Double
   ) -> String? {
     guard
       Availability.isAvailable(
-        for: context, now: now, actionsByID: context.actionsByID, blocksLinks: context.blocksLinks)
+        for: context,
+        now: now,
+        actionsByID: context.actionsByID,
+        blocksLinks: context.blocksLinks
+      )
     else { return nil }
 
     var cursor: EntityID<Project>?
@@ -684,12 +739,16 @@ public struct BlockingTerm: UrgencyTermProviding, Sendable, Equatable {
       }
       let targets = context.blocksLinks.blocking(from: .project(id)).filter {
         Availability.countsAsActiveBlocker(
-          $0, actionsByID: context.actionsByID, projectsByID: context.projectsByID)
+          $0,
+          actionsByID: context.actionsByID,
+          projectsByID: context.projectsByID
+        )
       }
       if !targets.isEmpty {
         // Sorted for the same determinism reason as the direct case above.
         let names = targets.map { label(for: $0, context: context) }.sorted().joined(
-          separator: ", ")
+          separator: ", "
+        )
         return
           "blocking Project \(project.title), which blocks \(names) (\(formattedSigned(coefficient)))"
       }
@@ -733,11 +792,14 @@ public struct UrgencyScorer: Sendable {
   /// parameter defaults to that term's own defaults, so callers only
   /// override the coefficients they're tuning.
   public static func standard(
-    priority: PriorityTerm = PriorityTerm(), age: AgeTerm = AgeTerm(),
-    due: DueDateTerm = DueDateTerm(), planned: PlannedDateTerm = PlannedDateTerm(),
+    priority: PriorityTerm = PriorityTerm(),
+    age: AgeTerm = AgeTerm(),
+    due: DueDateTerm = DueDateTerm(),
+    planned: PlannedDateTerm = PlannedDateTerm(),
     triage: TriageModifierTerm = TriageModifierTerm(),
     inheritance: InheritanceTerm = InheritanceTerm(),
-    tags: TagCoefficientTerm = TagCoefficientTerm(), blocking: BlockingTerm = BlockingTerm()
+    tags: TagCoefficientTerm = TagCoefficientTerm(),
+    blocking: BlockingTerm = BlockingTerm()
   ) -> UrgencyScorer {
     UrgencyScorer(termProviders: [priority, age, due, planned, triage, inheritance, tags, blocking])
   }
@@ -776,9 +838,11 @@ public func urgency(for action: Action, now: Date, scorer: UrgencyScorer = .stan
 
 /// ``urgency(for:now:scorer:)`` for callers that have a resolved
 /// ``UrgencyContext`` (e.g. once inheritance chain resolution is wired up).
-public func urgency(for context: UrgencyContext, now: Date, scorer: UrgencyScorer = .standard())
-  -> Double
-{ scorer.score(for: context, now: now) }
+public func urgency(
+  for context: UrgencyContext,
+  now: Date,
+  scorer: UrgencyScorer = .standard()
+) -> Double { scorer.score(for: context, now: now) }
 
 extension Sequence where Element == Action {
   /// Actions sorted by descending urgency (highest first), recomputed fresh

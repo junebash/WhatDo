@@ -22,17 +22,33 @@ import URLRouting
   private static func sampleMutations() -> [Mutation] {
     let actionID = EntityID<Action>(rawValue: uuid(10))
     let action = Action(
-      id: actionID, title: "Buy milk", status: .triage, priority: .high, createdAt: fixedDate)
+      id: actionID,
+      title: "Buy milk",
+      status: .triage,
+      priority: .high,
+      createdAt: fixedDate
+    )
     return [
       .create(
-        action, id: EntityID<Mutation>(rawValue: uuid(1)), timestamp: fixedDate, sequence: nil),
+        action,
+        id: EntityID<Mutation>(rawValue: uuid(1)),
+        timestamp: fixedDate,
+        sequence: nil
+      ),
       .setActionFields(
-        actionID, [.title("Buy oat milk"), .priority(.medium)],
-        id: EntityID<Mutation>(rawValue: uuid(2)), timestamp: fixedDate, sequence: nil),
+        actionID,
+        [.title("Buy oat milk"), .priority(.medium)],
+        id: EntityID<Mutation>(rawValue: uuid(2)),
+        timestamp: fixedDate,
+        sequence: nil
+      ),
       .setCoefficient(
-        .high, to: 2.5, id: EntityID<Mutation>(rawValue: uuid(3)), timestamp: fixedDate,
-        sequence: nil),
-      .deleteAction(actionID, id: EntityID<Mutation>(rawValue: uuid(4)), timestamp: fixedDate),
+        .high,
+        to: 2.5,
+        id: EntityID<Mutation>(rawValue: uuid(3)),
+        timestamp: fixedDate,
+        sequence: nil
+      ), .deleteAction(actionID, id: EntityID<Mutation>(rawValue: uuid(4)), timestamp: fixedDate),
     ]
   }
 
@@ -97,10 +113,16 @@ import URLRouting
       rejected: [
         RejectedMutation(id: EntityID<Mutation>(rawValue: Self.uuid(3)), reason: .cycle),
         RejectedMutation(
-          id: EntityID<Mutation>(rawValue: Self.uuid(4)), reason: .tombstonedReference),
+          id: EntityID<Mutation>(rawValue: Self.uuid(4)),
+          reason: .tombstonedReference
+        ),
         RejectedMutation(
-          id: EntityID<Mutation>(rawValue: Self.uuid(5)), reason: .other("clock skew too large")),
-      ], cursor: PullCursor(lastSequence: 42))
+          id: EntityID<Mutation>(rawValue: Self.uuid(5)),
+          reason: .other("clock skew too large")
+        ),
+      ],
+      cursor: PullCursor(lastSequence: 42)
+    )
 
     let data = try JSONEncoder.whatDo.encode(response)
     let decoded = try JSONDecoder.whatDo.decode(PushResponse.self, from: data)
@@ -147,11 +169,14 @@ import URLRouting
   func unknownReasonDegradesToOther() throws {
     let withDetail = try JSONDecoder.whatDo.decode(
       SyncRejectionReason.self,
-      from: Data(#"{"futureReason":{"_0":"detail from the future"}}"#.utf8))
+      from: Data(#"{"futureReason":{"_0":"detail from the future"}}"#.utf8)
+    )
     #expect(withDetail == .other("detail from the future"))
 
     let withoutDetail = try JSONDecoder.whatDo.decode(
-      SyncRejectionReason.self, from: Data(#"{"futureReason":{}}"#.utf8))
+      SyncRejectionReason.self,
+      from: Data(#"{"futureReason":{}}"#.utf8)
+    )
     #expect(withoutDetail == .other("futureReason"))
   }
 }

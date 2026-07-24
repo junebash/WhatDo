@@ -14,8 +14,8 @@ import Testing
 @Suite(
   .dependency(\.uuid, .incrementing),
   .dependency(\.date, .constant(Date(timeIntervalSince1970: 1_000_000))),
-  .dependencies { try $0.bootstrapDatabase() }) struct CaptureFeatureTests
-{
+  .dependencies { try $0.bootstrapDatabase() }
+) struct CaptureFeatureTests {
   @Test("a blank or whitespace-only title cannot be captured") func blankTitleCannotCapture()
     async throws
   {

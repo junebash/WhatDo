@@ -48,7 +48,10 @@ import Testing
         match: .any,
         conditions: [
           .planned(.isOnOrBefore(.today)), .due(.isOnOrBefore(.today)), .topUrgency(count: 3),
-        ]), sort: .urgencyDescending)
+        ]
+      ),
+      sort: .urgencyDescending
+    )
     let decoded = try JSONDecoder.whatDo.decode(ViewSpec.self, from: Data(json.utf8))
     #expect(decoded == expected)
     let reencoded = try JSONEncoder.whatDo.encode(decoded)
