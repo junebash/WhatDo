@@ -134,12 +134,19 @@ public enum NotificationPlanner {
     "\(identifierPrefix)\(kind.rawValue).\(actionID.rawValue.uuidString)"
   }
 
+  /// The fixed local hour (9am) every notification fires at — see
+  /// ``canonicalFireDate(for:calendar:)`` for why a fixed morning hour, not
+  /// the stored date's own incidental time-of-day, is what actually gets
+  /// scheduled.
+  public static let morningReminderHour = 9
+
   /// The full set of notifications that should be pending right now, given
   /// `actions`, the user's per-kind toggles, and the current time.
   ///
-  /// A candidate is included only when its date is strictly in the future
-  /// (`> now`): a date that has already passed already "arrived" by the time
-  /// this runs (e.g. the app was offline or closed when it crossed), so
+  /// A candidate is included only when its canonical fire instant (see
+  /// ``canonicalFireDate(for:calendar:)``) is strictly in the future
+  /// (`> now`): a boundary that has already passed already "arrived" by the
+  /// time this runs (e.g. the app was offline or closed when it crossed), so
   /// scheduling it now would fire a notification for an event the user may
   /// have already seen and acted on, the DO-24 analogue of the boundary-tick
   /// module's "never re-announce a boundary already crossed" discipline.
@@ -148,20 +155,41 @@ public enum NotificationPlanner {
   /// remind about, and letting one linger here would be exactly the kind of
   /// stale notification DO-24 asks to be cleaned up, not merely tolerated
   /// until reconciled away.
-  public static func plan(actions: [Action], preferences: NotificationTogglePreferences, now: Date)
-    -> [PlannedNotification]
-  {
+  public static func plan(
+    actions: [Action], preferences: NotificationTogglePreferences, now: Date, calendar: Calendar
+  ) -> [PlannedNotification] {
     actions.flatMap { action -> [PlannedNotification] in
       guard !action.status.isTerminal else { return [] }
       return ActionDateKind.allCases.compactMap { kind -> PlannedNotification? in
-        guard preferences.isEnabled(kind), let date = kind.date(action), date > now else {
-          return nil
-        }
+        guard preferences.isEnabled(kind), let date = kind.date(action) else { return nil }
+        let fireDate = canonicalFireDate(for: date, calendar: calendar)
+        guard fireDate > now else { return nil }
         return PlannedNotification(
           identifier: identifier(for: action.id, kind: kind), actionID: action.id, kind: kind,
-          fireDate: date, title: action.title, body: kind.bodyText)
+          fireDate: fireDate, title: action.title, body: kind.bodyText)
       }
     }
+  }
+
+  /// Canonicalizes `date` — a calendar-day value that, per the module's date
+  /// pickers, may carry an arbitrary, user-invisible time-of-day (whatever
+  /// instant `.now` happened to be when the user first turned the row on) —
+  /// to a deterministic fire instant: ``morningReminderHour`` local time on
+  /// that same calendar day. Every other consumer of these dates (ViewSpec,
+  /// UrgencyEngine) already treats them as calendar days and normalizes with
+  /// `startOfDay`; this is that same normalization, plus a fixed morning hour
+  /// so the notification fires at a sensible time rather than local
+  /// midnight. Two dates landing on the same calendar day always canonicalize
+  /// to the identical instant, regardless of what incidental time-of-day
+  /// either was captured at — the bug this fixes.
+  ///
+  /// `calendar.date(byAdding:to:)` is optional only for calendar arithmetic
+  /// that overflows a representable date; adding whole hours to a valid
+  /// `startOfDay` never does, but the day's own start is used as a safe
+  /// (never nil-swallowing-into-silence) fallback rather than force-unwrapping.
+  private static func canonicalFireDate(for date: Date, calendar: Calendar) -> Date {
+    let dayStart = calendar.startOfDay(for: date)
+    return calendar.date(byAdding: .hour, value: morningReminderHour, to: dayStart) ?? dayStart
   }
 
   /// What to actually do to reconcile `pendingIdentifiers` (everything the

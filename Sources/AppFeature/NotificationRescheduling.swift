@@ -123,10 +123,34 @@ extension NotificationTogglePreferences {
   @ObservationIgnored @Dependency(\.notificationClient) private var notificationClient
   @ObservationIgnored @Dependency(\.date) private var date
 
+  /// The local wall-clock calendar ``NotificationScheduling/NotificationPlanner/plan(actions:preferences:now:calendar:)``
+  /// canonicalizes fire instants against — notifications should fire at
+  /// 9am *the user's* time, not some UTC-normalized hour, so this is the
+  /// ordinary `\.calendar` dependency (`.autoupdatingCurrent` live), not
+  /// ``UrgencyEngine``'s UTC one.
+  @ObservationIgnored @Dependency(\.calendar) private var calendar
+
   /// Guards ``start()`` so a defensive re-call (there is currently exactly
   /// one call site per app shell, but nothing stops a future refactor from
   /// adding a second) never registers a duplicate change observer.
   @ObservationIgnored private var isStarted = false
+
+  /// Guards ``reschedule()`` against two passes running concurrently — see
+  /// that method's doc for why an unserialized pass can leave a stale or
+  /// dropped notification behind.
+  @ObservationIgnored private var isRescheduling = false
+
+  /// Set whenever a ``reschedule()`` call arrives while another is already
+  /// in flight; the in-flight pass checks this on its way out and, if set,
+  /// loops for one more pass against fresh state instead of returning — see
+  /// ``reschedule()``.
+  @ObservationIgnored private var rescheduleRequested = false
+
+  /// The toggle-preference snapshot as of the last time this model actually
+  /// rescheduled because of one — see ``observePreferenceChanges()`` for why
+  /// this exists (scoping a coarse, unfiltered `UserDefaults` notification
+  /// down to "did one of the three keys we care about actually change").
+  @ObservationIgnored private var lastKnownPreferences: NotificationTogglePreferences?
 
   public init() {}
 
@@ -151,6 +175,11 @@ extension NotificationTogglePreferences {
   public func start() {
     guard !isStarted else { return }
     isStarted = true
+    // Seeded before the first reschedule pass so ``observePreferenceChanges()``'s
+    // very first firing compares against "what we started with," not `nil`
+    // (which would force a redundant reschedule on the first unrelated
+    // defaults write of the process).
+    lastKnownPreferences = .current
     Task { [weak self] in
       guard let self else { return }
       try? await self.load()
@@ -165,35 +194,73 @@ extension NotificationTogglePreferences {
   /// current toggle preferences, and reconcile it against whatever the system
   /// already has pending. Safe to call redundantly — a no-op reconcile costs
   /// one system query and two empty-set no-ops.
+  ///
+  /// **Serialized and coalesced, not merely idempotent.** This has three
+  /// `await` points (``NotificationScheduling/NotificationClient/pendingIdentifiers()``,
+  /// ``NotificationScheduling/NotificationClient/cancel(_:)``,
+  /// ``NotificationScheduling/NotificationClient/schedule(_:)``), and is
+  /// called from two independent triggers
+  /// (``observeActionRecordChanges()``, ``observePreferenceChanges()``) that
+  /// can both fire in quick succession. Two concurrent passes computed
+  /// against different snapshots racing at those await points would let
+  /// whichever finishes last silently win — re-adding a notification the
+  /// other pass had just cancelled, or vice versa. `isRescheduling` makes a
+  /// call arriving mid-flight a cheap no-op that just flags
+  /// `rescheduleRequested`; the in-flight pass checks that flag on its way
+  /// out and loops for one more pass — against state read fresh at that
+  /// point, never the snapshot it started with — instead of returning. So a
+  /// change arriving mid-flight is guaranteed a pass that sees it, and at
+  /// most one pass is ever actually talking to the system at a time.
   public func reschedule() async {
-    let desired = NotificationPlanner.plan(
-      actions: actionRecords.map(\.action), preferences: .current, now: date.now)
-    let pending = await notificationClient.pendingIdentifiers()
-    let (toSchedule, toCancel) = NotificationPlanner.reconcile(
-      desired: desired, pendingIdentifiers: pending)
-    if !toCancel.isEmpty { await notificationClient.cancel(toCancel) }
-    if !toSchedule.isEmpty { await notificationClient.schedule(toSchedule) }
+    guard !isRescheduling else {
+      rescheduleRequested = true
+      return
+    }
+    isRescheduling = true
+    defer { isRescheduling = false }
+    repeat {
+      rescheduleRequested = false
+      let desired = NotificationPlanner.plan(
+        actions: actionRecords.map(\.action), preferences: .current, now: date.now,
+        calendar: calendar)
+      let pending = await notificationClient.pendingIdentifiers()
+      let (toSchedule, toCancel) = NotificationPlanner.reconcile(
+        desired: desired, pendingIdentifiers: pending)
+      if !toCancel.isEmpty { await notificationClient.cancel(toCancel) }
+      if !toSchedule.isEmpty { await notificationClient.schedule(toSchedule) }
+    } while rescheduleRequested
   }
 
   /// Self-rearming observation of ``actionRecords``: reads it inside
   /// `withObservationTracking` (the same primitive a SwiftUI `body` uses under
   /// the hood to register a dependency), and on the next change hops back to
-  /// the main actor, reschedules, and re-registers for the change after that —
-  /// the data-change analogue of ``ListFeature/ListModel/rearmBoundaryTick(after:)``'s
-  /// self-rearming shape, applied to a *data* trigger instead of a *time*
-  /// one (see the file header for why the two can't share one mechanism).
-  /// `@FetchAll`'s own reactive plumbing is what actually fires this: an
-  /// `ActionRecord` insert/update/delete in the underlying SQLite store
-  /// invalidates ``actionRecords`` the same way a local write already
-  /// invalidates `ListModel.engageActions`.
+  /// the main actor, re-registers for the *next* change, and only then
+  /// reschedules — the data-change analogue of
+  /// ``ListFeature/ListModel/rearmBoundaryTick(after:)``'s self-rearming
+  /// shape, applied to a *data* trigger instead of a *time* one (see the file
+  /// header for why the two can't share one mechanism). `@FetchAll`'s own
+  /// reactive plumbing is what actually fires this: an `ActionRecord`
+  /// insert/update/delete in the underlying SQLite store invalidates
+  /// ``actionRecords`` the same way a local write already invalidates
+  /// `ListModel.engageActions`.
+  ///
+  /// **Re-arm before rescheduling, not after.** `withObservationTracking`'s
+  /// `onChange` fires at most once per registration, so the window between a
+  /// change firing and this re-registering is the one moment a *second*
+  /// write would go unobserved. Re-arming first (this method itself does no
+  /// awaiting — only the subsequent ``reschedule()`` call does) closes that
+  /// window: a write landing during the `await reschedule()` below is caught
+  /// by the fresh registration and still ends up in the coalesced
+  /// ``reschedule()`` doc's "trailing pass," rather than being silently
+  /// missed until some unrelated future change happens to fire this again.
   private func observeActionRecordChanges() {
     withObservationTracking {
       _ = actionRecords
     } onChange: { [weak self] in
       Task { @MainActor in
         guard let self else { return }
-        await self.reschedule()
         self.observeActionRecordChanges()
+        await self.reschedule()
       }
     }
   }
@@ -202,15 +269,29 @@ extension NotificationTogglePreferences {
   /// `@AppStorage`/`UserDefaults` writes are not Observation-tracked (they
   /// predate `@Observable` and live entirely outside it), so this listens to
   /// `UserDefaults.didChangeNotification` instead — coarser than a per-key
-  /// subscription (it fires on ANY default changing, not only the three DO-24
-  /// keys), but this app's `UserDefaults` surface is small and a reschedule
-  /// pass is cheap, so the imprecision costs an occasional redundant pass
-  /// rather than a correctness gap. One observer for the model's lifetime; not
-  /// removed, since exactly one instance lives for the process's duration
-  /// (mirroring ``start()``'s single-call contract).
+  /// subscription (it fires on ANY default changing in the process, not only
+  /// the three DO-24 keys: macOS window-frame autosave, `@SceneStorage`,
+  /// unrelated `@AppStorage`, and state restoration all funnel through the
+  /// same notification). Rather than let every one of those unrelated writes
+  /// spawn its own ``reschedule()`` pass — an async
+  /// `UNUserNotificationCenter` IPC round-trip apiece — this compares a
+  /// snapshot of the three actual toggle values (``lastKnownPreferences``)
+  /// against `.current` and only reschedules (updating the snapshot) when one
+  /// has genuinely changed, collapsing the common case to one cheap
+  /// `Equatable` check. One observer for the model's lifetime; not removed,
+  /// since exactly one instance lives for the process's duration (mirroring
+  /// ``start()``'s single-call contract).
   private func observePreferenceChanges() {
     NotificationCenter.default.addObserver(
       forName: UserDefaults.didChangeNotification, object: nil, queue: .main
-    ) { [weak self] _ in Task { @MainActor in await self?.reschedule() } }
+    ) { [weak self] _ in
+      Task { @MainActor in
+        guard let self else { return }
+        let current = NotificationTogglePreferences.current
+        guard current != self.lastKnownPreferences else { return }
+        self.lastKnownPreferences = current
+        await self.reschedule()
+      }
+    }
   }
 }
