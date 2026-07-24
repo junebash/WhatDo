@@ -128,4 +128,56 @@ struct AppBootstrapTests {
     #expect(AppModel(persistenceWarning: "temporary mode").bannerMessage == "temporary mode")
     #expect(AppModel().bannerMessage == nil)
   }
+
+  @Test(
+    "a second start() arriving while the first is still resolving is a reentrancy no-op, not a second independent resolve"
+  ) func concurrentStartDuringResolveIsReentrancySafe() async {
+    @Dependency(\.defaultDatabase) var database
+    let resolveCallCount = LockIsolated(0)
+    // Never actually resumes on its own — this test only cares what happens
+    // *before* the first `start()`'s resolve completes, so parking the
+    // detached background resolve indefinitely (rather than a real sleep)
+    // keeps the first call in flight (still `.loading`) for the entire test.
+    // `AppBootstrapModel` abandons rather than awaits a losing/parked
+    // resolve task (see `resolveRacingTimeout`'s doc), so this never hangs
+    // the suite.
+    let (parked, _) = AsyncStream<Void>.makeStream()
+
+    let bootstrap = AppBootstrap(
+      resolveLiveDatabase: {
+        resolveCallCount.withValue { $0 += 1 }
+        for await _ in parked {}
+        return database
+      }, installLive: { _ in }, installFallback: {})
+    let model = AppBootstrapModel(bootstrap: bootstrap, timeout: .seconds(3600))
+
+    // Fire-and-forget: both `start()` calls run on `@MainActor`, which
+    // serializes their synchronous prefixes — the first's `hasStarted = true`
+    // (set before its only `await`, on the still-parked resolve) is
+    // guaranteed to land before the second's guard check runs, exactly the
+    // ordering a settled-state-only guard (`state == .loading`, which
+    // doesn't change until the resolve *completes*) would get wrong. Not
+    // awaited: the first call never returns within this test.
+    Task { await model.start() }
+    Task { await model.start() }
+    // A short real wait — not for correctness of the guard itself (that's
+    // guaranteed by `@MainActor` serialization, above), but to give
+    // `resolveLiveDatabase`'s detached background work a chance to actually
+    // run and record its call before this asserts on the count.
+    try? await Task.sleep(for: .milliseconds(200))
+
+    // A reentrancy-safe `start()` lets exactly one resolve begin; the old
+    // settled-state-only guard would let the second call through too (state
+    // is still `.loading` at the moment it checks, since the first hasn't
+    // resolved yet), doubling this count.
+    #expect(resolveCallCount.value == 1)
+    #expect(model.state.isLoading)
+  }
+}
+
+extension AppBootstrapModel.State {
+  fileprivate var isLoading: Bool {
+    if case .loading = self { return true }
+    return false
+  }
 }

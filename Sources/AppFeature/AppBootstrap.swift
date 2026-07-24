@@ -111,6 +111,21 @@ extension AppBootstrap {
   @ObservationIgnored private let timeout: Duration
   @ObservationIgnored private let onReady: @MainActor (AppModel) -> Void
 
+  /// Guards ``start()`` against reentrancy. A settled-state check alone
+  /// (`state == .loading`) isn't enough: `state` doesn't change until the
+  /// resolve/install work completes, so a second call arriving *while the
+  /// first is still in flight* would see `.loading` too and launch its own
+  /// independent resolve + install racing the first's. This flag is set
+  /// synchronously, before the first `await` in ``start()``, and
+  /// `AppBootstrapModel` is `@MainActor`, so the read-then-set is atomic: a
+  /// second concurrent ``start()`` call — e.g. macOS closing and reopening
+  /// the window mid-stall re-runs the root view's `.task` while the first
+  /// call is still parked inside ``resolveRacingTimeout(_:timeout:)`` — sees
+  /// this already `true` and returns immediately. Never reset, including on
+  /// the failure branch: this app's launch is deliberately start-once, no
+  /// mid-session hot-swap back to the live store (see ``timeout``'s doc).
+  @ObservationIgnored private var hasStarted = false
+
   /// - Parameters:
   ///   - bootstrap: The launch seams; defaults to the real ``AppBootstrap/liveApp``.
   ///   - timeout: How long to wait for the on-disk store before dropping to the
@@ -144,7 +159,8 @@ extension AppBootstrap {
   /// ``State/degraded``. Idempotent — a second call once launch has settled is a
   /// no-op — so the root view's `.task` can call it unconditionally.
   public func start() async {
-    guard case .loading = state else { return }
+    guard !hasStarted else { return }
+    hasStarted = true
     switch await Self.resolveRacingTimeout(bootstrap.resolveLiveDatabase, timeout: timeout) {
     case .success(let database):
       bootstrap.installLive(database)
