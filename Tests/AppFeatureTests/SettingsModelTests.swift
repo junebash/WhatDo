@@ -399,6 +399,46 @@ import UrgencyEngine
     @Dependency(\.databaseClient) var databaseClient
     #expect(try databaseClient.pendingMutations().isEmpty)
   }
+
+  @Test("moveEnergyOptions applies a drag permutation, rewriting only the rows that moved")
+  func moveEnergyOptionsAppliesDragPermutation() async throws {
+    _ = try seedEnergyOption(name: "High", sortIndex: 0)
+    _ = try seedEnergyOption(name: "Medium", sortIndex: 1)
+    _ = try seedEnergyOption(name: "Low", sortIndex: 2)
+    let model = SettingsModel()
+    try await model.load()
+
+    // Drag the first row below the last (onMove semantics: destination is the
+    // insertion offset in the pre-removal array, so "to the end" is count).
+    #expect(model.moveEnergyOptions(fromOffsets: [0], toOffset: 3) == true)
+    try await model.load()
+
+    let byName = Dictionary(uniqueKeysWithValues: model.energyOptionRecords.map { ($0.name, $0) })
+    #expect(byName["Medium"]?.sortIndex == 0)
+    #expect(byName["Low"]?.sortIndex == 1)
+    #expect(byName["High"]?.sortIndex == 2)
+
+    // All three rows shifted, so all three were rewritten — but no more than
+    // that: one setFields mutation per moved row, none for a same-place drag.
+    @Dependency(\.databaseClient) var databaseClient
+    #expect(try databaseClient.pendingMutations().count == 3)
+  }
+
+  @Test("moveEnergyOptions with a same-place drag writes nothing")
+  func moveEnergyOptionsSamePlaceDragIsNoOp() async throws {
+    _ = try seedEnergyOption(name: "High", sortIndex: 0)
+    _ = try seedEnergyOption(name: "Medium", sortIndex: 1)
+    let model = SettingsModel()
+    try await model.load()
+
+    // Dropping row 0 back at offset 0 (or its own pre-removal slot, offset 1)
+    // is the drag that went nowhere.
+    #expect(model.moveEnergyOptions(fromOffsets: [0], toOffset: 0) == false)
+    #expect(model.moveEnergyOptions(fromOffsets: [0], toOffset: 1) == false)
+
+    @Dependency(\.databaseClient) var databaseClient
+    #expect(try databaseClient.pendingMutations().isEmpty)
+  }
 }
 
 // MARK: - Seed helpers (direct DB writes, bypassing SyncEngine so

@@ -323,6 +323,34 @@ public struct CoefficientKnobRow: Identifiable, Equatable, Sendable {
     _ optionID: SharedUtilities.EntityID<EnergyOption>
   ) -> Bool { move(optionID, by: 1) }
 
+  /// `ForEach.onMove`-shaped reorder: apply the drag's permutation, keep the
+  /// existing `sortIndex` multiset in display order, and write only the rows
+  /// whose `sortIndex` actually changed — the same per-field last-writer-wins
+  /// discipline as ``moveUp(_:)``/``moveDown(_:)`` (no bespoke "move"
+  /// mutation; see ``SharedModels/EnergyOption/sortIndex``), just N rows at
+  /// once instead of a single swap. A drag that lands where it started writes
+  /// nothing and returns `false`.
+  @discardableResult public func moveEnergyOptions(
+    fromOffsets source: IndexSet,
+    toOffset destination: Int
+  ) -> Bool {
+    var reordered = energyOptionRecords
+    reordered.move(fromOffsets: source, toOffset: destination)
+    guard reordered.map(\.id) != energyOptionRecords.map(\.id) else { return false }
+    let sortIndexesInDisplayOrder = energyOptionRecords.map(\.sortIndex)
+    for (record, sortIndex) in zip(reordered, sortIndexesInDisplayOrder)
+    where record.sortIndex != sortIndex {
+      let wrote = write(
+        .setEnergyOptionFields(
+          SharedUtilities.EntityID(rawValue: record.id),
+          [.energyOptionSortIndex(sortIndex)]
+        )
+      )
+      guard wrote else { return false }
+    }
+    return true
+  }
+
   private func move(_ optionID: SharedUtilities.EntityID<EnergyOption>, by offset: Int) -> Bool {
     guard let index = energyOptionRecords.firstIndex(where: { $0.id == optionID.rawValue }) else {
       return false
@@ -444,14 +472,10 @@ public struct SettingsView: View {
     if options.isEmpty {
       Text("No energy options yet.").foregroundStyle(.tertiary)
     } else {
-      ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
-        EnergyOptionRowView(
-          option: option,
-          isFirst: index == 0,
-          isLast: index == options.count - 1,
-          model: model
-        )
-      }
+      ForEach(options, id: \.id) { option in EnergyOptionRowView(option: option, model: model) }
+        .onMove { source, destination in
+          model.moveEnergyOptions(fromOffsets: source, toOffset: destination)
+        }
     }
   }
 
@@ -506,15 +530,20 @@ private struct CoefficientKnobRowView: View {
       }
       Spacer(minLength: DesignTokens.Spacing.space2)
       HStack(spacing: DesignTokens.Spacing.space1) {
+        // `labelsHidden`: in a macOS grouped `Form`, a labeled TextField
+        // renders its title as a visible leading label — squeezed against the
+        // 56pt field it hyphenated to "Val-ue". The title is for
+        // accessibility only; the row's own leading text names the knob.
         TextField("Value", value: $draft, format: .number.precision(.fractionLength(0...2)))
-          .textFieldStyle(.plain).multilineTextAlignment(.trailing).frame(width: 56).focused(
-            $valueFocused
-          ).onSubmit(commit).onChange(of: valueFocused) { _, focused in if !focused { commit() } }
+          .labelsHidden().textFieldStyle(.plain).multilineTextAlignment(.trailing).frame(width: 56)
+          .focused($valueFocused).onSubmit(commit).onChange(of: valueFocused) { _, focused in
+            if !focused { commit() }
+          }
         Stepper(
           "Value stepper",
           onIncrement: { adjust(by: Self.step) },
           onDecrement: { adjust(by: -Self.step) }
-        ).labelsHidden()
+        ).labelsHidden().controlSize(.large)
       }
       Button("Reset", action: resetToDefault).buttonStyle(.borderless).disabled(!row.isOverridden)
     }.padding(.vertical, DesignTokens.Spacing.space1)
@@ -555,46 +584,34 @@ private struct CoefficientKnobRowView: View {
   }
 }
 
-/// One energy-option row: reorder chevrons (disabled at each end of the
-/// list), an inline-editable name, and a delete affordance behind a
-/// confirmation dialog — the energy-option analogue of
-/// `TagManagementRowView`.
+/// One energy-option row: an inline-editable name and a delete affordance
+/// behind a confirmation dialog — the energy-option analogue of
+/// `TagManagementRowView`. Reordering is the enclosing `ForEach`'s `.onMove`
+/// drag, not per-row chevrons (which read as tiny mystery glyphs in the
+/// grouped form).
 private struct EnergyOptionRowView: View {
   let option: EnergyOption
-  let isFirst: Bool
-  let isLast: Bool
   let model: SettingsModel
 
   @State private var nameDraft: String
   @FocusState private var nameFocused: Bool
   @State private var isConfirmingDelete = false
 
-  init(option: EnergyOption, isFirst: Bool, isLast: Bool, model: SettingsModel) {
+  init(option: EnergyOption, model: SettingsModel) {
     self.option = option
-    self.isFirst = isFirst
-    self.isLast = isLast
     self.model = model
     _nameDraft = State(initialValue: option.name)
   }
 
   var body: some View {
     HStack(spacing: DesignTokens.Spacing.space2) {
-      VStack(spacing: 0) {
-        Button {
-          model.moveUp(option.id)
-        } label: {
-          Image(systemName: "chevron.up")
-        }.buttonStyle(.plain).disabled(isFirst).help("Move up")
-        Button {
-          model.moveDown(option.id)
-        } label: {
-          Image(systemName: "chevron.down")
-        }.buttonStyle(.plain).disabled(isLast).help("Move down")
-      }.font(.caption)
-
-      TextField("Name", text: $nameDraft).textFieldStyle(.plain).focused($nameFocused).onSubmit(
-        commitName
-      ).onChange(of: nameFocused) { _, focused in if !focused { commitName() } }
+      // `labelsHidden`: in a macOS grouped `Form`, a labeled TextField renders
+      // its title as a visible leading label ("Name") with the editable text
+      // shoved trailing — the title here is for accessibility only.
+      TextField("Name", text: $nameDraft).labelsHidden().textFieldStyle(.plain).focused(
+        $nameFocused
+      ).onSubmit(commitName).onChange(of: nameFocused) { _, focused in if !focused { commitName() }
+      }
 
       Spacer(minLength: DesignTokens.Spacing.space2)
 
