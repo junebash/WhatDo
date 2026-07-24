@@ -1087,4 +1087,62 @@ struct AppFeatureTests {
       #expect(areaRow?.tombstoned == false)
     }
   }
+
+  @Test("Dismiss clears a surfaced container-delete error — the banner has a way back down")
+  func dismissBannerClearsContainerDeleteError() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Health")
+    try await database.write { db in try AreaRecord.upsert { AreaRecord(area) }.execute(db) }
+
+    struct SomeError: Error {}
+    try await withDependencies {
+      $0.syncEngine.write = { _ in throw SomeError() }
+    } operation: {
+      let model = AppModel()
+      try await model.list.load()
+
+      _ = await model.deleteContainer(.area(area.id))
+      #expect(model.bannerMessage != nil)
+
+      // The DO-19 gap this guards: `containerDeleteErrorMessage` rides
+      // `bannerMessage`'s precedence chain, so the shared dismiss must clear
+      // it too — not just the ListModel slots the shells used to clear inline.
+      model.dismissBanner()
+      #expect(model.containerDeleteErrorMessage == nil)
+      #expect(model.bannerMessage == nil)
+    }
+  }
+
+  @Test(
+    "a delete failure while the auto-fading success notice is up surfaces the error, not the stale notice"
+  ) func deleteFailureIsNotMaskedBySuccessSyncSummary() async throws {
+    @Dependency(\.defaultDatabase) var database
+    let area = Area(title: "Health")
+    try await database.write { db in try AreaRecord.upsert { AreaRecord(area) }.execute(db) }
+
+    struct SomeError: Error {}
+    try await withDependencies {
+      $0.syncEngine.sync = { SyncOutcome(accepted: 1, pulled: 0) }
+      $0.syncEngine.write = { _ in throw SomeError() }
+    } operation: {
+      let model = AppModel()
+      try await model.list.load()
+
+      // A fresh success notice is showing (auto-dismiss armed but parked on
+      // the suite's never-advanced TestClock), and it outranks the delete
+      // error in `bannerMessage`'s precedence chain…
+      await model.list.syncNow()
+      #expect(model.list.syncSummary?.hasPrefix("Synced") == true)
+
+      // …so a failing delete must clear that transient notice to surface its
+      // own error (PRD §8.10: never silent), rather than letting the stale
+      // "Synced —" text mask it until the fade timer got around to it.
+      let deleted = await model.deleteContainer(.area(area.id))
+
+      #expect(deleted == false)
+      #expect(model.list.syncSummary == nil)
+      #expect(model.containerDeleteErrorMessage != nil)
+      #expect(model.bannerMessage == model.containerDeleteErrorMessage)
+    }
+  }
 }

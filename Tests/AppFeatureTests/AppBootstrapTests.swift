@@ -134,44 +134,41 @@ struct AppBootstrapTests {
   ) func concurrentStartDuringResolveIsReentrancySafe() async {
     @Dependency(\.defaultDatabase) var database
     let resolveCallCount = LockIsolated(0)
-    // Never actually resumes on its own — this test only cares what happens
-    // *before* the first `start()`'s resolve completes, so parking the
-    // detached background resolve indefinitely (rather than a real sleep)
-    // keeps the first call in flight (still `.loading`) for the entire test.
-    // `AppBootstrapModel` abandons rather than awaits a losing/parked
-    // resolve task (see `resolveRacingTimeout`'s doc), so this never hangs
-    // the suite.
-    let (parked, _) = AsyncStream<Void>.makeStream()
+    // Deterministic gating, mirroring the rescheduling coalescing test: the
+    // first resolve announces itself on `entered`, then parks on `gate` until
+    // the test has finished asserting — no real-time sleeps, no timing
+    // guesses, and the parked resolve is released (not abandoned) so nothing
+    // leaks into suite teardown.
+    let (entered, enteredContinuation) = AsyncStream<Void>.makeStream()
+    let (gate, gateContinuation) = AsyncStream<Void>.makeStream()
 
     let bootstrap = AppBootstrap(
       resolveLiveDatabase: {
         resolveCallCount.withValue { $0 += 1 }
-        for await _ in parked {}
+        enteredContinuation.yield(())
+        for await _ in gate { break }
         return database
       }, installLive: { _ in }, installFallback: {})
-    let model = AppBootstrapModel(bootstrap: bootstrap, timeout: .seconds(3600))
+    let model = AppBootstrapModel(bootstrap: bootstrap, timeout: .seconds(8))
 
-    // Fire-and-forget: both `start()` calls run on `@MainActor`, which
-    // serializes their synchronous prefixes — the first's `hasStarted = true`
-    // (set before its only `await`, on the still-parked resolve) is
-    // guaranteed to land before the second's guard check runs, exactly the
-    // ordering a settled-state-only guard (`state == .loading`, which
-    // doesn't change until the resolve *completes*) would get wrong. Not
-    // awaited: the first call never returns within this test.
-    Task { await model.start() }
-    Task { await model.start() }
-    // A short real wait — not for correctness of the guard itself (that's
-    // guaranteed by `@MainActor` serialization, above), but to give
-    // `resolveLiveDatabase`'s detached background work a chance to actually
-    // run and record its call before this asserts on the count.
-    try? await Task.sleep(for: .milliseconds(200))
+    let firstStart = Task { await model.start() }
+    var enteredCalls = entered.makeAsyncIterator()
+    // The first resolve is provably in flight (parked on `gate`), so the
+    // model is provably still `.loading` when the second call arrives.
+    await enteredCalls.next()
 
-    // A reentrancy-safe `start()` lets exactly one resolve begin; the old
-    // settled-state-only guard would let the second call through too (state
-    // is still `.loading` at the moment it checks, since the first hasn't
-    // resolved yet), doubling this count.
+    // A reentrancy-safe `start()` makes this an instant no-op via the
+    // has-started guard; the old settled-state-only guard would let it
+    // through (state is still `.loading` until the resolve *completes*),
+    // doubling the resolve count.
+    await model.start()
     #expect(resolveCallCount.value == 1)
     #expect(model.state.isLoading)
+
+    // Release the parked resolve and drain the first call to completion.
+    gateContinuation.yield(())
+    gateContinuation.finish()
+    await firstStart.value
   }
 }
 
