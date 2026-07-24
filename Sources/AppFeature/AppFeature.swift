@@ -404,6 +404,22 @@ extension DependencyValues {
       ?? containerDeleteErrorMessage
   }
 
+  /// The root banner's "Dismiss" action: clears every *transient* slot
+  /// ``bannerMessage`` reads — never ``persistenceWarning``, which is
+  /// permanent by design (a `let`, with no clear path at all; see its own
+  /// doc) and stays undismissable regardless of this call. One shared method
+  /// (rather than each shell inlining its own partial clear) so a slot added
+  /// to ``bannerMessage`` in the future can't again ride along dismissible
+  /// in precedence but silently NOT get cleared by "Dismiss" — the DO-19 gap
+  /// this closes: `containerDeleteErrorMessage` used to be left out of both
+  /// shells' inline dismiss handlers, so tapping Dismiss while a delete error
+  /// was showing silently did nothing.
+  public func dismissBanner() {
+    list.lastWriteErrorMessage = nil
+    list.dismissSyncSummary()
+    containerDeleteErrorMessage = nil
+  }
+
   @ObservationIgnored @Dependency(\.syncEngine) private var syncEngine
 
   public init(
@@ -682,17 +698,43 @@ extension DependencyValues {
     for mutation in CascadeDelete.mutations(deleting: node, in: state) {
       do { try syncEngine.write(mutation) } catch {
         containerDeleteErrorMessage = error.localizedDescription
+        // A prior successful sync can leave `list.syncSummary` set to an
+        // auto-dismissing "Synced — …" notice, which `bannerMessage` reads
+        // ahead of `containerDeleteErrorMessage` — so without this, a delete
+        // that fails mid-batch could surface no error at all until that
+        // notice's own timer fades it (PRD §8.10: never silent). A genuine
+        // unresolved sync failure (not auto-dismissing) is left in place —
+        // see ``ListFeature/ListModel/clearAutoDismissingSyncSummary()``.
+        list.clearAutoDismissingSyncSummary()
         return false
       }
     }
     containerDeleteErrorMessage = nil
+    // Mirrors ``ListFeature/ListModel/write(_:)``'s own success behavior: a
+    // stale write failure from before this delete must not go on outranking
+    // this call's own (successful) outcome in `bannerMessage`.
+    list.lastWriteErrorMessage = nil
     clearSelection(afterDeleting: node, descendants: descendants)
     await list.syncNow()
     return true
   }
 
   /// Clears ``selectedContainerNode``/``selectedActionID`` if either pointed
-  /// into the subtree ``deleteContainer(_:)`` just tombstoned.
+  /// into the subtree ``deleteContainer(_:)`` just tombstoned — and, only
+  /// when that clears BOTH selections, force-closes the inspector.
+  ///
+  /// That force-close is the deliberate exception to
+  /// ``selectedContainerNode``/``selectedActionID``'s own didSets, which
+  /// intentionally never force-close on a plain deselect (the user may want
+  /// the pane to stay open). On macOS the inspector is a column, so an empty
+  /// pane is harmless either way. On iOS it's a modal `.inspector` sheet
+  /// (`AppTabView.swift`), so leaving it open after its own selection was
+  /// just deleted would strand the user staring at a "Nothing selected"
+  /// sheet with no obvious connection to the delete they just confirmed —
+  /// `isInspectorPresented` otherwise has no other path back to `false` here.
+  /// Guarded on both selections being nil (not just this call's own `node`)
+  /// so deleting an unrelated row from the sidebar — the selection stays
+  /// live — never closes a pane the user is actively looking at.
   private func clearSelection(
     afterDeleting node: SharedMutations.ContainerNode, descendants: [ContainmentDescendant]
   ) {
@@ -709,6 +751,9 @@ extension DependencyValues {
       })
     {
       self.selectedActionID = nil
+    }
+    if selectedContainerNode == nil && selectedActionID == nil {
+      isInspectorPresented = false
     }
   }
 }
@@ -782,8 +827,9 @@ public struct AppView: View {
         InspectorView(
           action: model.selectedAction, container: model.selectedContainer,
           childCounts: model.selectedContainerChildCounts,
-          containerDescendantCount: model.selectedContainerNode.map(model.liveDescendantCount) ?? 0,
-          fieldsModel: model.actionFields, containerDetailModel: model.containerDetail,
+          containerDescendantCount: {
+            model.selectedContainerNode.map(model.liveDescendantCount) ?? 0
+          }, fieldsModel: model.actionFields, containerDetailModel: model.containerDetail,
           onDeleteContainer: { node in Task { await model.deleteContainer(node) } }
         ).inspectorColumnWidth(372)
       }
@@ -799,10 +845,7 @@ public struct AppView: View {
       Task { await model.syncThenSeedOnActivate() }
     }.overlay(alignment: .bottom) {
       if let message = model.bannerMessage {
-        SyncBanner(message: message) {
-          model.list.lastWriteErrorMessage = nil
-          model.list.dismissSyncSummary()
-        }
+        SyncBanner(message: message, dismiss: model.dismissBanner)
       }
     }.sheet(item: $model.destination) { destination in
       // One sheet, one owner: capture / clarify / container-create are mutually

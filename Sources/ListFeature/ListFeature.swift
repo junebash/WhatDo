@@ -666,6 +666,23 @@ import ViewSpec
     syncSummary = nil
   }
 
+  /// Clears ``syncSummary`` only when it's the transient, auto-fading
+  /// success notice (``pendingSummaryDismiss`` non-nil precisely for that
+  /// case — see ``setSyncSummary(_:autoDismiss:)``) — never a lingering
+  /// error/rollback summary the user hasn't dismissed yet, which stays put.
+  ///
+  /// Exists so a fresher, more specific failure from elsewhere in the app
+  /// (``AppFeature/AppModel/deleteContainer(_:)``'s own error, surfaced
+  /// through ``AppFeature/AppModel/bannerMessage``, which reads
+  /// ``syncSummary`` ahead of that error) isn't silently masked by a stale
+  /// "Synced — N pushed, M pulled." notice from moments earlier — without
+  /// discarding a real, still-unacknowledged sync failure that legitimately
+  /// outranks it.
+  public func clearAutoDismissingSyncSummary() {
+    guard pendingSummaryDismiss != nil else { return }
+    dismissSyncSummary()
+  }
+
   /// Force the reactive queries to reload synchronously — for tests and
   /// previews that assert on state right after a write, without waiting on the
   /// observation scheduler.

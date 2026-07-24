@@ -173,8 +173,9 @@
         InspectorView(
           action: model.selectedAction, container: model.selectedContainer,
           childCounts: model.selectedContainerChildCounts,
-          containerDescendantCount: model.selectedContainerNode.map(model.liveDescendantCount) ?? 0,
-          fieldsModel: model.actionFields, containerDetailModel: model.containerDetail,
+          containerDescendantCount: {
+            model.selectedContainerNode.map(model.liveDescendantCount) ?? 0
+          }, fieldsModel: model.actionFields, containerDetailModel: model.containerDetail,
           onDeleteContainer: { node in Task { await model.deleteContainer(node) } })
       }.onChange(of: model.isInspectorPresented) { _, presented in
         // A user-driven dismiss (swipe-down / collapse) writes `false` through
@@ -192,10 +193,7 @@
           HStack {
             Text(message).font(.callout)
             Spacer()
-            Button("Dismiss") {
-              model.list.lastWriteErrorMessage = nil
-              model.list.dismissSyncSummary()
-            }.buttonStyle(.borderless)
+            Button("Dismiss", action: model.dismissBanner).buttonStyle(.borderless)
           }.padding(8).background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8)).padding()
         }
       }.sheet(item: $model.destination) { destination in

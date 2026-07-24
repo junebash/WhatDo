@@ -328,11 +328,13 @@ public struct ContainerDetailView: View {
   let container: ContainerDetailTarget
   let childCounts: ContainerChildCounts
 
-  /// ``container``'s live descendant count (DO-19) — resolved by the caller
-  /// against ``AppFeature/AppModel/liveDescendantCount(of:)`` so the
-  /// confirmation dialog names the exact count a confirmed delete is about
-  /// to tombstone.
-  let descendantCount: Int
+  /// ``container``'s live descendant count (DO-19), resolved lazily against
+  /// ``AppFeature/AppModel/liveDescendantCount(of:)`` — only the instant the
+  /// confirmation dialog below is actually presented, never eagerly on every
+  /// render (that closure rebuilds the whole cascade `WorldState` snapshot
+  /// and walks it; see that method's doc), even though only one
+  /// ``ContainerDetailView`` is ever on screen at a time.
+  let descendantCount: () -> Int
 
   @Bindable var model: ContainerDetailModel
 
@@ -350,8 +352,9 @@ public struct ContainerDetailView: View {
   @State private var isConfirmingDelete = false
 
   public init(
-    container: ContainerDetailTarget, childCounts: ContainerChildCounts, descendantCount: Int,
-    model: ContainerDetailModel, onDelete: @escaping () -> Void
+    container: ContainerDetailTarget, childCounts: ContainerChildCounts,
+    descendantCount: @escaping () -> Int, model: ContainerDetailModel,
+    onDelete: @escaping () -> Void
   ) {
     self.container = container
     self.childCounts = childCounts
@@ -450,7 +453,7 @@ public struct ContainerDetailView: View {
           Button("Delete", role: .destructive, action: onDelete)
           Button("Cancel", role: .cancel) {}
         } message: {
-          Text(containerDeleteWarning(title: container.title, descendantCount: descendantCount))
+          Text(containerDeleteWarning(title: container.title, descendantCount: descendantCount()))
         }
 
         if let errorMessage = model.errorMessage {

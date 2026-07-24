@@ -197,7 +197,7 @@ private struct ContainerTreeSection: View {
           ForEach(rows) { row in
             ContainerTreeRowView(
               row: row, isSelected: row.node == selection, onSetProjectStatus: onSetProjectStatus,
-              onSelect: onSelect, descendantCount: descendantCount(row.node),
+              onSelect: onSelect, descendantCount: { descendantCount(row.node) },
               onDeleteContainer: onDeleteContainer)
           }
         }
@@ -212,11 +212,16 @@ private struct ContainerTreeRowView: View {
   let onSetProjectStatus: (ProjectStatusCategory, SharedUtilities.EntityID<Project>) -> Void
   let onSelect: (ContainerNode) -> Void
 
-  /// This row's live descendant count (DO-19), resolved once by the caller
-  /// (see ``ContainerTreeSection``) rather than a closure this view invokes
-  /// itself — the tree can hold many rows, and the count is only ever needed
-  /// for this row's own confirmation dialog.
-  let descendantCount: Int
+  /// This row's live descendant count (DO-19), resolved lazily — only the
+  /// instant this row's own confirmation dialog is actually presented, never
+  /// eagerly per render. Each call rebuilds ``AppFeature/AppModel``'s whole
+  /// cascade ``SharedMutations/WorldState`` snapshot and walks it (see
+  /// ``AppFeature/AppModel/liveDescendantCount(of:)``'s doc), so invoking it
+  /// unconditionally for every visible row on every render — as a plain
+  /// `Int` computed at the `ForEach` call site once did — was a real,
+  /// avoidable per-render cost with a tree of any size. The tree can hold
+  /// many rows; this is the one row whose dialog is actually up.
+  let descendantCount: () -> Int
   let onDeleteContainer: (ContainerNode) -> Void
 
   @State private var isConfirmingDelete = false
@@ -251,7 +256,7 @@ private struct ContainerTreeRowView: View {
         Button("Delete", role: .destructive) { onDeleteContainer(row.node) }
         Button("Cancel", role: .cancel) {}
       } message: {
-        Text(containerDeleteWarning(title: row.title, descendantCount: descendantCount))
+        Text(containerDeleteWarning(title: row.title, descendantCount: descendantCount()))
       }
   }
 

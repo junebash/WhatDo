@@ -24,13 +24,14 @@ struct InspectorView: View {
   let container: ContainerDetailTarget?
   let childCounts: ContainerChildCounts?
 
-  /// ``container``'s live descendant count (DO-19) — `0` when nothing is
+  /// ``container``'s live descendant count (DO-19), resolved lazily against
+  /// ``AppFeature/AppModel/liveDescendantCount(of:)`` — `0` when nothing is
   /// selected, harmless since ``ContainerDetailView``'s delete affordance
-  /// only renders while `container` is non-nil. Resolved by the caller
-  /// (``AppFeature/AppModel/liveDescendantCount(of:)``), mirroring
-  /// ``childCounts``'s own "computed by the composition root, handed down"
-  /// shape.
-  let containerDescendantCount: Int
+  /// only renders while `container` is non-nil. Threaded straight through to
+  /// ``ContainerDetailView/descendantCount`` unevaluated, so the cascade
+  /// `WorldState` rebuild it triggers only ever runs on an actual delete
+  /// confirmation, not on every inspector render.
+  let containerDescendantCount: () -> Int
 
   @Bindable var fieldsModel: ActionFieldsModel
   @Bindable var containerDetailModel: ContainerDetailModel
