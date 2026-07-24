@@ -34,16 +34,16 @@ This generates the Tuist-managed `.xcodeproj` and `.xcworkspace` in `Derived/`.
 ### 3. Run the macOS App
 
 ```bash
-just run-app
+just run          # the app alone (also: just run app)
+just run both     # Postgres + server + app, torn down when the app quits
 ```
 
 ### 4. Run the Server
 
-Start the local Postgres + Hummingbird server:
+Start the local Postgres + Hummingbird server (`run server` brings Postgres up itself):
 
 ```bash
-just db-up
-just run-server
+just run server
 ```
 
 `just db-up` brings up Postgres via Docker Compose (pinned `postgres:16.4` image, named
@@ -175,17 +175,18 @@ set-fields, coefficient) and the materialized `actions`.
 **The GUI loop — requires manual confirmation.** The macOS window itself is not
 scriptable here, so the on-screen loop is confirmed by hand. Exact steps:
 
-1. `just db-up` — start Postgres.
-2. `just run-server` — boot the sync server (in a second terminal).
-3. `just run-app` — launch the macOS app (in a third terminal).
-4. In the app: type a title, click **Add** → the row appears in
+1. `just run server` — start Postgres + boot the sync server (one terminal).
+2. `just run` — launch the macOS app (in a second terminal). (Or replace both
+   steps with a single `just run both`, which tears the server down when the
+   app quits.)
+3. In the app: type a title, click **Add** → the row appears in
    *Engage — urgency sorted*.
-5. Add a second task; set the two rows to different priorities via the row
+4. Add a second task; set the two rows to different priorities via the row
    picker → the higher-priority one sorts to the top.
-6. In *Priority coefficients*, raise the lower task's priority coefficient above
+5. In *Priority coefficients*, raise the lower task's priority coefficient above
    the higher one's → the list reorders live.
-7. Click **Sync now** (toolbar) → the summary line reads
+6. Click **Sync now** (toolbar) → the summary line reads
    "Synced — N pushed, 0 pulled".
-8. Confirm Postgres received it (the `psql` command above).
-9. Quit the app (⌘Q) and `just run-app` again → the tasks and order reload.
-10. Run a second `just run-app` instance → the same tasks appear there too.
+7. Confirm Postgres received it (the `psql` command above).
+8. Quit the app (⌘Q) and `just run` again → the tasks and order reload.
+9. Run a second `just run` instance → the same tasks appear there too.

@@ -30,10 +30,18 @@ default:
 generate:
     tuist generate --no-open
 
-# Build every SPM target (shared, client, and server modules) plus the app.
-build:
-    swift build
-    tuist build WhatDo
+# "Everything" means every SPM target (shared, client, and server modules)
+# plus the macOS app — the same pair of commands the old bare `build` ran.
+# Build the macOS app, the server, or (default) everything.
+build target="both":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{target}}" in
+      app) tuist build WhatDo ;;
+      server) swift build --product server ;;
+      both) swift build; tuist build WhatDo ;;
+      *) echo "error: unknown build target '{{target}}' — expected app, server, or both." >&2; exit 1 ;;
+    esac
 
 # Run the full SPM test suite.
 test:
@@ -186,19 +194,53 @@ spike-multi-writer:
     fi
     echo "PASS: hardened config survived concurrent writers cleanly."
 
-# Build and run the `server` executable locally (expects `just db-up` first).
-run-server:
-    swift run server
-
-# Build and run the macOS app.
-run-app:
-    tuist run WhatDo
+# `both` boots Postgres and the server in the background, launches the app
+# against them, and tears the server back down when the app exits.
+# `run server`/`run both` bring Postgres up themselves (`db-up` is idempotent),
+# so a bare `just run both` from a cold machine is the whole live stack. The
+# port-8080 guard and readiness poll mirror `verify-slice`'s, and for the same
+# DO-86 reason: without them a stale server from an earlier run silently wins
+# the bind and the app talks to whatever code *that* binary was built from.
+# Run the macOS app (default), the server, or both.
+run target="app":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    case "{{target}}" in
+      app) tuist run WhatDo ;;
+      server)
+        just db-up
+        swift run server
+        ;;
+      both)
+        just db-up
+        swift build --product server
+        if lsof -nP -iTCP:8080 -sTCP:LISTEN >/dev/null 2>&1; then
+          echo "error: port 8080 is already in use — 'run both' needs it free to boot its own server." >&2
+          echo "  Find and stop the process, e.g.: lsof -nP -iTCP:8080 -sTCP:LISTEN" >&2
+          exit 1
+        fi
+        .build/debug/server &
+        SERVER_PID=$!
+        trap "kill ${SERVER_PID} 2>/dev/null || true" EXIT
+        for _ in $(seq 1 30); do
+          if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
+            echo "error: the server process exited before becoming ready (see errors above)." >&2
+            exit 1
+          fi
+          if curl -sf -o /dev/null -X POST http://127.0.0.1:8080/sync/pull \
+            -H 'Content-Type: application/json' -d '{"cursor":{}}'; then break; fi
+          sleep 1
+        done
+        tuist run WhatDo
+        ;;
+      *) echo "error: unknown run target '{{target}}' — expected app, server, or both." >&2; exit 1 ;;
+    esac
 
 # Build and run the iOS app on a simulator (DO-16). Tuist picks a
-# booted/available destination automatically, matching `run-app`'s macOS
-# recipe; pass an explicit simulator via `tuist run WhatDo-iOS --device
-# "<name>"` directly if a specific one is needed.
-run-app-ios:
+# booted/available destination automatically, matching `run`'s macOS recipe;
+# pass an explicit simulator via `tuist run WhatDo-iOS --device "<name>"`
+# directly if a specific one is needed.
+run-ios:
     tuist run WhatDo-iOS
 
 # Start local Postgres via Docker Compose and wait until it's reachable.
