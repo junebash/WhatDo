@@ -10,11 +10,9 @@ import PackageDescription
 //   Sources/<Module>/        implementation
 //   Tests/<Module>Tests/     tests for that module
 //
-// Every target below is an empty skeleton: it exists so the module graph — the
-// contract later issues fill in — is fixed and named correctly. Inter-module
-// dependencies are intentionally left unwired until the modules gain code, but
-// each target already declares the external package products it will need so
-// the dependency graph resolves and builds on both macOS and Linux.
+// The targets below implement the modular app's shared, client, and server
+// layers. Their explicit inter-module dependencies keep the package graph
+// buildable on both macOS and Linux.
 
 let package = Package(
   // DO-16: the client-side targets (everything except the server/`multiwriterspike`

@@ -2,9 +2,8 @@ import ProjectDescription
 
 // The WhatDo Tuist project generates three schemes into one workspace:
 //
-//   • `WhatDo` — the macOS app: a thin SwiftUI shell that will host `AppFeature`
-//     from the local SPM package once that module lands. For now it renders an
-//     empty window so the workspace has something runnable.
+//   • `WhatDo` — the macOS app: a SwiftUI host for `AppFeature` from the local
+//     SPM package, including the app's main window and Settings scene.
 //   • `WhatDo-iOS` (DO-16, roadmap P14) — the iOS app: an equally thin shell
 //     over the SAME `AppFeature`/`AppView` the macOS app uses (see
 //     `App/iOS/Sources/WhatDoApp.swift`'s header for what's shared vs. what
