@@ -1,0 +1,31 @@
+Project.swift
+  s_477f2528d0c731::t_b44faf0a6839c6 5-6
+Package.swift
+  s_477f2528d0c731::t_b44faf0a6839c6 13-15
+PROJECT-READINESS.md
+  s_83c64c22c78c8d::t_1bda986a00dda5 1-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.2",
+  "base_commit_sha": "8343473e3f8cb6f3d8bd6c997df389bd35964443",
+  "prompts": {},
+  "sessions": {
+    "s_477f2528d0c731": {
+      "agent_id": {
+        "tool": "amp",
+        "id": "TU-034JoLeav6crueJ2Qk6vUc",
+        "model": "unknown"
+      },
+      "human_author": "June Bash <junebash@pm.me>"
+    },
+    "s_83c64c22c78c8d": {
+      "agent_id": {
+        "tool": "amp",
+        "id": "TU-034Jp9XyOxZgO3UU8LG84c",
+        "model": "unknown"
+      },
+      "human_author": "June Bash <junebash@pm.me>"
+    }
+  }
+}
