@@ -4,10 +4,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./workspace": "./src/workspace.ts",
+    "./behavior": "./src/behavior.ts",
     "./fixtures/action-slice-v1.json": "./fixtures/action-slice-v1.json"
   },
   "scripts": {
     "test": "vitest run",
+    "lint": "tsc -p tsconfig.json --noUnusedLocals --noUnusedParameters",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
