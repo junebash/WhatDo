@@ -61,7 +61,7 @@ jobs:
           cache-dependency-path: typescript/package-lock.json
       - uses: swift-actions/setup-swift@v2
         with:
-          swift-version: "6.2.4"
+          swift-version: "6.2"
       - name: Install tools and dependencies
         run: |
           sudo apt-get update
