@@ -29,6 +29,7 @@ import {
   type Snapshot,
 } from "./store";
 import {
+  dateValue,
   Empty,
   label,
   Modal,
@@ -109,6 +110,8 @@ function App() {
       setSelected(route().id ?? null);
     };
     const key = (e: KeyboardEvent) => {
+      // A modal owns Escape and focus; do not dismiss the inspector behind it.
+      if (document.querySelector("dialog[open]")) return;
       if (
         (e.ctrlKey || e.metaKey) &&
         e.shiftKey &&
@@ -356,26 +359,25 @@ function Capture({ close }: { close: () => void }) {
   const [saving, setSaving] = useState(false);
   return (
     <Modal title="Get it out of your head" close={close}>
-      <p>Capture now. Clarify later. Each line becomes an inbox item.</p>
+      <p>Capture now. Clarify later.</p>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
+          if (saving) return;
+          const form = new FormData(e.currentTarget);
           setSaving(true);
-          const titles = draft
-            .split("\n")
-            .map((s) => s.trim())
-            .filter(Boolean);
+          const title = draft.trim();
           if (
-            titles.length &&
-            (await commit((s) =>
-              titles.map((title) =>
-                create(s.author, "action", {
-                  title,
-                  status: "triage",
-                  priority: "none",
-                }),
-              ),
-            ))
+            title &&
+            (await commit((s) => [
+              create(s.author, "action", {
+                title,
+                status: "triage",
+                priority: "none",
+                dueDate: dateValue(form.get("dueDate")),
+                deferDate: dateValue(form.get("deferDate")),
+              }),
+            ]))
           ) {
             sessionStorage.removeItem("capture-draft");
             close();
@@ -397,6 +399,17 @@ function Capture({ close }: { close: () => void }) {
             rows={5}
           />
         </label>
+        <details>
+          <summary>Add details</summary>
+          <label>
+            Due date
+            <input type="datetime-local" name="dueDate" />
+          </label>
+          <label>
+            Defer until
+            <input type="datetime-local" name="deferDate" />
+          </label>
+        </details>
         <div className="inline">
           <button type="button" onClick={close}>
             Not now
@@ -574,7 +587,7 @@ function Inbox() {
   );
 }
 function Planning() {
-  const { snapshot, select } = useWorkspace();
+  const { snapshot, select, now } = useWorkspace();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [expanded, setExpanded] = useState(true);
@@ -584,9 +597,11 @@ function Planning() {
   );
   const matches = (e: Entity) =>
     title(e).toLowerCase().includes(search.toLowerCase()) &&
-    (filter === "all" || filter === "unfinished"
-      ? !terminal(e) || filter === "all"
-      : terminal(e));
+    (filter === "available"
+      ? e.kind === "action" && e.status === "toDo" && !exclusion(e, w, now)
+      : filter === "all" || filter === "unfinished"
+        ? !terminal(e) || filter === "all"
+        : terminal(e));
   const shown = all.filter(
     (e) =>
       matches(e) ||
@@ -651,6 +666,7 @@ function Planning() {
           Show
           <select value={filter} onChange={(e) => setFilter(e.target.value)}>
             <option value="all">All work</option>
+            <option value="available">Available</option>
             <option value="unfinished">Unfinished</option>
             <option value="finished">Finished</option>
           </select>

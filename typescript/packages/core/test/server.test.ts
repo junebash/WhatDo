@@ -171,6 +171,39 @@ it.skipIf(!server)(
     await send([
       mutation(author, "action", other.entityID, { convertToProject: {} }),
     ]);
+    await send([
+      mutation(author, "action", action.entityID, { convertToProject: {} }),
+    ]);
+    const convertedPage = pullSchema.parse(await post("pull", { cursor }));
+    const converted = fold([...pulled, ...convertedPage.mutations]);
+    expect(
+      converted.entities[entityKey("action", action.entityID)],
+    ).toBeUndefined();
+    expect(
+      converted.entities[entityKey("project", action.entityID)],
+    ).toBeDefined();
+    for (const m of [membership, blocks]) {
+      const key = entityKey(m.entityKind, m.entityID);
+      expect(converted.entities[key]).toEqual(serverWorld.entities[key]);
+    }
+    await send([
+      mutation(author, "project", action.entityID, { convertToAction: {} }),
+    ]);
+    const restoredPage = pullSchema.parse(
+      await post("pull", { cursor: convertedPage.cursor }),
+    );
+    const restored = fold([
+      ...pulled,
+      ...convertedPage.mutations,
+      ...restoredPage.mutations,
+    ]);
+    expect(
+      restored.entities[entityKey("action", action.entityID)],
+    ).toBeDefined();
+    for (const m of [membership, blocks]) {
+      const key = entityKey(m.entityKind, m.entityID);
+      expect(restored.entities[key]).toEqual(serverWorld.entities[key]);
+    }
     // Delete only entities this test created. The append-only history remains for inspection.
     await send(
       [membership, blocks, related, preset, tag, action, energy, project, area]

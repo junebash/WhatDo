@@ -55,8 +55,29 @@ test("native workflow: capture, clarify, fields, tags, review, presets, complete
   await inspector
     .getByRole("combobox", { name: "Container", exact: true })
     .selectOption({ label: `${area} · Active` });
-  await inspector.getByRole("button", { name: "Clarify → To do" }).click();
+  await inspector.getByRole("button", { name: "Clarify → Backlog" }).click();
   await expect(page.getByRole("complementary")).toHaveCount(0);
+  await nav(page, "Planning");
+  await expect(row(page, task)).toContainText("Backlog");
+  await page
+    .getByRole("combobox", { name: "Show", exact: true })
+    .selectOption("available");
+  await expect(row(page, task)).toHaveCount(0);
+  await page
+    .getByRole("combobox", { name: "Show", exact: true })
+    .selectOption("all");
+  await row(page, task).click();
+  await inspector
+    .getByRole("combobox", { name: "Status", exact: true })
+    .selectOption("toDo");
+  await inspector.getByRole("button", { name: "Save changes" }).click();
+  await page
+    .getByRole("combobox", { name: "Show", exact: true })
+    .selectOption("available");
+  await expect(row(page, task)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: area, exact: true }),
+  ).toBeVisible();
   await nav(page, "Engage");
   await page
     .getByRole("button", { name: "All available", exact: true })
@@ -128,6 +149,19 @@ test("native workflow: capture, clarify, fields, tags, review, presets, complete
   await expect(row(page, task)).toHaveCount(0);
   await nav(page, "Planning");
   await expect(row(page, task)).toContainText("Done");
+  await page.getByRole("button", { name: area, exact: true }).click();
+  await inspector
+    .getByRole("button", { name: "Delete area", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toContainText("1 descendants");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Confirm delete" })
+    .click();
+  await expect(row(page, task)).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: area, exact: true }),
+  ).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -187,11 +221,27 @@ test("mobile navigation, capture accessibility, no overflow, and rejection recov
   await page.setViewportSize({ width: 390, height: 844 });
   await ready(page);
   const task = `Mobile note ${suffix()}`;
-  await capture(page, task);
+  await page
+    .getByRole("button", { name: /＋ Capture/ })
+    .first()
+    .click();
+  await page.getByRole("textbox", { name: "What’s on your mind?" }).fill(task);
+  await page.getByText("Add details", { exact: true }).click();
+  await page.getByLabel("Due date", { exact: true }).fill("2027-01-20T14:30");
+  await page
+    .getByLabel("Defer until", { exact: true })
+    .fill("2027-01-19T09:00");
+  await page.getByRole("button", { name: "Add to inbox", exact: true }).click();
   await nav(page, "Inbox");
   await row(page, task).click();
   const inspector = page.getByRole("complementary");
   await expect(inspector).toBeVisible();
+  await expect(inspector.getByLabel("Due date", { exact: true })).toHaveValue(
+    "2027-01-20T14:30",
+  );
+  await expect(
+    inspector.getByLabel("Available from", { exact: true }),
+  ).toHaveValue("2027-01-19T09:00");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -224,4 +274,134 @@ test("mobile navigation, capture accessibility, no overflow, and rejection recov
   await expect(page.locator(".rejection")).toHaveCount(1);
   await page.locator(".rejection summary").click();
   await expect(page.locator(".rejection pre")).toContainText("createAction");
+});
+
+test("keyboard modal cancellation preserves inspector and conversion preserves tags", async ({
+  page,
+}) => {
+  await ready(page);
+  const task = `Conversion ${suffix()}`;
+  await capture(page, task);
+  await nav(page, "Inbox");
+  await row(page, task).click();
+  const inspector = page.getByRole("complementary");
+  const tag = `Retained ${suffix()}`;
+  await inspector.getByLabel("New tag", { exact: true }).fill(tag);
+  await inspector.getByRole("button", { name: "Add tag", exact: true }).click();
+  const convert = inspector.getByRole("button", { name: "Convert to project" });
+  await convert.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(inspector).toBeVisible();
+  await expect(convert).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Confirm" })
+    .click();
+  await nav(page, "Planning");
+  await page.getByRole("button", { name: task, exact: true }).click();
+  await inspector.getByRole("button", { name: "Convert to action" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Confirm" })
+    .click();
+  await nav(page, "Inbox");
+  await row(page, task).click();
+  await expect(
+    inspector.getByRole("checkbox", { name: tag, exact: true }),
+  ).toBeChecked();
+  await inspector.getByRole("button", { name: "Delete action" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Confirm" })
+    .click();
+  await expect(row(page, task)).toHaveCount(0);
+});
+
+test("same-device offline tabs retain concurrent captures and share target requires confirmation", async ({
+  page,
+  context,
+}) => {
+  await ready(page);
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  const other = await context.newPage();
+  await ready(other);
+  await context.setOffline(true);
+  const first = `Tab one ${suffix()}`;
+  const second = `Tab two ${suffix()}`;
+  await Promise.all([capture(page, first), capture(other, second)]);
+  await Promise.all([nav(page, "Inbox"), nav(other, "Inbox")]);
+  for (const tab of [page, other]) {
+    await expect(row(tab, first)).toBeVisible();
+    await expect(row(tab, second)).toBeVisible();
+  }
+  await context.setOffline(false);
+  await syncNow(page);
+  const shared = `Shared ${suffix()}`;
+  await other.goto(
+    `/?title=${encodeURIComponent(shared)}&text=Read%20later&url=https%3A%2F%2Fexample.com`,
+  );
+  await expect(other.getByRole("dialog")).toBeVisible();
+  await expect(
+    other.getByRole("textbox", { name: "What’s on your mind?" }),
+  ).toHaveValue(new RegExp(shared));
+  await other
+    .getByRole("button", { name: "Add to inbox", exact: true })
+    .click();
+  await nav(other, "Inbox");
+  await expect(row(other, shared)).toBeVisible();
+  await expect(row(other, shared).locator("strong")).toHaveText(
+    `${shared}\nRead later\nhttps://example.com`,
+  );
+  await other.reload();
+  await expect(other.getByRole("dialog")).toHaveCount(0);
+  await other.close();
+});
+
+test("relationship editing rejects cycles and deletion cleans the peer", async ({
+  page,
+}) => {
+  await ready(page);
+  const first = `Blocker ${suffix()}`;
+  const second = `Blocked ${suffix()}`;
+  await capture(page, first);
+  await capture(page, second);
+  await nav(page, "Inbox");
+  await row(page, first).click();
+  const inspector = page.getByRole("complementary");
+  await inspector.getByText("Relationships", { exact: true }).click();
+  await inspector
+    .getByRole("combobox", { name: "Target", exact: true })
+    .selectOption({ label: `Action · ${second}` });
+  await inspector.getByRole("button", { name: "Add relationship" }).click();
+  await expect(
+    inspector.getByRole("button", { name: `Blocks ${second}`, exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close details" }).click();
+  await row(page, second).click();
+  await inspector.getByText("Relationships", { exact: true }).click();
+  await inspector
+    .getByRole("combobox", { name: "Target", exact: true })
+    .selectOption({ label: `Action · ${first}` });
+  await inspector.getByRole("button", { name: "Add relationship" }).click();
+  await expect(inspector.getByRole("alert")).toContainText("dependency cycle");
+  await page.getByRole("button", { name: "Close details" }).click();
+  await row(page, first).click();
+  await inspector
+    .getByRole("button", { name: "Delete action", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Confirm delete" })
+    .click();
+  await row(page, second).click();
+  await inspector.getByText("Relationships", { exact: true }).click();
+  await expect(
+    inspector.getByRole("button", { name: "Remove relationship" }),
+  ).toHaveCount(0);
 });

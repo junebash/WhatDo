@@ -1,7 +1,6 @@
 import {
   ancestors,
   conditionPayloads,
-  create,
   defaults,
   descendants,
   entityKey,
@@ -9,7 +8,6 @@ import {
   mutation,
   parentOf,
   refID,
-  reference,
   setFields,
   terminal,
   type Entity,
@@ -447,25 +445,14 @@ export function resolveMutations(
       }),
     );
 }
-export function conversionMutations(author: string, e: Entity, w: World) {
-  const links = nodes(w).filter(
-    (l) => l.from && (refID(l.from) === e.id || refID(l.to) === e.id),
-  );
+export function conversionMutations(author: string, e: Entity) {
   const kind = e.kind === "action" ? "project" : "action";
+  // Match native ConvertSemantics: links and memberships survive unchanged,
+  // including their IDs and typed endpoints, and resolve again on conversion back.
   return [
-    ...nodes(w, "tagMembership")
-      .filter((m) => m.actionID === e.id)
-      .map((m) => mutation(author, m.kind, m.id, { delete: {} })),
-    ...links.map((l) => mutation(author, l.kind, l.id, { delete: {} })),
     mutation(author, e.kind, e.id, {
       [kind === "project" ? "convertToProject" : "convertToAction"]: {},
     }),
-    ...links.map((l) =>
-      create(author, l.kind, {
-        from: refID(l.from) === e.id ? reference(kind, e.id) : l.from,
-        to: refID(l.to) === e.id ? reference(kind, e.id) : l.to,
-      }),
-    ),
   ];
 }
 

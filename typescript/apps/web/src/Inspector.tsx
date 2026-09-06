@@ -363,12 +363,15 @@ export function Inspector({
           onClick={async () => {
             const n = containers.find((n) => n.id === parent)!;
             if (
-              await update({ parent: reference(n.kind, n.id), status: "toDo" })
+              await update({
+                parent: reference(n.kind, n.id),
+                status: "backlog",
+              })
             )
               close();
           }}
         >
-          Clarify → To do
+          Clarify → Backlog
         </button>
       )}
       {e.kind === "action" && (
@@ -596,7 +599,7 @@ export function Inspector({
             {confirm === "delete"
               ? `This deletes “${title(e)}”, ${children.length} descendants and their links on all synced devices. Export a backup in Settings first if needed.`
               : confirm === "convert"
-                ? "The UUID and common fields survive. Kind-specific fields (priority, energy, tags or review settings) are cleared. Projects must have no children to become actions. Converted projects start On hold unless already To do."
+                ? "The UUID and common fields survive. Priority, energy and review settings are cleared. Tags and relationship endpoints are retained as in native clients; action tags return if converted back. Projects must have no children to become actions. Inbox and backlog actions become On hold projects."
                 : `Update ${children.filter((n) => !terminal(n)).length} unfinished descendants and this container. Completed work is left unchanged.`}
           </p>
           <div className="inline">
@@ -609,7 +612,7 @@ export function Inspector({
                     confirm === "delete"
                       ? deleteMutations(s.author, e, s.world)
                       : confirm === "convert"
-                        ? conversionMutations(s.author, e, s.world)
+                        ? conversionMutations(s.author, e)
                         : resolveMutations(
                             s.author,
                             e,

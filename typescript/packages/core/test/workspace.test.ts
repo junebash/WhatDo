@@ -205,15 +205,15 @@ describe("Swift protocol and local invariants", () => {
     expect(nodes(w, "action")[0].energy).toBeNull();
   });
   it("converts at the same UUID with native field/status mappings and prevents orphan conversion", () => {
-    const { log, world, action, project } = setup();
-    const batch = conversionMutations(author, action, world);
+    const { log, action, project } = setup();
+    const batch = conversionMutations(author, action);
     const converted = fold(ordered([...log, ...batch])).entities[
       entityKey("project", action.id)
     ];
     expect(converted.status).toBe("active");
     expect(converted.priority).toBeUndefined();
     expect(() =>
-      validateBatch(log, conversionMutations(author, project, world)),
+      validateBatch(log, conversionMutations(author, project)),
     ).toThrow(/child/);
     const top = create(author, "project", { title: "Top", status: "done" });
     const w = fold(
@@ -223,6 +223,38 @@ describe("Swift protocol and local invariants", () => {
       ]),
     );
     expect(nodes(w, "action")[0].status).toBe("triage");
+  });
+  it("retains native typed relationships and memberships across conversion and back", () => {
+    const { log, action, project } = setup();
+    const tag = create(author, "tag", { name: "Keep", coefficient: 0 });
+    const membership = create(author, "tagMembership", {
+      actionID: action.id,
+      tagID: tag.entityID,
+    });
+    const link = create(author, "relatesToLink", {
+      from: reference("action", action.id),
+      to: reference("project", project.id),
+    });
+    const original = ordered([...log, tag, membership, link]);
+    const before = fold(original);
+    const batch = conversionMutations(author, action);
+    expect(batch).toHaveLength(1);
+    validateBatch(original, batch);
+    const forward = ordered([...original, ...batch]);
+    const converted = fold(forward);
+    const back = conversionMutations(
+      author,
+      converted.entities[entityKey("project", action.id)],
+    );
+    validateBatch(forward, back);
+    const restored = fold(ordered([...forward, ...back]));
+    for (const m of [membership, link]) {
+      const key = entityKey(m.entityKind, m.entityID);
+      expect(converted.entities[key]).toEqual(before.entities[key]);
+      expect(restored.entities[key]).toEqual(before.entities[key]);
+      expect(restored.tombstones).not.toContain(key);
+    }
+    expect(restored.entities[entityKey("action", action.id)]).toBeDefined();
   });
 });
 describe("urgency, availability, views, and reviews", () => {
