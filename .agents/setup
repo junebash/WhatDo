@@ -6,7 +6,10 @@ step() { printf '\n==> %s\n' "$1"; }
 step "Install Swift runtime/build prerequisites"
 packages=(
   binutils
+  ca-certificates
+  curl
   docker-compose-plugin
+  git
   libc6-dev
   libcurl4-openssl-dev
   libedit2
@@ -16,6 +19,7 @@ packages=(
   libstdc++-12-dev
   libxml2-dev
   libz3-dev
+  lsof
   pkg-config
   tzdata
   unzip
@@ -47,6 +51,8 @@ EOF
 fi
 
 eval "$(mise activate bash)"
+# Tuist is intentionally omitted: it requires macOS/Xcode and is only needed
+# for the retained native application targets.
 mise install swift@6.2.4 just@1.38.0 node@24
 
 step "Install web workspace dependencies"

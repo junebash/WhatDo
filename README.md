@@ -1,13 +1,56 @@
-# WhatDo — MVP Vertical Slice
+# WhatDo
 
-A cross-platform GTD application with a deterministic urgency engine. This repository contains the MVP implementation targeting macOS, built end-to-end in Swift.
+A local-first GTD application with a deterministic urgency engine. WhatDo is migrating from its
+working SwiftUI macOS/iOS application to a shared React web/Electron client while retaining the
+existing Swift/Hummingbird sync server during the client pivot.
+
+## Current architecture
+
+- `typescript/packages/core` — the Phase 1 TypeScript protocol/schema and projection-folding
+  skeleton, validated against a Swift-generated fixture.
+- `typescript/apps/web` — a React/Vite fixture viewer. IndexedDB, writes, and live sync are not
+  implemented yet.
+- `Sources/Server*` and `Sources/server` — the current Linux-capable Hummingbird server backed by
+  Postgres 16.
+- `App`, `Sources`, and `Tests` — the retained SwiftUI macOS/iOS clients and their shared Swift
+  implementation. They remain the executable product specification during the pivot.
+- Electron and the TypeScript server are planned but intentionally not scaffolded yet. See
+  [`docs/linux-first-web-electron-pivot.md`](docs/linux-first-web-electron-pivot.md) for migration
+  gates and compatibility constraints.
 
 ## System Requirements
 
-- **macOS 26.0** (Tahoe) or later
-- **Apple Silicon** (arm64)
+- **Linux / Amp Orb:** Swift 6.2.4, Node.js 24, npm, Just 1.38.0, Docker with Compose
+- **Native applications:** macOS 26.0 (Tahoe), Apple Silicon, Xcode with Swift 6.2, and Tuist
+  4.83.0
 
-## Installation
+Versions are pinned in `.tool-versions`. No secrets are needed for setup, builds, local Postgres,
+or either local service. The server has no authentication and is suitable only for a trusted local
+or private network; public hosting requires TLS and account-scoped authentication/authorization.
+
+## Amp Orb quick start
+
+Fresh Orbs run `.agents/setup`, which installs the pinned Linux toolchain, npm dependencies, Swift
+package dependencies, Docker support, and the Postgres 16 image. `.agents/resume` repairs Docker
+after wake. Both scripts are non-interactive and idempotent.
+
+```bash
+# Check every currently implemented Linux component.
+npm --prefix typescript run check
+swift build --product server
+
+# Start Postgres, the Swift server, and the Vite web skeleton as supervised
+# services. Use the portal URLs printed by this command.
+amp orb services ensure
+```
+
+The full `swift test`, Tuist generation/builds, and native app targets require macOS because client
+modules import Apple frameworks such as SwiftUI and UserNotifications. In an Orb, validate the
+server with `swift build --product server` and its `/health` and `/sync/pull` endpoints; CI retains
+the complete Swift suite on macOS. The Electron checks described by the pivot plan do not exist
+until the Phase 3 Electron target does.
+
+## Native macOS/iOS development
 
 ### 1. Install Tools
 

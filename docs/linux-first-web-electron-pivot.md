@@ -1,6 +1,8 @@
 # Linux-first web and Electron pivot
 
-**Status:** Proposed
+**Status:** In progress — Phase 1 skeleton implemented; fixture coverage and live-server
+compatibility are not yet complete
+
 **Goal:** Make Linux the default development and CI environment while preserving WhatDo's
 local-first behavior and providing a desktop experience through Electron.
 
