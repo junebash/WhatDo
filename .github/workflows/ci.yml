@@ -62,6 +62,7 @@ jobs:
       - uses: swift-actions/setup-swift@v3
         with:
           swift-version: "6.2.4"
+          skip-verify-signature: true
       - name: Install tools and dependencies
         run: |
           sudo apt-get update
