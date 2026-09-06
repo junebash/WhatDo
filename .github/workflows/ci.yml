@@ -1,10 +1,9 @@
 name: CI
 
-# DO-103. Two jobs: `test` runs the SPM suite behind a dedicated, fail-fast
-# gate on the SharedMutations parity tests (client/server mutation-replay
-# semantics — DO-103's whole reason for existing is to catch a broken parity
-# test *before* the 30-day dogfood clock starts); `verify-slice` drives the
-# §8.11 live-server acceptance loop.
+# The Linux `typescript` job checks the pivot skeleton. DO-103's macOS jobs
+# remain intact: `test` runs the SPM suite behind a dedicated, fail-fast gate
+# on SharedMutations parity, and `verify-slice` drives the §8.11 live-server
+# acceptance loop.
 #
 # Both jobs run on macOS because the package's client targets are SwiftUI
 # (Package.swift pins platforms: [.macOS("26.0")]) and can only build there.
@@ -29,6 +28,30 @@ permissions:
   contents: read
 
 jobs:
+  typescript:
+    name: TypeScript checks (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: typescript
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Format, typecheck, test, and build
+        run: npm run check
+
   test:
     name: swift test (SharedMutations parity gate)
     # macos-26: the only GitHub-hosted family with an Xcode new enough for

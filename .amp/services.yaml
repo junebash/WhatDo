@@ -1,0 +1,12 @@
+services:
+  web:
+    command: npm --prefix typescript run dev --workspace @whatdo/web -- --host 0.0.0.0 --port "$PORT"
+    portal:
+      title: WhatDo web
+      description: Fixture-only React/Vite pivot skeleton
+
+  swift-server:
+    command: just db-up && DATABASE_URL="$(just --evaluate DATABASE_URL)" SERVER_HOST=0.0.0.0 SERVER_PORT="$PORT" swift run server
+    portal:
+      title: WhatDo Swift sync server
+      description: Hummingbird sync API backed by the checkout's Postgres container

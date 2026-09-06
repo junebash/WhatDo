@@ -56,6 +56,18 @@ private enum Project {}
   @Suite("JSON") struct JSONTests {
     struct Envelope: Codable, Equatable { var createdAt: Date }
 
+    @Test("UUID JSON uses canonical uppercase spelling without requiring RFC version bits")
+    func uuidWireSpelling() throws {
+      let lower = try #require(UUID(uuidString: "aaaaaaaa-aaaa-0aaa-0aaa-aaaaaaaaaaaa"))
+      let upper = try #require(UUID(uuidString: "AAAAAAAA-AAAA-0AAA-0AAA-AAAAAAAAAAAA"))
+
+      #expect(lower == upper)
+      #expect(
+        String(decoding: try JSONEncoder.whatDo.encode(lower), as: UTF8.self)
+          == #""AAAAAAAA-AAAA-0AAA-0AAA-AAAAAAAAAAAA""#
+      )
+    }
+
     @Test("encode/decode round-trips through the shared date format") func roundTrips() throws {
       let date = Date(timeIntervalSince1970: 1_700_000_000.123)
       let envelope = Envelope(createdAt: date)

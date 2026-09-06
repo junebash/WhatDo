@@ -31,3 +31,4 @@ postgres_data/
 *.log
 *.swiftdeps
 .swiftpm/
+.amp/portals/*

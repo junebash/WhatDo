@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+step() { printf '\n==> %s\n' "$1"; }
+
+step "Install Swift runtime/build prerequisites"
+packages=(
+  binutils
+  docker-compose-plugin
+  libc6-dev
+  libcurl4-openssl-dev
+  libedit2
+  libgcc-12-dev
+  libpython3-dev
+  libsqlite3-0
+  libstdc++-12-dev
+  libxml2-dev
+  libz3-dev
+  pkg-config
+  tzdata
+  unzip
+  zlib1g-dev
+)
+missing=()
+for package in "${packages[@]}"; do
+  dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q "install ok installed" \
+    || missing+=("$package")
+done
+if ((${#missing[@]})); then
+  sudo apt-get update
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${missing[@]}"
+fi
+
+step "Install pinned developer tools"
+if ! command -v mise >/dev/null 2>&1; then
+  curl -fsSL https://mise.run | sh
+fi
+export PATH="$HOME/.local/bin:$PATH"
+
+profile_marker="# WhatDo mise activation"
+if ! grep -Fqx "$profile_marker" "$HOME/.bash_profile" 2>/dev/null; then
+  cat >> "$HOME/.bash_profile" <<'EOF'
+
+# WhatDo mise activation
+eval "$("$HOME/.local/bin/mise" activate bash)"
+EOF
+fi
+
+eval "$(mise activate bash)"
+mise install swift@6.2.4 just@1.38.0 node@24
+
+step "Install web workspace dependencies"
+npm ci --prefix typescript
+
+step "Resolve Swift package dependencies"
+swift package resolve
+
+step "Prepare Docker for optional Postgres-backed work"
+sudo service docker start
+sudo chown "$USER" /var/run/docker.sock
+docker pull postgres:16.4
+
+step "WhatDo orb setup complete"
