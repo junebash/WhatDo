@@ -13,8 +13,8 @@ import Tagged
 /// permanent choice for a Planning View, which intentionally does not apply
 /// the engage gate (PRD §8.5: "A View may opt to show blocked or deferred
 /// items").
-public typealias EngageVisibilityPredicate<Candidate: ViewCandidate> = @Sendable (Candidate, Date)
-  -> Bool
+public typealias EngageVisibilityPredicate<Candidate: ViewCandidate> =
+  @Sendable (Candidate, Date) -> Bool
 
 /// One partition of a ``ViewResult`` (DO-99 §3.3's grouping axis).
 public struct Group<Candidate: ViewCandidate>: Sendable, Equatable {

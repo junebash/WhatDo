@@ -1,6 +1,9 @@
 # Discovery Document — WhatDo
 
-> **Status:** Discovery. Deliberately unsettled in places. Nothing here is locked except the items under _Architectural Cornerstones_. To be refined by hand, then fed into PRD writing.
+> **Status:** Historical discovery record. Product decisions were resolved in
+> [`prd.md`](prd.md), and the later native-client platform assumption was superseded by the
+> TypeScript/PWA architecture in [`architecture.md`](architecture.md). Statements below describe
+> the original exploration, not current implementation or backlog.
 
 ---
 
@@ -102,19 +105,20 @@ This per-field / per-option configurability is the intended **power-user differe
 Write these verbatim into the PRD; they constrain everything downstream.
 
 1. **Urgency is a materialized, derived value** — never user-editable, never persisted to sync, recomputed on **(input-change ∨ time-tick)**. It depends on current time (due proximity, age), so it's a TTL-or-event-invalidated computed value (a per-action materialized view), invalidated by upstream coefficient/date changes and by the daily roll-over.
-    
-    - Consequence: **coefficients and dates sync; computed urgency never enters the sync log.** Two devices offline for different durations computing different urgency for the same untouched action is _not_ a conflict — it's just clocks differing on a pure view-layer function. The sync engine never reconciles urgency.
+
+   - Consequence: **coefficients and dates sync; computed urgency never enters the sync log.** Two devices offline for different durations computing different urgency for the same untouched action is _not_ a conflict — it's just clocks differing on a pure view-layer function. The sync engine never reconciles urgency.
+
 2. **Sync is offline-first and server-authoritative**, Linear-style:
-    
-    - Clients perform **optimistic mutations** offline.
-    - The **server orders transactions** (source of truth); clients reconcile against server order on reconnect.
-    - **Per-field last-writer-wins.** **No CRDTs** (Linear doesn't use them either; server ordering is the tiebreak, so device clocks needn't be perfectly synced for correctness).
-    - **Mutations are the unit of sync**, not records — an append-only log of small replayable ops.
-    - **Every entity carries a stable, client-generated UUID** assigned at creation, offline. No server-assigned autoincrement IDs.
+
+   - Clients perform **optimistic mutations** offline.
+   - The **server orders transactions** (source of truth); clients reconcile against server order on reconnect.
+   - **Per-field last-writer-wins.** **No CRDTs** (Linear doesn't use them either; server ordering is the tiebreak, so device clocks needn't be perfectly synced for correctness).
+   - **Mutations are the unit of sync**, not records — an append-only log of small replayable ops.
+   - **Every entity carries a stable, client-generated UUID** assigned at creation, offline. No server-assigned autoincrement IDs.
+
 3. **Type system enforces structural sanity.** Illegal graphs (e.g. action-contains-goal) are unrepresentable. The structure is a **DAG**; cycles rejected at creation.
-    
+
 4. **One "View" model serves both planning and engage.** A View = `(filter predicate, sort spec, grouping, display mode)`. Planning and engage differ only by display mode (outline/tree vs. flat ranked list). This single concept satisfies both "more customizable than OmniFocus perspectives" and "engage preset buttons."
-    
 
 ---
 
@@ -131,12 +135,12 @@ The engine never forces a methodology lecture; it lays out tools and lets you ar
 
 ## 8. Scope
 
-|Phase|In|
-|---|---|
-|**MVP**|macOS + iOS + server. Core entities with nesting (containment model per Q2). Full Taskwarrior-style urgency engine w/ coefficient inheritance + **visible breakdown**. Saved-query Views (planning + engage). **Quick-capture / inbox as a first-class, early-built feature.** Offline-first sync (the slice below).|
-|**v1.5**|Recurring actions (Taskwarrior-style cadence; interacts with due-proximity term).|
-|**v2**|Habits (first-class, w/ streaks/cadence), Kanban view.|
-|**Later**|Android, web, Linux, Windows clients.|
+| Phase     | In                                                                                                                                                                                                                                                                                                                   |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **MVP**   | macOS + iOS + server. Core entities with nesting (containment model per Q2). Full Taskwarrior-style urgency engine w/ coefficient inheritance + **visible breakdown**. Saved-query Views (planning + engage). **Quick-capture / inbox as a first-class, early-built feature.** Offline-first sync (the slice below). |
+| **v1.5**  | Recurring actions (Taskwarrior-style cadence; interacts with due-proximity term).                                                                                                                                                                                                                                    |
+| **v2**    | Habits (first-class, w/ streaks/cadence), Kanban view.                                                                                                                                                                                                                                                               |
+| **Later** | Android, web, Linux, Windows clients.                                                                                                                                                                                                                                                                                |
 
 **First vertical slice (definition of "MVP works"):** create an action on one client → it syncs through the server → appears on the other client → with a coefficient I set → showing up urgency-sorted in one engage view. Everything else hangs off proving this end-to-end.
 
@@ -148,16 +152,16 @@ The engine never forces a methodology lecture; it lays out tools and lets you ar
 
 ## 9. Open Questions (prioritized)
 
-|#|Question|Why it matters|Notes|
-|---|---|---|---|
-|**Q1**|**Goal vs. Project — are they distinct types or one type wearing two hats?**|Load-bearing for the urgency walk and for whether "goal" earns its existence.|Research Linear's initiative-vs-project distinction. Linear: a **project** has a concrete deliverable + finite end; an **initiative** is a pure _grouping_ of projects with no work items of its own, progress _derived_ from children. Following that → goals own no actions directly (Goal→Project→Action strictly), goal = aggregator. Contradicts the in-discovery instinct that a goal should have ≥1 direct action child. **Decide with eyes open.**|
-|**Q2**|**Containment: full m2m object graph (Model A) vs. single-parent + typed links (Model B)?**|Determines inheritance-path complexity, breakdown UI, and offline set-merge data-loss risk.|See §4. Strong simplicity argument for B; flexibility argument for A. The single most consequential unresolved decision.|
-|**Q3**|Goal's place in the containment scheme — does a goal sit _inside_ an area (e.g. "lose weight" under Health), or strictly orthogonal to the area tree?|Changes legal paths in the urgency walk.|Tied to Q1. In-discussion instinct: a goal has ≥1 area parent.|
-|**Q4**|Can an action ladder **directly** to a goal, or must goal-linkage always route through a project?|Changes legal urgency paths.|Tied to Q1/Q3.|
-|**Q5**|Do areas/projects get "related-to" links, or are typed relationship links **action-only** (blocks/relates)?|Scope of the relationship link table.|"Related areas" felt weaker than "related/blocking tasks" in discovery.|
-|**Q6**|Relationship storage: typed link table at the DB level — confirm shape and which relation types ship in MVP (`blocks`, `relates-to`, others?).|Sync granularity for relations.|Leaning: blocks + relates-to.|
-|**Q7**|Inheritance combine rule — start with **max**; expose user-configurable (sum/max/override) later?|Predictability of urgency.|Start simple (max), revisit.|
-|**Q8**|Naming / product identity.|—|No name yet.|
+| #      | Question                                                                                                                                              | Why it matters                                                                              | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Q1** | **Goal vs. Project — are they distinct types or one type wearing two hats?**                                                                          | Load-bearing for the urgency walk and for whether "goal" earns its existence.               | Research Linear's initiative-vs-project distinction. Linear: a **project** has a concrete deliverable + finite end; an **initiative** is a pure _grouping_ of projects with no work items of its own, progress _derived_ from children. Following that → goals own no actions directly (Goal→Project→Action strictly), goal = aggregator. Contradicts the in-discovery instinct that a goal should have ≥1 direct action child. **Decide with eyes open.** |
+| **Q2** | **Containment: full m2m object graph (Model A) vs. single-parent + typed links (Model B)?**                                                           | Determines inheritance-path complexity, breakdown UI, and offline set-merge data-loss risk. | See §4. Strong simplicity argument for B; flexibility argument for A. The single most consequential unresolved decision.                                                                                                                                                                                                                                                                                                                                   |
+| **Q3** | Goal's place in the containment scheme — does a goal sit _inside_ an area (e.g. "lose weight" under Health), or strictly orthogonal to the area tree? | Changes legal paths in the urgency walk.                                                    | Tied to Q1. In-discussion instinct: a goal has ≥1 area parent.                                                                                                                                                                                                                                                                                                                                                                                             |
+| **Q4** | Can an action ladder **directly** to a goal, or must goal-linkage always route through a project?                                                     | Changes legal urgency paths.                                                                | Tied to Q1/Q3.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| **Q5** | Do areas/projects get "related-to" links, or are typed relationship links **action-only** (blocks/relates)?                                           | Scope of the relationship link table.                                                       | "Related areas" felt weaker than "related/blocking tasks" in discovery.                                                                                                                                                                                                                                                                                                                                                                                    |
+| **Q6** | Relationship storage: typed link table at the DB level — confirm shape and which relation types ship in MVP (`blocks`, `relates-to`, others?).        | Sync granularity for relations.                                                             | Leaning: blocks + relates-to.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| **Q7** | Inheritance combine rule — start with **max**; expose user-configurable (sum/max/override) later?                                                     | Predictability of urgency.                                                                  | Start simple (max), revisit.                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| **Q8** | Naming / product identity.                                                                                                                            | —                                                                                           | No name yet.                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ---
 

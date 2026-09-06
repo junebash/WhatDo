@@ -1,19 +1,5 @@
 name: CI
 
-# The Linux `typescript` job checks the pivot skeleton. DO-103's macOS jobs
-# remain intact: `test` runs the SPM suite behind a dedicated, fail-fast gate
-# on SharedMutations parity, and `verify-slice` drives the §8.11 live-server
-# acceptance loop.
-#
-# Both jobs run on macOS because the package's client targets are SwiftUI
-# (Package.swift pins platforms: [.macOS("26.0")]) and can only build there.
-# GitHub-hosted macOS runners have no Docker (Linux containers don't run on
-# macOS's virtualization stack), so `just db-up`/`db-reset` (docker compose)
-# don't work here. `verify-slice` instead provisions Postgres via the
-# Homebrew `postgresql@16` service and calls the `db-reset-remote` Justfile
-# recipe (added alongside this workflow) — the non-Docker equivalent of
-# `db-reset`, parameterized in rather than forked, so local `just
-# verify-slice` behavior is unchanged.
 on:
   push:
     branches: [main]
@@ -29,149 +15,60 @@ permissions:
 
 jobs:
   typescript:
-    name: TypeScript checks (Linux)
+    name: TypeScript checks and build
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
       run:
         working-directory: typescript
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Use Node.js 24
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: typescript/package-lock.json
+      - run: npm ci
+      - run: npm run check
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Format, typecheck, test, and build
-        run: npm run check
-
-  test:
-    name: swift test (SharedMutations parity gate)
-    # macos-26: the only GitHub-hosted family with an Xcode new enough for
-    # Swift 6.2 / the macOS 26 SDK this package targets.
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Select an Xcode with the pinned Swift 6.2 toolchain
-        id: select-xcode
-        run: .github/scripts/select-xcode.sh
-
-      - name: Cache SwiftPM dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            .build
-            ~/Library/Caches/org.swift.swiftpm
-          # Keyed on the toolchain too, not just Package.resolved: which
-          # Xcode select-xcode.sh lands on can shift as the runner image
-          # rotates, and a `.build` restored from a different compiler could
-          # be stale. SwiftPM's build manifest generally self-heals on a
-          # toolchain change regardless, so this is defense in depth.
-          key: ${{ runner.os }}-spm-${{ steps.select-xcode.outputs.swift-version }}-${{ hashFiles('Package.resolved') }}
-          restore-keys: |
-            ${{ runner.os }}-spm-${{ steps.select-xcode.outputs.swift-version }}-
-            ${{ runner.os }}-spm-
-
-      - name: Install just
-        run: brew install just
-
-      # Named and run before the full suite so a parity break is unmistakable
-      # in the Actions UI / notifications, independent of anything else that
-      # might also be red. `swift test --filter` matches on the
-      # fully-qualified test id, which includes the target name, so this
-      # runs exactly the SharedMutationsTests target (its SharedMutations,
-      # ConvertSemantics, and FieldChangeWire suites — see
-      # Tests/SharedMutationsTests/) and nothing else. Precedent for
-      # filtering by target name this way: the Justfile's own
-      # `verify-slice` recipe does `swift test --filter IntegrationTests`.
-      - name: SharedMutations parity gate
-        run: swift test --filter SharedMutationsTests
-
-      - name: just test (full suite)
-        run: just test
-
-  verify-slice:
-    name: verify-slice (live server + Postgres integration)
-    needs: test
-    runs-on: macos-26
-    timeout-minutes: 20
+  integration:
+    name: Backend, Postgres, protocol, and browser workflows
+    needs: typescript
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
-      # Matches docker-compose.yml's credentials, which is also the
-      # Justfile's own DATABASE_URL default — restated explicitly here since
-      # this job stands up its own (non-Docker) Postgres under the same
-      # credentials rather than relying on that default lining up by luck.
       DATABASE_URL: postgres://whatdo:whatdo@localhost:5432/whatdo
+    services:
+      postgres:
+        image: postgres:16.4
+        env:
+          POSTGRES_USER: whatdo
+          POSTGRES_PASSWORD: whatdo
+          POSTGRES_DB: whatdo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U whatdo -d whatdo"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Select an Xcode with the pinned Swift 6.2 toolchain
-        id: select-xcode
-        run: .github/scripts/select-xcode.sh
-
-      - name: Cache SwiftPM dependencies
-        uses: actions/cache@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          path: |
-            .build
-            ~/Library/Caches/org.swift.swiftpm
-          key: ${{ runner.os }}-spm-${{ steps.select-xcode.outputs.swift-version }}-${{ hashFiles('Package.resolved') }}
-          restore-keys: |
-            ${{ runner.os }}-spm-${{ steps.select-xcode.outputs.swift-version }}-
-            ${{ runner.os }}-spm-
-
-      - name: Install just and Postgres 16 (no Docker on GitHub's macOS runners)
+          node-version: 24
+          cache: npm
+          cache-dependency-path: typescript/package-lock.json
+      - uses: swift-actions/setup-swift@v2
+        with:
+          swift-version: "6.2.4"
+      - name: Install tools and dependencies
         run: |
-          set -euo pipefail
-          brew install just postgresql@16
-          # postgresql@16 is keg-only (multiple major versions can coexist),
-          # so its bin/ isn't symlinked onto PATH by default.
-          echo "$(brew --prefix postgresql@16)/bin" >> "$GITHUB_PATH"
-
-      - name: Start Postgres and provision the whatdo role
-        run: |
-          set -euo pipefail
-          brew services start postgresql@16
-          for _ in $(seq 1 30); do
-            if pg_isready -h localhost -p 5432 >/dev/null 2>&1; then
-              break
-            fi
-            sleep 1
-          done
-          pg_isready -h localhost -p 5432
-          # The `whatdo` *database* is created (and, on every subsequent run
-          # within a job, recreated) by `just db-reset-remote` below via
-          # `psql`/CREATE DATABASE — only the login role is provisioned
-          # here. CREATEDB (not SUPERUSER) is sufficient: db-reset-remote
-          # only ever creates/drops the database this role goes on to own.
-          psql -h localhost -p 5432 -d postgres -v ON_ERROR_STOP=1 \
-            -c "CREATE ROLE whatdo LOGIN PASSWORD 'whatdo' CREATEDB;"
-
-      # `reset=db-reset-remote` swaps in the non-Docker Postgres-reset
-      # recipe (see Justfile); everything else about verify-slice —
-      # building+booting the server, the readiness poll, running
-      # `IntegrationTests` against it — is unchanged from local dev.
-      - name: just verify-slice
-        run: just verify-slice db-reset-remote
-
-      # The server fold-parity suite (Postgres materialization vs. the
-      # WorldState/DatabaseClient reference folds — DO-53/DO-52/DO-51) is
-      # opt-in behind WHATDO_POSTGRES_TESTS so plain `swift test` needs no
-      # database (see ServerDatabaseTests.swift). This is the only CI job
-      # with a live Postgres, so it's the only place these can run; without
-      # this step they never execute anywhere in CI. Runs against the same
-      # `whatdo` database `verify-slice` just exercised (DATABASE_URL is
-      # already set at the job level) — each test mints fresh random ids and
-      # re-runs its own migration, so a non-empty/"dirty" database is fine.
-      - name: Postgres fold-parity tests (WHATDO_POSTGRES_TESTS)
-        run: WHATDO_POSTGRES_TESTS=1 swift test --filter Postgres
+          sudo apt-get update
+          sudo apt-get install -y just postgresql-client
+          npm ci --prefix typescript
+          npx --prefix typescript playwright install --with-deps chromium
+      - name: Swift backend tests
+        run: swift test
+      - name: Live Postgres, protocol, and browser verification
+        run: just verify-live db-reset-remote

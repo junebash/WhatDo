@@ -1,7 +1,0 @@
-<svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="WhatDo">
-  <rect width="32" height="32" rx="7" fill="#5b6bff"></rect>
-  <rect x="9" y="9.5" width="14" height="2.6" rx="1.3" fill="#ffffff"></rect>
-  <rect x="9" y="14.7" width="11" height="2.6" rx="1.3" fill="#ffffff" fill-opacity="0.45"></rect>
-  <rect x="9" y="19.9" width="8" height="2.6" rx="1.3" fill="#ffffff" fill-opacity="0.45"></rect>
-  <circle cx="6" cy="10.8" r="1.5" fill="#ffffff"></circle>
-</svg>

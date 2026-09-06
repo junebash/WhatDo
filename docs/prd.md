@@ -1,12 +1,15 @@
 # WhatDo — Product Requirements Document
 
-> **Status:** PRD (post-discovery, post-amendment). Drives the design phase. Locked cornerstones are carried verbatim from discovery; load-bearing discovery questions resolved inline; remaining design-time tuning in §13. **Version baseline:** This PRD specifies **v0.5 (MVP)** unless a feature is explicitly tagged for a later version.
+> **Status:** Active product requirements, updated for the TypeScript/PWA direction on 2026-09-06.
+> Sections describe the intended v0.5 behavior; current implementation and limitations are tracked
+> in [`PROJECT-READINESS.md`](../PROJECT-READINESS.md). **Version baseline:** This PRD specifies
+> **v0.5 (MVP)** unless a feature is explicitly tagged for a later version.
 
 ---
 
 ## 1. Executive Summary
 
-**WhatDo** is a cross-platform (macOS + iOS) GTD application that bolts a deterministic, _explainable_ urgency engine onto a rigorous GTD structure. It targets a single failure mode of conventional GTD tools: the **engage step is deliberately vague** ("pick a next action by context, time, energy, and intuition"), which for an analysis-paralysis-prone mind turns into freeze. WhatDo answers "what do I do right now?" with one defensible, traceable ranking. It pairs GTD's capture/clarify/organize discipline on the front end with a Taskwarrior-style urgency engine on the back end, a Linear-style status lifecycle for clean state, and is built offline-first with a server-authoritative sync model from the first commit. MVP (v0.5) is a single-user, end-to-end-Swift build whose success is replacing the author's daily driver outright — measured against ten enumerated workflows (§13).
+**WhatDo** is an installable GTD progressive web app that bolts a deterministic, _explainable_ urgency engine onto a rigorous GTD structure. It targets a single failure mode of conventional GTD tools: the **engage step is deliberately vague** ("pick a next action by context, time, energy, and intuition"), which for an analysis-paralysis-prone mind turns into freeze. WhatDo answers "what do I do right now?" with one defensible, traceable ranking. It pairs GTD's capture/clarify/organize discipline with a Taskwarrior-style urgency engine, a Linear-style status lifecycle, and an offline-first client reconciled through a server-authoritative sync model. MVP (v0.5) is a single-user TypeScript/PWA client with a Linux-capable Swift/Postgres backend; success means replacing the author's daily driver against the ten workflows in §13.
 
 ---
 
@@ -67,7 +70,7 @@ No existing tool closes the specific wound: **the vagueness of the engage step.*
 ### Primary — "The Power Planner" (the author)
 
 - **Who they are.** A senior software engineer who has run GTD for years, fluent in OmniFocus and conversant in Taskwarrior. Builds and maintains elaborate systems happily; the maintenance isn't the problem.
-- **Key traits.** High tolerance for structural complexity at planning time; _low_ tolerance for open-ended choice at action time. Skeptical of opaque automation — will not trust a number they can't trace. Values local-first, plain-text-adjacent, composable, Apple-native tools. Prone to analysis paralysis precisely when options are many and equally valid.
+- **Key traits.** High tolerance for structural complexity at planning time; _low_ tolerance for open-ended choice at action time. Skeptical of opaque automation — will not trust a number they can't trace. Values local-first, plain-text-adjacent, composable tools that work across their devices. Prone to analysis paralysis precisely when options are many and equally valid.
 - **Core needs.** A system expressive enough to model how their brain actually organizes work, that nonetheless resolves to a single obvious action on demand — and that shows its reasoning so the answer can be _trusted_ rather than re-litigated.
 - **Pain points with alternatives.** OmniFocus won't choose. Taskwarrior chooses well but is ugly and structurally thin. The pleasant opinionated apps don't model the nuance and their "priority" is a blunt manual flag.
 
@@ -83,7 +86,7 @@ _Intentionally rough — they define the_ what _and_ why_, not the_ how_. Design
 
 **Capture & clarify**
 
-- As the planner, I want to capture a thought into the inbox in one gesture — from a global keyboard shortcut, a button on any screen, or a share sheet from another app — so that nothing is lost between thought and system.
+- As the planner, I want to capture a thought into the inbox in one gesture — from a keyboard shortcut, a button on any screen, or a supported share target — so that nothing is lost between thought and system.
 - As the planner, I want captured items to start in **Triage** (the inbox state) so that capture never forces premature organizing.
 - As the planner, I want clarifying to mean **assigning a parent** (and optionally fields), which graduates the item out of Triage, so that organizing is a single clear step, not a ceremony.
 - As the planner, I want to **convert a captured action into a project** when it turns out to be one, without losing its identity or links.
@@ -188,11 +191,11 @@ Per action:
 
 Linear-style: a fixed set of **categories** the engine reasons about, with a **separate workflow per entity type**. The named-statuses-within-categories layer (user-editable labels + ordering) is **deferred to v1.5**; in v0.5 **one status = one category**. The data model stores a status as a row with a category foreign-key so the named-status layer is a non-breaking addition later (no migration).
 
-| Type | Categories | Default on create |
-|---|---|---|
-| **Action** | Triage · Backlog · To Do · Done · Cancelled | `Triage` via capture; `To Do` when created directly inside a project |
-| **Project** | Active · On Hold · Done · Cancelled | `On Hold` |
-| **Area** | Active · On Hold · Retired | `Active` |
+| Type        | Categories                                  | Default on create                                                    |
+| ----------- | ------------------------------------------- | -------------------------------------------------------------------- |
+| **Action**  | Triage · Backlog · To Do · Done · Cancelled | `Triage` via capture; `To Do` when created directly inside a project |
+| **Project** | Active · On Hold · Done · Cancelled         | `On Hold`                                                            |
+| **Area**    | Active · On Hold · Retired                  | `Active`                                                             |
 
 Key semantics:
 
@@ -221,7 +224,7 @@ visible ⟺
   ∧ every ancestor area    = Active
 ```
 
-**DO-116 amendment — an ancestor project's defer date gates its descendants too.** §8.2's `Project.deferDate` field doc ("a deferred-future project keeps its actions out of engage until this date") already promised this, but the predicate above and `UrgencyEngine`'s implementation originally checked only the *action's own* defer date — an Active project deferred to next month still let its actions straight through. Resolved in favor of the field's documented behavior (also OmniFocus's behavior, and plain GTD intent — a project you've deferred hasn't started, so nothing filed under it is "available" either), closing DO-116's spec gap rather than narrowing the doc comment to match the old code. Areas are unaffected: `Area` carries no `deferDate` field (§8.1 — an area has no finish line to schedule against), so only the ancestor-*project* conjunct above changed. The gate lives at `UrgencyEngine/Availability.isAvailable`'s ancestor walk, so Engage's default view and Planning's Available lens/exclusion captions (§8.6) pick up the change identically — they share the one predicate.
+**DO-116 amendment — an ancestor project's defer date gates its descendants too.** §8.2's `Project.deferDate` field doc ("a deferred-future project keeps its actions out of engage until this date") already promised this, but the predicate above and `UrgencyEngine`'s implementation originally checked only the _action's own_ defer date — an Active project deferred to next month still let its actions straight through. Resolved in favor of the field's documented behavior (also OmniFocus's behavior, and plain GTD intent — a project you've deferred hasn't started, so nothing filed under it is "available" either), closing DO-116's spec gap rather than narrowing the doc comment to match the old code. Areas are unaffected: `Area` carries no `deferDate` field (§8.1 — an area has no finish line to schedule against), so only the ancestor-_project_ conjunct above changed. The gate lives at `UrgencyEngine/Availability.isAvailable`'s ancestor walk, so Engage's default view and Planning's Available lens/exclusion captions (§8.6) pick up the change identically — they share the one predicate.
 
 **Blocking gates availability.** When A blocks B, B is **unavailable** — hidden from engage by default, the same treatment as a deferred item — until A completes. The blocker receives the urgency boost (§8.3); the blocked items drop out of engage. This makes `blocks` the single dependency primitive (there are **no sequential/parallel containers** — all containers are parallel; "this one task blocks the rest" is expressed as a single `Action → Project` block). A View may opt to **show** blocked or deferred items (for planning); engage hides them by default.
 
@@ -236,12 +239,14 @@ A **View** = `(filter predicate, sort spec, grouping, display mode, include-inbo
 
 ### 8.7 Quick-capture / inbox
 
-First-class and built early. Available on **both platforms from every top-level screen**, consistent with OmniFocus.
+First-class and available from every top-level PWA screen.
 
-- **Entry points (v0.5):** global **keyboard shortcut** (macOS), an on-screen capture **button** on any top-level screen (both platforms), and an **iOS Share Extension** (share into the inbox from other apps). _(macOS share/Services and a public API are deferred — see §10.)_
+- **Entry points (v0.5):** an in-app keyboard shortcut, an on-screen capture button, and a Web
+  Share Target where supported. System-wide shortcuts and native share extensions are not required.
 - **Capture creates an Action in Triage**, parentless, zero friction.
 - **Minimum field set:** **title only** is required (type, return, done). Optional fields (tags, defer, due, notes) are reachable via an expand/disclosure but never required or focus-stealing. The capture sheet does **not** set a parent — assigning a parent is the clarify step.
-- **Offline:** optimistic local write, syncs on reconnect — consistent with the rest of the sync model (§8.10). The Share Extension, running in a separate process, writes capture directly into the shared App Group store / mutation log that the main app then syncs.
+- **Offline:** optimistic IndexedDB write, syncing on reconnect. A shared title/text/URL payload is
+  shown for confirmation before it becomes one captured action.
 - **Clarify = assign a parent**, which graduates the item out of Triage (into Backlog or To Do). "Convert to Project" is available here (§8.4).
 
 ### 8.8 Review (minimal in v0.5)
@@ -254,10 +259,13 @@ Each Area/Project carries a **flat review checklist** of prompted questions (not
 
 ### 8.9 Notifications (v0.5)
 
-**User-triggered reminders only** (see §5). WhatDo schedules a **local** notification (no push server) when a date the user attached to an item arrives.
+**User-triggered reminders only** (see §5). WhatDo notifies for dates the user attached to an
+item. The current PWA provides best-effort open-app notifications; reliable closed-app delivery is
+an unresolved product/deployment decision and must not be implied until implemented.
 
 - **Triggers:** **due**, **planned**, and **defer** dates. Each type is **independently toggleable** in settings (e.g. the user may run with defer notifications off). Per-item overrides are a design-time detail.
-- **Scope:** local notifications scheduled per device off synced dates — this keeps notifications out of the sync scope entirely.
+- **Scope:** reminder preferences stay local to each browser. If reliable closed-app delivery is
+  required, its push/scheduling contract must be specified separately.
 - **Out of scope for notifications:** review (badge-only, §8.8) and any system-initiated/engagement notification (forbidden, §5).
 
 ### 8.10 Sync (offline-first, server-authoritative) — _server is in from day one_
@@ -277,7 +285,10 @@ Create an action on one client → it syncs through the server → appears on th
 
 ### 8.12 Stack
 
-End-to-end Swift, all platforms. Shared domain logic as a Swift package across clients. Server in from commit one — both because it keeps the author engaged and because the data model must be **sync-shaped from commit one** to avoid an architectural corner.
+TypeScript/React/Vite PWA with IndexedDB and a service worker; TypeScript runtime schemas and domain
+behavior; retained Linux Swift/Hummingbird sync backend; Postgres 16. No Mac or Xcode dependency.
+See [`architecture.md`](architecture.md). The backend remains Swift because replacing a working
+Linux service is not required for the platform direction.
 
 ---
 
@@ -292,9 +303,9 @@ Explicitly **not** in MVP:
 - **Recurring actions** (→ v1.5).
 - **Multi-user / collaboration / real authentication** (single hardcoded user, no auth, in v0.5; auth → v1.0).
 - **"Waiting-for" as a first-class state** (→ v1.1; model it as a tag, or — once the named-status layer ships — as a named status under Backlog/On Hold).
-- **macOS share/Services capture extension and a public capture API** (→ later; iOS Share Extension _is_ in v0.5).
+- **Native share extensions, a system-wide capture shortcut, and a public capture API** (→ later
+  only if browser/device acceptance demonstrates a need).
 - **Habits, streaks, Kanban view** (→ v2).
-- **Android, web, Linux, Windows clients** (→ Later).
 - **Eventual-market persona and productization work** (→ v1.1+).
 
 ---
@@ -303,20 +314,19 @@ Explicitly **not** in MVP:
 
 Understood and intentionally set aside — not rejected.
 
-| Item | Target | Rationale |
-|---|---|---|
-| **Goal entity type** | v1.5 | Contested in discovery (Q1/Q3/Q4). Deferring it sidesteps the goal-vs-project distinction, keeps the first slice lean, and reduces disengagement risk. **Likely direction:** Linear's split — Goal = pure aggregator (owns no actions directly; Goal→Project→Action), progress derived from children. When picked up, decide whether Goals get their own status workflow (likely yes, mirroring Areas/Projects). To be decided with eyes open. |
-| **Named statuses within categories** | v1.5 | The Linear-style configurable status labels/ordering. Engine only ever reasons about categories, so this is pure expressiveness with no engine dependency — model is pre-shaped (status = row + category FK) for a non-breaking add. Pairs naturally with custom fields. |
-| **CSS-cascade review inheritance** | v1.x | Children inherit parent checklist items + frequency with suppress/override/append; effective checklist = resolved chain. A second inheritance system; ship flat per-node review first. |
-| **Custom fields + per-option coefficients** | v1.5 | The named power-user differentiator, but a whole subsystem. The vertical slice proves end-to-end without it; MVP ships a fixed field set. |
-| **Recurring actions** | v1.5 | Taskwarrior-style cadence; interacts with the due-proximity term. Not needed to prove the core loop. |
-| **Real authentication / accounts** | v1.0 | Server runs single-user, no auth, in v0.5. Real auth is a precondition for multi-device-per-user and market work. |
-| **macOS share/Services + public capture API** | Later | iOS Share Extension covers the higher-frequency mobile case in v0.5; macOS Services and an API follow. |
-| **Eventual-market persona** | v1.1 | Build right for one user first; productize once workflows are proven. |
-| **Waiting-for state** | v1.1 | Core GTD; approximate with a tag in MVP, or a named status under Backlog/On Hold once that layer ships. |
-| **User-configurable inheritance combine rule (sum/max/override)** | Later | Start with `max` for predictability; expose configurability once the base engine is trusted. |
-| **Habits (streaks/cadence), Kanban view** | v2 | Net-new surfaces, not part of the core engage loop. |
-| **Android / web / Linux / Windows** | Later | macOS + iOS first; Swift-everywhere keeps the door open. |
+| Item                                                                  | Target         | Rationale                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Goal entity type**                                                  | v1.5           | Contested in discovery (Q1/Q3/Q4). Deferring it sidesteps the goal-vs-project distinction, keeps the first slice lean, and reduces disengagement risk. **Likely direction:** Linear's split — Goal = pure aggregator (owns no actions directly; Goal→Project→Action), progress derived from children. When picked up, decide whether Goals get their own status workflow (likely yes, mirroring Areas/Projects). To be decided with eyes open. |
+| **Named statuses within categories**                                  | v1.5           | The Linear-style configurable status labels/ordering. Engine only ever reasons about categories, so this is pure expressiveness with no engine dependency — model is pre-shaped (status = row + category FK) for a non-breaking add. Pairs naturally with custom fields.                                                                                                                                                                       |
+| **CSS-cascade review inheritance**                                    | v1.x           | Children inherit parent checklist items + frequency with suppress/override/append; effective checklist = resolved chain. A second inheritance system; ship flat per-node review first.                                                                                                                                                                                                                                                         |
+| **Custom fields + per-option coefficients**                           | v1.5           | The named power-user differentiator, but a whole subsystem. The vertical slice proves end-to-end without it; MVP ships a fixed field set.                                                                                                                                                                                                                                                                                                      |
+| **Recurring actions**                                                 | v1.5           | Taskwarrior-style cadence; interacts with the due-proximity term. Not needed to prove the core loop.                                                                                                                                                                                                                                                                                                                                           |
+| **Real authentication / accounts**                                    | v1.0           | Server runs single-user, no auth, in v0.5. Real auth is a precondition for multi-device-per-user and market work.                                                                                                                                                                                                                                                                                                                              |
+| **Native share integration, system-wide capture, public capture API** | Evidence-gated | The PWA's in-app capture and Web Share Target ship first. Add a shell or public endpoint only for a demonstrated workflow gap.                                                                                                                                                                                                                                                                                                                 |
+| **Eventual-market persona**                                           | v1.1           | Build right for one user first; productize once workflows are proven.                                                                                                                                                                                                                                                                                                                                                                          |
+| **Waiting-for state**                                                 | v1.1           | Core GTD; approximate with a tag in MVP, or a named status under Backlog/On Hold once that layer ships.                                                                                                                                                                                                                                                                                                                                        |
+| **User-configurable inheritance combine rule (sum/max/override)**     | Later          | Start with `max` for predictability; expose configurability once the base engine is trusted.                                                                                                                                                                                                                                                                                                                                                   |
+| **Habits (streaks/cadence), Kanban view**                             | v2             | Net-new surfaces, not part of the core engage loop.                                                                                                                                                                                                                                                                                                                                                                                            |
 
 ---
 
@@ -324,15 +334,15 @@ Understood and intentionally set aside — not rejected.
 
 The load-bearing product questions are resolved (see history below). What remains is **design-time tuning and UX detail**, not requirements:
 
-| # | Question | Owner / what's needed |
-|---|---|---|
-| **T-PD** | Exact planned-date coefficient, decay curve, and cap (shape is locked in §8.3: silent → boost → capped growth). | Design + author tuning. |
-| **T-INB** | Exact default value of the high inbox/Triage urgency modifier. | Design + author tuning. |
-| **T-BLOCK** | Exact magnitude of the blocking-status coefficient. | Design + author tuning. |
-| **T-AGE** | Exact age accrual curve (start point locked: available date). | Design + author tuning. |
-| **T-CYCLE** | Reconcile-rejection UX particulars: copy, undo affordance, how the losing client's rollback is presented. | Design. |
-| **T-TIME** | Human-friendly bucketing UI for the seconds-backed time-available field. | Design. |
-| **T-NOTIF** | Per-item notification overrides and lead-time options (the global per-type toggles are locked in §8.9). | Design. |
+| #           | Question                                                                                                        | Owner / what's needed   |
+| ----------- | --------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| **T-PD**    | Exact planned-date coefficient, decay curve, and cap (shape is locked in §8.3: silent → boost → capped growth). | Design + author tuning. |
+| **T-INB**   | Exact default value of the high inbox/Triage urgency modifier.                                                  | Design + author tuning. |
+| **T-BLOCK** | Exact magnitude of the blocking-status coefficient.                                                             | Design + author tuning. |
+| **T-AGE**   | Exact age accrual curve (start point locked: available date).                                                   | Design + author tuning. |
+| **T-CYCLE** | Reconcile-rejection UX particulars: copy, undo affordance, how the losing client's rollback is presented.       | Design.                 |
+| **T-TIME**  | Human-friendly bucketing UI for the seconds-backed time-available field.                                        | Design.                 |
+| **T-NOTIF** | Per-item notification overrides and lead-time options (the global per-type toggles are locked in §8.9).         | Design.                 |
 
 **Resolved (was §11 in the prior draft):** Q-PD (§8.3), Q-AGE (§8.3), Q5/Q6 link scope & shape (§8.1), Q7 cycle UX → general server-reject path (§8.10), Q-INB inbox surfacing (§8.6), Q-BREAK breakdown surfacing (§8.3), Q-DEVICE pairing (§8.10).
 
@@ -364,15 +374,15 @@ The MVP success bar is concrete and testable:
 
 These ten double as an acceptance checklist and a requirements-completeness check:
 
-| # | Workflow | Covered by |
-|---|---|---|
-| 1 | Capture via global keyboard shortcut | §8.7 (macOS shortcut) |
-| 2 | Triage / clarify / organize from the inbox | §8.4 (Triage), §8.7 (clarify = assign parent) |
-| 3 | Sweep available tasks and set planned dates ("do this when") | §8.6 (planning View), §8.2/§8.3 (planned date) |
-| 4 | Look at a "Today" view and engage | §8.6 (default Today preset) |
-| 5 | Quick-capture-to-inbox button on phone from any view | §8.7 (capture from every top-level screen) |
-| 6 | Share sheet from another app → inbox | §8.7 (iOS Share Extension; macOS Services deferred) |
-| 7 | Configurable defer/due/planned notifications (per-type toggles) | §8.9 |
-| 8 | Set up a new perspective/view flexibly | §8.6 (unified View model, saveable presets) |
-| 9 | Review all projects/areas off the review badge | §8.8 (minimal review + badge) |
-| 10 | Move projects between On Hold and Active | §8.4 (project status; explicit Activate) |
+| #   | Workflow                                                                      | Covered by                                                |
+| --- | ----------------------------------------------------------------------------- | --------------------------------------------------------- |
+| 1   | Capture via keyboard shortcut while WhatDo is active                          | §8.7                                                      |
+| 2   | Triage / clarify / organize from the inbox                                    | §8.4 (Triage), §8.7 (clarify = assign parent)             |
+| 3   | Sweep available tasks and set planned dates ("do this when")                  | §8.6 (planning View), §8.2/§8.3 (planned date)            |
+| 4   | Look at a "Today" view and engage                                             | §8.6 (default Today preset)                               |
+| 5   | Quick-capture-to-inbox button on phone from any view                          | §8.7 (responsive PWA capture from every top-level screen) |
+| 6   | Share from another app → confirmed inbox capture on a supported target device | §8.7 (Web Share Target)                                   |
+| 7   | Configurable defer/due/planned notifications (per-type toggles)               | §8.9                                                      |
+| 8   | Set up a new perspective/view flexibly                                        | §8.6 (unified View model, saveable presets)               |
+| 9   | Review all projects/areas off the review badge                                | §8.8 (minimal review + badge)                             |
+| 10  | Move projects between On Hold and Active                                      | §8.4 (project status; explicit Activate)                  |

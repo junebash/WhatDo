@@ -238,11 +238,10 @@ private struct ActionSliceFixture: Codable, Equatable {
       generatedBy: "Swift JSONEncoder.whatDo",
       pullResponse: PullResponse(mutations: mutations, cursor: PullCursor(lastSequence: 4))
     )
-    let fixtureURL = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent()
-      .deletingLastPathComponent()
-      .deletingLastPathComponent()
-      .appendingPathComponent("typescript/packages/core/fixtures/action-slice-v1.json")
+    let fixtureURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(
+        "typescript/packages/core/fixtures/action-slice-v1.json"
+      )
     let fixtureData = try Data(contentsOf: fixtureURL)
     let fixture = try JSONDecoder.whatDo.decode(ActionSliceFixture.self, from: fixtureData)
 

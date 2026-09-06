@@ -1,33 +1,24 @@
-# Tuist
-.tuist/
-Derived/
-*.xcodeproj
-*.xcworkspace
-
-# SPM
+# Build output
 .build/
+typescript/apps/web/dist/
 
-# macOS
+# Editors and operating systems
 .DS_Store
 .AppleDouble
 .LSOverride
-
-# IDE
 .vscode/
+.idea/
 *.swp
 *.swo
 *~
-.idea/
 
-# Environment
+# Local environment and data
 .env
 .env.local
-
-# Postgres (Docker volume)
 .postgres/
 postgres_data/
 
-# Misc
+# Generated state
 *.log
 *.swiftdeps
 .swiftpm/
