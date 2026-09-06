@@ -59,9 +59,9 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: typescript/package-lock.json
-      - uses: swift-actions/setup-swift@v2
+      - uses: swift-actions/setup-swift@v3
         with:
-          swift-version: "6.2"
+          swift-version: "6.2.4"
       - name: Install tools and dependencies
         run: |
           sudo apt-get update
