@@ -89,6 +89,24 @@ import Testing
     #expect(materialized?.title == "Buy milk")
   }
 
+  @Test("Storage outages return a retryable error without acknowledging mutations")
+  func pushStorageFailure() async throws {
+    let app = buildApplication(mutationStore: UnavailableStore())
+    let mutation = Mutation.create(
+      Self.sampleAction(1, title: "Keep pending"),
+      id: EntityID<Mutation>(rawValue: Self.uuid(11)),
+      timestamp: Self.fixedDate
+    )
+    let request = try Self.httpRequest(for: .push(PushRequest(mutations: [mutation])))
+    try await app.test(.router) { client in
+      try await client.execute(uri: request.uri, method: request.method, body: request.body) {
+        response in
+        #expect(response.status == .serviceUnavailable)
+        #expect(!String(buffer: response.body).contains("accepted"))
+      }
+    }
+  }
+
   @Test("POST /sync/push orders a whole batch and returns the batch's top cursor")
   func pushOrdersBatchAndReturnsCursor() async throws {
     let store = InMemoryMutationStore()
@@ -283,4 +301,17 @@ import Testing
       #expect(cursor.lastSequence == mutationCount)
     }
   }
+}
+
+private struct UnavailableStore: MutationStore {
+  struct Offline: Error {}
+  func append(_ mutation: Mutation) async throws -> Mutation { throw Offline() }
+  func appendBatch(_ mutations: [Mutation]) async throws -> BatchAppendResult { throw Offline() }
+  func mutations(since cursor: PullCursor) async throws -> [Mutation] { throw Offline() }
+  func materializedActions() async throws -> [Action] { throw Offline() }
+  func materializedAction(id: EntityID<Action>) async throws -> Action? { throw Offline() }
+  func materializedProjects() async throws -> [Project] { throw Offline() }
+  func materializedProject(id: EntityID<Project>) async throws -> Project? { throw Offline() }
+  func materializedAreas() async throws -> [Area] { throw Offline() }
+  func materializedArea(id: EntityID<Area>) async throws -> Area? { throw Offline() }
 }

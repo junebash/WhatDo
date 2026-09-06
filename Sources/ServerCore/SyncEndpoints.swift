@@ -45,9 +45,8 @@ struct SyncEndpoints<Store: MutationStore>: Sendable {
     // that transaction each mutation is independently validated (JB-260): one
     // referencing a tombstoned/unknown entity is rejected with a reason and
     // never touches materialized state, while the rest of the batch still
-    // lands — never silently (PRD §8.10). Only a genuine store failure (e.g.
-    // lost DB connectivity) falls to the catch below, which rejects the whole
-    // batch explicitly rather than leaving the client's push unanswered.
+    // lands — never silently (PRD §8.10). Infrastructure failures must remain
+    // retryable: reporting them as validation rejections discards the outbox.
     do {
       let result = try await mutationStore.appendBatch(pushRequest.mutations)
       var cursor = PullCursor.initial
@@ -59,11 +58,8 @@ struct SyncEndpoints<Store: MutationStore>: Sendable {
         PushResponse(accepted: result.accepted.map(\.id), rejected: rejected, cursor: cursor)
       )
     } catch {
-      context.logger.error("Rejected push batch", metadata: ["error": "\(error)"])
-      let rejected = pushRequest.mutations.map {
-        RejectedMutation(id: $0.id, reason: .other("\(error)"))
-      }
-      return try jsonResponse(PushResponse(accepted: [], rejected: rejected, cursor: .initial))
+      context.logger.error("Push storage failed", metadata: ["error": "\(error)"])
+      throw HTTPError(.serviceUnavailable, message: "Storage unavailable. Retry this batch.")
     }
   }
 
