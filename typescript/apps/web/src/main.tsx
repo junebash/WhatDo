@@ -1,44 +1,827 @@
-import { StrictMode } from "react";
+import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  actionSliceCapabilities,
-  actionSlicePullResponseV1Schema,
-  foldActionSlice,
-} from "@whatdo/core";
-import fixture from "@whatdo/core/fixtures/action-slice-v1.json";
+  ancestors,
+  create,
+  defaultView,
+  entityKey,
+  nextReview,
+  parentOf,
+  setFields,
+  terminal,
+  type Entity,
+  type View,
+} from "@whatdo/core/workspace";
+import {
+  evaluate,
+  exclusion,
+  nodes,
+  notificationEvents,
+  score,
+  title,
+} from "@whatdo/core/behavior";
+import {
+  changes,
+  initialize,
+  sync,
+  transaction,
+  write,
+  type Snapshot,
+} from "./store";
+import {
+  Empty,
+  label,
+  Modal,
+  useWorkspace,
+  WorkspaceContext,
+  type Commit,
+} from "./ui";
+import { CreateContainer, Inspector } from "./Inspector";
+import { NamedItems, Settings } from "./Settings";
+import { ViewEditor } from "./ViewEditor";
+import { registerPWA } from "./pwa";
 import "./style.css";
 
-const response = actionSlicePullResponseV1Schema.parse(fixture.pullResponse);
-const state = foldActionSlice(response.mutations);
-
+const destinations = [
+  "engage",
+  "inbox",
+  "planning",
+  "review",
+  "tags",
+  "settings",
+];
+const icons = ["◉", "▣", "⊞", "↻", "♧", "⚙"];
+function route() {
+  const [page, id] = location.hash.slice(1).split("/");
+  return { page: destinations.includes(page) ? page : "engage", id };
+}
 function App() {
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(new Date());
+  const reminderCheck = useRef(new Date());
+  const [locationState, setLocation] = useState(route);
+  const [selected, setSelected] = useState<string | null>(route().id ?? null);
+  const [capture, setCapture] = useState(
+    new URLSearchParams(location.search).has("text") ||
+      new URLSearchParams(location.search).has("title") ||
+      new URLSearchParams(location.search).has("url"),
+  );
+  const [online, setOnline] = useState(navigator.onLine);
+  const [update, setUpdate] = useState(false);
+  const refresh = useCallback(() => {
+    void transaction()
+      .then(setSnapshot)
+      .catch((e) => setError(String(e)));
+  }, []);
+  const synchronize = useCallback(async () => {
+    setBusy(true);
+    try {
+      await sync();
+      setMessage("Up to date");
+    } catch (e) {
+      setMessage("Sync paused — local edits are safe");
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+  useEffect(() => {
+    void initialize()
+      .then((s) => {
+        setSnapshot(s);
+        void synchronize();
+      })
+      .catch((e) => setError(String(e)));
+    changes.addEventListener("change", refresh);
+    const timer = setInterval(() => {
+      setNow(new Date());
+      if (navigator.onLine) void synchronize();
+    }, 60000);
+    const onOnline = () => {
+      setOnline(navigator.onLine);
+      if (navigator.onLine) void synchronize();
+    };
+    const hash = () => {
+      setLocation(route());
+      setSelected(route().id ?? null);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === "k"
+      ) {
+        e.preventDefault();
+        setCapture(true);
+      }
+      if (e.key === "Escape") setSelected(null);
+    };
+    const updateAvailable = () => setUpdate(true);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOnline);
+    window.addEventListener("hashchange", hash);
+    window.addEventListener("keydown", key);
+    window.addEventListener("pwa-update-available", updateAvailable);
+    return () => {
+      changes.removeEventListener("change", refresh);
+      clearInterval(timer);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOnline);
+      window.removeEventListener("hashchange", hash);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("pwa-update-available", updateAvailable);
+    };
+  }, [refresh, synchronize]);
+  useEffect(() => {
+    const since = reminderCheck.current;
+    reminderCheck.current = now;
+    if (
+      !snapshot?.reminders ||
+      !("Notification" in window) ||
+      Notification.permission !== "granted"
+    )
+      return;
+    const fresh = notificationEvents(
+      snapshot.world,
+      snapshot.reminders,
+      since,
+      now,
+    ).filter((e) => !(snapshot.notified ?? []).includes(e.id));
+    if (!fresh.length) return;
+    void (async () => {
+      const registration = await navigator.serviceWorker?.getRegistration();
+      const body = fresh
+        .slice(0, 4)
+        .map((e) => `${e.title} — ${e.body}`)
+        .join(" · ");
+      if (registration)
+        await registration.showNotification("WhatDo · work needs attention", {
+          body,
+          tag: "whatdo-due",
+        });
+      else
+        new Notification("WhatDo · work needs attention", {
+          body,
+          tag: "whatdo-due",
+        });
+      await transaction((s) => {
+        s.notified = [...(s.notified ?? []), ...fresh.map((e) => e.id)];
+      });
+    })().catch((e) => setError(`Reminder failed: ${String(e)}`));
+  }, [snapshot, now]);
+  const commit: Commit = async (build) => {
+    try {
+      await write(build);
+      setError("");
+      setMessage("Saved on this device");
+      if (navigator.onLine) void synchronize();
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  };
+  const select = (e: Entity | null) => {
+    setSelected(e ? entityKey(e.kind, e.id) : null);
+    history.replaceState(
+      null,
+      "",
+      `#${locationState.page}${e ? `/${entityKey(e.kind, e.id)}` : ""}`,
+    );
+  };
+  const entity =
+    snapshot && selected ? snapshot.world.entities[selected] : undefined;
+  if (!snapshot)
+    return (
+      <main className="startup">
+        <h1>WhatDo</h1>
+        {error ? (
+          <>
+            <p role="alert">{error}</p>
+            <button onClick={() => location.reload()}>
+              Retry opening local workspace
+            </button>
+          </>
+        ) : (
+          <p role="status">Opening your local workspace…</p>
+        )}
+      </main>
+    );
+  const inbox = nodes(snapshot.world, "action").filter(
+    (e) => e.status === "triage",
+  ).length;
+  const reviews = nodes(snapshot.world).filter(
+    (e) => e.reviewDate && !terminal(e) && Date.parse(e.reviewDate) <= +now,
+  ).length;
   return (
-    <main>
-      <p className="eyebrow">WhatDo web pivot</p>
-      <h1>Action protocol skeleton</h1>
-      <p className="boundary">
-        Fixture only · {actionSliceCapabilities.protocol} · no persistence or
-        live sync
-      </p>
-      <section aria-labelledby="fixture-heading">
-        <h2 id="fixture-heading">Swift fixture projection</h2>
-        {state.liveActions.map((action) => (
-          <article key={action.id}>
-            <strong>{action.title}</strong>
-            <span>{action.status}</span>
-            <span>{action.priority} priority</span>
-          </article>
-        ))}
-      </section>
-      <p className="summary">
-        Decoded {response.mutations.length} mutations; retained{" "}
-        {state.liveActions.length} action; observed{" "}
-        {state.tombstonedActionIDs.length} tombstone.
-      </p>
-    </main>
+    <WorkspaceContext value={{ snapshot, commit, select, now, error }}>
+      <a className="skip" href="#content">
+        Skip to content
+      </a>
+      <div className={`app ${entity ? "with-inspector" : ""}`}>
+        <nav className="sidebar" aria-label="Main navigation">
+          <a className="brand" href="#engage">
+            <span>W</span>WhatDo<span className="beta">WEB</span>
+          </a>
+          <button className="capture primary" onClick={() => setCapture(true)}>
+            ＋ Capture <kbd>⇧⌘K</kbd>
+          </button>
+          <p className="eyebrow nav-label">Your workspace</p>
+          {destinations.map((page, i) => (
+            <a
+              key={page}
+              href={`#${page}`}
+              aria-current={locationState.page === page ? "page" : undefined}
+            >
+              <span aria-hidden="true">{icons[i]}</span>
+              {label(page)}
+              {page === "inbox" && !!inbox && <b>{inbox}</b>}
+              {page === "review" && !!reviews && <b>{reviews}</b>}
+            </a>
+          ))}
+          <div className="sidebar-foot">
+            <span className={`dot ${online ? "" : "offline"}`} />
+            {online ? "Local-first workspace" : "Offline · keep working"}
+            <small>One next action at a time.</small>
+          </div>
+        </nav>
+        <div className="workspace">
+          <header className="topbar">
+            <span>
+              {now.toLocaleDateString(undefined, {
+                weekday: "long",
+                month: "long",
+                day: "numeric",
+              })}
+            </span>
+            <button disabled={busy || !online} onClick={() => synchronize()}>
+              {busy
+                ? "Syncing…"
+                : snapshot.pending.length
+                  ? `Sync · ${snapshot.pending.length} pending`
+                  : "↻ Sync now"}
+            </button>
+          </header>
+          <div className="statusbar" role="status">
+            {!online
+              ? "Offline. Edits are saved on this device and will sync when reconnected."
+              : message}
+            {snapshot.rejected.length > 0 && (
+              <a href="#settings">
+                {" "}
+                · {snapshot.rejected.length} rejected edits need attention
+              </a>
+            )}
+          </div>
+          {error && (
+            <div className="error" role="alert">
+              <span>{error}</span>
+              <button onClick={() => setError("")} aria-label="Dismiss error">
+                ×
+              </button>
+            </div>
+          )}
+          {update && (
+            <p className="notice">
+              An update is ready. Finish and save edits, then close all WhatDo
+              tabs and reopen to update safely.
+            </p>
+          )}
+          <main id="content">
+            <div className="page-heading">
+              <div>
+                <p className="eyebrow">
+                  {locationState.page === "engage"
+                    ? "Make room for what matters"
+                    : "A little clarity goes a long way"}
+                </p>
+                <h1>{label(locationState.page)}</h1>
+              </div>
+              {locationState.page === "inbox" && (
+                <button className="primary" onClick={() => setCapture(true)}>
+                  ＋ Capture
+                </button>
+              )}
+            </div>
+            {locationState.page === "engage" && <Engage />}
+            {locationState.page === "inbox" && <Inbox />}
+            {locationState.page === "planning" && <Planning />}
+            {locationState.page === "review" && <Review />}
+            {locationState.page === "tags" && (
+              <>
+                <p className="intro">
+                  Contexts that connect work across projects. Their coefficients
+                  add to urgency.
+                </p>
+                <NamedItems kind="tag" />
+              </>
+            )}
+            {locationState.page === "settings" && <Settings />}
+          </main>
+        </div>
+        {entity && (
+          <Inspector
+            key={entityKey(entity.kind, entity.id)}
+            entity={entity}
+            close={() => select(null)}
+          />
+        )}
+      </div>
+      {capture && (
+        <Capture
+          close={() => {
+            setCapture(false);
+            if (location.search)
+              history.replaceState(null, "", location.pathname + location.hash);
+          }}
+        />
+      )}
+    </WorkspaceContext>
   );
 }
-
+function Capture({ close }: { close: () => void }) {
+  const { commit } = useWorkspace();
+  const params = new URLSearchParams(location.search);
+  const [draft, setDraft] = useState(
+    () =>
+      [params.get("title"), params.get("text"), params.get("url")]
+        .filter(Boolean)
+        .join("\n") ||
+      sessionStorage.getItem("capture-draft") ||
+      "",
+  );
+  const [saving, setSaving] = useState(false);
+  return (
+    <Modal title="Get it out of your head" close={close}>
+      <p>Capture now. Clarify later. Each line becomes an inbox item.</p>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setSaving(true);
+          const titles = draft
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (
+            titles.length &&
+            (await commit((s) =>
+              titles.map((title) =>
+                create(s.author, "action", {
+                  title,
+                  status: "triage",
+                  priority: "none",
+                }),
+              ),
+            ))
+          ) {
+            sessionStorage.removeItem("capture-draft");
+            close();
+          }
+          setSaving(false);
+        }}
+      >
+        <label>
+          What’s on your mind?
+          <textarea
+            autoFocus
+            required
+            value={draft}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              sessionStorage.setItem("capture-draft", e.target.value);
+            }}
+            placeholder="An idea, a task, something to remember…"
+            rows={5}
+          />
+        </label>
+        <div className="inline">
+          <button type="button" onClick={close}>
+            Not now
+          </button>
+          <button className="primary" disabled={saving || !draft.trim()}>
+            {saving ? "Saving…" : "Add to inbox"}
+          </button>
+        </div>
+      </form>
+      <p className="hint">
+        Ctrl / ⌘ + Shift + K opens capture while WhatDo is focused.
+      </p>
+    </Modal>
+  );
+}
+function ActionRow({ entity: e }: { entity: Entity }) {
+  const { snapshot, commit, select, now } = useWorkspace();
+  const w = snapshot.world;
+  const reason = exclusion(e, w, now);
+  return (
+    <article className={`action-row ${terminal(e) ? "terminal" : ""}`}>
+      <button
+        className="completion"
+        disabled={terminal(e)}
+        aria-label={`Complete ${title(e)}`}
+        onClick={() =>
+          commit((s) => [setFields(s.author, e, { status: "done" })])
+        }
+      >
+        {terminal(e) ? "✓" : "○"}
+      </button>
+      <button className="row-main" onClick={() => select(e)}>
+        <strong>{e.title}</strong>
+        <span>
+          {parentOf(e, w)?.title ?? "Inbox"} · {label(e.status!)}
+          {reason && ` · ${reason}`}
+        </span>
+      </button>
+      {e.dueDate && (
+        <time
+          className={Date.parse(e.dueDate) < +now ? "overdue" : ""}
+          dateTime={e.dueDate}
+        >
+          {new Date(e.dueDate).toLocaleDateString(undefined, {
+            month: "short",
+            day: "numeric",
+          })}
+        </time>
+      )}
+      <button
+        className={`score priority-${e.priority}`}
+        onClick={() => select(e)}
+        aria-label={`Urgency ${score(e, w, now).toFixed(1)} for ${e.title}`}
+      >
+        {score(e, w, now).toFixed(1)}
+      </button>
+    </article>
+  );
+}
+function Engage() {
+  const { snapshot, now } = useWorkspace();
+  const presets = nodes(snapshot.world, "preset").sort(
+    (a, b) => a.sortIndex! - b.sortIndex!,
+  );
+  const [active, setActive] = useState(
+    () =>
+      localStorage.getItem("active-preset") ??
+      "00000000-0000-0000-0000-00000000700D",
+  );
+  const [draft, setDraft] = useState<View>();
+  const [search, setSearch] = useState("");
+  const preset = presets.find((p) => p.id === active);
+  const view = draft ?? preset?.view ?? defaultView;
+  const result = evaluate(view, snapshot.world, now);
+  const change = (id: string) => {
+    setActive(id);
+    setDraft(undefined);
+    localStorage.setItem("active-preset", id);
+  };
+  return (
+    <>
+      <p className="intro">
+        Your next actions, ordered by what needs you most.
+      </p>
+      <div className="pills" aria-label="Saved views">
+        <button aria-pressed={!active} onClick={() => change("")}>
+          All available
+        </button>
+        {presets.map((p) => (
+          <button
+            key={p.id}
+            aria-pressed={p.id === active}
+            onClick={() => change(p.id)}
+          >
+            {p.name}
+          </button>
+        ))}
+      </div>
+      <ViewEditor
+        key={active}
+        preset={preset}
+        view={view}
+        onChange={setDraft}
+        onSelect={change}
+      />
+      <label className="search">
+        Find in this view
+        <input
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search actions…"
+        />
+      </label>
+      <div className="list-heading">
+        <span>
+          {draft ? "Unsaved view · " : ""}
+          {result.count} actions · {result.matched} matched
+        </span>
+        <span>Urgency</span>
+      </div>
+      {result.count === 0 ? (
+        <Empty title="A little breathing room">
+          Nothing matches this view. Capture something new, clarify your inbox,
+          or check Planning for work that is on hold, blocked or deferred.
+        </Empty>
+      ) : (
+        [...result.groups].map(([group, actions]) => (
+          <section key={group}>
+            {group && <h2 className="group-title">{group}</h2>}
+            {actions
+              .filter((e) =>
+                title(e).toLowerCase().includes(search.toLowerCase()),
+              )
+              .map((e) => (
+                <ActionRow key={e.id} entity={e} />
+              ))}
+          </section>
+        ))
+      )}
+      {search &&
+        ![...result.groups.values()]
+          .flat()
+          .some((e) =>
+            title(e).toLowerCase().includes(search.toLowerCase()),
+          ) && <p>No matching actions. Try a different search.</p>}
+    </>
+  );
+}
+function Inbox() {
+  const { snapshot, select } = useWorkspace();
+  const actions = nodes(snapshot.world, "action").filter(
+    (e) => e.status === "triage",
+  );
+  return (
+    <>
+      <p className="intro">
+        A safe place for loose ends. Give each one a home and a next step.
+      </p>
+      {actions.length ? (
+        <>
+          <button className="primary" onClick={() => select(actions[0])}>
+            Clarify oldest · {actions.length} remaining
+          </button>
+          {actions.map((e) => (
+            <ActionRow key={e.id} entity={e} />
+          ))}
+        </>
+      ) : (
+        <Empty title="Your inbox is clear">
+          Capture ideas as they arrive. You don’t need to organize them yet.
+        </Empty>
+      )}
+    </>
+  );
+}
+function Planning() {
+  const { snapshot, select } = useWorkspace();
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [expanded, setExpanded] = useState(true);
+  const w = snapshot.world;
+  const all = nodes(w).filter((e) =>
+    ["action", "project", "area"].includes(e.kind),
+  );
+  const matches = (e: Entity) =>
+    title(e).toLowerCase().includes(search.toLowerCase()) &&
+    (filter === "all" || filter === "unfinished"
+      ? !terminal(e) || filter === "all"
+      : terminal(e));
+  const shown = all.filter(
+    (e) =>
+      matches(e) ||
+      all.some((n) => matches(n) && ancestors(n, w).some((a) => a.id === e.id)),
+  );
+  const branch = (parent?: Entity, seen: string[] = []): React.ReactNode =>
+    shown
+      .filter((e) =>
+        parent ? parentOf(e, w)?.id === parent.id : !parentOf(e, w),
+      )
+      .sort((a, b) => title(a).localeCompare(title(b)))
+      .map((e) =>
+        e.kind === "action" ? (
+          <ActionRow key={e.id} entity={e} />
+        ) : seen.includes(e.id) ? null : (
+          <details
+            className="tree"
+            key={`${e.id}:${expanded}`}
+            open={expanded || !!search}
+          >
+            <summary>
+              <span className="kind">{e.kind === "area" ? "▱" : "▸"}</span>
+              <button
+                onClick={(ev) => {
+                  ev.preventDefault();
+                  select(e);
+                }}
+              >
+                {e.title}
+              </button>
+              <span className="badge">{label(e.status!)}</span>
+            </summary>
+            <div className="tree-children">
+              {branch(e, [...seen, e.id])}
+              <button className="child" onClick={() => select(e)}>
+                Manage {e.kind} →
+              </button>
+            </div>
+          </details>
+        ),
+      );
+  return (
+    <>
+      <p className="intro">
+        The whole picture. Paused, blocked, deferred and finished work stays
+        here.
+      </p>
+      <details>
+        <summary>＋ New area or project</summary>
+        <CreateContainer onCreated={select} />
+      </details>
+      <div className="toolbar">
+        <label>
+          Search
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <label>
+          Show
+          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+            <option value="all">All work</option>
+            <option value="unfinished">Unfinished</option>
+            <option value="finished">Finished</option>
+          </select>
+        </label>
+        <button onClick={() => setExpanded(!expanded)}>
+          {expanded ? "Collapse all" : "Expand all"}
+        </button>
+      </div>
+      {shown.length ? (
+        branch()
+      ) : (
+        <Empty title="Give your work a home">
+          Create an area for an ongoing responsibility, or a project for a
+          finishable outcome. Projects begin On hold.
+        </Empty>
+      )}
+    </>
+  );
+}
+function Review() {
+  const { snapshot, commit, select, now } = useWorkspace();
+  const [tab, setTab] = useState("due");
+  const [session, setSession] = useState<string[] | null>(null);
+  const [index, setIndex] = useState(0);
+  const [checked, setChecked] = useState<number[]>([]);
+  const all = nodes(snapshot.world).filter(
+    (e) => ["area", "project"].includes(e.kind) && !terminal(e),
+  );
+  const due = all
+    .filter((e) => e.reviewDate && Date.parse(e.reviewDate) <= +now)
+    .sort((a, b) => a.reviewDate!.localeCompare(b.reviewDate!));
+  const upcoming = all.filter(
+    (e) => e.reviewDate && Date.parse(e.reviewDate) > +now,
+  );
+  const unscheduled = all.filter((e) => !e.reviewDate);
+  const list =
+    tab === "due" ? due : tab === "upcoming" ? upcoming : unscheduled;
+  const current = session
+    ? all.find((e) => e.id === session[index])
+    : undefined;
+  const advance = () => {
+    setIndex(index + 1);
+    setChecked([]);
+  };
+  const mark = (e: Entity) =>
+    commit((s) => [
+      setFields(s.author, e, {
+        reviewDate: nextReview(e.reviewFrequency, now),
+      }),
+    ]);
+  return (
+    <>
+      <p className="intro">
+        Step back, reconnect with your commitments, and trust your system.
+      </p>
+      <div className="pills">
+        {[
+          ["due", due],
+          ["upcoming", upcoming],
+          ["unscheduled", unscheduled],
+        ].map(([key, items]) => (
+          <button
+            key={String(key)}
+            aria-pressed={tab === key}
+            onClick={() => setTab(String(key))}
+          >
+            {label(String(key))} · {items.length}
+          </button>
+        ))}
+      </div>
+      <button
+        className="primary"
+        disabled={!due.length}
+        onClick={() => {
+          setSession(due.map((e) => e.id));
+          setIndex(0);
+          setChecked([]);
+        }}
+      >
+        Start review · {due.length} due
+      </button>
+      {session && (
+        <section className="review-session">
+          <p className="eyebrow">
+            Review session · {Math.min(index + 1, session.length)} /{" "}
+            {session.length}
+          </p>
+          {index >= session.length ? (
+            <>
+              <h2>Review complete</h2>
+              <p>
+                Skipped items stay due. Everything marked reviewed has its next
+                date set.
+              </p>
+              <button onClick={() => setSession(null)}>Finish session</button>
+            </>
+          ) : current ? (
+            <>
+              <h2>{current.title}</h2>
+              <p>
+                {current.reviewFrequency
+                  ? `Repeats ${current.reviewFrequency}`
+                  : "One-off review"}
+              </p>
+              {(current.reviewChecklist ?? []).map((text, i) => (
+                <label key={i} className="check">
+                  <input
+                    type="checkbox"
+                    checked={checked.includes(i)}
+                    onChange={() =>
+                      setChecked(
+                        checked.includes(i)
+                          ? checked.filter((n) => n !== i)
+                          : [...checked, i],
+                      )
+                    }
+                  />
+                  {text}
+                </label>
+              ))}
+              <div className="inline">
+                <button onClick={() => select(current)}>
+                  Inspect contents
+                </button>
+                <button onClick={advance}>Skip for now</button>
+                <button
+                  className="primary"
+                  onClick={async () => {
+                    if (await mark(current)) advance();
+                  }}
+                >
+                  Mark reviewed & next
+                </button>
+                <button onClick={() => setSession(null)}>End session</button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p>This item was resolved or deleted elsewhere.</p>
+              <button onClick={advance}>Continue</button>
+            </>
+          )}
+        </section>
+      )}
+      {!list.length ? (
+        <Empty
+          title={tab === "due" ? "You’re all caught up" : "Nothing here yet"}
+        >
+          Set a review date and checklist in any area or project’s details.
+        </Empty>
+      ) : (
+        list.map((e) => (
+          <article className="review-row" key={e.id}>
+            <button className="row-main" onClick={() => select(e)}>
+              <strong>{e.title}</strong>
+              <span>
+                {label(e.kind)} ·{" "}
+                {e.reviewDate
+                  ? new Date(e.reviewDate).toLocaleDateString()
+                  : "No review date"}{" "}
+                · {e.reviewFrequency ?? "One-off"}
+              </span>
+            </button>
+            <button onClick={() => mark(e)}>Mark reviewed</button>
+          </article>
+        ))
+      )}
+    </>
+  );
+}
+if (import.meta.env.PROD) registerPWA();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
