@@ -11,9 +11,10 @@
   "scripts": {
     "build": "npm run build --workspace @whatdo/web",
     "format": "prettier --check .",
-    "test": "npm run test --workspace @whatdo/core",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "check": "npm run format && npm run typecheck && npm test && npm run build"
+    "check": "npm run format && npm run typecheck && npm run lint && npm test && npm run build"
   },
   "devDependencies": {
     "prettier": "^3.6.2",
