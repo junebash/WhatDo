@@ -32,3 +32,6 @@ postgres_data/
 *.swiftdeps
 .swiftpm/
 .amp/portals/*
+.amp/runtime/
+typescript/apps/web/test-results/
+typescript/apps/web/playwright-report/
