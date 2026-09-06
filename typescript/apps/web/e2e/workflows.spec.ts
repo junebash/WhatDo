@@ -30,6 +30,20 @@ async function syncNow(page: Page) {
 const row = (page: Page, name: string) =>
   page.locator(".row-main").filter({ hasText: name }).first();
 
+test("expired login offers GitHub sign-in while preserving local edits", async ({
+  page,
+}) => {
+  await page.route("**/api/sync/**", (route) => route.fulfill({ status: 401 }));
+  await page.goto("/");
+  const login = page.getByRole("link", { name: "Sign in with GitHub" });
+  await expect(login).toHaveAttribute("href", "/oauth2/start?rd=%2F");
+  await capture(page, "Keep this while signed out");
+  await page.reload();
+  await nav(page, "Inbox");
+  await expect(row(page, "Keep this while signed out")).toBeVisible();
+  await expect(login).toBeVisible();
+});
+
 test("native workflow: capture, clarify, fields, tags, review, presets, complete", async ({
   page,
 }) => {

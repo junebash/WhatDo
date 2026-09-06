@@ -61,6 +61,7 @@ function App() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [now, setNow] = useState(new Date());
   const reminderCheck = useRef(new Date());
   const [locationState, setLocation] = useState(route);
@@ -81,8 +82,10 @@ function App() {
     setBusy(true);
     try {
       await sync();
+      setNeedsLogin(false);
       setMessage("Up to date");
     } catch (e) {
+      setNeedsLogin(e instanceof Error && e.cause === 401);
       setMessage("Sync paused — local edits are safe");
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -272,6 +275,9 @@ function App() {
             {!online
               ? "Offline. Edits are saved on this device and will sync when reconnected."
               : message}
+            {needsLogin && (
+              <a href="/oauth2/start?rd=%2F"> · Sign in with GitHub</a>
+            )}
             {snapshot.rejected.length > 0 && (
               <a href="#settings">
                 {" "}

@@ -77,6 +77,24 @@ describe("durable local-first store", () => {
     await initialize();
     expect(nodes((await transaction()).world, "energyOption")).toHaveLength(2);
   });
+  it.each([401, 503])(
+    "retains pending edits on HTTP %s and retries the same IDs",
+    async (status) => {
+      await capture();
+      const pending = (await transaction()).pending;
+      const fetcher = vi
+        .fn()
+        .mockResolvedValue(new Response("Unavailable", { status }));
+      vi.stubGlobal("fetch", fetcher);
+      await expect(sync()).rejects.toMatchObject({ cause: status });
+      expect((await transaction()).pending).toEqual(pending);
+      expect((await transaction()).rejected).toEqual([]);
+      await expect(sync()).rejects.toMatchObject({ cause: status });
+      expect(fetcher.mock.calls[1][1].body).toEqual(
+        fetcher.mock.calls[0][1].body,
+      );
+    },
+  );
   it("keeps accepted edits durable through pull failure and retries identical mutation IDs", async () => {
     await capture();
     const original = (await transaction()).pending[0];

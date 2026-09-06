@@ -143,6 +143,7 @@ async function post(path: string, body: unknown) {
   if (!response.ok)
     throw Error(
       `Sync server returned ${response.status}. Local changes are safe; retry when the server is available.`,
+      { cause: response.status },
     );
   return response.json();
 }
