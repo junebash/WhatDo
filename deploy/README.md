@@ -23,7 +23,8 @@ give them access to that dataset, not separate accounts.
 4. Run `python3 deploy/configure-secrets.py` locally. It prompts for the client ID
    and hidden client secret, generates a cookie secret, and stages them in Fly.
    Do not paste credentials into chat or commit them.
-5. Run `fly deploy --ha=false`. Schema migrations run before the API starts.
+5. Configure the app-scoped `FLY_API_TOKEN` Actions secret, then push `main` or
+   run **Fly Deploy** from GitHub Actions. Schema migrations run before the API starts.
 6. Sign in and verify capture, sync, reload, and a second browser/device.
 
 The proxy requests `user:email read:org` because GitHub session enrichment reads
@@ -53,21 +54,14 @@ builder, never on the small app machine.
 
 ```sh
 fly config validate
-docker build --target auth-test -t whatdo-auth:test .
-docker network create whatdo-auth-test
-docker run -d --name whatdo-auth-db --network whatdo-auth-test \
-  -e POSTGRES_USER=whatdo -e POSTGRES_PASSWORD=local-test-only \
-  -e POSTGRES_DB=whatdo postgres:18.1
-docker run --rm --network whatdo-auth-test \
-  -e DATABASE_URL=postgres://whatdo:local-test-only@whatdo-auth-db:5432/whatdo \
-  whatdo-auth:test
+actionlint .github/workflows/fly.yml
 ```
 
-Run these against disposable test containers only. The auth test replaces GitHub
-with a local provider and verifies anonymous assets/API, forged headers, denied
-users, owner login, push/pull routing, restart, and cookie tampering. The image
-build also runs the backend route tests. Real GitHub authorization still needs
-to be checked after registering the OAuth app.
+The workflow runs the backend route tests and tests the packaged image with a
+disposable Postgres database. The auth test replaces GitHub with a local provider
+and verifies anonymous assets/API, forged headers, denied users, owner login,
+push/pull routing, restart persistence, and cookie tampering. Real GitHub
+authorization still needs to be checked after registering the OAuth app.
 
 ## Storage and recovery
 
