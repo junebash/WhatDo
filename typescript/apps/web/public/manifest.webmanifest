@@ -4,8 +4,8 @@
   "description": "Capture, clarify, plan and engage with your commitments, offline and in sync.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fafbf8",
-  "theme_color": "#315d47",
+  "background_color": "#fafafb",
+  "theme_color": "#4a54eb",
   "icons": [
     {
       "src": "/icons/icon-192.png",

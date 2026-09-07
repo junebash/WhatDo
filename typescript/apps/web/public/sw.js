@@ -4,6 +4,7 @@ const shellURL = new URL("./", scopeURL).href;
 const shellFiles = [
   shellURL,
   new URL("manifest.webmanifest", scopeURL).href,
+  new URL("icons/logomark.svg", scopeURL).href,
   new URL("icons/icon-192.png", scopeURL).href,
   new URL("icons/icon-512.png", scopeURL).href,
   new URL("icons/icon-maskable-512.png", scopeURL).href,

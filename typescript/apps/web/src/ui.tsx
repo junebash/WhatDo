@@ -42,6 +42,43 @@ export const labels: Record<string, string> = {
 };
 export const label = (key: string) =>
   labels[key] ?? key[0].toUpperCase() + key.slice(1).replace(/([A-Z])/g, " $1");
+const iconPaths = {
+  engage: "m13 2-9 12h7l-1 8 10-12h-7l1-8Z",
+  inbox: "M4 4h16l2 10v6H2v-6L4 4Zm-2 10h6l2 3h4l2-3h6",
+  planning: "M4 3v18M4 7h7m-7 10h7M11 4h9v6h-9V4Zm0 10h9v6h-9v-6Z",
+  review: "M20 7a9 9 0 1 0 1 9M20 2v6h-6M12 7v5l3 2",
+  tags: "M3 3h8l10 10-8 8L3 11V3Zm4 4h.01",
+  settings: "M4 3v7m0 4v7M12 3v11m0 4v3M20 3v3m0 4v11M1 10h6m2 8h6m2-12h6",
+  area: "M3 7h7l2-3h9v16H3V7Z",
+  search: "M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
+} as const;
+export function Icon({ name }: { name: keyof typeof iconPaths }) {
+  return (
+    <svg
+      className="icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={iconPaths[name]} />
+    </svg>
+  );
+}
+
+export function urgencyHeat(value: number) {
+  return value >= 30
+    ? "critical"
+    : value >= 20
+      ? "high"
+      : value >= 10
+        ? "medium"
+        : "low";
+}
+
 export function Options({ values }: { values: readonly string[] }) {
   return values.map((v) => (
     <option key={v} value={v}>

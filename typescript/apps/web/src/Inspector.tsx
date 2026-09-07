@@ -28,6 +28,7 @@ import {
   localDate,
   Modal,
   Options,
+  urgencyHeat,
   useWorkspace,
 } from "./ui";
 
@@ -106,6 +107,8 @@ export function Inspector({
       (e.kind !== "area" || n.kind === "area"),
   );
   const children = descendants(e, w);
+  const terms = e.kind === "action" ? urgency(e, w, now) : [];
+  const total = terms.reduce((sum, term) => sum + term.value, 0);
   const update = (changes: Record<string, unknown>) =>
     commit((s) => [
       setFields(
@@ -143,6 +146,31 @@ export function Inspector({
         </button>
       </div>
       <h2>{title(e)}</h2>
+      {e.kind === "action" && (
+        <details className="urgency-panel">
+          <summary>
+            Why this urgency?{" "}
+            <span className={`heat-${urgencyHeat(total)}`}>
+              {total.toFixed(1)}
+            </span>
+          </summary>
+          <dl className="ledger">
+            {terms.map((t) => (
+              <div key={t.name}>
+                <dt>
+                  {t.name}
+                  <small>{t.detail}</small>
+                </dt>
+                <dd>{t.value.toFixed(2)}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className={`ledger-total heat-${urgencyHeat(total)}`}>
+            <span>Total urgency</span>
+            <span>{total.toFixed(1)}</span>
+          </p>
+        </details>
+      )}
       {error && (
         <p className="error" role="alert">
           {error}
@@ -526,27 +554,7 @@ export function Inspector({
           <button>Add relationship</button>
         </form>
       </details>
-      {e.kind === "action" ? (
-        <details>
-          <summary>
-            Why this urgency?{" "}
-            {urgency(e, w, now)
-              .reduce((s, t) => s + t.value, 0)
-              .toFixed(1)}
-          </summary>
-          <dl className="ledger">
-            {urgency(e, w, now).map((t) => (
-              <div key={t.name}>
-                <dt>
-                  {t.name}
-                  <small>{t.detail}</small>
-                </dt>
-                <dd>{t.value.toFixed(2)}</dd>
-              </div>
-            ))}
-          </dl>
-        </details>
-      ) : (
+      {e.kind !== "action" && (
         <>
           <p>
             {children.length} descendants ·{" "}

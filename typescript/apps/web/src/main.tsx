@@ -31,8 +31,10 @@ import {
 import {
   dateValue,
   Empty,
+  Icon,
   label,
   Modal,
+  urgencyHeat,
   useWorkspace,
   WorkspaceContext,
   type Commit,
@@ -50,11 +52,13 @@ const destinations = [
   "review",
   "tags",
   "settings",
-];
-const icons = ["◉", "▣", "⊞", "↻", "♧", "⚙"];
+] as const;
 function route() {
   const [page, id] = location.hash.slice(1).split("/");
-  return { page: destinations.includes(page) ? page : "engage", id };
+  return {
+    page: destinations.find((destination) => destination === page) ?? "engage",
+    id,
+  };
 }
 function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
@@ -230,33 +234,65 @@ function App() {
       <div className={`app ${entity ? "with-inspector" : ""}`}>
         <nav className="sidebar" aria-label="Main navigation">
           <a className="brand" href="#engage">
-            <span>W</span>WhatDo<span className="beta">WEB</span>
+            <img src="/icons/logomark.svg" width="28" height="28" alt="" />
+            WhatDo
           </a>
           <button className="capture primary" onClick={() => setCapture(true)}>
             ＋ Capture <kbd>⇧⌘K</kbd>
           </button>
-          <p className="eyebrow nav-label">Your workspace</p>
-          {destinations.map((page, i) => (
+          <p className="eyebrow nav-label">Views</p>
+          {destinations.map((page) => (
             <a
               key={page}
               href={`#${page}`}
               aria-current={locationState.page === page ? "page" : undefined}
             >
-              <span aria-hidden="true">{icons[i]}</span>
+              <Icon name={page} />
               {label(page)}
               {page === "inbox" && !!inbox && <b>{inbox}</b>}
               {page === "review" && !!reviews && <b>{reviews}</b>}
             </a>
           ))}
+          <div className="sidebar-areas">
+            <p className="eyebrow nav-label">Areas</p>
+            {nodes(snapshot.world, "area")
+              .filter((e) => !terminal(e))
+              .map((area) => (
+                <a
+                  key={area.id}
+                  href={`#planning/${entityKey(area.kind, area.id)}`}
+                  aria-current={
+                    selected === entityKey(area.kind, area.id)
+                      ? "page"
+                      : undefined
+                  }
+                >
+                  <Icon name="area" />
+                  <span>{title(area)}</span>
+                </a>
+              ))}
+            {!nodes(snapshot.world, "area").some((e) => !terminal(e)) && (
+              <a href="#planning">
+                <Icon name="area" />
+                Create an area
+              </a>
+            )}
+          </div>
           <div className="sidebar-foot">
             <span className={`dot ${online ? "" : "offline"}`} />
             {online ? "Local-first workspace" : "Offline · keep working"}
-            <small>One next action at a time.</small>
+            <small>Capture → Clarify → Engage</small>
           </div>
         </nav>
         <div className="workspace">
           <header className="topbar">
-            <span>
+            <div className="workspace-path">
+              <Icon name={locationState.page} />
+              <strong>{label(locationState.page)}</strong>
+              <span className="path-divider">/</span>
+              <span>Workspace</span>
+            </div>
+            <span className="today">
               {now.toLocaleDateString(undefined, {
                 weekday: "long",
                 month: "long",
@@ -302,11 +338,6 @@ function App() {
           <main id="content">
             <div className="page-heading">
               <div>
-                <p className="eyebrow">
-                  {locationState.page === "engage"
-                    ? "Make room for what matters"
-                    : "A little clarity goes a long way"}
-                </p>
                 <h1>{label(locationState.page)}</h1>
               </div>
               {locationState.page === "inbox" && (
@@ -435,6 +466,7 @@ function ActionRow({ entity: e }: { entity: Entity }) {
   const { snapshot, commit, select, now } = useWorkspace();
   const w = snapshot.world;
   const reason = exclusion(e, w, now);
+  const value = score(e, w, now);
   return (
     <article className={`action-row ${terminal(e) ? "terminal" : ""}`}>
       <button
@@ -445,12 +477,15 @@ function ActionRow({ entity: e }: { entity: Entity }) {
           commit((s) => [setFields(s.author, e, { status: "done" })])
         }
       >
-        {terminal(e) ? "✓" : "○"}
+        <span aria-hidden="true">{terminal(e) ? "✓" : ""}</span>
       </button>
       <button className="row-main" onClick={() => select(e)}>
         <strong>{e.title}</strong>
         <span>
-          {parentOf(e, w)?.title ?? "Inbox"} · {label(e.status!)}
+          <Icon name="area" /> {parentOf(e, w)?.title ?? "Inbox"} ·{" "}
+          <em className={`state state-${e.status}`}>{label(e.status!)}</em>
+          {e.timeAvailable != null &&
+            ` · ${Math.round(e.timeAvailable / 60)} min`}
           {reason && ` · ${reason}`}
         </span>
       </button>
@@ -466,11 +501,14 @@ function ActionRow({ entity: e }: { entity: Entity }) {
         </time>
       )}
       <button
-        className={`score priority-${e.priority}`}
+        className={`score heat-${urgencyHeat(value)}`}
         onClick={() => select(e)}
-        aria-label={`Urgency ${score(e, w, now).toFixed(1)} for ${e.title}`}
+        aria-label={`Urgency ${value.toFixed(1)} for ${e.title}`}
       >
-        {score(e, w, now).toFixed(1)}
+        {value.toFixed(1)}
+        <span className="heat-bar" aria-hidden="true">
+          <i style={{ width: `${Math.min(100, Math.max(0, value * 2))}%` }} />
+        </span>
       </button>
     </article>
   );
@@ -514,22 +552,25 @@ function Engage() {
           </button>
         ))}
       </div>
-      <ViewEditor
-        key={active}
-        preset={preset}
-        view={view}
-        onChange={setDraft}
-        onSelect={change}
-      />
-      <label className="search">
-        Find in this view
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search actions…"
+      <div className="view-tools">
+        <ViewEditor
+          key={active}
+          preset={preset}
+          view={view}
+          onChange={setDraft}
+          onSelect={change}
         />
-      </label>
+        <label className="search">
+          <span className="sr-only">Find in this view</span>
+          <Icon name="search" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search actions…"
+          />
+        </label>
+      </div>
       <div className="list-heading">
         <span>
           {draft ? "Unsaved view · " : ""}

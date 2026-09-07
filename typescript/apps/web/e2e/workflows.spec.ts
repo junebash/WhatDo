@@ -62,6 +62,16 @@ test("native workflow: capture, clarify, fields, tags, review, presets, complete
     .click();
   await expect(page.getByRole("complementary")).toBeVisible();
   await page.getByRole("button", { name: "Close details" }).click();
+  await page
+    .locator(".sidebar-areas")
+    .getByRole("link", { name: area, exact: true })
+    .click();
+  await expect(
+    page
+      .getByRole("complementary")
+      .getByRole("heading", { name: area, exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Close details" }).click();
   await capture(page, task);
   await nav(page, "Inbox");
   await row(page, task).click();
@@ -205,9 +215,21 @@ test("installed shell reloads offline, keeps writes, and syncs to a second devic
     );
   });
   expect(before.flat().some((url) => /\/assets\/.*\.js$/.test(url))).toBe(true);
+  expect(before.flat().filter((url) => url.endsWith(".woff2"))).toHaveLength(2);
+  expect(before.flat().some((url) => url.endsWith("/icons/logomark.svg"))).toBe(
+    true,
+  );
   expect(before.flat().some((url) => url.includes("/api/"))).toBe(false);
   await context.setOffline(true);
   await page.reload();
+  await page.evaluate(() => document.fonts.ready);
+  expect(
+    await page.evaluate(
+      () =>
+        document.fonts.check('13px "Space Grotesk"') &&
+        document.fonts.check('14px "Space Mono"'),
+    ),
+  ).toBe(true);
   await expect(
     page.getByRole("heading", { name: "Engage", exact: true }),
   ).toBeVisible();
