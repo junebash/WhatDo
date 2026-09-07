@@ -370,6 +370,14 @@ main {
 .inline-capture details {
   margin-left: 42px;
 }
+.capture-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(160px, 220px));
+  gap: 10px;
+}
+.capture-details label {
+  margin: 0;
+}
 .inline-capture .inline {
   justify-content: flex-end;
   margin-top: 10px;

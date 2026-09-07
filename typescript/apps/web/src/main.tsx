@@ -482,19 +482,18 @@ function Capture({ close }: { close: () => void }) {
         </div>
         <details>
           <summary>Add details</summary>
-          <label>
-            Due date
-            <input type="datetime-local" name="dueDate" />
-          </label>
-          <label>
-            Defer until
-            <input type="datetime-local" name="deferDate" />
-          </label>
+          <div className="capture-details">
+            <label>
+              Due date
+              <input type="datetime-local" name="dueDate" />
+            </label>
+            <label>
+              Defer until
+              <input type="datetime-local" name="deferDate" />
+            </label>
+          </div>
         </details>
         <div className="inline">
-          <button type="button" onClick={close}>
-            Not now
-          </button>
           <button className="primary" disabled={saving || !draft.trim()}>
             {saving ? (
               "Saving…"
