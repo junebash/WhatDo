@@ -33,7 +33,8 @@ import {
   Empty,
   Icon,
   label,
-  Modal,
+  localDate,
+  Options,
   urgencyHeat,
   useWorkspace,
   WorkspaceContext,
@@ -55,8 +56,13 @@ const destinations = [
 ] as const;
 function route() {
   const [page, id] = location.hash.slice(1).split("/");
+  const sharedCapture = ["text", "title", "url"].some((key) =>
+    new URLSearchParams(location.search).has(key),
+  );
   return {
-    page: destinations.find((destination) => destination === page) ?? "engage",
+    page: sharedCapture
+      ? "inbox"
+      : (destinations.find((destination) => destination === page) ?? "engage"),
     id,
   };
 }
@@ -126,6 +132,13 @@ function App() {
       ) {
         e.preventDefault();
         setCapture(true);
+        setSelected(null);
+        history.replaceState(
+          null,
+          "",
+          `${location.pathname}${location.search}#inbox`,
+        );
+        setLocation(route());
       }
       if (e.key === "Escape") setSelected(null);
     };
@@ -202,6 +215,18 @@ function App() {
       `#${locationState.page}${e ? `/${entityKey(e.kind, e.id)}` : ""}`,
     );
   };
+  const openCapture = () => {
+    setCapture(true);
+    setSelected(null);
+    if (locationState.page !== "inbox") {
+      history.replaceState(
+        null,
+        "",
+        `${location.pathname}${location.search}#inbox`,
+      );
+      setLocation(route());
+    }
+  };
   const entity =
     snapshot && selected ? snapshot.world.entities[selected] : undefined;
   if (!snapshot)
@@ -237,7 +262,7 @@ function App() {
             <img src="/icons/logomark.svg" width="28" height="28" alt="" />
             WhatDo
           </a>
-          <button className="capture primary" onClick={() => setCapture(true)}>
+          <button className="capture primary" onClick={openCapture}>
             ＋ Capture <kbd>⇧⌘K</kbd>
           </button>
           <p className="eyebrow nav-label">Views</p>
@@ -341,13 +366,26 @@ function App() {
                 <h1>{label(locationState.page)}</h1>
               </div>
               {locationState.page === "inbox" && (
-                <button className="primary" onClick={() => setCapture(true)}>
+                <button className="primary" onClick={openCapture}>
                   ＋ Capture
                 </button>
               )}
             </div>
             {locationState.page === "engage" && <Engage />}
-            {locationState.page === "inbox" && <Inbox />}
+            {locationState.page === "inbox" && (
+              <Inbox
+                capture={capture}
+                closeCapture={() => {
+                  setCapture(false);
+                  if (location.search)
+                    history.replaceState(
+                      null,
+                      "",
+                      location.pathname + location.hash,
+                    );
+                }}
+              />
+            )}
             {locationState.page === "planning" && <Planning />}
             {locationState.page === "review" && <Review />}
             {locationState.page === "tags" && (
@@ -370,15 +408,6 @@ function App() {
           />
         )}
       </div>
-      {capture && (
-        <Capture
-          close={() => {
-            setCapture(false);
-            if (location.search)
-              history.replaceState(null, "", location.pathname + location.hash);
-          }}
-        />
-      )}
     </WorkspaceContext>
   );
 }
@@ -394,38 +423,53 @@ function Capture({ close }: { close: () => void }) {
       "",
   );
   const [saving, setSaving] = useState(false);
+  const finish = async (form: HTMLFormElement) => {
+    if (saving) return;
+    const data = new FormData(form);
+    setSaving(true);
+    const title = draft.trim();
+    if (
+      title &&
+      (await commit((s) => [
+        create(s.author, "action", {
+          title,
+          status: "triage",
+          priority: "none",
+          dueDate: dateValue(data.get("dueDate")),
+          deferDate: dateValue(data.get("deferDate")),
+        }),
+      ]))
+    ) {
+      sessionStorage.removeItem("capture-draft");
+      if (location.search)
+        history.replaceState(null, "", location.pathname + location.hash);
+      close();
+    }
+    setSaving(false);
+  };
   return (
-    <Modal title="Get it out of your head" close={close}>
-      <p>Capture now. Clarify later.</p>
+    <section className="inline-capture" aria-label="Capture to inbox">
       <form
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
-          if (saving) return;
-          const form = new FormData(e.currentTarget);
-          setSaving(true);
-          const title = draft.trim();
-          if (
-            title &&
-            (await commit((s) => [
-              create(s.author, "action", {
-                title,
-                status: "triage",
-                priority: "none",
-                dueDate: dateValue(form.get("dueDate")),
-                deferDate: dateValue(form.get("deferDate")),
-              }),
-            ]))
-          ) {
-            sessionStorage.removeItem("capture-draft");
+          void finish(e.currentTarget);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
             close();
+          } else if (e.key === "Enter" && e.metaKey) {
+            e.preventDefault();
+            e.currentTarget.requestSubmit();
           }
-          setSaving(false);
         }}
       >
-        <label>
-          What’s on your mind?
+        <div className="capture-line">
+          <span className="capture-checkbox" aria-hidden="true" />
           <textarea
             autoFocus
+            aria-label="What’s on your mind?"
             required
             value={draft}
             onChange={(e) => {
@@ -433,9 +477,9 @@ function Capture({ close }: { close: () => void }) {
               sessionStorage.setItem("capture-draft", e.target.value);
             }}
             placeholder="An idea, a task, something to remember…"
-            rows={5}
+            rows={2}
           />
-        </label>
+        </div>
         <details>
           <summary>Add details</summary>
           <label>
@@ -452,14 +496,17 @@ function Capture({ close }: { close: () => void }) {
             Not now
           </button>
           <button className="primary" disabled={saving || !draft.trim()}>
-            {saving ? "Saving…" : "Add to inbox"}
+            {saving ? (
+              "Saving…"
+            ) : (
+              <>
+                Add to inbox <kbd aria-hidden="true">⌘↵</kbd>
+              </>
+            )}
           </button>
         </div>
       </form>
-      <p className="hint">
-        Ctrl / ⌘ + Shift + K opens capture while WhatDo is focused.
-      </p>
-    </Modal>
+    </section>
   );
 }
 function ActionRow({ entity: e }: { entity: Entity }) {
@@ -606,8 +653,157 @@ function Engage() {
     </>
   );
 }
-function Inbox() {
+function InboxRow({
+  entity: e,
+  expanded,
+  expand,
+  collapse,
+}: {
+  entity: Entity;
+  expanded: boolean;
+  expand: () => void;
+  collapse: () => void;
+}) {
+  const { commit, select } = useWorkspace();
+  const form = useRef<HTMLFormElement>(null);
+  const saving = useRef(false);
+  const [titleDraft, setTitleDraft] = useState(e.title ?? "");
+  const finish = async (after?: () => void) => {
+    if (saving.current || !form.current?.reportValidity()) return;
+    saving.current = true;
+    const data = new FormData(form.current);
+    const changes = {
+      title: titleDraft.trim(),
+      priority: data.get("priority"),
+      dueDate: dateValue(data.get("dueDate")),
+      deferDate: dateValue(data.get("deferDate")),
+    };
+    const changed = Object.fromEntries(
+      Object.entries(changes).filter(([key, value]) => {
+        const previous = e[key as keyof Entity] ?? null;
+        return ["dueDate", "deferDate"].includes(key)
+          ? localDate(previous as string | null) !==
+              localDate(value as string | null)
+          : previous !== value;
+      }),
+    );
+    if (
+      !Object.keys(changed).length ||
+      (await commit((s) => [
+        setFields(
+          s.author,
+          s.world.entities[entityKey("action", e.id)] ?? e,
+          changed,
+        ),
+      ]))
+    ) {
+      collapse();
+      after?.();
+    }
+    saving.current = false;
+  };
+  useEffect(() => {
+    if (!expanded) return;
+    const away = (event: PointerEvent) => {
+      if (!form.current?.contains(event.target as Node)) void finish();
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  });
+  if (!expanded)
+    return (
+      <article className="action-row inbox-row">
+        <button
+          className="completion"
+          aria-label={`Complete ${title(e)}`}
+          onClick={() =>
+            commit((s) => [setFields(s.author, e, { status: "done" })])
+          }
+        >
+          <span aria-hidden="true" />
+        </button>
+        <button className="row-main" onClick={expand} aria-expanded="false">
+          <strong>{e.title}</strong>
+          <span>
+            <em className="state state-triage">Inbox</em>
+            {e.dueDate && ` · Due ${new Date(e.dueDate).toLocaleDateString()}`}
+          </span>
+        </button>
+      </article>
+    );
+  return (
+    <article className="inbox-row expanded">
+      <form
+        ref={form}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void finish();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            void finish();
+          }
+        }}
+      >
+        <div className="inbox-title">
+          <span className="capture-checkbox" aria-hidden="true" />
+          <label>
+            <span className="sr-only">Title</span>
+            <input
+              autoFocus
+              required
+              value={titleDraft}
+              onChange={(event) => setTitleDraft(event.target.value)}
+            />
+          </label>
+        </div>
+        <div className="inbox-fields">
+          <label>
+            Priority
+            <select name="priority" defaultValue={e.priority}>
+              <Options values={["none", "low", "medium", "high"]} />
+            </select>
+          </label>
+          <label>
+            Due date
+            <input
+              type="datetime-local"
+              name="dueDate"
+              defaultValue={localDate(e.dueDate)}
+            />
+          </label>
+          <label>
+            Available from
+            <input
+              type="datetime-local"
+              name="deferDate"
+              defaultValue={localDate(e.deferDate)}
+            />
+          </label>
+        </div>
+        <div className="inbox-row-foot">
+          <p className="hint">
+            Return, Escape, or click away to save and close.
+          </p>
+          <button type="button" onClick={() => void finish(() => select(e))}>
+            More details…
+          </button>
+        </div>
+      </form>
+    </article>
+  );
+}
+function Inbox({
+  capture,
+  closeCapture,
+}: {
+  capture: boolean;
+  closeCapture: () => void;
+}) {
   const { snapshot, select } = useWorkspace();
+  const [editing, setEditing] = useState<string | null>(null);
   const actions = nodes(snapshot.world, "action").filter(
     (e) => e.status === "triage",
   );
@@ -616,13 +812,22 @@ function Inbox() {
       <p className="intro">
         A safe place for loose ends. Give each one a home and a next step.
       </p>
+      {capture && <Capture close={closeCapture} />}
       {actions.length ? (
         <>
           <button className="primary" onClick={() => select(actions[0])}>
             Clarify oldest · {actions.length} remaining
           </button>
           {actions.map((e) => (
-            <ActionRow key={e.id} entity={e} />
+            <InboxRow
+              key={e.id}
+              entity={e}
+              expanded={editing === e.id}
+              expand={() => setEditing(e.id)}
+              collapse={() =>
+                setEditing((current) => (current === e.id ? null : current))
+              }
+            />
           ))}
         </>
       ) : (

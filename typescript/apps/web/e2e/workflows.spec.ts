@@ -29,6 +29,13 @@ async function syncNow(page: Page) {
 }
 const row = (page: Page, name: string) =>
   page.locator(".row-main").filter({ hasText: name }).first();
+async function inspectInbox(page: Page, name: string) {
+  await row(page, name).click();
+  await page
+    .locator(".inbox-row.expanded")
+    .getByRole("button", { name: "More details…" })
+    .click();
+}
 
 test("expired login offers GitHub sign-in while preserving local edits", async ({
   page,
@@ -74,7 +81,7 @@ test("native workflow: capture, clarify, fields, tags, review, presets, complete
   await page.getByRole("button", { name: "Close details" }).click();
   await capture(page, task);
   await nav(page, "Inbox");
-  await row(page, task).click();
+  await inspectInbox(page, task);
   const inspector = page.getByRole("complementary");
   await inspector
     .getByRole("combobox", { name: "Container", exact: true })
@@ -270,6 +277,30 @@ test("mobile navigation, capture accessibility, no overflow, and rejection recov
   await page.getByRole("button", { name: "Add to inbox", exact: true }).click();
   await nav(page, "Inbox");
   await row(page, task).click();
+  const inline = page.locator(".inbox-row.expanded");
+  await expect(page.getByRole("complementary")).toHaveCount(0);
+  await expect(inline.getByLabel("Due date", { exact: true })).toHaveValue(
+    "2027-01-20T14:30",
+  );
+  await expect(
+    inline.getByLabel("Available from", { exact: true }),
+  ).toHaveValue("2027-01-19T09:00");
+  const edited = `${task} edited`;
+  await inline.getByLabel("Title", { exact: true }).fill(edited);
+  await page.keyboard.press("Escape");
+  await expect(row(page, edited)).toBeVisible();
+  await row(page, edited).click();
+  await inline
+    .getByRole("combobox", { name: "Priority", exact: true })
+    .selectOption("medium");
+  await inline.getByLabel("Title", { exact: true }).press("Enter");
+  await expect(row(page, edited)).toBeVisible();
+  await row(page, edited).click();
+  const clickedAway = `${edited} away`;
+  await inline.getByLabel("Title", { exact: true }).fill(clickedAway);
+  await page.getByRole("heading", { name: "Inbox", exact: true }).click();
+  await expect(row(page, clickedAway)).toBeVisible();
+  await inspectInbox(page, clickedAway);
   const inspector = page.getByRole("complementary");
   await expect(inspector).toBeVisible();
   await expect(inspector.getByLabel("Due date", { exact: true })).toHaveValue(
@@ -317,9 +348,14 @@ test("keyboard modal cancellation preserves inspector and conversion preserves t
 }) => {
   await ready(page);
   const task = `Conversion ${suffix()}`;
-  await capture(page, task);
-  await nav(page, "Inbox");
-  await row(page, task).click();
+  await page
+    .getByRole("button", { name: /＋ Capture/ })
+    .first()
+    .click();
+  await page.getByRole("textbox", { name: "What’s on your mind?" }).fill(task);
+  await page.keyboard.press("Meta+Enter");
+  await expect(row(page, task)).toBeVisible();
+  await inspectInbox(page, task);
   const inspector = page.getByRole("complementary");
   const tag = `Retained ${suffix()}`;
   await inspector.getByLabel("New tag", { exact: true }).fill(tag);
@@ -345,7 +381,7 @@ test("keyboard modal cancellation preserves inspector and conversion preserves t
     .getByRole("button", { name: "Confirm" })
     .click();
   await nav(page, "Inbox");
-  await row(page, task).click();
+  await inspectInbox(page, task);
   await expect(
     inspector.getByRole("checkbox", { name: tag, exact: true }),
   ).toBeChecked();
@@ -382,7 +418,7 @@ test("same-device offline tabs retain concurrent captures and share target requi
   await other.goto(
     `/?title=${encodeURIComponent(shared)}&text=Read%20later&url=https%3A%2F%2Fexample.com`,
   );
-  await expect(other.getByRole("dialog")).toBeVisible();
+  await expect(other.locator(".inline-capture")).toBeVisible();
   await expect(
     other.getByRole("textbox", { name: "What’s on your mind?" }),
   ).toHaveValue(new RegExp(shared));
@@ -395,7 +431,7 @@ test("same-device offline tabs retain concurrent captures and share target requi
     `${shared}\nRead later\nhttps://example.com`,
   );
   await other.reload();
-  await expect(other.getByRole("dialog")).toHaveCount(0);
+  await expect(other.locator(".inline-capture")).toHaveCount(0);
   await other.close();
 });
 
@@ -408,7 +444,7 @@ test("relationship editing rejects cycles and deletion cleans the peer", async (
   await capture(page, first);
   await capture(page, second);
   await nav(page, "Inbox");
-  await row(page, first).click();
+  await inspectInbox(page, first);
   const inspector = page.getByRole("complementary");
   await inspector.getByText("Relationships", { exact: true }).click();
   await inspector
@@ -419,7 +455,7 @@ test("relationship editing rejects cycles and deletion cleans the peer", async (
     inspector.getByRole("button", { name: `Blocks ${second}`, exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Close details" }).click();
-  await row(page, second).click();
+  await inspectInbox(page, second);
   await inspector.getByText("Relationships", { exact: true }).click();
   await inspector
     .getByRole("combobox", { name: "Target", exact: true })
@@ -427,7 +463,7 @@ test("relationship editing rejects cycles and deletion cleans the peer", async (
   await inspector.getByRole("button", { name: "Add relationship" }).click();
   await expect(inspector.getByRole("alert")).toContainText("dependency cycle");
   await page.getByRole("button", { name: "Close details" }).click();
-  await row(page, first).click();
+  await inspectInbox(page, first);
   await inspector
     .getByRole("button", { name: "Delete action", exact: true })
     .click();
@@ -435,7 +471,7 @@ test("relationship editing rejects cycles and deletion cleans the peer", async (
     .getByRole("dialog")
     .getByRole("button", { name: "Confirm delete" })
     .click();
-  await row(page, second).click();
+  await inspectInbox(page, second);
   await inspector.getByText("Relationships", { exact: true }).click();
   await expect(
     inspector.getByRole("button", { name: "Remove relationship" }),
