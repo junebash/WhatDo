@@ -38,6 +38,7 @@ export default defineConfig({
       },
     },
   ],
-  server: { proxy },
+  // Amp portals use randomized subdomains; without this Vite blocks every orb preview.
+  server: { proxy, allowedHosts: [".onamp.dev"] },
   preview: { proxy },
 });
