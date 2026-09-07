@@ -21,8 +21,10 @@
   font-synthesis: none;
   color: #18181b;
   background: #fff;
-  --accent: #4a54eb;
-  --accent-tint: #ecedff;
+  --accent: #5b6bff;
+  --accent-text: #4a54eb;
+  --accent-fill: #5363f5;
+  --accent-tint: #e7e9ff;
   --line: #e4e4e8;
   --muted: #62636c;
   --subtle: #fafafb;
@@ -73,18 +75,18 @@ button:disabled {
   cursor: default;
 }
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: white;
 }
 button.primary:hover {
-  background: #3a42c9;
+  background: var(--accent-text);
 }
 button.danger {
   color: #b0334b;
 }
 a {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 :focus-visible {
   outline: 3px solid #828dff;
@@ -197,7 +199,7 @@ small,
 }
 .sidebar a[aria-current="page"] {
   background: var(--accent-tint);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .sidebar a:hover {
   background: var(--hover);
@@ -348,8 +350,8 @@ main {
   border-radius: 5px;
 }
 .pills button[aria-pressed="true"] {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: white;
 }
 details {
@@ -518,8 +520,8 @@ details[open] > summary {
   background: var(--hover);
 }
 .state-toDo {
-  color: var(--accent);
-  background: var(--accent-tint);
+  color: var(--accent-text);
+  background: #ecedff;
 }
 .state-triage {
   color: #8c5909;
@@ -538,15 +540,19 @@ details[open] > summary {
   color: var(--muted);
 }
 .heat-low {
+  --heat: #8a8f98;
   color: #62636c;
 }
 .heat-medium {
+  --heat: #d9a21b;
   color: #966c06;
 }
 .heat-high {
+  --heat: #e07b1a;
   color: #b45309;
 }
 .heat-critical {
+  --heat: #e5484d;
   color: #c7353b;
 }
 .score {
@@ -569,7 +575,7 @@ details[open] > summary {
 .heat-bar i {
   display: block;
   height: 100%;
-  background: currentColor;
+  background: var(--heat);
 }
 time {
   font: 10px var(--mono);
@@ -647,7 +653,7 @@ time {
   text-align: left;
   background: transparent;
   font-size: 12px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .inspector {
   border-left: 1px solid var(--line);
