@@ -12,7 +12,6 @@ let package = Package(
     .package(url: "https://github.com/pointfreeco/swift-url-routing", from: "0.6.2"),
     .package(url: "https://github.com/pointfreeco/swift-case-paths", from: "1.1.0"),
     .package(url: "https://github.com/pointfreeco/swift-tagged", from: "0.10.0"),
-    .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.14.1"),
     .package(url: "https://github.com/hummingbird-project/hummingbird", from: "2.25.0"),
     .package(url: "https://github.com/vapor/postgres-nio", from: "1.33.0"),
     .package(url: "https://github.com/apple/swift-log", from: "1.14.0"),
@@ -20,10 +19,7 @@ let package = Package(
   targets: [
     .target(
       name: "SharedUtilities",
-      dependencies: [
-        .product(name: "Dependencies", package: "swift-dependencies"),
-        .product(name: "Tagged", package: "swift-tagged"),
-      ]
+      dependencies: [.product(name: "Tagged", package: "swift-tagged")]
     ),
     .target(
       name: "SharedModels",
@@ -32,9 +28,7 @@ let package = Package(
     .target(
       name: "ViewSpec",
       dependencies: [
-        "SharedModels", "SharedUtilities",
-        .product(name: "Dependencies", package: "swift-dependencies"),
-        .product(name: "Tagged", package: "swift-tagged"),
+        "SharedModels", "SharedUtilities", .product(name: "Tagged", package: "swift-tagged"),
       ]
     ),
     .target(
@@ -77,12 +71,15 @@ let package = Package(
         "ServerCore", "ServerDatabase", .product(name: "Hummingbird", package: "hummingbird"),
         .product(name: "Logging", package: "swift-log"),
       ]
-    ), .testTarget(name: "SharedModelsTests", dependencies: ["SharedModels", "SharedUtilities"]),
+    ), .target(name: "TestSupport", path: "Tests/TestSupport"),
+    .testTarget(
+      name: "SharedModelsTests",
+      dependencies: ["SharedModels", "SharedUtilities", "TestSupport"]
+    ),
     .testTarget(
       name: "SharedMutationsTests",
       dependencies: [
-        "SharedMutations", "SharedModels", "SharedUtilities", "ViewSpec",
-        .product(name: "Dependencies", package: "swift-dependencies"),
+        "SharedMutations", "SharedModels", "SharedUtilities", "TestSupport", "ViewSpec",
       ]
     ),
     .testTarget(
@@ -91,21 +88,16 @@ let package = Package(
         "SharedAPI", "SharedMutations", "SharedModels", "SharedUtilities",
         .product(name: "URLRouting", package: "swift-url-routing"),
       ]
-    ), .testTarget(name: "SharedUtilitiesTests", dependencies: ["SharedUtilities"]),
+    ), .testTarget(name: "SharedUtilitiesTests", dependencies: ["SharedUtilities", "TestSupport"]),
     .testTarget(
       name: "ViewSpecTests",
-      dependencies: [
-        "ViewSpec", "SharedModels", "SharedUtilities",
-        .product(name: "Dependencies", package: "swift-dependencies"),
-        .product(name: "DependenciesTestSupport", package: "swift-dependencies"),
-      ]
+      dependencies: ["ViewSpec", "SharedModels", "SharedUtilities"]
     ),
     .testTarget(
       name: "ServerDatabaseTests",
       dependencies: [
-        "ServerDatabase", "SharedModels", "SharedMutations", "SharedUtilities", "ViewSpec",
-        .product(name: "Dependencies", package: "swift-dependencies"),
-        .product(name: "Tagged", package: "swift-tagged"),
+        "ServerDatabase", "SharedModels", "SharedMutations", "SharedUtilities", "TestSupport",
+        "ViewSpec", .product(name: "Tagged", package: "swift-tagged"),
       ]
     ),
     .testTarget(

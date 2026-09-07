@@ -1,9 +1,9 @@
-import Dependencies
 import Foundation
 import Logging
 import SharedModels
 import SharedMutations
 import SharedUtilities
+import TestSupport
 import Testing
 import ViewSpec
 
@@ -1672,16 +1672,12 @@ import ViewSpec
 
   // MARK: Helpers
 
-  /// Run `operation` with deterministic id/clock dependencies so the domain
-  /// constructors (which mint ids and timestamps through swift-dependencies) are
-  /// safe to call from a test context.
+  /// Run `operation` with deterministic ids and time.
   static func withFrozenClock<T>(_ operation: () async throws -> T) async rethrows -> T {
-    try await withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Date(timeIntervalSince1970: 0))
-    } operation: {
-      try await operation()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Date(timeIntervalSince1970: 0) }
+    return try await Context.$current.withValue(context) { try await operation() }
   }
 
   static func action(title: String, priority: Priority = .none) -> Action {
@@ -1885,7 +1881,7 @@ import ViewSpec
         let store = PostgresMutationStore(client: client, logger: Self.logger)
 
         // A genuinely random id (not `.generate()`, which under this suite's
-        // `withFrozenClock` `.incrementing` uuid dependency would be
+        // `withFrozenClock` incrementing UUID generator would be
         // deterministic and collide with this same test's own row from a
         // prior run against a dirty DB) — see the other Postgres tests'
         // "fresh random id" convention.
@@ -2225,8 +2221,8 @@ import ViewSpec
         // create at the *identical* membership id (a UUID collision, or a
         // future non-deduped retry path) must overwrite — not be silently
         // dropped. `EntityID.generate()` is deliberately *not* used here: it
-        // goes through this suite's `withFrozenClock` `.incrementing` uuid
-        // dependency, which would mint the same deterministic id on every
+        // goes through this suite's `withFrozenClock` incrementing UUID
+        // generator, which would mint the same deterministic id on every
         // re-run against a dirty DB and collide with this same test's own
         // tombstoned row from a prior run.
         let sharedID = EntityID<TagMembership>(rawValue: UUID())
@@ -2700,9 +2696,9 @@ import ViewSpec
         ])
         // Fresh random mutation ids, not the outer incrementing generator —
         // see the identical comment in `cascadeDeletesSubtree()`.
-        let resolveRemaining = withDependencies {
-          $0.uuid = UUIDGenerator { UUID() }
-        } operation: {
+        var context = Context.current
+        context.uuid = { UUID() }
+        let resolveRemaining = Context.$current.withValue(context) {
           CascadeResolution.resolveRemainingMutations(for: .project(project.id), in: state)
         }
         #expect(resolveRemaining.count == 1)  // just the sub-project; the leaf is already terminal.
@@ -2763,9 +2759,9 @@ import ViewSpec
         // collide with a leftover row from an earlier run and be silently
         // treated as an idempotent retry (no-op) rather than actually
         // tombstoning anything, exactly like every other id in this test.
-        let cascade = withDependencies {
-          $0.uuid = UUIDGenerator { UUID() }
-        } operation: {
+        var context = Context.current
+        context.uuid = { UUID() }
+        let cascade = Context.$current.withValue(context) {
           CascadeDelete.mutations(deleting: .project(project.id), in: state)
         }
         #expect(cascade.count == 3)
@@ -2830,9 +2826,9 @@ import ViewSpec
           .create(membership, sequence: 4), .create(outsider, sequence: 5),
           .create(blocks, sequence: 6),
         ])
-        let cascade = withDependencies {
-          $0.uuid = UUIDGenerator { UUID() }
-        } operation: {
+        var context = Context.current
+        context.uuid = { UUID() }
+        let cascade = Context.$current.withValue(context) {
           CascadeDelete.mutations(deleting: .project(project.id), in: state)
         }
         #expect(cascade.count == 4)

@@ -1,5 +1,5 @@
-import Dependencies
 import Foundation
+import TestSupport
 import Testing
 
 @testable import SharedModels
@@ -11,9 +11,9 @@ import Testing
   private static let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
 
   @Test("Action init applies slice defaults") func actionDefaults() {
-    let action = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let action = Context.$current.withValue(context) {
       Action(title: "Buy milk", createdAt: Self.fixedDate)
     }
 
@@ -29,9 +29,9 @@ import Testing
   }
 
   @Test("Action id defaults to a generated, injectable UUID") func generatedID() {
-    let action = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let action = Context.$current.withValue(context) {
       Action(title: "Deterministic", createdAt: Self.fixedDate)
     }
 
@@ -115,9 +115,9 @@ import Testing
   }
 
   @Test("Project init applies domain defaults") func projectDefaults() {
-    let project = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let project = Context.$current.withValue(context) {
       Project(title: "Renovate kitchen", createdAt: Self.fixedDate)
     }
 
@@ -135,9 +135,9 @@ import Testing
   }
 
   @Test("Project id defaults to a generated, injectable UUID") func projectGeneratedID() {
-    let project = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let project = Context.$current.withValue(context) {
       Project(title: "Deterministic", createdAt: Self.fixedDate)
     }
 
@@ -217,9 +217,9 @@ import Testing
   }
 
   @Test("Area init applies domain defaults") func areaDefaults() {
-    let area = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let area = Context.$current.withValue(context) {
       Area(title: "Health", createdAt: Self.fixedDate)
     }
 
@@ -234,9 +234,9 @@ import Testing
   }
 
   @Test("Area id defaults to a generated, injectable UUID") func areaGeneratedID() {
-    let area = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let area = Context.$current.withValue(context) {
       Area(title: "Deterministic", createdAt: Self.fixedDate)
     }
 
@@ -297,9 +297,9 @@ import Testing
   // MARK: Relationship links (DO-51)
 
   @Test("BlocksLink round-trips through JSON") func blocksLinkJSONRoundTrip() throws {
-    let link = withDependencies {
-      $0.uuid = .incrementing
-    } operation: { () -> BlocksLink in
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let link = Context.$current.withValue(context) { () -> BlocksLink in
       let blockerID = EntityID<Project>.generate()
       let blockedID = EntityID<Action>.generate()
       return BlocksLink(
@@ -315,9 +315,9 @@ import Testing
   }
 
   @Test("RelatesToLink round-trips through JSON") func relatesToLinkJSONRoundTrip() throws {
-    let link = withDependencies {
-      $0.uuid = .incrementing
-    } operation: { () -> RelatesToLink in
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let link = Context.$current.withValue(context) { () -> RelatesToLink in
       let areaID = EntityID<Area>.generate()
       let projectID = EntityID<Project>.generate()
       return RelatesToLink(from: .area(areaID), to: .project(projectID), createdAt: Self.fixedDate)

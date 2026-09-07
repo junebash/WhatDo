@@ -1,22 +1,26 @@
-import Dependencies
 import Foundation
+import TestSupport
 import Testing
 
 @testable import SharedUtilities
 
 private enum Action {}
 private enum Project {}
+private enum ExpectedError: Error { case thrown }
+
+private let zeroUUID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+private let oneUUID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1))
 
 @Suite("SharedUtilities") struct SharedUtilitiesTests {
   @Suite("ID generation") struct IDGeneration {
-    @Test("generate() draws from the injected uuid dependency") func generateUsesInjectedUUID() {
-      withDependencies {
-        $0.uuid = .incrementing
-      } operation: {
+    @Test("generate() draws from the supplied context") func generateUsesSuppliedContext() {
+      var context = Context.current
+      context.uuid = incrementingUUID()
+      Context.$current.withValue(context) {
         let first = EntityID<Action>.generate()
         let second = EntityID<Action>.generate()
-        #expect(first == EntityID<Action>(rawValue: UUID(0)))
-        #expect(second == EntityID<Action>(rawValue: UUID(1)))
+        #expect(first == EntityID<Action>(rawValue: zeroUUID))
+        #expect(second == EntityID<Action>(rawValue: oneUUID))
         #expect(first != second)
       }
     }
@@ -24,16 +28,28 @@ private enum Project {}
     @Test("generate() is deterministic under a constant generator") func generateWithConstantUUID()
     {
       let fixed = UUID()
-      withDependencies {
-        $0.uuid = .constant(fixed)
-      } operation: {
+      var context = Context.current
+      context.uuid = { fixed }
+      Context.$current.withValue(context) {
         #expect(EntityID<Action>.generate() == EntityID<Action>(rawValue: fixed))
       }
     }
 
+    @Test("incrementing UUIDs remain unique beyond one byte under concurrency")
+    func incrementsBeyondOneByte() async {
+      let uuid = incrementingUUID()
+      var values: [UUID] = []
+      await withTaskGroup(of: UUID.self) { group in
+        for _ in 0...256 { group.addTask { uuid() } }
+        for await value in group { values.append(value) }
+      }
+      #expect(Set(values).count == 257)
+      #expect(values.contains(UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0))))
+    }
+
     @Test("IDs for different entity tags are distinct types") func idsArePhantomTyped() {
-      let actionID = EntityID<Action>(rawValue: UUID(0))
-      let projectID = EntityID<Project>(rawValue: UUID(0))
+      let actionID = EntityID<Action>(rawValue: zeroUUID)
+      let projectID = EntityID<Project>(rawValue: zeroUUID)
       // Same underlying UUID, but the compiler keeps the two types apart —
       // this line wouldn't type-check if it didn't:
       // let _: EntityID<Action> = projectID
@@ -42,14 +58,58 @@ private enum Project {}
   }
 
   @Suite("Clock") struct ClockTests {
-    @Test("currentDate() draws from the injected date dependency")
-    func currentDateUsesInjectedDate() {
+    @Test("currentDate() draws from the supplied context") func currentDateUsesSuppliedContext() {
       let fixed = Date(timeIntervalSince1970: 1_700_000_000)
-      withDependencies {
-        $0.date = .constant(fixed)
-      } operation: {
-        #expect(currentDate() == fixed)
+      var context = Context.current
+      context.date = { fixed }
+      Context.$current.withValue(context) { #expect(currentDate() == fixed) }
+    }
+  }
+
+  @Suite("Context isolation") struct ContextIsolationTests {
+    @Test("nested overrides restore the outer context after a throw")
+    func nestedThrowRestoresOuterContext() {
+      let outerDate = Date(timeIntervalSince1970: 1)
+      let innerDate = Date(timeIntervalSince1970: 2)
+      var outer = Context.current
+      outer.date = { outerDate }
+
+      Context.$current.withValue(outer) {
+        do {
+          var inner = Context.current
+          inner.date = { innerDate }
+          try Context.$current.withValue(inner) {
+            #expect(currentDate() == innerDate)
+            throw ExpectedError.thrown
+          }
+        } catch { #expect(error is ExpectedError) }
+        #expect(currentDate() == outerDate)
       }
+    }
+
+    @Test("concurrent child overrides do not leak into siblings")
+    func concurrentOverridesAreIsolated() async {
+      let firstDate = Date(timeIntervalSince1970: 1)
+      let secondDate = Date(timeIntervalSince1970: 2)
+      var firstContext = Context.current
+      firstContext.date = { firstDate }
+      firstContext.uuid = { zeroUUID }
+      var secondContext = Context.current
+      secondContext.date = { secondDate }
+      secondContext.uuid = { oneUUID }
+
+      async let first = Context.$current.withValue(firstContext) {
+        await Task.yield()
+        return (currentDate(), EntityID<Action>.generate().rawValue)
+      }
+      async let second = Context.$current.withValue(secondContext) {
+        await Task.yield()
+        return (currentDate(), EntityID<Action>.generate().rawValue)
+      }
+
+      let values = await (first, second)
+      #expect(values.0 == (firstDate, zeroUUID))
+      #expect(values.1 == (secondDate, oneUUID))
     }
   }
 

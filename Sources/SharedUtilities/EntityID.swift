@@ -1,4 +1,3 @@
-import Dependencies
 import Foundation
 import Tagged
 
@@ -11,23 +10,18 @@ import Tagged
 public typealias EntityID<Entity> = Tagged<Entity, UUID>
 
 extension Tagged where RawValue == UUID {
-  /// Generates a new identifier using the current ``DependencyValues/uuid``
-  /// dependency.
+  /// Generates a new identifier using the current ``Context/uuid`` generator.
   ///
   /// This is the one true way to mint entity IDs in the app: it goes through
-  /// `swift-dependencies`, so tests can override `\.uuid` (e.g. with
-  /// `.incrementing` or `.constant(_:)`) to get deterministic identifiers
-  /// instead of random ones.
+  /// ``Context``, so tests can supply a deterministic UUID generator instead
+  /// of using random identifiers.
   ///
   /// ```swift
-  /// withDependencies {
-  ///   $0.uuid = .incrementing
-  /// } operation: {
+  /// var context = Context.current
+  /// context.uuid = { UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) }
+  /// Context.$current.withValue(context) {
   ///   EntityID<Action>.generate() // EntityID<Action>(00000000-0000-0000-0000-000000000000)
   /// }
   /// ```
-  public static func generate() -> Self {
-    @Dependency(\.uuid) var uuid
-    return Self(rawValue: uuid())
-  }
+  public static func generate() -> Self { Self(rawValue: Context.current.uuid()) }
 }

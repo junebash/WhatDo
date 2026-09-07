@@ -1,7 +1,7 @@
-import Dependencies
 import Foundation
 import SharedModels
 import SharedUtilities
+import TestSupport
 import Testing
 import ViewSpec
 
@@ -120,10 +120,10 @@ import ViewSpec
 
   @Test("A mutation is minted offline: no sequence, local author, injected id/clock")
   func createOffline() {
-    let mutation = withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    let mutation = Context.$current.withValue(context) {
       Mutation.create(Action(title: "Buy milk"))
     }
 
@@ -639,10 +639,10 @@ import ViewSpec
 
   @Test("PullCursor advances only past higher server sequences, ignoring unordered ones")
   func pullCursorAdvance() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       var cursor = PullCursor.initial
       #expect(cursor.lastSequence == nil)
 
@@ -2160,9 +2160,9 @@ import ViewSpec
       .create(membership, id: Self.mutationID(2), timestamp: Self.t0, sequence: 2),
     ]
     let state = WorldState.materialize(log)
-    let cascade = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let cascade = Context.$current.withValue(context) {
       ReferenceCascade.mutations(deletingTag: tag.id, in: state, timestamp: Self.t0)
     }
     // The membership's own tombstone precedes the tag's.
@@ -2193,9 +2193,9 @@ import ViewSpec
       ),
     ]
     let state = WorldState.materialize(log)
-    let cascade = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let cascade = Context.$current.withValue(context) {
       ReferenceCascade.mutations(deletingEnergyOption: option.id, in: state, timestamp: Self.t0)
     }
     #expect(cascade.count == 2)
@@ -2235,9 +2235,9 @@ import ViewSpec
       .create(relatesLink, id: Self.mutationID(7), timestamp: Self.t0, sequence: 7),
     ]
     let state = WorldState.materialize(log)
-    let cascade = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let cascade = Context.$current.withValue(context) {
       ReferenceCascade.mutations(deletingAction: action.id, in: state, timestamp: Self.t0)
     }
     // membership + blocksLink + relatesLink cleanup, then the action's own delete.
@@ -2280,9 +2280,9 @@ import ViewSpec
       .create(blocksLink, id: Self.mutationID(6), timestamp: Self.t0, sequence: 6),
     ]
     let state = WorldState.materialize(log)
-    let cascade = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let cascade = Context.$current.withValue(context) {
       CascadeDelete.mutations(deleting: .project(project.id), in: state, timestamp: Self.t0)
     }
 
@@ -2462,10 +2462,10 @@ import ViewSpec
 
   @Test("Create factories derive entity id and kind from the payload")
   func createFactoriesDeriveEnvelope() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       let projectCreate = Mutation.create(Self.project(1, title: "P", createdAt: Self.t0))
       #expect(projectCreate.entityKind == .project)
       #expect(projectCreate.entityID == Self.projectID(1).rawValue)
@@ -2480,12 +2480,10 @@ import ViewSpec
 
   @Test("Well-formed project/area ops pass validation; mismatched pairs are malformed")
   func validationOfNewKinds() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      validationOfNewKindsBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { validationOfNewKindsBody() }
   }
 
   private func validationOfNewKindsBody() {
@@ -2557,12 +2555,10 @@ import ViewSpec
   @Test(
     "A Triage or terminal action may be parentless; a live non-Triage category requires a parent on create"
   ) func containmentOnCreate() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      containmentOnCreateBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { containmentOnCreateBody() }
   }
 
   private func containmentOnCreateBody() {
@@ -2613,12 +2609,10 @@ import ViewSpec
 
   @Test("A set-fields batch is judged on its resulting status/parent, not field-by-field")
   func containmentOnSetFields() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      containmentOnSetFieldsBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { containmentOnSetFieldsBody() }
   }
 
   private func containmentOnSetFieldsBody() {
@@ -2675,12 +2669,10 @@ import ViewSpec
 
   @Test("Containment does not constrain projects, areas, or deletes")
   func containmentIgnoresNonActions() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      containmentIgnoresNonActionsBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { containmentIgnoresNonActionsBody() }
   }
 
   private func containmentIgnoresNonActionsBody() {
@@ -2706,12 +2698,10 @@ import ViewSpec
 
   @Test("A non-Triage action referencing a tombstoned parent is rejected; a Triage one is not")
   func containmentRejectsTombstonedParent() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      containmentRejectsTombstonedParentBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { containmentRejectsTombstonedParentBody() }
   }
 
   private func containmentRejectsTombstonedParentBody() {
@@ -2827,10 +2817,10 @@ import ViewSpec
 
   @Test("An absent (.unknown) parent is refused only under server validation, tolerated otherwise")
   func containmentRejectsAbsentParentOnlyWhenServerAuthoritative() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       // projectID(9) was never created — the folder reports it `.unknown`.
       let absent: (ContainerNode) -> EntityStatus = { _ in .unknown }
       let create = Mutation.create(
@@ -2874,10 +2864,10 @@ import ViewSpec
 
   @Test("A terminal (Done/Cancelled) transition is exempt from the parent-required rule (FU-01)")
   func containmentExemptsTerminalFromParentRule() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       let triageParentless = ActionContainment(status: .triage, parent: nil)
 
       // Completing or cancelling a bare parentless Triage capture is accepted —
@@ -2930,12 +2920,10 @@ import ViewSpec
 
   @Test("A project or area set as its own parent is rejected as a self-parent cycle")
   func selfParentIsCycle() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      selfParentIsCycleBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { selfParentIsCycleBody() }
   }
 
   private func selfParentIsCycleBody() {
@@ -2963,12 +2951,10 @@ import ViewSpec
 
   @Test("A deep containment chain rejects a reparent that would close the loop")
   func deepChainIsCycle() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      deepChainIsCycleBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { deepChainIsCycleBody() }
   }
 
   private func deepChainIsCycleBody() {
@@ -3004,12 +2990,10 @@ import ViewSpec
   @Test(
     "A mixed project/area chain is walked correctly, and an unrelated reparent onto it is accepted"
   ) func mixedChainLegalReparentIsAccepted() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      mixedChainLegalReparentIsAcceptedBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { mixedChainLegalReparentIsAcceptedBody() }
   }
 
   private func mixedChainLegalReparentIsAcceptedBody() {
@@ -3048,12 +3032,10 @@ import ViewSpec
 
   @Test("A corrupt stored cycle the mutation didn't create doesn't hang the walk")
   func alreadyCorruptStoredCycleTerminates() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      alreadyCorruptStoredCycleTerminatesBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { alreadyCorruptStoredCycleTerminatesBody() }
   }
 
   private func alreadyCorruptStoredCycleTerminatesBody() {
@@ -3076,12 +3058,10 @@ import ViewSpec
 
   @Test("A batch that writes the same field twice is rejected as malformed (FU-11)")
   func duplicateFieldWriteInBatchIsMalformed() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      duplicateFieldWriteInBatchIsMalformedBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { duplicateFieldWriteInBatchIsMalformedBody() }
   }
 
   private func duplicateFieldWriteInBatchIsMalformedBody() {
@@ -3176,17 +3156,13 @@ import ViewSpec
     return { map[$0] }
   }
 
-  /// Run `body` under a deterministic id/clock so the `Mutation` builders (which
-  /// default `id`/`timestamp` off the `uuid`/`date` dependencies) are legal in a
-  /// test context. The cycle pass ignores both fields, so the values are
-  /// irrelevant — only that they are supplied.
+  /// Run `body` under a deterministic id/clock so the `Mutation` builders are
+  /// deterministic. The cycle pass ignores both fields.
   private func withClock(_ body: () -> Void) {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      body()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { body() }
   }
 
   @Test("A self-block (A blocks A) is a permanent deadlock, rejected with no lookup at all")
@@ -3594,12 +3570,10 @@ import ViewSpec
   }
 
   @Test("Convert ops validate kind pairing and target existence") func convertValidation() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      convertValidationBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { convertValidationBody() }
   }
 
   private func convertValidationBody() {
@@ -3690,12 +3664,10 @@ import ViewSpec
 
   @Test("A convertToProject that re-materializes an inherited parent cycle is rejected")
   func convertToProjectClosesInheritedCycle() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
-      convertToProjectClosesInheritedCycleBody()
-    }
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) { convertToProjectClosesInheritedCycleBody() }
   }
 
   private func convertToProjectClosesInheritedCycleBody() {
@@ -3761,10 +3733,10 @@ import ViewSpec
 
   @Test("cycleReason walks a convertToProject's inherited parent edge")
   func cycleReasonInspectsConvertInheritedParent() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       let sharedID = Self.actionID(1).rawValue
       let aAsAction = EntityID<Action>(rawValue: sharedID)
       let aAsProject = EntityID<Project>(rawValue: sharedID)
@@ -3804,10 +3776,10 @@ import ViewSpec
 
   @Test("A convertToAction that would orphan live children is rejected")
   func convertToActionOrphansChildren() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       let p = Self.projectID(1)
 
       // reject: with a child under P, the convert is refused; childless, it passes.
@@ -3847,10 +3819,10 @@ import ViewSpec
 
   @Test("The Gap 1/Gap 2 convert sequences reject against a materialized reference fold")
   func convertGapsRejectAgainstReferenceFold() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       // Gap 2: create project P, create project C under P — convertToAction P
       // would orphan C.
       let p = Self.projectID(1)
@@ -3891,10 +3863,10 @@ import ViewSpec
   @Test(
     "relevantForeignKinds names the destination kind for a convert and the other two kinds for a create"
   ) func relevantForeignKindsPerOp() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       #expect(
         MutationValidation.relevantForeignKinds(.convertToProject(Self.actionID(1))) == [.project]
       )
@@ -3927,10 +3899,10 @@ import ViewSpec
   @Test(
     "A convert into a live destination kind is rejected with kindConflict, not silently sequenced"
   ) func convertIntoLiveDestinationIsKindConflict() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       #expect(
         MutationValidation.reject(
           .convertToProject(Self.actionID(1)),
@@ -3950,10 +3922,10 @@ import ViewSpec
 
   @Test("A convert into a tombstoned destination kind is rejected with tombstonedReference")
   func convertIntoTombstonedDestinationIsRejectedAtValidation() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       #expect(
         MutationValidation.reject(
           .convertToProject(Self.actionID(1)),
@@ -3973,10 +3945,10 @@ import ViewSpec
 
   @Test("A convert into an unknown destination kind is unaffected")
   func convertIntoUnknownDestinationIsUnaffected() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       #expect(
         MutationValidation.reject(
           .convertToProject(Self.actionID(1)),
@@ -3989,10 +3961,10 @@ import ViewSpec
 
   @Test("A create at an id a foreign kind already holds live is rejected with kindConflict")
   func createAtLiveForeignKindIsKindConflict() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       let createProject = Mutation.create(Self.project(1, title: "P", createdAt: Self.t0))
       #expect(
         MutationValidation.reject(
@@ -4024,10 +3996,10 @@ import ViewSpec
 
   @Test("A create at an id only a tombstoned or unknown foreign kind holds is unaffected")
   func createAtTombstonedOrUnknownForeignKindIsUnaffected() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       let createProject = Mutation.create(Self.project(1, title: "P", createdAt: Self.t0))
       #expect(
         MutationValidation.reject(
@@ -4048,10 +4020,10 @@ import ViewSpec
 
   @Test("Omitting foreignStatus preserves today's permissive (pre-FU-08) behavior")
   func foreignStatusDefaultsToPermissive() {
-    withDependencies {
-      $0.uuid = .incrementing
-      $0.date = .constant(Self.t0)
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    context.date = { Self.t0 }
+    Context.$current.withValue(context) {
       // A convert into a destination that would in fact be occupied still
       // passes when the caller hasn't threaded a real cross-kind lookup
       // through — matching every existing call site's expectation.
@@ -4326,9 +4298,9 @@ import ViewSpec
       Self.projectID(1): Self.project(1, title: "P1", createdAt: Self.t0), p2.id: p2,
     ]
 
-    let mutations = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let mutations = Context.$current.withValue(context) {
       CascadeDelete.mutations(deleting: .project(Self.projectID(1)), in: state, timestamp: Self.t0)
     }
 
@@ -4343,9 +4315,9 @@ import ViewSpec
   @Test("CascadeDelete.mutations on a childless container mints exactly its own delete")
   func cascadeDeleteChildlessIsJustTheTarget() {
     let state = WorldState(areas: [Self.areaID(1): Self.area(1, title: "A", createdAt: Self.t0)])
-    let mutations = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let mutations = Context.$current.withValue(context) {
       CascadeDelete.mutations(deleting: .area(Self.areaID(1)), in: state, timestamp: Self.t0)
     }
     #expect(mutations.count == 1)
@@ -4376,9 +4348,9 @@ import ViewSpec
       Self.projectID(1): Self.project(1, title: "P1", createdAt: Self.t0), p2.id: p2,
     ]
 
-    let mutations = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let mutations = Context.$current.withValue(context) {
       CascadeResolution.resolveRemainingMutations(
         for: .project(Self.projectID(1)),
         in: state,
@@ -4404,9 +4376,9 @@ import ViewSpec
       Self.areaID(1): Self.area(1, title: "Area1", createdAt: Self.t0), area2.id: area2,
     ]
 
-    let mutations = withDependencies {
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.uuid = incrementingUUID()
+    let mutations = Context.$current.withValue(context) {
       CascadeResolution.resolveRemainingMutations(
         for: .area(Self.areaID(1)),
         in: state,

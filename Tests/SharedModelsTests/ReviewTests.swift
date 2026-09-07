@@ -1,6 +1,6 @@
-import Dependencies
 import Foundation
 import SharedUtilities
+import TestSupport
 import Testing
 
 @testable import SharedModels
@@ -63,10 +63,11 @@ import Testing
 
   @Test("needsReview is true only for a scheduled, past-due, non-terminal node")
   func needsReviewPredicate() {
-    withDependencies {
-      $0.date = .constant(Self.date(2026, 3, 15))
-      $0.uuid = .incrementing
-    } operation: {
+    let fixedDate = Self.date(2026, 3, 15)
+    var context = Context.current
+    context.date = { fixedDate }
+    context.uuid = incrementingUUID()
+    Context.$current.withValue(context) {
       let now = Self.date(2026, 3, 15)
       let past = now.addingTimeInterval(-1)
       let future = now.addingTimeInterval(1)
@@ -116,10 +117,10 @@ import Testing
   @Test("nextReviewDate advances when a cadence is set and clears otherwise")
   func nextReviewDateSemantics() {
     let anchor = Self.date(2026, 3, 15)
-    withDependencies {
-      $0.date = .constant(anchor)
-      $0.uuid = .incrementing
-    } operation: {
+    var context = Context.current
+    context.date = { anchor }
+    context.uuid = incrementingUUID()
+    Context.$current.withValue(context) {
       let weekly = Project(title: "Weekly", reviewFrequency: .weekly)
       #expect(
         weekly.nextReviewDate(reviewedAt: anchor, calendar: Self.utcCalendar)
