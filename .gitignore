@@ -1,5 +1,7 @@
 # Build output
 .build/
+.fly-build/
+**/node_modules/
 typescript/apps/web/dist/
 
 # Editors and operating systems

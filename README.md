@@ -89,10 +89,10 @@ service worker is enabled, rather than the development server.
 
 ## Deployment boundary
 
-The current server has no authentication or account isolation. It is suitable only for local
-development or a trusted, private, single-user deployment. Do not expose it publicly. Public
-hosting requires HTTPS plus a decision between a single-user authenticated gateway and
-account-scoped authorization throughout the mutation log and projections.
+The server has no account isolation. The [private Fly deployment](deploy/README.md) puts
+GitHub login in front of both the PWA and API, restricted to `junebash`. Keep the API on
+loopback behind that gateway. Multiple independent accounts would require account-scoped
+authorization throughout the mutation log and projections.
 
 The PWA provides install metadata and a Web Share Target. Actual installation/share integration
 depends on browser and operating-system support. Reminders are best-effort while the app is open;
