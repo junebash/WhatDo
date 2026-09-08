@@ -39,6 +39,14 @@ const db = new Promise<IDBDatabase>((resolve, reject) => {
     reject(Error("Close other WhatDo tabs to upgrade local storage."));
 });
 export const changes = new EventTarget();
+export const syncChanges = new EventTarget();
+let syncMessage = "";
+export const currentSyncMessage = () => syncMessage;
+function setSyncMessage(message: string) {
+  if (syncMessage === message) return;
+  syncMessage = message;
+  syncChanges.dispatchEvent(new Event("change"));
+}
 const channel =
   typeof BroadcastChannel !== "undefined"
     ? new BroadcastChannel("whatdo")
@@ -133,28 +141,158 @@ export async function write(build: (state: Snapshot) => Mutation[]) {
     s.pending.push(...batch);
   });
 }
-async function post(path: string, body: unknown) {
-  const response = await fetch(`/api/sync/${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(20000),
+type Recovery = {
+  started?: number;
+  deadline?: number;
+  attempts: number;
+  recovering: boolean;
+  lastError?: unknown;
+  status?: number | string;
+};
+const waking =
+  "Connecting to sync server… It may be waking up. Local edits stay on this device.";
+const retryable = new Set([502, 503, 504]);
+const networkEvents = () =>
+  typeof window === "undefined" ? undefined : window;
+const offlineAbort = () => new DOMException("Offline", "AbortError");
+const timedOut = (signal: AbortSignal) =>
+  signal.reason instanceof DOMException &&
+  signal.reason.name === "TimeoutError";
+async function pause(ms: number) {
+  if (!navigator.onLine) throw offlineAbort();
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(done, ms);
+    networkEvents()?.addEventListener("offline", abort, { once: true });
+    function cleanup() {
+      clearTimeout(timer);
+      networkEvents()?.removeEventListener("offline", abort);
+    }
+    function done() {
+      cleanup();
+      resolve();
+    }
+    function abort() {
+      cleanup();
+      reject(offlineAbort());
+    }
   });
-  if (!response.ok)
-    throw Error(
-      `Sync server returned ${response.status}. Local changes are safe; retry when the server is available.`,
-      { cause: response.status },
+}
+async function post(path: string, body: unknown, recovery: Recovery) {
+  const serialized = JSON.stringify(body);
+  const requestStarted = Date.now();
+  let retries = 0;
+  for (;;) {
+    if (!navigator.onLine) throw offlineAbort();
+    if (
+      recovery.recovering &&
+      recovery.deadline &&
+      Date.now() >= recovery.deadline
+    ) {
+      console.warn("Sync recovery exhausted", {
+        attempts: recovery.attempts,
+        elapsed: Date.now() - recovery.started!,
+        status: recovery.status,
+      });
+      throw recovery.lastError;
+    }
+    recovery.attempts++;
+    const remaining =
+      recovery.recovering && recovery.deadline
+        ? recovery.deadline - Date.now()
+        : 20000;
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () =>
+        controller.abort(
+          new DOMException("Sync request timed out", "TimeoutError"),
+        ),
+      Math.min(20000, remaining),
     );
-  return response.json();
+    const slow = setTimeout(() => setSyncMessage(waking), 1500);
+    const abortOffline = () => controller.abort(offlineAbort());
+    networkEvents()?.addEventListener("offline", abortOffline, { once: true });
+    let failure: unknown;
+    let status: number | string = "transport";
+    try {
+      let response: Response | undefined;
+      try {
+        response = await fetch(`/api/sync/${path}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: serialized,
+          signal: controller.signal,
+        });
+      } catch (error) {
+        if (
+          error instanceof DOMException &&
+          error.name === "AbortError" &&
+          !timedOut(controller.signal)
+        )
+          throw error;
+        if (!navigator.onLine) throw offlineAbort();
+        failure = error;
+        status = timedOut(controller.signal) ? "timeout" : "transport";
+      }
+      if (response && !response.ok) {
+        const error = Error(
+          `Sync server returned ${response.status}. Local changes are safe; retry when the server is available.`,
+          { cause: response.status },
+        );
+        if (!retryable.has(response.status)) throw error;
+        failure = error;
+        status = response.status;
+      } else if (response) {
+        try {
+          const result: unknown = await response.json();
+          recovery.recovering = false;
+          return result;
+        } catch (error) {
+          if (!timedOut(controller.signal)) throw error;
+          failure = error;
+          status = "timeout";
+        }
+      }
+    } finally {
+      clearTimeout(timeout);
+      clearTimeout(slow);
+      networkEvents()?.removeEventListener("offline", abortOffline);
+    }
+    if (recovery.started === undefined) {
+      recovery.started = requestStarted;
+      recovery.deadline = recovery.started + 45000;
+      console.info("Sync recovery started", {
+        attempts: recovery.attempts,
+        elapsed: Date.now() - recovery.started,
+        status,
+      });
+    }
+    recovery.recovering = true;
+    retries++;
+    recovery.lastError = failure;
+    recovery.status = status;
+    setSyncMessage(waking);
+    if (Date.now() >= recovery.deadline!) continue;
+    await pause(
+      Math.min(
+        recovery.deadline! - Date.now(),
+        Math.min(4000, 1000 * 2 ** Math.min(2, retries - 1)) *
+          (0.875 + Math.random() * 0.25),
+      ),
+    );
+  }
 }
 let running: Promise<void> | undefined;
 export function sync(): Promise<void> {
   if (running) return running;
   const work = async () => {
+    const recovery: Recovery = {
+      attempts: 0,
+      recovering: false,
+    };
     const snapshot = await transaction();
     if (snapshot.pending.length) {
       const result = pushSchema.parse(
-        await post("push", { mutations: snapshot.pending }),
+        await post("push", { mutations: snapshot.pending }, recovery),
       );
       const submitted = new Set(snapshot.pending.map((m) => m.id));
       const decisions = [
@@ -188,7 +326,11 @@ export function sync(): Promise<void> {
     for (;;) {
       const { cursor } = await transaction();
       const page = pullSchema.parse(
-        await post("pull", { cursor: cursor ? { lastSequence: cursor } : {} }),
+        await post(
+          "pull",
+          { cursor: cursor ? { lastSequence: cursor } : {} },
+          recovery,
+        ),
       );
       const next = page.cursor.lastSequence ?? 0;
       if (
@@ -212,6 +354,7 @@ export function sync(): Promise<void> {
     if (navigator.locks) await navigator.locks.request("whatdo-sync", work);
     else await work();
   })().finally(() => {
+    setSyncMessage("");
     running = undefined;
   });
   return running;

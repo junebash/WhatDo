@@ -22,8 +22,10 @@ import {
 } from "@whatdo/core/behavior";
 import {
   changes,
+  currentSyncMessage,
   initialize,
   sync,
+  syncChanges,
   transaction,
   write,
   type Snapshot,
@@ -81,11 +83,14 @@ function routeWithInspectorHistory() {
 function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [error, setError] = useState("");
+  const [syncError, setSyncError] = useState("");
+  const [syncStatus, setSyncStatus] = useState(currentSyncMessage);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [now, setNow] = useState(new Date());
   const reminderCheck = useRef(new Date());
+  const syncFailed = useRef(false);
   const [locationState, setLocation] = useState(route);
   const [selected, setSelected] = useState<string | null>(route().id ?? null);
   const [capture, setCapture] = useState(
@@ -110,12 +115,16 @@ function App() {
     setBusy(true);
     try {
       await sync();
+      syncFailed.current = false;
       setNeedsLogin(false);
+      setSyncError("");
       setMessage("Up to date");
     } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
+      syncFailed.current = true;
       setNeedsLogin(e instanceof Error && e.cause === 401);
       setMessage("Sync paused — local edits are safe");
-      setError(e instanceof Error ? e.message : String(e));
+      setSyncError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -128,9 +137,11 @@ function App() {
       })
       .catch((e) => setError(String(e)));
     changes.addEventListener("change", refresh);
+    const refreshSyncStatus = () => setSyncStatus(currentSyncMessage());
+    syncChanges.addEventListener("change", refreshSyncStatus);
     const timer = setInterval(() => {
       setNow(new Date());
-      if (navigator.onLine) void synchronize();
+      if (navigator.onLine && !syncFailed.current) void synchronize();
     }, 60000);
     const onOnline = () => {
       setOnline(navigator.onLine);
@@ -170,6 +181,7 @@ function App() {
     window.addEventListener("pwa-update-available", updateAvailable);
     return () => {
       changes.removeEventListener("change", refresh);
+      syncChanges.removeEventListener("change", refreshSyncStatus);
       clearInterval(timer);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOnline);
@@ -360,7 +372,7 @@ function App() {
           <div className="statusbar" role="status">
             {!online
               ? "Offline. Edits are saved on this device and will sync when reconnected."
-              : message}
+              : syncStatus || message}
             {needsLogin && (
               <a href="/oauth2/start?rd=%2F"> · Sign in with GitHub</a>
             )}
@@ -375,6 +387,17 @@ function App() {
             <div className="error" role="alert">
               <span>{error}</span>
               <button onClick={() => setError("")} aria-label="Dismiss error">
+                ×
+              </button>
+            </div>
+          )}
+          {syncError && (
+            <div className="error" role="alert">
+              <span>{syncError}</span>
+              <button
+                onClick={() => setSyncError("")}
+                aria-label="Dismiss sync error"
+              >
                 ×
               </button>
             </div>

@@ -51,6 +51,29 @@ test("expired login offers GitHub sign-in while preserving local edits", async (
   await expect(login).toBeVisible();
 });
 
+test("slow transient sync shows waking status without blocking local edits or alerting", async ({
+  page,
+}) => {
+  let first = true;
+  await page.route("**/api/sync/**", async (route) => {
+    if (!first) return route.continue();
+    first = false;
+    await new Promise((resolve) => setTimeout(resolve, 1700));
+    await route.fulfill({ status: 503, body: "Unavailable" });
+  });
+  await page.goto("/");
+  await expect(page.getByRole("status")).toContainText("It may be waking up");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const task = `Cold-start local edit ${suffix()}`;
+  await capture(page, task);
+  await nav(page, "Inbox");
+  await expect(row(page, task)).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Up to date", {
+    timeout: 15000,
+  });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("plain text notes save, sync, reload and clear on actions, projects and areas", async ({
   page,
   browser,
