@@ -6,7 +6,7 @@ import Tagged
 ///
 /// This is the domain-expansion subset of the project model: the fields the
 /// containment hierarchy, visibility gating, and sync round-trip need.
-/// Deferred fields (notes, review cadence, sequencing) are intentionally
+/// Deferred fields (sequencing) are intentionally
 /// absent; the shape is kept extensible so they can be added without reworking
 /// the boundary.
 ///
@@ -21,6 +21,9 @@ public struct Project: Codable, Sendable, Equatable, Hashable, Identifiable {
 
   /// The project's human-readable title.
   public var title: String
+
+  /// Optional plain-text notes attached to the project.
+  public var notes: String?
 
   /// Where the project sits in its lifecycle (PRD §8.4). New projects default
   /// to ``ProjectStatusCategory/onHold`` until deliberately activated.
@@ -79,6 +82,7 @@ public struct Project: Codable, Sendable, Equatable, Hashable, Identifiable {
   public init(
     id: SharedUtilities.EntityID<Project> = .generate(),
     title: String,
+    notes: String? = nil,
     status: ProjectStatusCategory = .onHold,
     parent: ProjectParent? = nil,
     dueDate: Date? = nil,
@@ -92,6 +96,7 @@ public struct Project: Codable, Sendable, Equatable, Hashable, Identifiable {
   ) {
     self.id = id
     self.title = title
+    self.notes = notes
     self.status = status
     self.parent = parent
     self.dueDate = dueDate
@@ -126,6 +131,7 @@ extension Project {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     id = try container.decode(EntityID<Project>.self, forKey: .id)
     title = try container.decode(String.self, forKey: .title)
+    notes = try container.decodeIfPresent(String.self, forKey: .notes)
     status = try container.decode(ProjectStatusCategory.self, forKey: .status)
     parent = try container.decodeIfPresent(ProjectParent.self, forKey: .parent)
     dueDate = try container.decodeIfPresent(Date.self, forKey: .dueDate)

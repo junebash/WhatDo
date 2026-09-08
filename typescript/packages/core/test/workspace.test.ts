@@ -60,6 +60,35 @@ function setup() {
   return { log, world, area: e(area), project: e(project), action: e(action) };
 }
 describe("Swift protocol and local invariants", () => {
+  it("preserves plain text notes through edits, conversion and clearing", () => {
+    const { log, action, project, area } = setup();
+    const notes = "  First line\n<script>plain text</script> 📝\n";
+    for (const entity of [action, project, area]) {
+      expect(entity.notes).toBeUndefined();
+      expect(() => setFields(author, entity, { notes: 42 })).toThrow();
+      const edited = ordered([...log, setFields(author, entity, { notes })]);
+      const key = entityKey(entity.kind, entity.id);
+      const saved = fold(JSON.parse(JSON.stringify(edited))).entities[key];
+      expect(saved.notes).toBe(notes);
+      if (entity.kind !== "area") {
+        const converted = fold(
+          ordered([...edited, ...conversionMutations(author, saved)]),
+        );
+        expect(
+          converted.entities[
+            entityKey(
+              entity.kind === "action" ? "project" : "action",
+              entity.id,
+            )
+          ].notes,
+        ).toBe(notes);
+      }
+      expect(
+        fold(ordered([...edited, setFields(author, saved, { notes: null })]))
+          .entities[key].notes,
+      ).toBeNull();
+    }
+  });
   it("replays the retained Swift fixture through the full client fold", () => {
     const pull = pullSchema.parse(fixture.pullResponse);
     const w = fold(pull.mutations);

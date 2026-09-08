@@ -30,6 +30,9 @@ public struct Area: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// The area's human-readable title.
   public var title: String
 
+  /// Optional plain-text notes attached to the area.
+  public var notes: String?
+
   /// Where the area sits in its lifecycle (PRD §8.4). New areas default to
   /// ``AreaStatusCategory/active``.
   public var status: AreaStatusCategory
@@ -67,6 +70,7 @@ public struct Area: Codable, Sendable, Equatable, Hashable, Identifiable {
   public init(
     id: SharedUtilities.EntityID<Area> = .generate(),
     title: String,
+    notes: String? = nil,
     status: AreaStatusCategory = .active,
     parent: SharedUtilities.EntityID<Area>? = nil,
     createdAt: Date = currentDate(),
@@ -77,6 +81,7 @@ public struct Area: Codable, Sendable, Equatable, Hashable, Identifiable {
   ) {
     self.id = id
     self.title = title
+    self.notes = notes
     self.status = status
     self.parent = parent
     self.createdAt = createdAt
@@ -103,6 +108,7 @@ extension Area {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     id = try container.decode(EntityID<Area>.self, forKey: .id)
     title = try container.decode(String.self, forKey: .title)
+    notes = try container.decodeIfPresent(String.self, forKey: .notes)
     status = try container.decode(AreaStatusCategory.self, forKey: .status)
     parent = try container.decodeIfPresent(EntityID<Area>.self, forKey: .parent)
     createdAt = try container.decode(Date.self, forKey: .createdAt)

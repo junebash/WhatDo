@@ -51,6 +51,9 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set an action's title.
   case title(String)
 
+  /// Set (or clear) an action's notes.
+  case notes(String?)
+
   /// Set an action's lifecycle category.
   case status(ActionStatusCategory)
 
@@ -135,6 +138,9 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   /// Set a project's title.
   case projectTitle(String)
 
+  /// Set (or clear) a project's notes.
+  case projectNotes(String?)
+
   /// Set a project's lifecycle category.
   case projectStatus(ProjectStatusCategory)
 
@@ -167,6 +173,9 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
 
   /// Set an area's title.
   case areaTitle(String)
+
+  /// Set (or clear) an area's notes.
+  case areaNotes(String?)
 
   /// Set an area's lifecycle category.
   case areaStatus(AreaStatusCategory)
@@ -224,6 +233,7 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
   public var fieldKey: String {
     switch self {
     case .title: return "title"
+    case .notes: return "notes"
     case .status: return "status"
     case .priority: return "priority"
     case .parent: return "parent"
@@ -241,6 +251,7 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     case .triageModifierCoefficient: return "triageModifierCoefficient"
     case .blockingMagnitudeCoefficient: return "blockingMagnitudeCoefficient"
     case .projectTitle: return "title"
+    case .projectNotes: return "notes"
     case .projectStatus: return "status"
     case .projectParent: return "parent"
     case .projectDueDate: return "dueDate"
@@ -251,6 +262,7 @@ public enum FieldChange: Codable, Sendable, Equatable, Hashable {
     case .projectReviewFrequency: return "reviewFrequency"
     case .projectReviewDate: return "reviewDate"
     case .areaTitle: return "title"
+    case .areaNotes: return "notes"
     case .areaStatus: return "status"
     case .areaParent: return "parent"
     case .areaUrgencyCoefficient: return "urgencyCoefficient"
@@ -283,6 +295,7 @@ extension FieldChange {
   /// An action-owned field write, unwrapped from its flat wire case.
   public enum ActionField: Sendable, Equatable, Hashable {
     case title(String)
+    case notes(String?)
     case status(ActionStatusCategory)
     case priority(Priority)
     case parent(ActionParent?)
@@ -296,6 +309,7 @@ extension FieldChange {
   /// A project-owned field write, unwrapped from its flat wire case.
   public enum ProjectField: Sendable, Equatable, Hashable {
     case title(String)
+    case notes(String?)
     case status(ProjectStatusCategory)
     case parent(ProjectParent?)
     case dueDate(Date?)
@@ -310,6 +324,7 @@ extension FieldChange {
   /// An area-owned field write, unwrapped from its flat wire case.
   public enum AreaField: Sendable, Equatable, Hashable {
     case title(String)
+    case notes(String?)
     case status(AreaStatusCategory)
     case parent(EntityID<Area>?)
     case urgencyCoefficient(Double?)
@@ -392,6 +407,7 @@ extension FieldChange {
   public var routed: Routed {
     switch self {
     case .title(let value): return .action(.title(value))
+    case .notes(let value): return .action(.notes(value))
     case .status(let value): return .action(.status(value))
     case .priority(let value): return .action(.priority(value))
     case .parent(let value): return .action(.parent(value))
@@ -411,6 +427,7 @@ extension FieldChange {
     case .blockingMagnitudeCoefficient(let value):
       return .coefficientConfig(.blockingMagnitude(value))
     case .projectTitle(let value): return .project(.title(value))
+    case .projectNotes(let value): return .project(.notes(value))
     case .projectStatus(let value): return .project(.status(value))
     case .projectParent(let value): return .project(.parent(value))
     case .projectDueDate(let value): return .project(.dueDate(value))
@@ -421,6 +438,7 @@ extension FieldChange {
     case .projectReviewFrequency(let value): return .project(.reviewFrequency(value))
     case .projectReviewDate(let value): return .project(.reviewDate(value))
     case .areaTitle(let value): return .area(.title(value))
+    case .areaNotes(let value): return .area(.notes(value))
     case .areaStatus(let value): return .area(.status(value))
     case .areaParent(let value): return .area(.parent(value))
     case .areaUrgencyCoefficient(let value): return .area(.urgencyCoefficient(value))

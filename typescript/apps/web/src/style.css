@@ -1060,6 +1060,7 @@ dialog::backdrop {
   .inbox-row.expanded {
     padding: 9px 7px;
   }
+  .capture-details,
   .inbox-fields {
     grid-template-columns: 1fr;
   }

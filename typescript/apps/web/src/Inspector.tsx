@@ -86,7 +86,6 @@ export function Inspector({
   close: () => void;
 }) {
   const { snapshot, commit, select, now, error } = useWorkspace();
-  const initial = useRef(e).current;
   const panel = useRef<HTMLDialogElement>(null);
   const previous = useRef<HTMLElement | null>(null);
   const [modal, setModal] = useState(
@@ -216,72 +215,66 @@ export function Inspector({
         </p>
       )}
       <form
-        onSubmit={async (event) => {
-          event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          const chosen = containers.find((n) => n.id === parent);
-          const changes: Record<string, unknown> = {
-            title: String(data.get("title")).trim(),
-            status: data.get("status"),
-            parent: chosen
+        onSubmit={(event) => event.preventDefault()}
+        onChange={(event) => {
+          const input = event.target;
+          if (
+            !(
+              input instanceof HTMLInputElement ||
+              input instanceof HTMLTextAreaElement ||
+              input instanceof HTMLSelectElement
+            ) ||
+            !input.checkValidity()
+          )
+            return;
+          const key = input.name;
+          const text = input.value;
+          if (key === "title" && !text.trim()) return;
+          let value: unknown = text || null;
+          if (key === "title") value = text.trim();
+          else if (
+            ["dueDate", "deferDate", "plannedDate", "reviewDate"].includes(key)
+          )
+            value = dateValue(text);
+          else if (key === "timeAvailable")
+            value = text ? Number(text) * 60 : null;
+          else if (key === "urgencyCoefficient")
+            value = text ? Number(text) : null;
+          else if (key === "reviewChecklist")
+            value = text
+              .split("\n")
+              .map((s) => s.trim())
+              .filter(Boolean);
+          else if (key === "parent") {
+            const chosen = containers.find((n) => n.id === text);
+            value = chosen
               ? e.kind === "area"
                 ? chosen.id
                 : reference(chosen.kind, chosen.id)
-              : null,
-          };
-          if (e.kind !== "area")
-            for (const key of ["dueDate", "deferDate", "plannedDate"])
-              changes[key] = dateValue(data.get(key));
-          if (e.kind === "action")
-            Object.assign(changes, {
-              priority: data.get("priority"),
-              timeAvailable: data.get("effort")
-                ? Number(data.get("effort")) * 60
-                : null,
-              energy: data.get("energy") || null,
-            });
-          else
-            Object.assign(changes, {
-              urgencyCoefficient: data.get("coefficient")
-                ? Number(data.get("coefficient"))
-                : null,
-              reviewChecklist: String(data.get("checklist") ?? "")
-                .split("\n")
-                .map((s) => s.trim())
-                .filter(Boolean),
-              reviewFrequency: data.get("frequency") || null,
-              reviewDate: dateValue(data.get("reviewDate")),
-            });
-          // Send only fields the user changed, not stale defaults over another device's edits.
-          for (const key of Object.keys(changes)) {
-            const old = initial[key as keyof Entity] ?? null;
-            const same = [
-              "dueDate",
-              "deferDate",
-              "plannedDate",
-              "reviewDate",
-            ].includes(key)
-              ? localDate(old as string | null) ===
-                localDate(changes[key] as string | null)
-              : JSON.stringify(old) === JSON.stringify(changes[key]);
-            if (same) delete changes[key];
+              : null;
           }
-          if ("reviewFrequency" in changes && !("reviewDate" in changes)) {
-            Object.assign(
-              changes,
-              reviewCadenceChanges(
-                initial,
-                changes.reviewFrequency as Entity["reviewFrequency"],
-                now,
-              ),
-            );
-          }
-          if (!Object.keys(changes).length || (await update(changes))) close();
+          // Persist only the edited field; never overwrite another device's unrelated edits.
+          void commit((s) => {
+            const current = s.world.entities[entityKey(e.kind, e.id)] ?? e;
+            const changes =
+              key === "reviewFrequency"
+                ? reviewCadenceChanges(
+                    current,
+                    value as Entity["reviewFrequency"],
+                    now,
+                  )
+                : { [key]: value };
+            return [setFields(s.author, current, changes)];
+          });
         }}
       >
         <label>
           Title
           <input name="title" required defaultValue={e.title} />
+        </label>
+        <label>
+          Notes
+          <textarea name="notes" rows={4} defaultValue={e.notes ?? ""} />
         </label>
         <div className="field-grid">
           <label>
@@ -309,7 +302,11 @@ export function Inspector({
         </div>
         <label>
           Container
-          <select value={parent} onChange={(ev) => setParent(ev.target.value)}>
+          <select
+            name="parent"
+            value={parent}
+            onChange={(ev) => setParent(ev.target.value)}
+          >
             <option value="">
               {e.kind === "action"
                 ? "Unfiled (inbox / terminal only)"
@@ -352,7 +349,7 @@ export function Inspector({
             <label>
               Effort (minutes)
               <input
-                name="effort"
+                name="timeAvailable"
                 type="number"
                 min="0"
                 step="1"
@@ -381,7 +378,7 @@ export function Inspector({
             <label>
               Inherited coefficient
               <input
-                name="coefficient"
+                name="urgencyCoefficient"
                 type="number"
                 step="any"
                 defaultValue={e.urgencyCoefficient ?? ""}
@@ -389,7 +386,10 @@ export function Inspector({
             </label>
             <label>
               Review cadence
-              <select name="frequency" defaultValue={e.reviewFrequency ?? ""}>
+              <select
+                name="reviewFrequency"
+                defaultValue={e.reviewFrequency ?? ""}
+              >
                 <option value="">One-off</option>
                 <Options values={frequencies} />
               </select>
@@ -405,17 +405,24 @@ export function Inspector({
             <label>
               Checklist · one item per line
               <textarea
-                name="checklist"
+                name="reviewChecklist"
                 defaultValue={e.reviewChecklist?.join("\n")}
               />
             </label>
           </fieldset>
         )}
-        <button className="primary">Save changes</button>
+        <p className="hint">Changes save automatically on this device.</p>
       </form>
       <details>
         <summary>Create a container here</summary>
-        <CreateContainer onCreated={(n) => setParent(n.id)} />
+        <CreateContainer
+          onCreated={(n) => {
+            setParent(n.id);
+            void update({
+              parent: e.kind === "area" ? n.id : reference(n.kind, n.id),
+            });
+          }}
+        />
       </details>
       {e.status === "triage" && (
         <button

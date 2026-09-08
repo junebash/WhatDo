@@ -51,6 +51,68 @@ test("expired login offers GitHub sign-in while preserving local edits", async (
   await expect(login).toBeVisible();
 });
 
+test("plain text notes save, sync, reload and clear on actions, projects and areas", async ({
+  page,
+  browser,
+}) => {
+  const notes = "  Keep the line breaks.\n<b>This is plain text</b> 📝\n";
+  await ready(page);
+  const other = await browser.newContext({ baseURL: page.url() });
+  const remote = await other.newPage();
+  for (const kind of ["action", "project", "area"] as const) {
+    const name = `Notes ${kind} ${suffix()}`;
+    const open = async (p: Page) => {
+      await nav(p, kind === "action" ? "Inbox" : "Planning");
+      if (kind === "action") await inspectInbox(p, name);
+      else await p.getByRole("button", { name, exact: true }).click();
+    };
+    if (kind === "action") {
+      await capture(page, name);
+      await open(page);
+    } else {
+      await nav(page, "Planning");
+      await page.getByText("＋ New area or project", { exact: true }).click();
+      await page
+        .getByRole("combobox", { name: "New container" })
+        .selectOption(kind);
+      await page.getByRole("textbox", { name: "Name", exact: true }).fill(name);
+      await page
+        .getByRole("button", { name: "Create container", exact: true })
+        .click();
+    }
+    await expect(
+      page.getByRole("textbox", { name: "Notes", exact: true }),
+    ).toHaveValue("");
+    await page.getByRole("textbox", { name: "Notes", exact: true }).fill(notes);
+    await expect(
+      page.getByRole("button", { name: "Save changes" }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Close details" }).click();
+    await syncNow(page);
+    await page.reload();
+    await open(page);
+    await expect(
+      page.getByRole("textbox", { name: "Notes", exact: true }),
+    ).toHaveValue(notes);
+    await page.getByRole("button", { name: "Close details" }).click();
+    await ready(remote);
+    await open(remote);
+    await expect(
+      remote.getByRole("textbox", { name: "Notes", exact: true }),
+    ).toHaveValue(notes);
+    await remote.getByRole("textbox", { name: "Notes", exact: true }).fill("");
+    await remote.getByRole("button", { name: "Close details" }).click();
+    await syncNow(remote);
+    await syncNow(page);
+    await open(page);
+    await expect(
+      page.getByRole("textbox", { name: "Notes", exact: true }),
+    ).toHaveValue("");
+    await page.getByRole("button", { name: "Close details" }).click();
+  }
+  await other.close();
+});
+
 test("native workflow: capture, clarify, fields, tags, review, presets, complete", async ({
   page,
 }) => {
@@ -101,7 +163,7 @@ test("native workflow: capture, clarify, fields, tags, review, presets, complete
   await inspector
     .getByRole("combobox", { name: "Status", exact: true })
     .selectOption("toDo");
-  await inspector.getByRole("button", { name: "Save changes" }).click();
+  await inspector.getByRole("button", { name: "Close details" }).click();
   await page
     .getByRole("combobox", { name: "Show", exact: true })
     .selectOption("available");
@@ -121,7 +183,7 @@ test("native workflow: capture, clarify, fields, tags, review, presets, complete
   await inspector
     .getByRole("combobox", { name: "Energy", exact: true })
     .selectOption({ label: "High" });
-  await inspector.getByRole("button", { name: "Save changes" }).click();
+  await inspector.getByRole("button", { name: "Close details" }).click();
   await row(page, task).click();
   await expect(
     inspector.getByRole("combobox", { name: "Priority", exact: true }),
@@ -144,7 +206,7 @@ test("native workflow: capture, clarify, fields, tags, review, presets, complete
   await inspector
     .getByLabel("Checklist · one item per line")
     .fill("Is the outcome still relevant?\nWhat is the next action?");
-  await inspector.getByRole("button", { name: "Save changes" }).click();
+  await inspector.getByRole("button", { name: "Close details" }).click();
   await nav(page, "Review");
   await page.getByRole("button", { name: /Start review/ }).click();
   await expect(page.locator(".review-session")).toBeVisible();
@@ -270,6 +332,24 @@ test("mobile navigation, capture accessibility, no overflow, and rejection recov
     .click();
   await page.getByRole("textbox", { name: "What’s on your mind?" }).fill(task);
   await page.getByText("Add details", { exact: true }).click();
+  const notes = "Call before Friday.\nAsk about parking.";
+  await page.getByRole("textbox", { name: "Notes", exact: true }).fill(notes);
+  await page
+    .getByRole("textbox", { name: "Notes", exact: true })
+    .press("Escape");
+  await page
+    .getByRole("button", { name: /＋ Capture/ })
+    .first()
+    .click();
+  await page.getByText("Add details", { exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Notes", exact: true }),
+  ).toHaveValue(notes);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
   await page.getByLabel("Due date", { exact: true }).fill("2027-01-20T14:30");
   await page
     .getByLabel("Defer until", { exact: true })
@@ -303,6 +383,22 @@ test("mobile navigation, capture accessibility, no overflow, and rejection recov
   await inspectInbox(page, clickedAway);
   const inspector = page.getByRole("dialog", { name: "Action details" });
   await expect(inspector).toBeVisible();
+  await expect(
+    inspector.getByRole("textbox", { name: "Notes", exact: true }),
+  ).toHaveValue(notes);
+  await inspector
+    .getByRole("textbox", { name: "Notes", exact: true })
+    .press("ControlOrMeta+End");
+  await inspector
+    .getByRole("textbox", { name: "Notes", exact: true })
+    .pressSequentially(" Updated.");
+  await inspector
+    .getByRole("textbox", { name: "Notes", exact: true })
+    .press("Escape");
+  await inspectInbox(page, clickedAway);
+  await expect(
+    inspector.getByRole("textbox", { name: "Notes", exact: true }),
+  ).toHaveValue(notes + " Updated.");
   await expect(inspector.getByLabel("Due date", { exact: true })).toHaveValue(
     "2027-01-20T14:30",
   );
@@ -317,7 +413,6 @@ test("mobile navigation, capture accessibility, no overflow, and rejection recov
   await inspector
     .getByRole("combobox", { name: "Status", exact: true })
     .selectOption("toDo");
-  await inspector.getByRole("button", { name: "Save changes" }).click();
   await expect(inspector.getByRole("alert")).toContainText(
     "Choose a project or area",
   );

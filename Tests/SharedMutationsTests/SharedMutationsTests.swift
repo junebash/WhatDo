@@ -4389,4 +4389,51 @@ import ViewSpec
     #expect(mutations[0].operation == .setFields([.areaStatus(.retired)]))
   }
 
+  @Test("Notes decode from old snapshots, round-trip, update, and clear")
+  func notesCompatibilityAndFold() throws {
+    let action = Action(
+      id: Self.actionID(1),
+      title: "Action",
+      notes: "action notes",
+      createdAt: Self.t0
+    )
+    let project = Project(
+      id: Self.projectID(1),
+      title: "Project",
+      notes: "project notes",
+      createdAt: Self.t0
+    )
+    let area = Area(id: Self.areaID(1), title: "Area", notes: "area notes", createdAt: Self.t0)
+
+    func removingNotes<T: Encodable>(_ value: T) throws -> Data {
+      var object = try #require(
+        JSONSerialization.jsonObject(with: JSONEncoder.whatDo.encode(value)) as? [String: Any]
+      )
+      object.removeValue(forKey: "notes")
+      return try JSONSerialization.data(withJSONObject: object)
+    }
+    #expect(try JSONDecoder.whatDo.decode(Action.self, from: removingNotes(action)).notes == nil)
+    #expect(try JSONDecoder.whatDo.decode(Project.self, from: removingNotes(project)).notes == nil)
+    #expect(try JSONDecoder.whatDo.decode(Area.self, from: removingNotes(area)).notes == nil)
+
+    let mutations = [
+      Mutation.create(action), .setActionFields(action.id, [.notes("updated")]),
+      .setActionFields(action.id, [.notes(nil)]), Mutation.create(project),
+      .setProjectFields(project.id, [.projectNotes(nil)]), Mutation.create(area),
+      .setAreaFields(area.id, [.areaNotes("updated area")]),
+    ]
+    var decoded = try JSONDecoder.whatDo.decode(
+      [Mutation].self,
+      from: JSONEncoder.whatDo.encode(mutations)
+    )
+    for index in decoded.indices { decoded[index].sequence = index + 1 }
+    let state = WorldState.materialize(decoded)
+    #expect(state.actions[action.id]?.notes == nil)
+    #expect(state.projects[project.id]?.notes == nil)
+    #expect(state.areas[area.id]?.notes == "updated area")
+    #expect(FieldChange.notes(nil).fieldKey == "notes")
+    #expect(FieldChange.projectNotes(nil).fieldKey == "notes")
+    #expect(FieldChange.areaNotes(nil).fieldKey == "notes")
+  }
+
 }

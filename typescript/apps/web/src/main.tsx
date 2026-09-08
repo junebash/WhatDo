@@ -458,6 +458,7 @@ function Capture({ close }: { close: () => void }) {
       (await commit((s) => [
         create(s.author, "action", {
           title,
+          notes: data.get("notes") || null,
           status: "triage",
           priority: "none",
           dueDate: dateValue(data.get("dueDate")),
@@ -466,6 +467,7 @@ function Capture({ close }: { close: () => void }) {
       ]))
     ) {
       sessionStorage.removeItem("capture-draft");
+      sessionStorage.removeItem("capture-notes-draft");
       if (location.search)
         history.replaceState(null, "", location.pathname + location.hash);
       close();
@@ -507,6 +509,20 @@ function Capture({ close }: { close: () => void }) {
         </div>
         <details>
           <summary>Add details</summary>
+          <label>
+            Notes
+            <textarea
+              name="notes"
+              rows={4}
+              defaultValue={sessionStorage.getItem("capture-notes-draft") ?? ""}
+              onChange={(event) =>
+                sessionStorage.setItem(
+                  "capture-notes-draft",
+                  event.target.value,
+                )
+              }
+            />
+          </label>
           <div className="capture-details">
             <label>
               Due date

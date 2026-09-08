@@ -229,6 +229,15 @@ public enum Migrations {
         """,
       ]
     ),
+    Migration(
+      version: 10,
+      name: "add_notes_to_actions_projects_and_areas",
+      statements: [
+        "ALTER TABLE actions ADD COLUMN IF NOT EXISTS notes TEXT",
+        "ALTER TABLE projects ADD COLUMN IF NOT EXISTS notes TEXT",
+        "ALTER TABLE areas ADD COLUMN IF NOT EXISTS notes TEXT",
+      ]
+    ),
   ]
 }
 

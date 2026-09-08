@@ -2044,6 +2044,38 @@ import ViewSpec
     }
   }
 
+  @Test("Postgres: notes persist, update, and clear on action, project, and area")
+  func postgresNotesRoundTrip() async throws {
+    let configuration = try PostgresDatabase.configurationFromEnvironment()
+    try await PostgresDatabase.withClient(configuration: configuration, logger: Self.logger) {
+      client in
+      try await MigrationRunner.migrate(client: client, logger: Self.logger)
+      let store = PostgresMutationStore(client: client, logger: Self.logger)
+      let action = Action(id: EntityID(rawValue: UUID()), title: "Notes action", notes: "initial")
+      let project = Project(
+        id: EntityID(rawValue: UUID()),
+        title: "Notes project",
+        notes: "initial"
+      )
+      let area = Area(id: EntityID(rawValue: UUID()), title: "Notes area", notes: "initial")
+      _ = try await store.append(.create(action, id: EntityID(rawValue: UUID())))
+      _ = try await store.append(.create(project, id: EntityID(rawValue: UUID())))
+      _ = try await store.append(.create(area, id: EntityID(rawValue: UUID())))
+      _ = try await store.append(
+        .setActionFields(action.id, [.notes("updated")], id: EntityID(rawValue: UUID()))
+      )
+      _ = try await store.append(
+        .setProjectFields(project.id, [.projectNotes(nil)], id: EntityID(rawValue: UUID()))
+      )
+      _ = try await store.append(
+        .setAreaFields(area.id, [.areaNotes("updated")], id: EntityID(rawValue: UUID()))
+      )
+      #expect(try await store.materializedAction(id: action.id)?.notes == "updated")
+      #expect(try await store.materializedProject(id: project.id)?.notes == nil)
+      #expect(try await store.materializedArea(id: area.id)?.notes == "updated")
+    }
+  }
+
   /// DO-35's live round-trip: proves the embedded ``ViewSpec/ViewSpec`` — not
   /// just scalar columns — survives a real Postgres `jsonb` round-trip
   /// byte-for-byte (decoded back through ``JSONDecoder/whatDo``, mirroring

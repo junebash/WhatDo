@@ -22,7 +22,12 @@ const review = {
   reviewDate: optional(date),
 };
 const base = { id: idSchema, createdAt: date };
-const container = { ...base, title: z.string(), ...review };
+const container = {
+  ...base,
+  title: z.string(),
+  notes: actionSchema.shape.notes,
+  ...review,
+};
 const endpoint = z.union([
   z.strictObject({ action: z.strictObject({ _0: idSchema }) }),
   z.strictObject({ project: z.strictObject({ _0: idSchema }) }),
@@ -179,6 +184,7 @@ export type Entity = {
   id: string;
   kind: Kind;
   title?: string;
+  notes?: string | null;
   name?: string;
   createdAt?: string;
   status?: string;
@@ -395,6 +401,7 @@ export function fold(mutations: Mutation[]): World {
       world.entities[destination] = {
         id,
         title,
+        notes: source.notes,
         parent,
         dueDate,
         deferDate,

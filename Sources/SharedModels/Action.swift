@@ -21,6 +21,9 @@ public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
   /// The action's human-readable title.
   public var title: String
 
+  /// Optional plain-text notes attached to the action.
+  public var notes: String?
+
   /// Where the action sits in its lifecycle (PRD §8.4). New captures default to
   /// ``ActionStatusCategory/triage``.
   public var status: ActionStatusCategory
@@ -66,6 +69,7 @@ public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
   public init(
     id: SharedUtilities.EntityID<Action> = .generate(),
     title: String,
+    notes: String? = nil,
     status: ActionStatusCategory = .triage,
     priority: Priority = .none,
     parent: ActionParent? = nil,
@@ -78,6 +82,7 @@ public struct Action: Codable, Sendable, Equatable, Hashable, Identifiable {
   ) {
     self.id = id
     self.title = title
+    self.notes = notes
     self.status = status
     self.priority = priority
     self.parent = parent

@@ -721,6 +721,7 @@ extension WorldState {
     guard !tombstonedActions.contains(id), var action = actions[id] else { return }
     switch field {
     case .title(let value): action.title = value
+    case .notes(let value): action.notes = value
     case .status(let value): action.status = value
     case .priority(let value): action.priority = value
     case .parent(let value): action.parent = value
@@ -750,6 +751,7 @@ extension WorldState {
     guard !tombstonedProjects.contains(id), var project = projects[id] else { return }
     switch field {
     case .title(let value): project.title = value
+    case .notes(let value): project.notes = value
     case .status(let value): project.status = value
     case .parent(let value): project.parent = value
     case .dueDate(let value): project.dueDate = value
@@ -828,6 +830,7 @@ extension WorldState {
     guard !tombstonedAreas.contains(id), var area = areas[id] else { return }
     switch field {
     case .title(let value): area.title = value
+    case .notes(let value): area.notes = value
     case .status(let value): area.status = value
     case .parent(let value): area.parent = value
     case .urgencyCoefficient(let value): area.urgencyCoefficient = value

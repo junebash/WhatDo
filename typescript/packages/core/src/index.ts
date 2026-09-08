@@ -22,6 +22,7 @@ const parent = z.union([
 export const actionSchema = z.strictObject({
   id: uuid,
   title: z.string(),
+  notes: z.string().nullable().optional(),
   status,
   priority,
   parent: parent.nullable().optional(),
@@ -35,6 +36,7 @@ export const actionSchema = z.strictObject({
 
 const fieldSchemas = {
   title: z.strictObject({ title: z.strictObject({ _0: z.string() }) }),
+  notes: z.strictObject({ notes: optionalPayload(z.string()) }),
   status: z.strictObject({ status: z.strictObject({ _0: status }) }),
   priority: z.strictObject({ priority: z.strictObject({ _0: priority }) }),
   parent: z.strictObject({ parent: optionalPayload(parent) }),

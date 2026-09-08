@@ -64,6 +64,7 @@ extension Project {
     self.init(
       id: EntityID(rawValue: action.id.rawValue),
       title: action.title,
+      notes: action.notes,
       status: status,
       parent: parent,
       dueDate: action.dueDate,
@@ -114,6 +115,7 @@ extension Action {
     self.init(
       id: EntityID(rawValue: project.id.rawValue),
       title: project.title,
+      notes: project.notes,
       status: status,
       priority: .none,
       parent: parent,
