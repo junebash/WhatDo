@@ -69,6 +69,8 @@ jobs:
           sudo apt-get install -y just postgresql-client
           npm ci --prefix typescript
           npx --prefix typescript playwright install --with-deps chromium
+      - name: Gateway startup regression checks
+        run: python3 deploy/start.test.py
       - name: Swift backend tests
         run: swift test
       - name: Live Postgres, protocol, and browser verification

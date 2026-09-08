@@ -20,7 +20,7 @@ RUN swift build --jobs 2 -c release --product server --static-swift-stdlib
 
 FROM ubuntu:24.04 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates libcurl4t64 libxml2 libicu74 libatomic1 libssl3t64 tzdata \
+    ca-certificates curl libcurl4t64 libxml2 libicu74 libatomic1 libssl3t64 tzdata \
     && apt-get clean
 WORKDIR /app
 COPY --from=auth /bin/oauth2-proxy /usr/local/bin/oauth2-proxy
