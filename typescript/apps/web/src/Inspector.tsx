@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ancestors,
   create,
@@ -87,12 +87,39 @@ export function Inspector({
 }) {
   const { snapshot, commit, select, now, error } = useWorkspace();
   const initial = useRef(e).current;
-  const panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDialogElement>(null);
+  const previous = useRef<HTMLElement | null>(null);
+  const [modal, setModal] = useState(
+    () => matchMedia("(max-width: 650px)").matches,
+  );
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement;
-    panel.current?.focus();
-    return () => previous?.focus();
+    const media = matchMedia("(max-width: 650px)");
+    const change = () => setModal(media.matches);
+    media.addEventListener("change", change);
+    return () => media.removeEventListener("change", change);
   }, []);
+  useLayoutEffect(() => {
+    const dialog = panel.current!;
+    if (!previous.current && document.activeElement instanceof HTMLElement)
+      previous.current = document.activeElement;
+    if (dialog.open) dialog.close();
+    if (modal) dialog.showModal();
+    else dialog.show();
+    dialog.focus();
+  }, [modal]);
+  useEffect(() => {
+    return () => {
+      const target =
+        previous.current?.isConnected && previous.current !== document.body
+          ? previous.current
+          : document.querySelector<HTMLElement>(
+              `[data-inspector-return="${CSS.escape(entityKey(e.kind, e.id))}"]`,
+            );
+      requestAnimationFrame(() => {
+        if (target?.isConnected) target.focus();
+      });
+    };
+  }, [e.id, e.kind]);
   const w = snapshot.world;
   const [parent, setParent] = useState(refID(e.parent) ?? "");
   const [confirm, setConfirm] = useState<
@@ -133,11 +160,17 @@ export function Inspector({
     now,
   );
   return (
-    <aside
+    <dialog
       ref={panel}
       tabIndex={-1}
       className="inspector"
+      role={modal ? undefined : "complementary"}
       aria-label={`${label(e.kind)} details`}
+      onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        close();
+      }}
     >
       <div className="dialog-heading">
         <p className="eyebrow">{label(e.kind)} details</p>
@@ -637,6 +670,6 @@ export function Inspector({
           </div>
         </Modal>
       )}
-    </aside>
+    </dialog>
   );
 }

@@ -66,6 +66,18 @@ function route() {
     id,
   };
 }
+function routeWithInspectorHistory() {
+  const next = route();
+  if (next.id && !history.state?.whatdoInspector) {
+    history.replaceState(null, "", `#${next.page}`);
+    history.pushState(
+      { whatdoInspector: true },
+      "",
+      `#${next.page}/${next.id}`,
+    );
+  }
+  return next;
+}
 function App() {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [error, setError] = useState("");
@@ -83,6 +95,12 @@ function App() {
   );
   const [online, setOnline] = useState(navigator.onLine);
   const [update, setUpdate] = useState(false);
+  const closeInspector = useCallback(() => {
+    const current = route();
+    setSelected(null);
+    if (history.state?.whatdoInspector) history.back();
+    else history.replaceState(null, "", `#${current.page}`);
+  }, []);
   const refresh = useCallback(() => {
     void transaction()
       .then(setSnapshot)
@@ -119,12 +137,14 @@ function App() {
       if (navigator.onLine) void synchronize();
     };
     const hash = () => {
-      setLocation(route());
-      setSelected(route().id ?? null);
+      const next = routeWithInspectorHistory();
+      setLocation(next);
+      setSelected(next.id ?? null);
     };
+    hash();
     const key = (e: KeyboardEvent) => {
       // A modal owns Escape and focus; do not dismiss the inspector behind it.
-      if (document.querySelector("dialog[open]")) return;
+      if (document.querySelector("dialog:modal")) return;
       if (
         (e.ctrlKey || e.metaKey) &&
         e.shiftKey &&
@@ -140,7 +160,7 @@ function App() {
         );
         setLocation(route());
       }
-      if (e.key === "Escape") setSelected(null);
+      if (e.key === "Escape" && route().id) closeInspector();
     };
     const updateAvailable = () => setUpdate(true);
     window.addEventListener("online", onOnline);
@@ -157,7 +177,7 @@ function App() {
       window.removeEventListener("keydown", key);
       window.removeEventListener("pwa-update-available", updateAvailable);
     };
-  }, [refresh, synchronize]);
+  }, [closeInspector, refresh, synchronize]);
   useEffect(() => {
     const since = reminderCheck.current;
     reminderCheck.current = now;
@@ -208,11 +228,16 @@ function App() {
     }
   };
   const select = (e: Entity | null) => {
-    setSelected(e ? entityKey(e.kind, e.id) : null);
-    history.replaceState(
-      null,
+    if (!e) {
+      closeInspector();
+      return;
+    }
+    const key = entityKey(e.kind, e.id);
+    setSelected(key);
+    history[history.state?.whatdoInspector ? "replaceState" : "pushState"](
+      { whatdoInspector: true },
       "",
-      `#${locationState.page}${e ? `/${entityKey(e.kind, e.id)}` : ""}`,
+      `#${locationState.page}/${key}`,
     );
   };
   const openCapture = () => {
@@ -721,7 +746,12 @@ function InboxRow({
         >
           <span aria-hidden="true" />
         </button>
-        <button className="row-main" onClick={expand} aria-expanded="false">
+        <button
+          className="row-main"
+          onClick={expand}
+          aria-expanded="false"
+          data-inspector-return={entityKey(e.kind, e.id)}
+        >
           <strong>{e.title}</strong>
           <span>
             <em className="state state-triage">Inbox</em>

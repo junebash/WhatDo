@@ -724,13 +724,22 @@ time {
   color: var(--accent-text);
 }
 .inspector {
+  border: 0;
   border-left: 1px solid var(--line);
   background: var(--subtle);
+  color: inherit;
   padding: 18px;
   height: 100dvh;
+  max-height: none;
+  max-width: none;
+  margin: 0;
   overflow: auto;
   position: sticky;
   top: 0;
+  width: auto;
+}
+.inspector::backdrop {
+  background: transparent;
 }
 .inspector > button {
   margin: 5px 5px 5px 0;

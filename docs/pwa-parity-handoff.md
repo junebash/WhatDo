@@ -25,7 +25,9 @@ fixture, or server dependency was housed only in the deleted client modules.
 ## Intentional web adaptations
 
 - Browser IndexedDB replaces native SQLite/App Group storage.
-- Responsive hash navigation and native HTML controls replace platform UI shells.
+- Responsive hash navigation and native HTML controls replace platform UI shells. Entity links
+  create an in-app details history entry, including direct links, so Back closes details before
+  leaving WhatDo; narrow details use a modal dialog while desktop retains a split view.
 - A manifest Web Share Target replaces the iOS Share Extension where the target browser supports
   it. Shared text is confirmed before capture rather than written from another process.
 - Installed-browser/PWA behavior replaces global native hotkeys and desktop packaging. Keyboard

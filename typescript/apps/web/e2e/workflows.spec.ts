@@ -301,7 +301,7 @@ test("mobile navigation, capture accessibility, no overflow, and rejection recov
   await page.getByRole("heading", { name: "Inbox", exact: true }).click();
   await expect(row(page, clickedAway)).toBeVisible();
   await inspectInbox(page, clickedAway);
-  const inspector = page.getByRole("complementary");
+  const inspector = page.getByRole("dialog", { name: "Action details" });
   await expect(inspector).toBeVisible();
   await expect(inspector.getByLabel("Due date", { exact: true })).toHaveValue(
     "2027-01-20T14:30",
@@ -341,6 +341,79 @@ test("mobile navigation, capture accessibility, no overflow, and rejection recov
   await expect(page.locator(".rejection")).toHaveCount(1);
   await page.locator(".rejection summary").click();
   await expect(page.locator(".rejection pre")).toContainText("createAction");
+});
+
+test("mobile inspector is modal and details history preserves its destination", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await ready(page);
+  const task = `Modal details ${suffix()}`;
+  await capture(page, task);
+  await nav(page, "Inbox");
+  await inspectInbox(page, task);
+
+  const inspector = page.getByRole("dialog", { name: "Action details" });
+  await expect(inspector).toBeVisible();
+  await expect(inspector).toBeFocused();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  expect(await inspector.evaluate((dialog) => dialog.matches(":modal"))).toBe(
+    true,
+  );
+  for (let index = 0; index < 20; index++) {
+    await page.keyboard.press("Tab");
+    expect(
+      await inspector.evaluate((dialog) =>
+        dialog.contains(document.activeElement),
+      ),
+    ).toBe(true);
+  }
+  await page.keyboard.press("Shift+Tab");
+  expect(
+    await inspector.evaluate((dialog) =>
+      dialog.contains(document.activeElement),
+    ),
+  ).toBe(true);
+
+  const directURL = page.url();
+  await page.goBack();
+  await expect(inspector).toHaveCount(0);
+  await expect(page).toHaveURL(/#inbox$/);
+  await page.goForward();
+  await expect(inspector).toBeVisible();
+  await page.getByRole("button", { name: "Close details" }).click();
+  await expect(inspector).toHaveCount(0);
+  await expect(row(page, task)).toBeFocused();
+
+  await page.goto(directURL);
+  await expect(inspector).toBeVisible();
+  await page.goBack();
+  await expect(inspector).toHaveCount(0);
+  await expect(page).toHaveURL(/#inbox$/);
+  await expect(
+    page.getByRole("heading", { name: "Inbox", exact: true }),
+  ).toBeVisible();
+
+  await page.goForward();
+  await expect(inspector).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(inspector).toHaveCount(0);
+  await expect(page).toHaveURL(/#inbox$/);
+
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goForward();
+  const desktopInspector = page.getByRole("complementary", {
+    name: "Action details",
+  });
+  await expect(desktopInspector).toBeVisible();
+  expect(
+    await desktopInspector.evaluate((dialog) => dialog.matches(":modal")),
+  ).toBe(false);
+  const planning = page.getByRole("link", { name: "Planning", exact: true });
+  await planning.focus();
+  await expect(planning).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(desktopInspector).toHaveCount(0);
 });
 
 test("keyboard modal cancellation preserves inspector and conversion preserves tags", async ({
