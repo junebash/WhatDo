@@ -27,6 +27,11 @@ export PATH="$HOME/.local/bin:$PATH"
 eval "$(mise activate bash)"
 mise install swift@6.2.4 just@1.38.0 node@24
 
+step "Install Fly CLI"
+if ! command -v flyctl >/dev/null 2>&1; then
+  curl -fsSL https://fly.io/install.sh | sudo env FLYCTL_INSTALL=/usr/local sh -s -- --non-interactive
+fi
+
 step "Install project dependencies"
 npm ci --prefix typescript
 swift package resolve
