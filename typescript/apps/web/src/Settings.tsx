@@ -272,8 +272,12 @@ export function Settings() {
         ))}
         <p>
           Reminders fire at 9am local time on the stored day, while this app is
-          open. Past reminders are not replayed. A defer reminder does not mean
-          blocked work is available.
+          open. On launch or resume, reminders from the previous 7×24 hours are
+          caught up. Local timezone rules, including daylight-saving changes,
+          determine 9am; changing timezone does not repeat a reminder already
+          delivered for the same stored date. Delivery IDs are retained for 8
+          days, then pruned. A defer reminder does not mean blocked work is
+          available.
         </p>
         <p>
           Use your browser’s Install app / Add to Home Screen command. On iOS,

@@ -496,4 +496,37 @@ describe("urgency, availability, views, and reviews", () => {
     expect(notificationEvents(w, { dueDate: true }, at, day)).toEqual([]);
     expect(matches({ constructor: {} }, action, w, now, [])).toBeNull();
   });
+  it("uses DST-aware local 9am with a delivery ID stable across timezone changes", () => {
+    const originalTimezone = process.env.TZ;
+    try {
+      process.env.TZ = "America/Los_Angeles";
+      const { log, action } = setup();
+      const stored = new Date(2026, 2, 8, 12).toISOString();
+      const w = fold(
+        ordered([...log, setFields(author, action, { dueDate: stored })]),
+      );
+      const before = new Date(2026, 2, 8, 8, 59);
+      const localNine = new Date(2026, 2, 8, 9);
+      expect(localNine.toISOString()).toBe("2026-03-08T16:00:00.000Z");
+      const pacific = notificationEvents(
+        w,
+        { dueDate: true },
+        before,
+        localNine,
+      );
+      expect(pacific).toHaveLength(1);
+
+      process.env.TZ = "America/New_York";
+      const eastern = notificationEvents(
+        w,
+        { dueDate: true },
+        new Date(2026, 2, 8, 8, 59),
+        new Date(2026, 2, 8, 9),
+      );
+      expect(eastern[0].id).toBe(pacific[0].id);
+      expect(pacific[0].id).toContain(stored);
+    } finally {
+      process.env.TZ = originalTimezone;
+    }
+  });
 });

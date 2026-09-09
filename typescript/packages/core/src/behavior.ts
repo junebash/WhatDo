@@ -481,7 +481,9 @@ export function notificationEvents(
         return +fire > +since && +fire <= +now
           ? [
               {
-                id: `${e.id}:${kind}:${fire.toISOString()}`,
+                // The stored trigger, unlike its local 9am display time, stays stable
+                // across timezone changes and therefore remains a durable delivery ID.
+                id: `${e.id}:${kind}:${e[kind]}`,
                 title: title(e),
                 body: captions[kind],
               },

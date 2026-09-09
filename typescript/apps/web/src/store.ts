@@ -21,6 +21,7 @@ export type Snapshot = {
   lastSync?: string;
   reminders?: ReminderPreferences;
   notified?: string[];
+  lastReminderScan?: string;
 };
 const initial = (): Snapshot => ({
   author: uuid(),

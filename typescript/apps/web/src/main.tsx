@@ -16,7 +16,6 @@ import {
   evaluate,
   exclusion,
   nodes,
-  notificationEvents,
   score,
   title,
 } from "@whatdo/core/behavior";
@@ -46,6 +45,7 @@ import { CreateContainer, Inspector } from "./Inspector";
 import { NamedItems, Settings } from "./Settings";
 import { ViewEditor } from "./ViewEditor";
 import { registerPWA } from "./pwa";
+import { runReminderScan } from "./reminders";
 import "./style.css";
 
 const destinations = [
@@ -89,7 +89,7 @@ function App() {
   const [busy, setBusy] = useState(false);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [now, setNow] = useState(new Date());
-  const reminderCheck = useRef(new Date());
+  const reminderScanRunning = useRef(false);
   const syncFailed = useRef(false);
   const [locationState, setLocation] = useState(route);
   const [selected, setSelected] = useState<string | null>(route().id ?? null);
@@ -174,11 +174,15 @@ function App() {
       if (e.key === "Escape" && route().id) closeInspector();
     };
     const updateAvailable = () => setUpdate(true);
+    const resume = () => {
+      if (document.visibilityState === "visible") setNow(new Date());
+    };
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOnline);
     window.addEventListener("hashchange", hash);
     window.addEventListener("keydown", key);
     window.addEventListener("pwa-update-available", updateAvailable);
+    document.addEventListener("visibilitychange", resume);
     return () => {
       changes.removeEventListener("change", refresh);
       syncChanges.removeEventListener("change", refreshSyncStatus);
@@ -188,44 +192,38 @@ function App() {
       window.removeEventListener("hashchange", hash);
       window.removeEventListener("keydown", key);
       window.removeEventListener("pwa-update-available", updateAvailable);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [closeInspector, refresh, synchronize]);
   useEffect(() => {
-    const since = reminderCheck.current;
-    reminderCheck.current = now;
     if (
       !snapshot?.reminders ||
+      reminderScanRunning.current ||
       !("Notification" in window) ||
       Notification.permission !== "granted"
     )
       return;
-    const fresh = notificationEvents(
-      snapshot.world,
-      snapshot.reminders,
-      since,
-      now,
-    ).filter((e) => !(snapshot.notified ?? []).includes(e.id));
-    if (!fresh.length) return;
+    reminderScanRunning.current = true;
     void (async () => {
-      const registration = await navigator.serviceWorker?.getRegistration();
-      const body = fresh
-        .slice(0, 4)
-        .map((e) => `${e.title} — ${e.body}`)
-        .join(" · ");
-      if (registration)
-        await registration.showNotification("WhatDo · work needs attention", {
-          body,
-          tag: "whatdo-due",
-        });
-      else
-        new Notification("WhatDo · work needs attention", {
-          body,
-          tag: "whatdo-due",
-        });
-      await transaction((s) => {
-        s.notified = [...(s.notified ?? []), ...fresh.map((e) => e.id)];
+      await runReminderScan(async (events) => {
+        const registration = await navigator.serviceWorker?.getRegistration();
+        const body = events
+          .map((event) => `${event.title} — ${event.body}`)
+          .join(" · ");
+        if (registration)
+          await registration.showNotification("WhatDo · work needs attention", {
+            body,
+            tag: `whatdo-due:${events[0].id}`,
+          });
+        else
+          new Notification("WhatDo · work needs attention", {
+            body,
+            tag: `whatdo-due:${events[0].id}`,
+          });
       });
-    })().catch((e) => setError(`Reminder failed: ${String(e)}`));
+    })()
+      .catch((e) => setError(`Reminder failed: ${String(e)}`))
+      .finally(() => (reminderScanRunning.current = false));
   }, [snapshot, now]);
   const commit: Commit = async (build) => {
     try {
