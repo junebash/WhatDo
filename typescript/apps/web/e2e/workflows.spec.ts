@@ -440,6 +440,7 @@ test("mobile navigation, capture accessibility, no overflow, and rejection recov
     "Choose a project or area",
   );
   await page.getByRole("button", { name: "Close details" }).click();
+  await syncNow(page);
   await page.route("**/api/sync/push", async (route) => {
     const body = route.request().postDataJSON();
     await route.fulfill({
