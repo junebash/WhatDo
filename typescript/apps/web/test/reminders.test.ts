@@ -112,6 +112,24 @@ describe("persisted open-app reminder scans", () => {
     expect(duplicate).not.toHaveBeenCalled();
   });
 
+  it("does not replay pruned deliveries after a large forward and backward clock correction", async () => {
+    await workspace([{ title: "Once", dueDate: "2026-09-09T12:00:00.000Z" }]);
+    const delivered = vi.fn().mockResolvedValue(undefined);
+    await runReminderScan(delivered, clock);
+    await runReminderScan(
+      delivered,
+      () => new Date("2026-09-18T10:00:00.000Z"),
+    );
+    expect((await transaction()).notified).toEqual([]);
+
+    await runReminderScan(
+      delivered,
+      () => new Date("2026-09-09T10:00:00.000Z"),
+    );
+
+    expect(delivered).toHaveBeenCalledOnce();
+  });
+
   it("recognizes delivery IDs persisted by the previous app version", async () => {
     await workspace([
       { title: "Already delivered", dueDate: "2026-09-09T12:00:00.000Z" },

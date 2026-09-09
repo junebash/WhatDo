@@ -33,9 +33,12 @@ export async function runReminderScan(
   clock: () => Date = () => new Date(),
 ) {
   const now = clock();
-  const since = new Date(+now - reminderCatchUpMilliseconds);
   for (;;) {
     const snapshot = await transaction();
+    const lastScan = Date.parse(snapshot.lastReminderScan ?? "");
+    const since = new Date(
+      lastScan > +now ? +now : +now - reminderCatchUpMilliseconds,
+    );
     const notified = new Set(snapshot.notified ?? []);
     const pending = notificationEvents(
       snapshot.world,
