@@ -40,6 +40,11 @@ atomic IndexedDB record. Server state is folded first and pending local mutation
 top, preserving optimistic state across pulls. Web Locks serialize synchronization and
 BroadcastChannel refreshes sibling tabs.
 
+The IndexedDB record has an app-level format version independent of the database version. The app
+validates it before use and migrates sequentially in one atomic transaction. Format 1 supports the
+original unversioned record as its previous format; newer unsupported or malformed records remain
+untouched and can be exported from the startup recovery screen.
+
 The service worker caches only versioned static shell assets. It does not cache API responses or
 force an update over an active draft. This is an offline client, not a server-rendered site.
 

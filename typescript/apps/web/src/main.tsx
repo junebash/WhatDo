@@ -22,6 +22,7 @@ import {
 import {
   changes,
   currentSyncMessage,
+  exportPreservedData,
   initialize,
   sync,
   syncChanges,
@@ -273,6 +274,9 @@ function App() {
             <p role="alert">{error}</p>
             <button onClick={() => location.reload()}>
               Retry opening local workspace
+            </button>
+            <button onClick={() => exportPreservedData()}>
+              Export preserved local data
             </button>
           </>
         ) : (

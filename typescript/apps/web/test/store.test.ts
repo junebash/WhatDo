@@ -15,21 +15,43 @@ import {
   sync,
   transaction,
   write,
+  type Snapshot,
 } from "../src/store";
+
+const baseline = (): Snapshot => ({
+  formatVersion: 1,
+  author: uuid(),
+  log: [],
+  pending: [],
+  rejected: [],
+  cursor: 0,
+  world: fold([]),
+});
+async function rawStore(mode: IDBTransactionMode, value?: unknown) {
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open("whatdo", 1);
+    request.onupgradeneeded = () =>
+      request.result.createObjectStore("workspace");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return new Promise<unknown>((resolve, reject) => {
+    const tx = database.transaction("workspace", mode);
+    const table = tx.objectStore("workspace");
+    const request =
+      mode === "readwrite" ? table.put(value, "current") : table.get("current");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    tx.oncomplete = () => database.close();
+  });
+}
+const putRaw = (value: unknown) => rawStore("readwrite", value);
+const getRaw = () => rawStore("readonly");
 
 beforeEach(async () => {
   vi.unstubAllGlobals();
   vi.stubGlobal("navigator", { ...navigator, onLine: true });
-  await transaction((s) =>
-    Object.assign(s, {
-      author: uuid(),
-      log: [],
-      pending: [],
-      rejected: [],
-      cursor: 0,
-      world: fold([]),
-    }),
-  );
+  await putRaw(baseline());
 });
 afterEach(() => vi.useRealTimers());
 const capture = () =>
@@ -58,6 +80,89 @@ async function waitForCalls(fetcher: ReturnType<typeof vi.fn>, count: number) {
   await new Promise<void>((resolve) => setImmediate(resolve));
 }
 describe("durable local-first store", () => {
+  it("migrates the unversioned format once without losing local state", async () => {
+    const author = uuid();
+    const accepted = {
+      ...create(
+        author,
+        "action",
+        { title: "Accepted", status: "triage", priority: "none" },
+        "00000000-0000-0000-0000-000000000001",
+      ),
+      sequence: 1,
+    };
+    const pending = create(
+      author,
+      "action",
+      { title: "Pending", status: "triage", priority: "none" },
+      "00000000-0000-0000-0000-000000000002",
+    );
+    const rejected = create(
+      author,
+      "action",
+      { title: "Rejected", status: "triage", priority: "none" },
+      "00000000-0000-0000-0000-000000000003",
+    );
+    const old = {
+      author,
+      log: [accepted],
+      pending: [pending],
+      rejected: [{ mutation: rejected, reason: "conflict" }],
+      cursor: 1,
+      world: fold([accepted, pending]),
+      lastSync: "2026-09-10T08:00:00.000Z",
+      reminders: { dueDate: true },
+      notified: ["delivery"],
+      lastReminderScan: "2026-09-10T09:00:00.000Z",
+    };
+    await putRaw(old);
+
+    const migrated = await transaction();
+
+    expect(migrated).toMatchObject({
+      formatVersion: 1,
+      author,
+      log: [accepted],
+      pending: [pending],
+      rejected: [{ mutation: rejected, reason: "conflict" }],
+      cursor: 1,
+      reminders: { dueDate: true },
+      notified: ["delivery"],
+    });
+    const persisted = await getRaw();
+    expect(persisted).toEqual(migrated);
+    await transaction();
+    expect(await getRaw()).toEqual(persisted);
+  });
+
+  it("rejects malformed current data without modifying it", async () => {
+    const malformed = { ...baseline(), pending: "not an outbox" };
+    await putRaw(malformed);
+
+    await expect(transaction()).rejects.toThrow(/left unchanged/);
+
+    expect(await getRaw()).toEqual(malformed);
+  });
+
+  it("rejects unknown future formats without modifying them", async () => {
+    const future = { ...baseline(), formatVersion: 2 };
+    await putRaw(future);
+
+    await expect(transaction()).rejects.toThrow(/left unchanged/);
+
+    expect(await getRaw()).toEqual(future);
+  });
+
+  it("leaves the original unversioned record intact when migration fails", async () => {
+    const broken = { ...baseline(), log: [{}] } as Record<string, unknown>;
+    delete broken.formatVersion;
+    await putRaw(broken);
+
+    await expect(transaction()).rejects.toThrow(/left unchanged/);
+
+    expect(await getRaw()).toEqual(broken);
+  });
+
   it("commits projection and outbox atomically; rejected local batch leaves neither", async () => {
     await capture();
     const saved = await transaction();

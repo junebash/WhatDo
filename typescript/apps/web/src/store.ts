@@ -1,6 +1,7 @@
 import {
   create,
   fold,
+  idSchema,
   mutationSchema,
   pullSchema,
   pushSchema,
@@ -10,8 +11,10 @@ import {
   type World,
 } from "@whatdo/core/workspace";
 import { validateBatch, type ReminderPreferences } from "@whatdo/core/behavior";
+import { z } from "zod";
 
 export type Snapshot = {
+  formatVersion: 1;
   author: string;
   log: Mutation[];
   pending: Mutation[];
@@ -24,6 +27,7 @@ export type Snapshot = {
   lastReminderScan?: string;
 };
 const initial = (): Snapshot => ({
+  formatVersion: 1,
   author: uuid(),
   log: [],
   pending: [],
@@ -31,6 +35,68 @@ const initial = (): Snapshot => ({
   cursor: 0,
   world: fold([]),
 });
+const snapshotFields = {
+  author: idSchema,
+  log: z
+    .array(mutationSchema)
+    .refine((log) => log.every((mutation) => mutation.sequence != null)),
+  pending: z
+    .array(mutationSchema)
+    .refine((pending) =>
+      pending.every((mutation) => mutation.sequence == null),
+    ),
+  rejected: z.array(
+    z.strictObject({ mutation: mutationSchema, reason: z.string() }),
+  ),
+  cursor: z.number().int().nonnegative(),
+  world: z.unknown(),
+  lastSync: z.string().optional(),
+  reminders: z
+    .strictObject({
+      dueDate: z.boolean().optional(),
+      plannedDate: z.boolean().optional(),
+      deferDate: z.boolean().optional(),
+    })
+    .optional(),
+  notified: z.array(z.string()).optional(),
+  lastReminderScan: z.string().optional(),
+};
+const legacySnapshotSchema = z.strictObject(snapshotFields);
+const snapshotSchema = z.strictObject({
+  formatVersion: z.literal(1),
+  ...snapshotFields,
+});
+function parseStored(value: unknown, versioned: boolean): Snapshot {
+  const parsed = versioned
+    ? snapshotSchema.parse(value)
+    : legacySnapshotSchema.parse(value);
+  const world = fold([...parsed.log, ...parsed.pending]);
+  if (versioned && JSON.stringify(parsed.world) !== JSON.stringify(world))
+    throw Error("Stored projection does not match its mutation history");
+  return {
+    ...parsed,
+    formatVersion: 1,
+    world,
+  };
+}
+const migrations = [(value: unknown): Snapshot => parseStored(value, false)];
+function decodeStored(value: unknown) {
+  const raw = z.record(z.string(), z.unknown()).parse(value);
+  const version = Object.hasOwn(raw, "formatVersion") ? raw.formatVersion : 0;
+  if (!Number.isInteger(version) || (version as number) < 0)
+    throw Error("Invalid snapshot format version");
+  if ((version as number) > migrations.length)
+    throw Error(
+      `This local workspace uses format ${version}; this app supports format ${migrations.length}.`,
+    );
+  let migrated = value;
+  for (let current = version as number; current < migrations.length; current++)
+    migrated = migrations[current](migrated);
+  return {
+    state: parseStored(migrated, true),
+    migrated: version !== migrations.length,
+  };
+}
 const db = new Promise<IDBDatabase>((resolve, reject) => {
   const request = indexedDB.open("whatdo", 1);
   request.onupgradeneeded = () => request.result.createObjectStore("workspace");
@@ -61,19 +127,33 @@ export async function transaction(
 ): Promise<Snapshot> {
   const database = await db;
   return new Promise((resolve, reject) => {
-    const tx = database.transaction(
-      "workspace",
-      update ? "readwrite" : "readonly",
-    );
+    const tx = database.transaction("workspace", "readwrite");
     const table = tx.objectStore("workspace");
     const request = table.get("current");
     let state: Snapshot;
     request.onsuccess = () => {
+      let decoded: ReturnType<typeof decodeStored>;
       try {
-        state = request.result ?? initial();
+        decoded = request.result
+          ? decodeStored(request.result)
+          : { state: initial(), migrated: true };
+      } catch (error) {
+        tx.abort();
+        reject(
+          Error(
+            "Local workspace data is invalid and was left unchanged. Export the preserved data before clearing site storage or installing a compatible app version.",
+            { cause: error },
+          ),
+        );
+        return;
+      }
+      try {
+        state = decoded.state;
         if (update) {
           update(state);
           state.world = fold([...state.log, ...state.pending]);
+        }
+        if (update || decoded.migrated) {
           table.put(state, "current");
         }
       } catch (error) {
@@ -362,8 +442,21 @@ export function sync(): Promise<void> {
 }
 export async function exportData() {
   const s = await transaction();
+  download(s);
+}
+export async function exportPreservedData() {
+  const database = await db;
+  const value = await new Promise<unknown>((resolve, reject) => {
+    const tx = database.transaction("workspace", "readonly");
+    const request = tx.objectStore("workspace").get("current");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  download(value);
+}
+function download(value: unknown) {
   const url = URL.createObjectURL(
-    new Blob([JSON.stringify(s, null, 2)], { type: "application/json" }),
+    new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
   );
   const a = document.createElement("a");
   a.href = url;
