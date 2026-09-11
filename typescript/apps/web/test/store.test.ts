@@ -126,8 +126,10 @@ describe("durable local-first store", () => {
       pending: [pending],
       rejected: [{ mutation: rejected, reason: "conflict" }],
       cursor: 1,
+      lastSync: "2026-09-10T08:00:00.000Z",
       reminders: { dueDate: true },
       notified: ["delivery"],
+      lastReminderScan: "2026-09-10T09:00:00.000Z",
     });
     const persisted = await getRaw();
     expect(persisted).toEqual(migrated);

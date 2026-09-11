@@ -45,6 +45,10 @@ validates it before use and migrates sequentially in one atomic transaction. For
 original unversioned record as its previous format; newer unsupported or malformed records remain
 untouched and can be exported from the startup recovery screen.
 
+Each release supports its current local format and the immediately previous format. Open WhatDo
+once after each update so sequential migrations run; skipping multiple releases may require
+installing an intermediate version before opening preserved local data.
+
 The service worker caches only versioned static shell assets. It does not cache API responses or
 force an update over an active draft. This is an offline client, not a server-rendered site.
 
