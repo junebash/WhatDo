@@ -45,6 +45,12 @@ validates it before use and migrates sequentially in one atomic transaction. For
 original unversioned record as its previous format; newer unsupported or malformed records remain
 untouched and can be exported from the startup recovery screen.
 
+Settings exports a timestamped envelope around that versioned snapshot. Import validates and
+rebuilds the projection before showing a summary, then requires confirmation before atomically
+replacing this browser's snapshot. Existing raw snapshot exports remain importable. Author identity,
+pending and rejected mutation IDs, preferences, and the pull cursor are preserved so normal startup
+sync can submit unsynced edits and pull server mutations newer than the backup.
+
 Each release supports its current local format and the immediately previous format. Open WhatDo
 once after each update so sequential migrations run; skipping multiple releases may require
 installing an intermediate version before opening preserved local data.

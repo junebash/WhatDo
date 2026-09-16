@@ -11,7 +11,9 @@ import {
 import { nodes } from "@whatdo/core/behavior";
 import {
   currentSyncMessage,
+  importData,
   initialize,
+  inspectBackup,
   sync,
   transaction,
   write,
@@ -163,6 +165,146 @@ describe("durable local-first store", () => {
     await expect(transaction()).rejects.toThrow(/left unchanged/);
 
     expect(await getRaw()).toEqual(broken);
+  });
+
+  it("imports a validated backup atomically with identity, edits, and preferences intact", async () => {
+    const author = uuid();
+    const accepted = {
+      ...create(
+        author,
+        "action",
+        { title: "Accepted", status: "triage", priority: "none" },
+        "00000000-0000-0000-0000-000000000011",
+      ),
+      sequence: 1,
+    };
+    const pending = create(
+      author,
+      "action",
+      { title: "Pending", status: "triage", priority: "none" },
+      "00000000-0000-0000-0000-000000000012",
+    );
+    const rejected = create(
+      author,
+      "action",
+      { title: "Rejected", status: "triage", priority: "none" },
+      "00000000-0000-0000-0000-000000000013",
+    );
+    const imported: Snapshot = {
+      formatVersion: 1,
+      author,
+      log: [accepted],
+      pending: [pending],
+      rejected: [{ mutation: rejected, reason: "conflict" }],
+      cursor: 1,
+      world: fold([accepted, pending]),
+      reminders: { dueDate: true },
+      notified: ["delivery"],
+    };
+    const value = {
+      exportedAt: "2026-09-15T12:00:00.000Z",
+      snapshot: imported,
+    };
+
+    expect(inspectBackup(value).exportedAt).toBe(value.exportedAt);
+    await importData(value);
+
+    expect(await transaction()).toEqual(imported);
+  });
+
+  it("rejects malformed or unsupported imports without changing current data", async () => {
+    await capture();
+    const original = await getRaw();
+    for (const invalid of [
+      { ...baseline(), pending: "broken" },
+      { ...baseline(), formatVersion: 2 },
+      {
+        ...baseline(),
+        world: fold([]),
+        pending: [
+          create(uuid(), "action", {
+            title: "Missing projection",
+            status: "triage",
+            priority: "none",
+          }),
+        ],
+      },
+    ]) {
+      await expect(importData(invalid)).rejects.toBeTruthy();
+      expect(await getRaw()).toEqual(original);
+    }
+  });
+
+  it("syncs an imported cursor and pending mutation without skipping or duplicating IDs", async () => {
+    const author = uuid();
+    const accepted = {
+      ...create(author, "action", {
+        title: "Already synced",
+        status: "triage",
+        priority: "none",
+      }),
+      sequence: 1,
+    };
+    const pending = create(author, "action", {
+      title: "Offline edit",
+      status: "triage",
+      priority: "none",
+    });
+    await importData({
+      ...baseline(),
+      author,
+      log: [accepted],
+      pending: [pending],
+      cursor: 1,
+      world: fold([accepted, pending]),
+    });
+    const remote = {
+      ...create(uuid(), "action", {
+        title: "Remote edit",
+        status: "triage",
+        priority: "none",
+      }),
+      sequence: 2,
+    };
+    const pulledPending = { ...pending, sequence: 3 };
+    let pulls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        if (url.endsWith("push")) {
+          expect(body.mutations.map((m: Mutation) => m.id)).toEqual([
+            pending.id,
+          ]);
+          return response({
+            accepted: [pending.id],
+            rejected: [],
+            cursor: { lastSequence: 3 },
+          });
+        }
+        pulls++;
+        expect(body.cursor).toEqual({ lastSequence: pulls === 1 ? 1 : 3 });
+        return response(
+          pulls === 1
+            ? {
+                mutations: [remote, pulledPending],
+                cursor: { lastSequence: 3 },
+              }
+            : { mutations: [], cursor: { lastSequence: 3 } },
+        );
+      }),
+    );
+
+    await sync();
+
+    const result = await transaction();
+    expect(result.cursor).toBe(3);
+    expect(result.pending).toEqual([]);
+    expect(result.log.map((mutation) => mutation.id)).toEqual([
+      accepted.id,
+      remote.id,
+      pending.id,
+    ]);
   });
 
   it("commits projection and outbox atomically; rejected local batch leaves neither", async () => {

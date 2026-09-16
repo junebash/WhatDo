@@ -627,6 +627,67 @@ test("same-device offline tabs retain concurrent captures and share target requi
   await other.close();
 });
 
+test("backup import previews and explicitly replaces local data", async ({
+  page,
+}) => {
+  await ready(page);
+  await page.route("**/api/sync/**", (route) => route.fulfill({ status: 500 }));
+  const retained = `Backup retained ${suffix()}`;
+  const replaced = `Backup replaced ${suffix()}`;
+  await capture(page, retained);
+  const snapshot = await page.evaluate(
+    () =>
+      new Promise<unknown>((resolve, reject) => {
+        const request = indexedDB.open("whatdo", 1);
+        request.onsuccess = () => {
+          const database = request.result;
+          const tx = database.transaction("workspace", "readonly");
+          const read = tx.objectStore("workspace").get("current");
+          read.onsuccess = () => resolve(read.result);
+          read.onerror = () => reject(read.error);
+        };
+        request.onerror = () => reject(request.error);
+      }),
+  );
+  await capture(page, replaced);
+  await nav(page, "Settings");
+  const input = page.getByLabel("Import local backup");
+
+  await input.setInputFiles({
+    name: "broken.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"formatVersion":'),
+  });
+  await expect(page.getByText("Could not read this backup.")).toContainText(
+    "Local data is unchanged",
+  );
+
+  await input.setInputFiles({
+    name: "backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        exportedAt: "2026-09-15T12:00:00.000Z",
+        snapshot,
+      }),
+    ),
+  });
+  const dialog = page.getByRole("dialog", { name: "Import local backup" });
+  await expect(dialog).toContainText("format 1");
+  await expect(dialog).toContainText("already contains data");
+  await Promise.all([
+    page.waitForEvent("load"),
+    dialog.getByRole("button", { name: "Replace local workspace" }).click(),
+  ]);
+
+  await expect(
+    page.getByRole("heading", { name: "Settings", exact: true }),
+  ).toBeVisible();
+  await nav(page, "Inbox");
+  await expect(row(page, retained)).toBeVisible();
+  await expect(row(page, replaced)).toHaveCount(0);
+});
+
 test("relationship editing rejects cycles and deletion cleans the peer", async ({
   page,
 }) => {

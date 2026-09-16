@@ -78,8 +78,20 @@ so pending browser edits remain available for retry.
 
 Browser data is tied to its origin. Existing data on localhost or an earlier
 host does not automatically appear at the Fly URL. Export it before changing
-origins. The current UI exports backups but does not provide an import flow;
-plan a transfer before relying on the new origin if you have existing data.
+origins. In Settings, export a local backup on the old origin, then open
+Settings on the new origin and select that file under “Import local backup.”
+Review its timestamp, format, and counts before confirming replacement. If the
+new origin already contains work, export it first: import replaces that
+browser's complete local snapshot rather than merging two snapshots.
+
+Import preserves accepted history, pending and rejected mutation IDs, local
+preferences, author identity, and the pull cursor. On the next launch, pending
+edits are retried idempotently and newer mutations are pulled from the same
+server. Use this workflow only between origins backed by the same authoritative
+database; importing one independent server's history into another is not a
+supported merge. Invalid, truncated, inconsistent, or unsupported-version files
+leave current browser data unchanged. A backup cannot recover work created
+after it unless that work also reached the server.
 
 GitHub logout ends the network session, but this offline-first PWA retains its
 cached shell and IndexedDB on that device. Use a trusted browser profile; clear

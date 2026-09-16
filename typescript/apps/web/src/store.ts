@@ -66,6 +66,10 @@ const snapshotSchema = z.strictObject({
   formatVersion: z.literal(1),
   ...snapshotFields,
 });
+const backupSchema = z.strictObject({
+  exportedAt: z.string(),
+  snapshot: z.unknown(),
+});
 function parseStored(value: unknown, versioned: boolean): Snapshot {
   const parsed = versioned
     ? snapshotSchema.parse(value)
@@ -96,6 +100,16 @@ function decodeStored(value: unknown) {
     state: parseStored(migrated, true),
     migrated: version !== migrations.length,
   };
+}
+export function inspectBackup(value: unknown) {
+  const envelope = backupSchema.safeParse(value);
+  const exportedAt = envelope.success ? envelope.data.exportedAt : undefined;
+  if (exportedAt && Number.isNaN(Date.parse(exportedAt)))
+    throw Error("Backup timestamp is invalid.");
+  const snapshot = decodeStored(
+    envelope.success ? envelope.data.snapshot : value,
+  ).state;
+  return { snapshot, exportedAt };
 }
 const db = new Promise<IDBDatabase>((resolve, reject) => {
   const request = indexedDB.open("whatdo", 1);
@@ -442,7 +456,31 @@ export function sync(): Promise<void> {
 }
 export async function exportData() {
   const s = await transaction();
-  download(s);
+  download({ exportedAt: new Date().toISOString(), snapshot: s });
+}
+export async function importData(value: unknown) {
+  const snapshot = inspectBackup(value).snapshot;
+  const replace = async () => {
+    const database = await db;
+    await new Promise<void>((resolve, reject) => {
+      const tx = database.transaction("workspace", "readwrite");
+      tx.objectStore("workspace").put(snapshot, "current");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () =>
+        reject(
+          tx.error ?? Error("Backup import failed; local data is unchanged."),
+        );
+      tx.onabort = () =>
+        reject(
+          tx.error ??
+            Error("Backup import was aborted; local data is unchanged."),
+        );
+    });
+    channel?.postMessage("change");
+    changes.dispatchEvent(new Event("change"));
+  };
+  if (navigator.locks) await navigator.locks.request("whatdo-sync", replace);
+  else await replace();
 }
 export async function exportPreservedData() {
   const database = await db;

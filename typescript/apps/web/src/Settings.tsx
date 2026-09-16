@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   configID,
   create,
@@ -7,8 +8,8 @@ import {
   type Entity,
 } from "@whatdo/core/workspace";
 import { deleteMutations, nodes, reminderKinds } from "@whatdo/core/behavior";
-import { exportData, transaction } from "./store";
-import { label, useWorkspace } from "./ui";
+import { exportData, importData, inspectBackup, transaction } from "./store";
+import { label, Modal, useWorkspace } from "./ui";
 
 export function NamedItems({ kind }: { kind: "tag" | "energyOption" }) {
   const { snapshot, commit, select } = useWorkspace();
@@ -160,6 +161,13 @@ export function NamedItems({ kind }: { kind: "tag" | "energyOption" }) {
 }
 export function Settings() {
   const { snapshot, commit } = useWorkspace();
+  const [backup, setBackup] = useState<{
+    value: unknown;
+    preview: ReturnType<typeof inspectBackup>;
+    timestamp: string;
+  }>();
+  const [importError, setImportError] = useState("");
+  const [importing, setImporting] = useState(false);
   const setCoefficient = (key: string, value: number | null) =>
     commit((s) => [
       mutation(s.author, "coefficientConfig", configID, {
@@ -310,10 +318,94 @@ export function Settings() {
             : "Not yet synced"}
         </p>
         <button onClick={() => exportData()}>Export local backup</button>
+        <label>
+          Import local backup
+          <input
+            type="file"
+            accept="application/json,.json"
+            onChange={async (event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              try {
+                const value: unknown = JSON.parse(await file.text());
+                const preview = inspectBackup(value);
+                setImportError("");
+                setBackup({
+                  value,
+                  preview,
+                  timestamp:
+                    preview.exportedAt ??
+                    new Date(file.lastModified).toISOString(),
+                });
+              } catch (error) {
+                setBackup(undefined);
+                setImportError(
+                  `Could not read this backup. Local data is unchanged. ${error instanceof Error ? error.message : String(error)}`,
+                );
+              }
+            }}
+          />
+        </label>
+        {importError && <p role="alert">{importError}</p>}
         <p className="hint">
           Backups contain your data, log, and rejected edits. Keep them private.
           Never clear site data before unsynced changes are backed up.
         </p>
+        {backup && (
+          <Modal title="Import local backup" close={() => setBackup(undefined)}>
+            <p>
+              Backup from {new Date(backup.timestamp).toLocaleString()} · format{" "}
+              {backup.preview.snapshot.formatVersion}
+            </p>
+            <ul>
+              <li>
+                {Object.keys(backup.preview.snapshot.world.entities).length}{" "}
+                entities
+              </li>
+              <li>{backup.preview.snapshot.log.length} server mutations</li>
+              <li>{backup.preview.snapshot.pending.length} pending edits</li>
+              <li>{backup.preview.snapshot.rejected.length} rejected edits</li>
+            </ul>
+            <p>
+              This replaces this browser’s local workspace. Pending and rejected
+              edits in the backup keep their original IDs. The next sync resumes
+              from its saved cursor.
+            </p>
+            {(snapshot.log.length > 0 ||
+              snapshot.pending.length > 0 ||
+              snapshot.rejected.length > 0) && (
+              <p className="error">
+                This browser already contains data. Export it first if you may
+                need it; importing will replace it.
+              </p>
+            )}
+            {importError && <p role="alert">{importError}</p>}
+            <div className="inline">
+              <button type="button" onClick={() => setBackup(undefined)}>
+                Cancel
+              </button>
+              <button
+                className="danger"
+                disabled={importing}
+                onClick={async () => {
+                  setImporting(true);
+                  try {
+                    await importData(backup.value);
+                    location.reload();
+                  } catch (error) {
+                    setImporting(false);
+                    setImportError(
+                      error instanceof Error ? error.message : String(error),
+                    );
+                  }
+                }}
+              >
+                {importing ? "Importing…" : "Replace local workspace"}
+              </button>
+            </div>
+          </Modal>
+        )}
         {snapshot.rejected.map((r, i) => (
           <article className="rejection" key={r.mutation.id}>
             <h3>Rejected {Object.keys(r.mutation.operation)[0]}</h3>
