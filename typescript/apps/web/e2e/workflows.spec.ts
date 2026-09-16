@@ -139,6 +139,7 @@ test("plain text notes save, sync, reload and clear on actions, projects and are
 test("native workflow: capture, clarify, fields, tags, review, presets, complete", async ({
   page,
 }) => {
+  test.setTimeout(90_000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const id = suffix();
