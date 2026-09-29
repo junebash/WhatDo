@@ -464,12 +464,14 @@ function App() {
 function Capture({ close }: { close: () => void }) {
   const { commit } = useWorkspace();
   const params = new URLSearchParams(location.search);
+  const shared = ["text", "title", "url"].some((key) => params.has(key));
+  const sharedNotes = [params.get("text"), params.get("url")]
+    .filter(Boolean)
+    .join("\n");
   const [draft, setDraft] = useState(
     () =>
-      [params.get("title"), params.get("text"), params.get("url")]
-        .filter(Boolean)
-        .join("\n") ||
-      sessionStorage.getItem("capture-draft") ||
+      params.get("title")?.trim() ||
+      (!shared ? sessionStorage.getItem("capture-draft") : "") ||
       "",
   );
   const [saving, setSaving] = useState(false);
@@ -539,7 +541,11 @@ function Capture({ close }: { close: () => void }) {
             <textarea
               name="notes"
               rows={4}
-              defaultValue={sessionStorage.getItem("capture-notes-draft") ?? ""}
+              defaultValue={
+                shared
+                  ? sharedNotes
+                  : (sessionStorage.getItem("capture-notes-draft") ?? "")
+              }
               onChange={(event) =>
                 sessionStorage.setItem(
                   "capture-notes-draft",

@@ -32,6 +32,23 @@ import {
   useWorkspace,
 } from "./ui";
 
+const linkedURL = /(https?:\/\/[^\s<>"']+)/gi;
+function NotesPreview({ notes }: { notes: string }) {
+  return (
+    <div className="notes-preview" aria-label="Notes preview">
+      {notes.split(linkedURL).map((part, index) =>
+        /^https?:\/\//i.test(part) ? (
+          <a key={index} href={part} target="_blank" rel="noreferrer">
+            {part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </div>
+  );
+}
+
 export function CreateContainer({
   onCreated,
 }: {
@@ -276,6 +293,7 @@ export function Inspector({
           Notes
           <textarea name="notes" rows={4} defaultValue={e.notes ?? ""} />
         </label>
+        {e.notes?.match(linkedURL) && <NotesPreview notes={e.notes} />}
         <div className="field-grid">
           <label>
             Status

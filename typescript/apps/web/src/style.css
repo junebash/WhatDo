@@ -748,6 +748,11 @@ time {
 .inspector h2 {
   overflow-wrap: anywhere;
 }
+.notes-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: -4px 0 12px;
+}
 .inspector > .dialog-heading {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);

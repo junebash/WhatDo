@@ -608,21 +608,43 @@ test("same-device offline tabs retain concurrent captures and share target requi
   await context.setOffline(false);
   await syncNow(page);
   const shared = `Shared ${suffix()}`;
+  await other.goto("/?text=Body%20without%20a%20title");
+  await expect(
+    other.getByRole("textbox", { name: "What’s on your mind?" }),
+  ).toHaveValue("");
+  await other.getByText("Add details", { exact: true }).click();
+  await expect(
+    other.getByRole("textbox", { name: "Notes", exact: true }),
+  ).toHaveValue("Body without a title");
   await other.goto(
-    `/?title=${encodeURIComponent(shared)}&text=Read%20later&url=https%3A%2F%2Fexample.com`,
+    `/?title=${encodeURIComponent(shared)}&text=${encodeURIComponent("Read <b>later</b> javascript:alert(1)")}&url=https%3A%2F%2Fexample.com`,
   );
   await expect(other.locator(".inline-capture")).toBeVisible();
   await expect(
     other.getByRole("textbox", { name: "What’s on your mind?" }),
-  ).toHaveValue(new RegExp(shared));
+  ).toHaveValue(shared);
+  await other.getByText("Add details", { exact: true }).click();
+  await expect(
+    other.getByRole("textbox", { name: "Notes", exact: true }),
+  ).toHaveValue("Read <b>later</b> javascript:alert(1)\nhttps://example.com");
   await other
     .getByRole("button", { name: "Add to inbox", exact: true })
     .click();
   await nav(other, "Inbox");
   await expect(row(other, shared)).toBeVisible();
-  await expect(row(other, shared).locator("strong")).toHaveText(
-    `${shared}\nRead later\nhttps://example.com`,
+  await expect(row(other, shared).locator("strong")).toHaveText(shared);
+  await inspectInbox(other, shared);
+  const preview = other.getByLabel("Notes preview");
+  await expect(preview).toContainText(
+    "Read <b>later</b> javascript:alert(1)\nhttps://example.com",
   );
+  await expect(preview.locator("b")).toHaveCount(0);
+  await expect(preview.getByRole("link")).toHaveAttribute(
+    "href",
+    "https://example.com",
+  );
+  await expect(preview.getByRole("link")).toHaveCount(1);
+  await other.getByRole("button", { name: "Close details" }).click();
   await other.reload();
   await expect(other.locator(".inline-capture")).toHaveCount(0);
   await other.close();
