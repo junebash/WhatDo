@@ -1,0 +1,32 @@
+import { defineConfig } from "vitest/config"
+import solid from "vite-plugin-solid"
+import { VitePWA } from "vite-plugin-pwa"
+
+export default defineConfig({
+  plugins: [
+    solid(),
+    VitePWA({
+      registerType: "autoUpdate",
+      includeAssets: ["favicon.svg", "apple-touch-icon-180x180.png"],
+      manifest: {
+        name: "WhatDo",
+        short_name: "WhatDo",
+        description: "Plan today. Defer the rest.",
+        theme_color: "#1f6f5c",
+        background_color: "#faf9f6",
+        display: "standalone",
+        start_url: "/",
+        icons: [
+          { src: "pwa-64x64.png", sizes: "64x64", type: "image/png" },
+          { src: "pwa-192x192.png", sizes: "192x192", type: "image/png" },
+          { src: "pwa-512x512.png", sizes: "512x512", type: "image/png" },
+          { src: "maskable-icon-512x512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
+        ]
+      }
+    })
+  ],
+  test: {
+    include: ["src/**/*.test.ts"],
+    environment: "node"
+  }
+})
