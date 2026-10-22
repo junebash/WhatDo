@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-
-# Docker's daemon and socket ownership do not survive every orb sleep. Repair
-# them quickly so `just db-up` works without requiring a new login shell.
-if command -v docker >/dev/null 2>&1 && ! docker info >/dev/null 2>&1; then
-  sudo service docker start >/dev/null
-  sudo chown "$USER" /var/run/docker.sock
-fi
