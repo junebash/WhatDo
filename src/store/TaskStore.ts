@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema, Stream, SubscriptionRef } from "effect"
+import { Context, Effect, Layer, Schema, Semaphore, Stream, SubscriptionRef } from "effect"
 import * as EventJournal from "effect/eventlog/EventJournal"
 import * as EventLog from "effect/eventlog/EventLog"
 import { type Placement, TaskId, TaskNotFound, Title } from "../domain/Task.ts"
@@ -89,11 +89,26 @@ export class TaskStore extends Context.Service<TaskStore, {
       const write = yield* EventLog.makeClient(EventLog.schema(TaskEvents))
 
       // A handler updates the book before the journal commits, so a failed commit leaves the book ahead of the journal.
-      const toStorageError = (cause: EventJournal.EventJournalError) =>
-        loadHistory(journal).pipe(
-          Effect.flatMap((history) => SubscriptionRef.set(book, TaskBook.replay(history))),
-          Effect.ignore,
-          Effect.andThen(Effect.fail(new StorageError({ cause })))
+      const resync = loadHistory(journal).pipe(
+        Effect.flatMap((history) => SubscriptionRef.set(book, TaskBook.replay(history))),
+        Effect.ignore
+      )
+
+      // The journal sorts entries by UUIDv7 id, which is only millisecond-precise. Giving each write its own
+      // millisecond keeps replay order equal to write order. The wait is on the real clock because that is
+      // what the journal stamps ids with. The wait is capped so a clock that stalls or jumps backwards can't hang writes.
+      const lock = yield* Semaphore.make(1)
+      let lastWriteAt = 0
+      const commit = <A, E>(write: Effect.Effect<A, E | EventJournal.EventJournalError>) =>
+        Effect.gen(function*() {
+          for (let waits = 0; waits < 5 && Date.now() <= lastWriteAt; waits++) {
+            yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 1)))
+          }
+          return yield* write.pipe(Effect.ensuring(Effect.sync(() => (lastWriteAt = Date.now()))))
+        }).pipe(
+          Semaphore.withPermit(lock),
+          Effect.catchTag("EventJournalError", (cause) =>
+            Effect.andThen(resync, Effect.fail(new StorageError({ cause }))))
         )
 
       const parseTitle = (raw: string) =>
@@ -106,17 +121,15 @@ export class TaskStore extends Context.Service<TaskStore, {
         add: Effect.fn("TaskStore.add")(function*(raw: string, placement: Placement) {
           const title = yield* parseTitle(raw)
           const id = TaskId.make(crypto.randomUUID())
-          yield* write("TaskCreated", { id, title, placement }).pipe(
-            Effect.catchTag("EventJournalError", toStorageError)
-          )
+          yield* commit(write("TaskCreated", { id, title, placement }))
           return id
         }),
         rename: Effect.fn("TaskStore.rename")(function*(id: TaskId, raw: string) {
           const title = yield* parseTitle(raw)
-          yield* write("TaskRenamed", { id, title }).pipe(Effect.catchTag("EventJournalError", toStorageError))
+          yield* commit(write("TaskRenamed", { id, title }))
         }),
         move: Effect.fn("TaskStore.move")(function*(id: TaskId, to: Placement) {
-          yield* write("TaskMoved", { id, to }).pipe(Effect.catchTag("EventJournalError", toStorageError))
+          yield* commit(write("TaskMoved", { id, to }))
         })
       })
     })
