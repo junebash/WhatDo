@@ -1,0 +1,318 @@
+:root {
+  --bg: #faf9f6;
+  --surface: #ffffff;
+  --surface-muted: #f1efea;
+  --text: #1d1d1b;
+  --text-muted: #6b6a66;
+  --border: #e3e0d9;
+  --accent: #1f6f5c;
+  --accent-text: #ffffff;
+  --review: #fff6e0;
+  --review-border: #f0d999;
+  --danger: #b4372f;
+  --radius: 12px;
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151614;
+    --surface: #1e1f1d;
+    --surface-muted: #262825;
+    --text: #ecebe6;
+    --text-muted: #9a9993;
+    --border: #33352f;
+    --accent: #4fb397;
+    --accent-text: #0d1f1a;
+    --review: #2a2617;
+    --review-border: #4d4425;
+    --danger: #e0756b;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+.app {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: max(16px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
+}
+
+.header h1 {
+  margin: 8px 0 0;
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+}
+
+.date {
+  margin: 2px 0 16px;
+  color: var(--text-muted);
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 20px;
+  background: var(--surface-muted);
+  border-radius: var(--radius);
+}
+
+.tab {
+  flex: 1;
+  padding: 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tab[aria-current="page"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+
+section {
+  margin-bottom: 24px;
+}
+
+h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.subtle,
+.day-heading {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.day-heading {
+  margin-top: 16px;
+}
+
+.hint,
+.empty {
+  margin: 4px 0 12px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.empty {
+  padding: 24px 0;
+  text-align: center;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.review {
+  padding: 14px;
+  background: var(--review);
+  border: 1px solid var(--review-border);
+  border-radius: var(--radius);
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.task {
+  border-bottom: 1px solid var(--border);
+}
+
+.review .task:last-child {
+  border-bottom: 0;
+}
+
+.task-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+}
+
+.check {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.task-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0;
+}
+
+.title {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.task.done .title {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.title-input {
+  width: 100%;
+  padding: 4px 6px;
+  margin: -5px -7px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.meta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.badge {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+}
+
+.more {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.more[aria-expanded="true"] {
+  background: var(--surface-muted);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 0 12px 34px;
+}
+
+.chip {
+  position: relative;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--accent);
+}
+
+.chip.danger {
+  color: var(--danger);
+}
+
+/* The native date input sits invisibly on top of the chip so tapping it opens the platform picker. */
+.pick input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.add {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.add-input,
+.add-date {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.add-input {
+  flex: 1;
+}
+
+.add-input:focus,
+.add-date:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.add-button {
+  flex: none;
+  width: 44px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 1.5rem;
+  cursor: pointer;
+}
+
+.add-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  color: var(--danger);
+}

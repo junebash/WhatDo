@@ -1,0 +1,13 @@
+import { RegistryProvider } from "@effect/atom-solid"
+import { render } from "solid-js/web"
+import "./ui/styles.css"
+import { App } from "./ui/App.tsx"
+
+render(
+  () => (
+    <RegistryProvider>
+      <App />
+    </RegistryProvider>
+  ),
+  document.getElementById("root")!
+)
