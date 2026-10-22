@@ -45,7 +45,8 @@ body {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -266,25 +267,33 @@ h2 {
 
 .add {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 8px;
   margin-bottom: 8px;
 }
 
-.add-input,
-.add-date {
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
+.add-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  width: 100%;
 }
 
 .add-input {
   flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  line-height: 1.4;
+  resize: none;
+  overflow: hidden;
 }
 
-.add-input:focus,
-.add-date:focus {
+.add-input:focus {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
 }
@@ -292,6 +301,7 @@ h2 {
 .add-button {
   flex: none;
   width: 44px;
+  height: 44px;
   border: 0;
   border-radius: var(--radius);
   background: var(--accent);

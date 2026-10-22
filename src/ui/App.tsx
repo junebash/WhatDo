@@ -174,7 +174,7 @@ function UpcomingView(props: ViewProps) {
 
   return (
     <section aria-label="Upcoming">
-      <AddTask placeholder="Add a task for later" placement={Task.scheduled(tomorrow())} pickDayFrom={tomorrow()} />
+      <AddTask placeholder="Add a task for later" placement={Task.scheduled(tomorrow())} pickDayAfter={props.today} />
       <For each={groups()} fallback={<p class="empty">Nothing scheduled after today.</p>}>
         {([day, tasks]) => (
           <>
