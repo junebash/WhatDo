@@ -5,7 +5,7 @@ import type { Placement, TaskId } from "../domain/Task.ts"
 import * as Storage from "../store/Storage.ts"
 import { TaskStore } from "../store/TaskStore.ts"
 
-const runtime = Atom.runtime(TaskStore.layer.pipe(Layer.provide(Storage.browser)))
+const runtime = Atom.runtime(Storage.sync.pipe(Layer.provideMerge(TaskStore.layer), Layer.provide(Storage.browser)))
 
 export const bookAtom = runtime
   .atom(Stream.unwrap(Effect.gen(function*() {

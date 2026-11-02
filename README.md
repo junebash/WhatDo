@@ -8,7 +8,22 @@ npm install
 npm run dev        # http://localhost:5173
 npm test
 npm run build      # typecheck + production build with service worker
+npm run server     # sync server on :3000 (bun); `npm run dev` proxies /sync to it
+npm start          # build, then serve the app and sync from one process
 ```
+
+## Running the server
+
+`bun server/main.ts` is the whole backend: one process that serves `dist/` and a
+websocket at `/sync`, storing everything in one SQLite file. Run it anywhere
+Bun runs (a headless Mac, a small VPS, a Fly machine with a volume). Put it
+behind HTTPS (e.g. Tailscale Serve or Caddy) so the PWA can install.
+
+- `PORT` (default `3000`), `DB` (SQLite path, default `whatdo.db`)
+- Back up by copying the `DB` file.
+- Entries are end-to-end encrypted with the device's sync key; the server can't
+  read tasks. It does accept a new store from anyone who can reach it, so keep it
+  on a private network or behind auth if that matters.
 
 ## How it fits together
 
@@ -28,9 +43,14 @@ src/ui       Solid components + atoms that bridge Effect into Solid
 - **Rollover is a query, not a job.** Open tasks scheduled before today show up
   under "From earlier" until you decide. Nothing runs at midnight except the
   date changing.
-- **Sync later**: the journal is Effect's `EventJournal`, which already
-  supports remote replicas (`EventLogRemote`). Adding sync means adding a
-  remote layer in `src/store/Storage.ts`.
+- **Sync** works like Linear's: writes apply locally first, then upload; the
+  server gives each entry a sequence number and pushes new entries to every
+  connected device, and a device that was away resumes from the last sequence
+  it saw. It's Effect's `EventLogRemote` + `EventLogServerEncrypted`, wired up
+  in `src/store/Storage.ts` and `server/main.ts`. Concurrent edits resolve by
+  replaying in timestamp order, so the newest edit wins on every device.
+- **The sync key is the account.** Every device holding the same key shares a
+  store (Sync tab: copy on one device, paste on another).
 
 ## Extending
 

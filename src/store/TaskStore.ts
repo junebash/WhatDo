@@ -45,34 +45,51 @@ class Book extends Context.Service<Book, SubscriptionRef.SubscriptionRef<TaskBoo
   )
 }
 
-const record = (recorded: TaskBook.Recorded) =>
+const rebuild = Effect.gen(function*() {
+  const book = yield* Book
+  const journal = yield* EventJournal.EventJournal
+  const history = yield* loadHistory(journal)
+  yield* SubscriptionRef.set(book, TaskBook.replay(history))
+})
+
+// A synced entry with conflicts is older than entries already applied for the same task, so it
+// can't simply be applied on top. Replay the journal instead, once the batch it arrived in has
+// committed: the replay waits for the journal lock that the sync write holds.
+const replayLater = Effect.gen(function*() {
+  const journal = yield* EventJournal.EventJournal
+  const storeId = yield* EventLog.CurrentStoreId
+  yield* journal.withLock(storeId)(rebuild).pipe(Effect.ignore, Effect.forkDetach)
+})
+
+const record = (recorded: TaskBook.Recorded, conflicts: ReadonlyArray<unknown>) =>
   Effect.gen(function*() {
+    if (conflicts.length > 0) return yield* replayLater
     const book = yield* Book
     yield* SubscriptionRef.update(book, (current) => TaskBook.apply(current, recorded))
   })
 
-const recordFor = (id: TaskId, recorded: TaskBook.Recorded) =>
+const recordFor = (id: TaskId, recorded: TaskBook.Recorded, conflicts: ReadonlyArray<unknown>) =>
   Effect.gen(function*() {
     const book = yield* Book
     if (!(yield* SubscriptionRef.get(book)).has(id)) return yield* new TaskNotFound({ id })
-    yield* SubscriptionRef.update(book, (current) => TaskBook.apply(current, recorded))
+    yield* record(recorded, conflicts)
   })
 
 const Handlers = EventLog.group(TaskEvents, (handlers) =>
   handlers
-    .handle("TaskCreated", ({ payload, entry }) =>
-      record({ event: { _tag: "TaskCreated", payload }, at: entry.createdAtMillis }))
-    .handle("TaskRenamed", ({ payload, entry }) =>
-      recordFor(payload.id, { event: { _tag: "TaskRenamed", payload }, at: entry.createdAtMillis }))
-    .handle("TaskMoved", ({ payload, entry }) =>
-      recordFor(payload.id, { event: { _tag: "TaskMoved", payload }, at: entry.createdAtMillis })))
+    .handle("TaskCreated", ({ payload, entry, conflicts }) =>
+      record({ event: { _tag: "TaskCreated", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("TaskRenamed", ({ payload, entry, conflicts }) =>
+      recordFor(payload.id, { event: { _tag: "TaskRenamed", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("TaskMoved", ({ payload, entry, conflicts }) =>
+      recordFor(payload.id, { event: { _tag: "TaskMoved", payload }, at: entry.createdAtMillis }, conflicts)))
 
 /**
  * The app's single entry point for reading and changing tasks.
  *
  * Backed by Effect's event log: every change is an event in a local journal,
  * and the in-memory `TaskBook` is a projection of that journal. The same
- * handlers apply local writes and (later) events synced from other devices.
+ * handlers apply local writes and events synced from other devices.
  */
 export class TaskStore extends Context.Service<TaskStore, {
   /** The current book, then every change. */
@@ -81,7 +98,12 @@ export class TaskStore extends Context.Service<TaskStore, {
   readonly rename: (id: TaskId, title: string) => Effect.Effect<void, InvalidTitle | TaskNotFound | StorageError>
   readonly move: (id: TaskId, to: Placement) => Effect.Effect<void, TaskNotFound | StorageError>
 }>()("whatdo/store/TaskStore") {
-  static readonly layer: Layer.Layer<TaskStore, never, EventJournal.EventJournal | EventLog.Identity> = Layer.effect(
+  /** Also exposes the event log's `Registry`, which a sync remote registers with. */
+  static readonly layer: Layer.Layer<
+    TaskStore | EventLog.EventLog | EventLog.Registry,
+    never,
+    EventJournal.EventJournal | EventLog.Identity
+  > = Layer.effect(
     TaskStore,
     Effect.gen(function*() {
       const book = yield* Book
@@ -89,8 +111,9 @@ export class TaskStore extends Context.Service<TaskStore, {
       const write = yield* EventLog.makeClient(EventLog.schema(TaskEvents))
 
       // A handler updates the book before the journal commits, so a failed commit leaves the book ahead of the journal.
-      const resync = loadHistory(journal).pipe(
-        Effect.flatMap((history) => SubscriptionRef.set(book, TaskBook.replay(history))),
+      const resync = rebuild.pipe(
+        Effect.provideService(Book, book),
+        Effect.provideService(EventJournal.EventJournal, journal),
         Effect.ignore
       )
 
@@ -121,20 +144,20 @@ export class TaskStore extends Context.Service<TaskStore, {
         add: Effect.fn("TaskStore.add")(function*(raw: string, placement: Placement) {
           const title = yield* parseTitle(raw)
           const id = TaskId.make(crypto.randomUUID())
-          yield* commit(write("TaskCreated", { id, title, placement }))
+          yield* commit(write({ event: "TaskCreated", payload: { id, title, placement } }))
           return id
         }),
         rename: Effect.fn("TaskStore.rename")(function*(id: TaskId, raw: string) {
           const title = yield* parseTitle(raw)
-          yield* commit(write("TaskRenamed", { id, title }))
+          yield* commit(write({ event: "TaskRenamed", payload: { id, title } }))
         }),
         move: Effect.fn("TaskStore.move")(function*(id: TaskId, to: Placement) {
-          yield* commit(write("TaskMoved", { id, to }))
+          yield* commit(write({ event: "TaskMoved", payload: { id, to } }))
         })
       })
     })
   ).pipe(
-    Layer.provide(EventLog.layer(EventLog.schema(TaskEvents), Handlers)),
+    Layer.provideMerge(EventLog.layer(EventLog.schema(TaskEvents), Handlers)),
     Layer.provide(Book.layer)
   )
 }

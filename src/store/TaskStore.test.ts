@@ -1,6 +1,12 @@
 import { assert, describe, it, vi } from "@effect/vitest"
-import { Effect, Layer, Stream } from "effect"
+import { Context, Effect, Exit, Layer, Schedule, Scope, Stream } from "effect"
 import * as EventJournal from "effect/eventlog/EventJournal"
+import * as EventLog from "effect/eventlog/EventLog"
+import * as EventLogEncryption from "effect/eventlog/EventLogEncryption"
+import { EventLogCompactionRpcs, EventLogRemoteRpcs } from "effect/eventlog/EventLogMessage"
+import * as EventLogRemote from "effect/eventlog/EventLogRemote"
+import * as EventLogServerEncrypted from "effect/eventlog/EventLogServerEncrypted"
+import { RpcTest } from "effect/rpc"
 import { LocalDate } from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import * as Storage from "./Storage.ts"
@@ -98,4 +104,64 @@ describe("TaskStore", () => {
       assert.strictEqual(restored.get(id)?.title, "Call Mom")
       assert.deepStrictEqual(restored.get(id)?.placement, Task.backlog)
     }))
+
+  it.live("devices sharing a sync key converge when an older edit syncs late", () =>
+    Effect.gen(function*() {
+      const server = yield* Layer.build(
+        EventLogServerEncrypted.layerRpcHandlers.pipe(Layer.provide(EventLogServerEncrypted.layerStorageMemory))
+      )
+      const remote = Layer.effect(EventLogRemote.EventLogRemote, EventLogRemote.makeEncrypted).pipe(
+        Layer.provide(
+          Layer.effect(
+            EventLogRemote.EventLogRemoteClient,
+            RpcTest.makeClient(EventLogRemoteRpcs.merge(EventLogCompactionRpcs))
+          )
+        ),
+        Layer.provide(EventLogEncryption.layerSubtle),
+        Layer.provide(Layer.succeedContext(server))
+      )
+      const identity = yield* EventLog.makeIdentity.pipe(Effect.provide(EventLogEncryption.layerSubtle))
+      const device = () =>
+        Layer.build(
+          TaskStore.layer.pipe(
+            Layer.provide(Layer.merge(EventJournal.layerMemory, Layer.succeed(EventLog.Identity, identity))),
+            Layer.fresh
+          )
+        )
+      const goOnline = (device: Context.Context<EventLog.Registry>) =>
+        Effect.gen(function*() {
+          const scope = yield* Scope.make()
+          yield* Layer.buildWithScope(remote.pipe(Layer.provide(Layer.succeedContext(device))), scope)
+          return scope
+        })
+      const titleOn = (device: Context.Context<TaskStore>, id: Task.TaskId) =>
+        current.pipe(Effect.map((book) => book.get(id)?.title), Effect.provide(device))
+      const eventually = (check: Effect.Effect<boolean>) =>
+        check.pipe(
+          Effect.flatMap((ok) => ok ? Effect.void : Effect.fail("not yet")),
+          Effect.retry({ schedule: Schedule.spaced("10 millis"), times: 300 }),
+          Effect.orDie
+        )
+
+      const a = yield* device()
+      const b = yield* device()
+      yield* goOnline(a)
+      const bOnline = yield* goOnline(b)
+
+      const id = yield* TaskStore.use((store) => store.add("Water plants", Task.backlog)).pipe(Effect.provide(a))
+      yield* eventually(titleOn(b, id).pipe(Effect.map((title) => title === "Water plants")))
+
+      yield* Scope.close(bOnline, Exit.void)
+      yield* TaskStore.use((store) => store.rename(id, "Older, from A")).pipe(Effect.provide(a))
+      yield* Effect.sleep("5 millis")
+      yield* TaskStore.use((store) => store.rename(id, "Newer, from B")).pipe(Effect.provide(b))
+      yield* goOnline(b)
+
+      // B receives A's rename after its own newer one; both must settle on the newer title.
+      yield* eventually(
+        Effect.zipWith(titleOn(a, id), titleOn(b, id), (ta, tb) => ta === "Newer, from B" && tb === "Newer, from B")
+      )
+      yield* Effect.sleep("50 millis")
+      assert.strictEqual(yield* titleOn(b, id), "Newer, from B")
+    }).pipe(Effect.scoped))
 })
