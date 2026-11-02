@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Orb setup: npm deps, plus the `whatfeature` CLI (built from source; it has no prebuilt binaries).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+npm ci
+
+if ! command -v whatfeature >/dev/null; then
+  # Swift toolchain, as in WhatFeature's own .agents/setup.
+  swift_version=6.4.2
+  swift_dir=/opt/swift-$swift_version
+  sudo apt-get update
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    binutils gcc git libcurl4-openssl-dev libedit-dev libicu-dev libncurses-dev libpython3-dev \
+    libsqlite3-dev libstdc++-12-dev libxml2-dev pkg-config tzdata uuid-dev
+  if [[ ! -x $swift_dir/usr/bin/swift ]]; then
+    tmp=$(mktemp -d)
+    curl -fsSL "https://download.swift.org/swift-$swift_version-release/debian12/swift-$swift_version-RELEASE/swift-$swift_version-RELEASE-debian12.tar.gz" \
+      | tar -xz -C "$tmp" --strip-components=1
+    sudo mv "$tmp" "$swift_dir"
+  fi
+
+  src=$(mktemp -d)
+  git clone --depth 1 https://github.com/junebash/WhatFeature.git "$src"
+  (cd "$src" && "$swift_dir/usr/bin/swift" build -c release --product whatfeature)
+  sudo install "$src/.build/release/whatfeature" /usr/local/bin/whatfeature
+  rm -rf "$src"
+fi
+whatfeature --help >/dev/null

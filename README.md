@@ -25,6 +25,32 @@ behind HTTPS (e.g. Tailscale Serve or Caddy) so the PWA can install.
   read tasks. It does accept a new store from anyone who can reach it, so keep it
   on a private network or behind auth if that matters.
 
+## Feature flags
+
+Flags live in [WhatFeature](https://github.com/junebash/WhatFeature). The
+`whatfeature` CLI reads these env vars (set them as Amp secrets/env vars for
+orbs; `.agents/setup` builds the CLI):
+
+- `WHATFEATURE_URL`: the server, e.g. `https://whatfeature.fly.dev`
+- `WHATFEATURE_TOKEN`: an admin token (`wf_admin_…`); never ship it in the app
+- `WHATFEATURE_PROJECT`: the project, e.g. `whatdo`
+
+```sh
+whatfeature flags create dark-mode --description "Dark mode"
+whatfeature config rollout dark-mode on=10 off=90 -e dev
+whatfeature evaluate --all -e dev --targeting-key user-123
+whatfeature config disable dark-mode -e dev   # kill switch
+```
+
+In the app, `flag("dark-mode", false)` from `src/ui/flags.ts` returns the
+flag's value (reactively), or the default until flags load, offline, or when
+the flag is off or missing. Flags are fetched once at launch through the
+server's `POST /flags`, which forwards to WhatFeature (it has no CORS) using:
+
+- `WHATFEATURE_EVAL_TOKEN`: an evaluation token (`wf_eval_…`, read-only, one
+  environment): `whatfeature tokens create --name web -e prod`. The orb's
+  token is for `dev`.
+
 ## How it fits together
 
 ```

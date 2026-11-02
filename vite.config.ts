@@ -25,8 +25,10 @@ export default defineConfig({
       }
     })
   ],
-  // `npm run server` serves sync on :3000; the dev server forwards to it.
-  server: { proxy: { "/sync": { target: "ws://localhost:3000", ws: true } } },
+  // `npm run server` serves sync and flags on :3000; the dev server forwards to it.
+  server: {
+    proxy: { "/sync": { target: "ws://localhost:3000", ws: true }, "/flags": "http://localhost:3000" }
+  },
   test: {
     include: ["src/**/*.test.ts"],
     environment: "node"
