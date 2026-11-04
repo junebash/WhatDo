@@ -3,13 +3,18 @@ import { createResource, createRoot } from "solid-js"
 // A random per-device id, so percentage rollouts stay stable on a device. Never the sync key.
 const targetingKey = (localStorage.whatdoFlagsId ??= crypto.randomUUID())
 
-// Fetched once at launch. Offline or failed → empty, so every flag reads its default.
+const url = import.meta.env.WHATFEATURE_URL ?? "https://whatfeature.fly.dev"
+// An evaluation token: public and read-only by design, so it's fine in the bundle.
+const token: string | undefined = import.meta.env.WHATFEATURE_EVAL_TOKEN
+
+// Fetched once at launch. No token, offline or failed → empty, so every flag reads its default.
 const [values] = createRoot(() =>
   createResource(async (): Promise<Record<string, unknown>> => {
+    if (!token) return {}
     try {
-      const response = await fetch("/flags", {
+      const response = await fetch(`${url}/ofrep/v1/evaluate/flags`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ context: { targetingKey } })
       })
       if (!response.ok) return {}

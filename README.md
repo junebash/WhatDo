@@ -64,12 +64,16 @@ whatfeature config disable dark-mode -e dev   # kill switch
 
 In the app, `flag("dark-mode", false)` from `src/ui/flags.ts` returns the
 flag's value (reactively), or the default until flags load, offline, or when
-the flag is off or missing. Flags are fetched once at launch through the
-server's `POST /flags`, which forwards to WhatFeature (it has no CORS) using:
+the flag is off or missing. The browser fetches them once at launch straight
+from WhatFeature's OFREP endpoint, using values baked in at build time:
 
-- `WHATFEATURE_EVAL_TOKEN`: an evaluation token (`wf_eval_…`, read-only, one
-  environment): `whatfeature tokens create --name web -e prod`. The orb's
-  token is for `dev`.
+- `WHATFEATURE_EVAL_TOKEN`: an evaluation token (`wf_eval_…`, public,
+  read-only, one environment): `whatfeature tokens create --name web -e prod`.
+  The orb's token is for `dev`. Without it, every flag reads its default.
+- `WHATFEATURE_URL`: optional, defaults to `https://whatfeature.fly.dev`.
+
+Only those two are exposed to the app (`envPrefix` in `vite.config.ts`); the
+admin `WHATFEATURE_TOKEN` never is.
 
 ## How it fits together
 
