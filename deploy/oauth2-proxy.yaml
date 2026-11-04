@@ -1,0 +1,19 @@
+server:
+  bindAddress: http://0.0.0.0:8080
+
+providers:
+  - id: github
+    provider: github
+    clientID: ${OAUTH2_PROXY_CLIENT_ID}
+    clientSecret: ${OAUTH2_PROXY_CLIENT_SECRET}
+    # GitHub session enrichment fetches orgs/teams even for a username allowlist.
+    scope: "user:email read:org"
+    code_challenge_method: S256
+    githubConfig:
+      users: [junebash]
+
+upstreamConfig:
+  upstreams:
+    - id: app
+      path: /
+      uri: http://127.0.0.1:3001

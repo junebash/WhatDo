@@ -21,9 +21,28 @@ behind HTTPS (e.g. Tailscale Serve or Caddy) so the PWA can install.
 
 - `PORT` (default `3000`), `DB` (SQLite path, default `whatdo.db`)
 - Back up by copying the `DB` file.
+- `HOST` (default `0.0.0.0`) to bind only to loopback behind a proxy.
 - Entries are end-to-end encrypted with the device's sync key; the server can't
   read tasks. It does accept a new store from anyone who can reach it, so keep it
-  on a private network or behind auth if that matters.
+  on a private network or behind auth.
+
+## Fly.io
+
+Production is **https://junebash-whatdo.fly.dev**, running this app (deployed
+Nov 2026; the old Swift/Postgres version is gone, and `junebash-whatdo-db` is
+its leftover database, unused). A GitHub "Sign In" page there is the auth gate,
+not the old app.
+
+Seeing different tasks on different devices? Each device makes its own sync key
+on first launch, and each key is a separate store on the server. Copy the key
+from the Sync tab on one device and paste it on the others.
+
+`fly deploy --remote-only` ships `junebash-whatdo.fly.dev`. oauth2-proxy is the
+only public listener and admits only GitHub user `junebash`
+(`deploy/oauth2-proxy.yaml`); the app server listens on loopback. SQLite lives
+on the `whatdo_data` volume at `/data`. The machine stops when idle and wakes on
+the next request. The GitHub OAuth app's client ID and secret and the cookie
+secret are Fly secrets (`OAUTH2_PROXY_*`).
 
 ## MCP (Claude and other LLMs)
 

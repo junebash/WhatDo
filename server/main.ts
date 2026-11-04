@@ -23,7 +23,12 @@ const App = Layer.mergeAll(
 )
 
 HttpRouter.serve(App).pipe(
-  Layer.provide(BunHttpServer.layerConfig({ port: Config.Port("PORT").pipe(Config.withDefault(3000)) })),
+  Layer.provide(
+    BunHttpServer.layerConfig({
+      hostname: Config.String("HOST").pipe(Config.withDefault("0.0.0.0")),
+      port: Config.Port("PORT").pipe(Config.withDefault(3000))
+    })
+  ),
   Layer.launch,
   BunRuntime.runMain
 )

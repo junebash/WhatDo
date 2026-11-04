@@ -246,6 +246,10 @@ function SyncView() {
       <Show when={invalid()}>
         <p class="hint" role="alert">That isn't a valid sync key.</p>
       </Show>
+
+      <p class="hint">
+        Not syncing? <a href="/oauth2/start?rd=%2F">Sign in again</a>.
+      </p>
     </section>
   )
 }

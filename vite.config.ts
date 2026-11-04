@@ -7,8 +7,8 @@ export default defineConfig({
     solid(),
     VitePWA({
       registerType: "autoUpdate",
-      // The MCP's OAuth approval page is served by the server, not the app.
-      workbox: { navigateFallbackDenylist: [/^\/authorize/] },
+      // Served by the server or auth proxy, not the cached app shell.
+      workbox: { navigateFallbackDenylist: [/^\/authorize/, /^\/oauth2\//] },
       includeAssets: ["favicon.svg", "apple-touch-icon-180x180.png"],
       manifest: {
         name: "WhatDo",

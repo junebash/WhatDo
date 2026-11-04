@@ -36,7 +36,8 @@ const persistedIdentity = Layer.effect(
 
 /** IndexedDB journal + identity kept in localStorage. */
 export const browser = Layer.mergeAll(
-  EventJournal.layerIndexedDb({ database: read(databaseKey) ?? "whatdo" }).pipe(Layer.orDie),
+  // Not "whatdo": the previous app used that name on the same origin, with an incompatible schema.
+  EventJournal.layerIndexedDb({ database: read(databaseKey) ?? "whatdo-journal" }).pipe(Layer.orDie),
   persistedIdentity
 )
 
