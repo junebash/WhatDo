@@ -68,25 +68,28 @@ export const ephemeralIdentity = Layer.effect(EventLog.Identity, EventLog.makeId
 /** Fresh, throwaway storage. Each build starts empty. */
 export const memory = Layer.merge(EventJournal.layerMemory, ephemeralIdentity)
 
-const remote = EventLogRemote.layerEncrypted.pipe(
+const remote = (url: Effect.Effect<string>) => EventLogRemote.layerEncrypted.pipe(
   Layer.provide(RpcClient.layerProtocolSocket({ retryTransientErrors: true })),
-  Layer.provide(
-    Socket.layerWebSocket(Effect.sync(() => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/sync`))
-  ),
+  Layer.provide(Socket.layerWebSocket(url)),
   Layer.provide(Socket.layerWebSocketConstructorGlobal),
   Layer.provide(RpcSerialization.layerSchemaBinary())
 )
 
 /**
- * Syncs with the server that served the app, at /sync. Runs in the background so an
- * unreachable server never blocks opening the app; local writes queue until it's back.
+ * Syncs with a server's /sync socket. Runs in the background so an unreachable server
+ * never blocks startup; local writes queue until it's back.
  */
-export const sync: Layer.Layer<never, never, EventLog.Registry> = Layer.effectDiscard(
-  Layer.build(remote).pipe(
+export const syncTo = (url: Effect.Effect<string>): Layer.Layer<never, never, EventLog.Registry> => Layer.effectDiscard(
+  Layer.build(remote(url)).pipe(
     Effect.andThen(Effect.never),
     Effect.scoped,
     Effect.tapCause(Effect.logWarning),
     Effect.retry(Schedule.spaced("5 seconds")),
     Effect.forkScoped
   )
+)
+
+/** Syncs with the server that served the app. */
+export const sync = syncTo(
+  Effect.sync(() => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/sync`)
 )

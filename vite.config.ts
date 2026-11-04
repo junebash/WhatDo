@@ -7,6 +7,8 @@ export default defineConfig({
     solid(),
     VitePWA({
       registerType: "autoUpdate",
+      // The MCP's OAuth approval page is served by the server, not the app.
+      workbox: { navigateFallbackDenylist: [/^\/authorize/] },
       includeAssets: ["favicon.svg", "apple-touch-icon-180x180.png"],
       manifest: {
         name: "WhatDo",
@@ -30,7 +32,7 @@ export default defineConfig({
     proxy: { "/sync": { target: "ws://localhost:3000", ws: true }, "/flags": "http://localhost:3000" }
   },
   test: {
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "server/**/*.test.ts"],
     environment: "node"
   }
 })

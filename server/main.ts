@@ -5,6 +5,7 @@ import * as EventLogServerEncrypted from "effect/eventlog/EventLogServerEncrypte
 import * as SqlEventLogServerEncrypted from "effect/eventlog/SqlEventLogServerEncrypted"
 import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
+import { Mcp } from "./mcp.ts"
 
 // The server only relays and stores encrypted entries; it can't read tasks.
 // One process, one SQLite file: serves the built PWA and the sync socket at /sync.
@@ -38,6 +39,7 @@ const Flags = HttpRouter.add(
 const App = Layer.mergeAll(
   Sync,
   Flags,
+  Mcp,
   HttpStaticServer.layer({ root: "dist", spa: true })
 )
 

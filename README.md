@@ -25,6 +25,26 @@ behind HTTPS (e.g. Tailscale Serve or Caddy) so the PWA can install.
   read tasks. It does accept a new store from anyone who can reach it, so keep it
   on a private network or behind auth if that matters.
 
+## MCP (Claude and other LLMs)
+
+The server can expose a remote MCP endpoint at `/mcp` with `list_tasks`,
+`add_task`, `rename_task` and `move_task`, protected by OAuth. It's off by
+default. Turn it on with:
+
+- `WHATDO_SYNC_KEY`: from the app's Sync tab
+- `WHATDO_MCP_PASSWORD`: what you'll type to approve a connection (12+ characters)
+- `TZ`: your time zone (e.g. `America/Los_Angeles`), so "today" is your today
+
+Then add `https://<your-server>/mcp` as a custom connector in claude.ai
+(Settings → Connectors) or any MCP client. It opens a WhatDo page asking for the
+password, and the client then keeps a token. Changing the password signs out
+every connected client. claude.ai has to reach the server, so it needs a public
+HTTPS address (e.g. Tailscale Funnel, Caddy, Fly).
+
+The endpoint works like another device: it holds the sync key and syncs with
+the server over `/sync`, so stored entries stay end-to-end encrypted. The
+tradeoff is that the server process now has the key in memory.
+
 ## Feature flags
 
 Flags live in [WhatFeature](https://github.com/junebash/WhatFeature). The
