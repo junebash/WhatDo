@@ -69,6 +69,11 @@ password, and the client then keeps a token. Changing the password signs out
 every connected client. claude.ai has to reach the server, so it needs a public
 HTTPS address (e.g. Tailscale Funnel, Caddy, Fly).
 
+On Fly, `WHATDO_ACCOUNT_USER` and `TZ` are in `fly.toml`; set the password with
+`fly secrets set WHATDO_MCP_PASSWORD=…`. oauth2-proxy lets `/mcp` and its OAuth
+endpoints through without GitHub sign-in (`skip_auth_routes` in
+`deploy/oauth2-proxy.cfg`).
+
 The endpoint works like another device: it holds the sync key and syncs with
 the server over `/sync`, so stored entries stay end-to-end encrypted. The
 tradeoff is that the server process now has the key in memory.

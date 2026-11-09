@@ -4,6 +4,8 @@ primary_region = "sjc"
 # The login oauth2-proxy admits (deploy/oauth2-proxy.yaml); its devices share one store.
 [env]
   WHATDO_ACCOUNT_USER = "junebash"
+  # So "today" for MCP is June's today.
+  TZ = "America/Los_Angeles"
 
 [http_service]
   internal_port = 8080
