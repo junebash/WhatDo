@@ -61,8 +61,12 @@ export function TaskList(props: {
     handle.addEventListener("pointermove", (e: PointerEvent) => {
       const dy = Math.min(max, Math.max(min, e.clientY - startY))
       row.style.transform = `translateY(${dy}px)`
-      const center = home.top + home.height / 2 + dy
-      to = rects.filter((r, i) => i !== index && r.top + r.height / 2 < center).length
+      // A row is passed once the dragged row's leading edge crosses its middle. Comparing centers instead never
+      // passes the last row: the drag stops with the centers level, so a strict comparison can't succeed.
+      const middle = (r: DOMRect) => r.top + r.height / 2
+      const below = rects.filter((r, i) => i > index && home.bottom + dy > middle(r)).length
+      const above = rects.filter((r, i) => i < index && home.top + dy < middle(r)).length
+      to = index + below - above
       rows.forEach((other, i) => {
         if (i === index) return
         const shift = i > index && i <= to ? -home.height : i < index && i >= to ? home.height : 0
