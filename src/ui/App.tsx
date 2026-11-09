@@ -4,12 +4,11 @@ import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from "so
 import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
-import * as Storage from "../store/Storage.ts"
 import { AddTask } from "./AddTask.tsx"
-import { bookAtom, moveTask, noticeAtom, todayAtom } from "./atoms.ts"
+import { bookAtom, moveTask, noticeAtom, signedOutAtom, todayAtom } from "./atoms.ts"
 import { TaskRow } from "./TaskRow.tsx"
 
-type View = "today" | "upcoming" | "backlog" | "sync"
+type View = "today" | "upcoming" | "backlog"
 
 export function App() {
   const result = useAtomValue(() => bookAtom)
@@ -36,9 +35,9 @@ export function App() {
           <Tab view="today" current={view()} onSelect={setView}>Today</Tab>
           <Tab view="upcoming" current={view()} onSelect={setView}>Upcoming</Tab>
           <Tab view="backlog" current={view()} onSelect={setView}>Backlog</Tab>
-          <Tab view="sync" current={view()} onSelect={setView}>Sync</Tab>
         </nav>
       </header>
+      <SignedOut />
       <Notice />
       <main>
         <Show
@@ -60,9 +59,6 @@ export function App() {
               <Match when={view() === "backlog"}>
                 <BacklogView book={book()} today={today()} />
               </Match>
-              <Match when={view() === "sync"}>
-                <SyncView />
-              </Match>
             </Switch>
           )}
         </Show>
@@ -80,6 +76,18 @@ function Tab(props: { view: View; current: View; onSelect: (view: View) => void;
     >
       {props.children}
     </button>
+  )
+}
+
+function SignedOut() {
+  const signedOut = useAtomValue(() => signedOutAtom)
+  return (
+    <Show when={AsyncResult.getOrElse(signedOut(), () => false)}>
+      <div class="notice" role="alert">
+        <span>Signed out, so changes stay on this device.</span>
+        <a class="chip" href="/oauth2/start?rd=%2F">Sign in</a>
+      </div>
+    </Show>
   )
 }
 
@@ -209,47 +217,6 @@ function BacklogView(props: ViewProps) {
           {(task) => <TaskRow task={task} today={props.today} actions={["today", "tomorrow", "pick", "cancel"]} />}
         </For>
       </ul>
-    </section>
-  )
-}
-
-function SyncView() {
-  const [copied, setCopied] = createSignal(false)
-  const [invalid, setInvalid] = createSignal(false)
-  let input!: HTMLTextAreaElement
-
-  return (
-    <section aria-label="Sync">
-      <h2>This device's sync key</h2>
-      <p class="hint">Paste it on another device to share these tasks. Anyone with it can read and change them.</p>
-      <div class="add-row">
-        <input class="add-input" readOnly value={Storage.syncKey()} aria-label="Sync key" onFocus={(e) => e.currentTarget.select()} />
-        <button
-          class="chip"
-          onClick={() => navigator.clipboard.writeText(Storage.syncKey()).then(() => setCopied(true))}
-        >
-          {copied() ? "Copied" : "Copy"}
-        </button>
-      </div>
-
-      <h2>Use another device's tasks</h2>
-      <p class="hint">Tasks already on this device stay under its old key and won't be shown.</p>
-      <div class="add-row">
-        <textarea ref={input} class="add-input" rows={1} placeholder="Paste a sync key" aria-label="Paste a sync key" />
-        <button
-          class="chip"
-          onClick={() => setInvalid(!Storage.joinSyncKey(input.value))}
-        >
-          Join
-        </button>
-      </div>
-      <Show when={invalid()}>
-        <p class="hint" role="alert">That isn't a valid sync key.</p>
-      </Show>
-
-      <p class="hint">
-        Not syncing? <a href="/oauth2/start?rd=%2F">Sign in again</a>.
-      </p>
     </section>
   )
 }

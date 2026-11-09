@@ -249,6 +249,12 @@ h2 {
   cursor: pointer;
 }
 
+a.chip {
+  flex: none;
+  color: inherit;
+  text-decoration: none;
+}
+
 .chip:hover {
   border-color: var(--accent);
 }

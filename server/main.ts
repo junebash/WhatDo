@@ -1,10 +1,11 @@
 import { BunHttpServer, BunRuntime } from "@effect/platform-bun"
 import { SqliteClient } from "@effect/sql-sqlite-bun"
-import { Config, Layer } from "effect"
+import { Config, Effect, Layer, Option } from "effect"
 import * as EventLogServerEncrypted from "effect/eventlog/EventLogServerEncrypted"
 import * as SqlEventLogServerEncrypted from "effect/eventlog/SqlEventLogServerEncrypted"
 import { HttpRouter, HttpStaticServer } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
+import { Account, syncKeyRoute } from "./account.ts"
 import { Mcp } from "./mcp.ts"
 
 // The server only relays and stores encrypted entries; it can't read tasks.
@@ -12,14 +13,22 @@ import { Mcp } from "./mcp.ts"
 const Sync = EventLogServerEncrypted.layer.pipe(
   Layer.provide(RpcServer.layerProtocolWebsocket({ path: "/sync" })),
   Layer.provide(SqlEventLogServerEncrypted.layerStorageSubtle()),
-  Layer.provide(SqliteClient.layerConfig({ filename: Config.String("DB").pipe(Config.withDefault("whatdo.db")) })),
   Layer.provide(RpcSerialization.layerSchemaBinary())
 )
 
+// Off unless WHATDO_ACCOUNT_USER names the GitHub login oauth2-proxy signs in.
+const AccountRoutes = Layer.unwrap(Effect.gen(function*() {
+  const user = yield* Config.option(Config.String("WHATDO_ACCOUNT_USER"))
+  if (Option.isNone(user)) return Layer.empty
+  return Layer.merge(syncKeyRoute, Mcp).pipe(Layer.provide(Account.layer(user.value)))
+}).pipe(Effect.orDie))
+
 const App = Layer.mergeAll(
   Sync,
-  Mcp,
+  AccountRoutes,
   HttpStaticServer.layer({ root: "dist", spa: true })
+).pipe(
+  Layer.provide(SqliteClient.layerConfig({ filename: Config.String("DB").pipe(Config.withDefault("whatdo.db")) }))
 )
 
 HttpRouter.serve(App).pipe(

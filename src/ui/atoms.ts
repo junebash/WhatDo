@@ -28,6 +28,9 @@ export const todayAtom = Atom.readable((get) => {
   return LocalDate.fromDate(now)
 }).pipe(Atom.keepAlive)
 
+/** Joins the signed-in account's tasks at launch; true when signed out, so sync has stopped. */
+export const signedOutAtom = Atom.make(Storage.adoptAccountKey).pipe(Atom.keepAlive)
+
 /** The most recent failure, for a dismissible notice. */
 export const noticeAtom = Atom.make<string | undefined>(undefined)
 

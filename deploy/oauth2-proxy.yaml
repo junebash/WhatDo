@@ -17,3 +17,10 @@ upstreamConfig:
     - id: app
       path: /
       uri: http://127.0.0.1:3001
+
+# The GitHub login, for /sync-key (server/account.ts). oauth2-proxy strips any copy the client sends.
+injectRequestHeaders:
+  - name: X-Forwarded-User
+    values:
+      - claimSource:
+          claim: user

@@ -1,6 +1,10 @@
 app = "junebash-whatdo"
 primary_region = "sjc"
 
+# The login oauth2-proxy admits (deploy/oauth2-proxy.yaml); its devices share one store.
+[env]
+  WHATDO_ACCOUNT_USER = "junebash"
+
 [http_service]
   internal_port = 8080
   force_https = true

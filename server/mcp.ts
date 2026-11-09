@@ -6,10 +6,11 @@ import * as LocalDate from "../src/domain/LocalDate.ts"
 import { isOpen, Placement, TaskId, TaskNotFound } from "../src/domain/Task.ts"
 import * as Storage from "../src/store/Storage.ts"
 import { InvalidTitle, StorageError, TaskStore } from "../src/store/TaskStore.ts"
+import { Account } from "./account.ts"
 import * as OAuth from "./oauth.ts"
 
-// A remote MCP endpoint at /mcp, behind OAuth (see oauth.ts). It acts as one more device: it holds the sync
-// key, keeps the journal in memory, and syncs with this same server over /sync. Holding the key
+// A remote MCP endpoint at /mcp, behind OAuth (see oauth.ts). It acts as one more device: it holds the account's
+// sync key, keeps the journal in memory, and syncs with this same server over /sync. Holding the key
 // here means this process can read that store's tasks; the sync storage itself stays encrypted.
 // ponytail: in-memory journal re-downloads the whole store on every start; use SqlEventJournal if that gets slow.
 
@@ -62,18 +63,15 @@ const ToolsLive = Tools.toLayer(Effect.gen(function*() {
   })
 }))
 
-const decodeIdentity = (key: string) =>
-  Effect.try({ try: () => EventLog.decodeIdentityString(key.trim()), catch: () => "WHATDO_SYNC_KEY is not a valid sync key" })
-
-/** Off unless WHATDO_SYNC_KEY is set; then WHATDO_MCP_PASSWORD (at least 12 characters) is required. */
+/** Off unless WHATDO_MCP_PASSWORD (at least 12 characters) is set. Acts as the account's device. */
 export const Mcp = Layer.unwrap(Effect.gen(function*() {
-  const key = yield* Config.option(Config.String("WHATDO_SYNC_KEY"))
-  if (Option.isNone(key)) return Layer.empty
-  const password = yield* Config.String("WHATDO_MCP_PASSWORD")
-  if (password.length < 12) return yield* Effect.die("WHATDO_MCP_PASSWORD must be at least 12 characters")
-  const identity = yield* decodeIdentity(key.value)
+  const password = yield* Config.option(Config.String("WHATDO_MCP_PASSWORD"))
+  if (Option.isNone(password)) return Layer.empty
+  if (password.value.length < 12) return yield* Effect.die("WHATDO_MCP_PASSWORD must be at least 12 characters")
+  const { key } = yield* Account
+  const identity = EventLog.decodeIdentityString(key)
   const port = yield* Config.Port("PORT").pipe(Config.withDefault(3000))
-  const oauth = OAuth.make(key.value.trim(), password)
+  const oauth = OAuth.make(key, password.value)
   const mcp = McpServer.layerHttp({
     name: "whatdo",
     version: "0.0.0",

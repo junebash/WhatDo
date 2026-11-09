@@ -22,9 +22,11 @@ behind HTTPS (e.g. Tailscale Serve or Caddy) so the PWA can install.
 - `PORT` (default `3000`), `DB` (SQLite path, default `whatdo.db`)
 - Back up by copying the `DB` file.
 - `HOST` (default `0.0.0.0`) to bind only to loopback behind a proxy.
-- Entries are end-to-end encrypted with the device's sync key; the server can't
-  read tasks. It does accept a new store from anyone who can reach it, so keep it
-  on a private network or behind auth.
+- Entries are encrypted with a sync key before they leave a device; the sync
+  store can't be read without it. It does accept a new store from anyone who can
+  reach it, so keep it on a private network or behind auth.
+- `WHATDO_ACCOUNT_USER`: the GitHub login of the one account (see Fly.io). Unset,
+  each device keeps its own key and store.
 
 ## Fly.io
 
@@ -33,9 +35,16 @@ Nov 2026; the old Swift/Postgres version is gone, and `junebash-whatdo-db` is
 its leftover database, unused). A GitHub "Sign In" page there is the auth gate,
 not the old app.
 
-Seeing different tasks on different devices? Each device makes its own sync key
-on first launch, and each key is a separate store on the server. Copy the key
-from the Sync tab on one device and paste it on the others.
+Sign in with GitHub on any device and you see the same tasks. The server makes
+one sync key for `WHATDO_ACCOUNT_USER` (set in `fly.toml`) on first start and
+keeps it in SQLite. oauth2-proxy passes the signed-in login as
+`X-Forwarded-User`, and `GET /sync-key` returns the key only to that login. On
+launch the app fetches it. If it differs from the device's key, the app copies
+the device's tasks into the account's store and reloads, so tasks made before
+signing in come along too. If the session expires, the app shows a "Sign in"
+banner. Never set `WHATDO_ACCOUNT_USER` on a server reachable without the proxy:
+anyone could send that header. The key now sits in the same database as the
+encrypted entries, so treat the `DB` file (and its backups) as readable tasks.
 
 `fly deploy --remote-only` ships `junebash-whatdo.fly.dev`. oauth2-proxy is the
 only public listener and admits only GitHub user `junebash`
@@ -50,7 +59,7 @@ The server can expose a remote MCP endpoint at `/mcp` with `list_tasks`,
 `add_task`, `rename_task` and `move_task`, protected by OAuth. It's off by
 default. Turn it on with:
 
-- `WHATDO_SYNC_KEY`: from the app's Sync tab
+- `WHATDO_ACCOUNT_USER`: it uses that account's sync key
 - `WHATDO_MCP_PASSWORD`: what you'll type to approve a connection (12+ characters)
 - `TZ`: your time zone (e.g. `America/Los_Angeles`), so "today" is your today
 
@@ -119,7 +128,8 @@ src/ui       Solid components + atoms that bridge Effect into Solid
   in `src/store/Storage.ts` and `server/main.ts`. Concurrent edits resolve by
   replaying in timestamp order, so the newest edit wins on every device.
 - **The sync key is the account.** Every device holding the same key shares a
-  store (Sync tab: copy on one device, paste on another).
+  store. Signed-in devices get the account's key from the server
+  (`server/account.ts`, `Storage.adoptAccountKey`).
 
 ## Extending
 
