@@ -46,7 +46,9 @@ banner. Never set `WHATDO_ACCOUNT_USER` on a server reachable without the proxy:
 anyone could send that header. The key now sits in the same database as the
 encrypted entries, so treat the `DB` file (and its backups) as readable tasks.
 
-`fly deploy --remote-only` ships `junebash-whatdo.fly.dev`. oauth2-proxy is the
+CI deploys each push to `main` that passes its checks, using the repo's
+`FLY_API_TOKEN` secret (a deploy token for this app);
+`fly deploy --remote-only` ships `junebash-whatdo.fly.dev` by hand. oauth2-proxy is the
 only public listener and admits only GitHub user `junebash`
 (`deploy/oauth2-proxy.yaml`); the app server listens on loopback. SQLite lives
 on the `whatdo_data` volume at `/data`. The machine stops when idle and wakes on
