@@ -14,7 +14,9 @@ WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/dist dist
+# The server runs TypeScript directly, and MCP reuses the app's domain and store modules.
 COPY server server
+COPY src src
 COPY deploy deploy
 ENV DB=/data/whatdo.db
 CMD ["bash", "deploy/start.sh"]
