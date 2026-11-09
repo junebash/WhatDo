@@ -332,3 +332,39 @@ a.chip {
   border-radius: var(--radius);
   color: var(--danger);
 }
+
+.handle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 40px;
+  margin-left: -8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: grab;
+  /* Dragging the handle moves the row instead of scrolling the page or selecting text. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.sorting .task:not(.dragging) {
+  transition: transform 150ms ease;
+}
+
+.task.dragging {
+  position: relative;
+  z-index: 1;
+  background: var(--surface);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+}
+
+.sorting,
+.sorting * {
+  cursor: grabbing;
+}

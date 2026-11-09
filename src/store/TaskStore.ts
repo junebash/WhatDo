@@ -68,10 +68,11 @@ const record = (recorded: TaskBook.Recorded, conflicts: ReadonlyArray<unknown>) 
     yield* SubscriptionRef.update(book, (current) => TaskBook.apply(current, recorded))
   })
 
-const recordFor = (id: TaskId, recorded: TaskBook.Recorded, conflicts: ReadonlyArray<unknown>) =>
+const recordFor = (ids: ReadonlyArray<TaskId>, recorded: TaskBook.Recorded, conflicts: ReadonlyArray<unknown>) =>
   Effect.gen(function*() {
-    const book = yield* Book
-    if (!(yield* SubscriptionRef.get(book)).has(id)) return yield* new TaskNotFound({ id })
+    const book = yield* SubscriptionRef.get(yield* Book)
+    const missing = ids.find((id) => !book.has(id))
+    if (missing !== undefined) return yield* new TaskNotFound({ id: missing })
     yield* record(recorded, conflicts)
   })
 
@@ -80,9 +81,15 @@ const Handlers = EventLog.group(TaskEvents, (handlers) =>
     .handle("TaskCreated", ({ payload, entry, conflicts }) =>
       record({ event: { _tag: "TaskCreated", payload }, at: entry.createdAtMillis }, conflicts))
     .handle("TaskRenamed", ({ payload, entry, conflicts }) =>
-      recordFor(payload.id, { event: { _tag: "TaskRenamed", payload }, at: entry.createdAtMillis }, conflicts))
+      recordFor([payload.id], { event: { _tag: "TaskRenamed", payload }, at: entry.createdAtMillis }, conflicts))
     .handle("TaskMoved", ({ payload, entry, conflicts }) =>
-      recordFor(payload.id, { event: { _tag: "TaskMoved", payload }, at: entry.createdAtMillis }, conflicts)))
+      recordFor([payload.id], { event: { _tag: "TaskMoved", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("TaskReordered", ({ payload, entry, conflicts }) =>
+      recordFor(
+        [payload.id, payload.anchor],
+        { event: { _tag: "TaskReordered", payload }, at: entry.createdAtMillis },
+        conflicts
+      )))
 
 /**
  * The app's single entry point for reading and changing tasks.
@@ -97,6 +104,12 @@ export class TaskStore extends Context.Service<TaskStore, {
   readonly add: (title: string, placement: Placement) => Effect.Effect<TaskId, InvalidTitle | StorageError>
   readonly rename: (id: TaskId, title: string) => Effect.Effect<void, InvalidTitle | TaskNotFound | StorageError>
   readonly move: (id: TaskId, to: Placement) => Effect.Effect<void, TaskNotFound | StorageError>
+  /** Puts a task right before or after another one, in every list they share. */
+  readonly reorder: (
+    id: TaskId,
+    anchor: TaskId,
+    side: "before" | "after"
+  ) => Effect.Effect<void, TaskNotFound | StorageError>
 }>()("whatdo/store/TaskStore") {
   /** Also exposes the event log's `Registry`, which a sync remote registers with. */
   static readonly layer: Layer.Layer<
@@ -153,6 +166,9 @@ export class TaskStore extends Context.Service<TaskStore, {
         }),
         move: Effect.fn("TaskStore.move")(function*(id: TaskId, to: Placement) {
           yield* commit(write({ event: "TaskMoved", payload: { id, to } }))
+        }),
+        reorder: Effect.fn("TaskStore.reorder")(function*(id: TaskId, anchor: TaskId, side: "before" | "after") {
+          yield* commit(write({ event: "TaskReordered", payload: { id, anchor, side } }))
         })
       })
     })

@@ -1,5 +1,5 @@
 import { useAtomSet } from "@effect/atom-solid"
-import { createSignal, For, Show } from "solid-js"
+import { createSignal, For, type JSX, Show } from "solid-js"
 import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import { moveTask, renameTask } from "./atoms.ts"
@@ -20,6 +20,8 @@ export function TaskRow(props: {
   readonly meta?: string | undefined
   /** Show the actions without needing to open the row first. */
   readonly reviewing?: boolean
+  /** Drag handle, shown at the row's end. */
+  readonly handle?: JSX.Element
 }) {
   const move = useAtomSet(() => moveTask)
   const rename = useAtomSet(() => renameTask)
@@ -110,6 +112,7 @@ export function TaskRow(props: {
             ⋯
           </button>
         </Show>
+        {props.handle}
       </div>
       <Show when={showActions() && !isDone()}>
         <div class="actions">

@@ -6,6 +6,7 @@ import * as Task from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
 import { AddTask } from "./AddTask.tsx"
 import { bookAtom, moveTask, noticeAtom, signedOutAtom, todayAtom } from "./atoms.ts"
+import { TaskList } from "./TaskList.tsx"
 import { TaskRow } from "./TaskRow.tsx"
 
 type View = "today" | "upcoming" | "backlog"
@@ -148,13 +149,7 @@ function TodayView(props: ViewProps) {
 
       <section aria-label="Today">
         <AddTask placeholder="Add a task for today" placement={Task.scheduled(props.today)} />
-        <ul class="list">
-          <For each={planned()}>
-            {(task) => (
-              <TaskRow task={task} today={props.today} actions={["tomorrow", "pick", "backlog", "cancel"]} />
-            )}
-          </For>
-        </ul>
+        <TaskList tasks={planned()} today={props.today} actions={["tomorrow", "pick", "backlog", "cancel"]} />
         <Show when={planned().length === 0 && leftovers().length === 0}>
           <p class="empty">{finished().length > 0 ? "All done for today." : "Nothing planned yet."}</p>
         </Show>
@@ -192,13 +187,7 @@ function UpcomingView(props: ViewProps) {
         {([day, tasks]) => (
           <>
             <h2 class="day-heading">{LocalDate.label(day, props.today)}</h2>
-            <ul class="list">
-              <For each={tasks}>
-                {(task) => (
-                  <TaskRow task={task} today={props.today} actions={["today", "tomorrow", "pick", "backlog", "cancel"]} />
-                )}
-              </For>
-            </ul>
+            <TaskList tasks={tasks} today={props.today} actions={["today", "tomorrow", "pick", "backlog", "cancel"]} />
           </>
         )}
       </For>
@@ -212,11 +201,12 @@ function BacklogView(props: ViewProps) {
     <section aria-label="Backlog">
       <AddTask placeholder="Add to backlog" placement={Task.backlog} />
       <p class="hint">No date yet. Pull them into a day when you're ready.</p>
-      <ul class="list">
-        <For each={tasks()} fallback={<p class="empty">Backlog is empty.</p>}>
-          {(task) => <TaskRow task={task} today={props.today} actions={["today", "tomorrow", "pick", "cancel"]} />}
-        </For>
-      </ul>
+      <TaskList
+        tasks={tasks()}
+        today={props.today}
+        actions={["today", "tomorrow", "pick", "cancel"]}
+        fallback={<p class="empty">Backlog is empty.</p>}
+      />
     </section>
   )
 }

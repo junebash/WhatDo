@@ -55,6 +55,14 @@ export const moveTask = runtime.fn(
   { concurrent: true }
 )
 
+export const reorderTask = runtime.fn(
+  (input: { readonly id: TaskId; readonly anchor: TaskId; readonly side: "before" | "after" }, get) =>
+    TaskStore.use((store) => store.reorder(input.id, input.anchor, input.side)).pipe(
+      Effect.tapError(reportFailure(get))
+    ),
+  { concurrent: true }
+)
+
 export const renameTask = runtime.fn(
   (input: { readonly id: TaskId; readonly title: string }, get) =>
     TaskStore.use((store) => store.rename(input.id, input.title)).pipe(Effect.tapError(reportFailure(get))),

@@ -2,7 +2,11 @@ import type { LocalDate } from "./LocalDate.ts"
 import type { Task, TaskId } from "./Task.ts"
 import type { TaskEvent } from "./TaskEvents.ts"
 
-/** Current state of every task, in creation order. Derived entirely from the event log. */
+/**
+ * Current state of every task, in list order: creation order, as rearranged by `TaskReordered`. Every view keeps
+ * this order, so a task keeps its place relative to the others when it moves between lists.
+ * Derived entirely from the event log.
+ */
 export type TaskBook = ReadonlyMap<TaskId, Task>
 
 export interface Recorded {
@@ -32,6 +36,16 @@ const applyInPlace = (book: Map<TaskId, Task>, { event, at }: Recorded): void =>
       const to = event.payload.to
       const deferred = from._tag === "Scheduled" && to._tag === "Scheduled" && to.date > from.date
       book.set(task.id, { ...task, placement: to, deferrals: task.deferrals + (deferred ? 1 : 0) })
+      return
+    }
+    case "TaskReordered": {
+      const { id, anchor, side } = event.payload
+      const task = book.get(id)
+      if (!task || id === anchor || !book.has(anchor)) return
+      const tasks = Array.from(book.values()).filter((t) => t.id !== id)
+      tasks.splice(tasks.findIndex((t) => t.id === anchor) + (side === "after" ? 1 : 0), 0, task)
+      book.clear()
+      for (const t of tasks) book.set(t.id, t)
       return
     }
   }

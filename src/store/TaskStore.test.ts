@@ -155,7 +155,7 @@ describe("TaskStore", () => {
       yield* TaskStore.use((store) => store.rename(id, "Older, from A")).pipe(Effect.provide(a))
       yield* Effect.sleep("5 millis")
       yield* TaskStore.use((store) => store.rename(id, "Newer, from B")).pipe(Effect.provide(b))
-      yield* goOnline(b)
+      const bBackOnline = yield* goOnline(b)
 
       // B receives A's rename after its own newer one; both must settle on the newer title.
       yield* eventually(
@@ -163,5 +163,24 @@ describe("TaskStore", () => {
       )
       yield* Effect.sleep("50 millis")
       assert.strictEqual(yield* titleOn(b, id), "Newer, from B")
+
+      // Reorders of different tasks still depend on each other, so a late one must replay with the rest.
+      const later = yield* Effect.forEach(["Second", "Third"], (title) =>
+        TaskStore.use((store) => store.add(title, Task.backlog)).pipe(Effect.provide(a)))
+      const [first, second, third] = [id, later[0]!, later[1]!]
+      const orderOn = (device: Context.Context<TaskStore>) =>
+        current.pipe(Effect.map((book) => [...book.keys()].join()), Effect.provide(device))
+      yield* eventually(orderOn(b).pipe(Effect.map((order) => order === [first, second, third].join())))
+
+      yield* Scope.close(bBackOnline, Exit.void)
+      yield* TaskStore.use((store) => store.reorder(first, third, "after")).pipe(Effect.provide(a))
+      yield* Effect.sleep("5 millis")
+      yield* TaskStore.use((store) => store.reorder(third, second, "before")).pipe(Effect.provide(b))
+      yield* goOnline(b)
+
+      const expected = [third, second, first].join()
+      yield* eventually(Effect.zipWith(orderOn(a), orderOn(b), (oa, ob) => oa === expected && ob === expected))
+      yield* Effect.sleep("50 millis")
+      assert.strictEqual(yield* orderOn(b), expected)
     }).pipe(Effect.scoped))
 })

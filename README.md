@@ -118,13 +118,17 @@ src/store    TaskStore — the only module that touches persistence
 src/ui       Solid components + atoms that bridge Effect into Solid
 ```
 
-- **Every change is an event** (`TaskCreated`, `TaskRenamed`, `TaskMoved`) in a
+- **Every change is an event** (`TaskCreated`, `TaskRenamed`, `TaskMoved`,
+  `TaskReordered`) in a
   local journal (IndexedDB, via Effect's `eventlog`). The task list you see is
   a projection of that journal, rebuilt on startup.
 - **A task's state is its placement**: `Scheduled(date)`, `Backlog`,
   `Done(date)`, or `Canceled`. Defer, carry over, backlog, cancel, complete and
   reopen are all one `move`. Any placement can move to any other, so there are
   no illegal transitions to guard against.
+- **Order is one list across every view.** Dragging a task's handle (or arrow
+  keys on it) places it right before or after a neighbor, so a task keeps its
+  place among the others when it moves between days or the backlog.
 - **Rollover is a query, not a job.** Open tasks scheduled before today show up
   under "From earlier" until you decide. Nothing runs at midnight except the
   date changing.

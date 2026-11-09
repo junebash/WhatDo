@@ -63,6 +63,26 @@ describe("TaskBook", () => {
     expect(book.get(id("a"))?.placement).toEqual(Task.backlog)
   })
 
+  it("reorders a task beside its anchor, keeping its place when it moves between lists", () => {
+    const reordered = (taskId: string, anchor: string, side: "before" | "after"): TaskBook.Recorded => ({
+      event: { _tag: "TaskReordered", payload: { id: id(taskId), anchor: id(anchor), side } },
+      at: 0
+    })
+    const book = TaskBook.replay([
+      created("a", Task.scheduled(today)),
+      created("b", Task.backlog),
+      created("c", Task.scheduled(today)),
+      created("d", Task.scheduled(today)),
+      reordered("d", "a", "before"),
+      reordered("a", "c", "after"),
+      reordered("c", "ghost", "before"),
+      reordered("c", "c", "after"),
+      moved("b", Task.scheduled(today))
+    ])
+    expect([...book.keys()]).toEqual(["d", "b", "c", "a"])
+    expect(TaskBook.scheduledOn(book, today).map((t) => t.id)).toEqual(["d", "b", "c", "a"])
+  })
+
   it("apply leaves the previous book untouched", () => {
     const before = TaskBook.replay([created("a", Task.backlog)])
     const after = TaskBook.apply(before, moved("a", Task.canceled))
