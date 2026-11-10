@@ -5,6 +5,7 @@ import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
 import { AddTask } from "./AddTask.tsx"
+import { ConnectedApps } from "./ConnectedApps.tsx"
 import { bookAtom, moveTask, noticeAtom, signedOutAtom, todayAtom } from "./atoms.ts"
 import { TaskList } from "./TaskList.tsx"
 import { TaskRow } from "./TaskRow.tsx"
@@ -64,6 +65,7 @@ export function App() {
           )}
         </Show>
       </main>
+      <ConnectedApps />
     </div>
   )
 }

@@ -263,6 +263,13 @@ a.chip {
   color: var(--danger);
 }
 
+.connected-app {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
 /* The native date input sits invisibly on top of the chip so tapping it opens the platform picker. */
 .pick input {
   position: absolute;

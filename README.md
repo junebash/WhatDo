@@ -58,24 +58,28 @@ secret are Fly secrets (`OAUTH2_PROXY_*`).
 ## MCP (Claude and other LLMs)
 
 The server can expose a remote MCP endpoint at `/mcp` with `list_tasks`,
-`add_task`, `rename_task` and `move_task`, protected by OAuth. It's off by
-default. Turn it on with:
-
-- `WHATDO_ACCOUNT_USER`: it uses that account's sync key
-- `WHATDO_MCP_PASSWORD`: what you'll type to approve a connection (12+ characters)
-- `TZ`: your time zone (e.g. `America/Los_Angeles`), so "today" is your today
+`add_task`, `rename_task` and `move_task`, protected by OAuth. It's on whenever
+`WHATDO_ACCOUNT_USER` is set (so only behind oauth2-proxy, see Fly.io). Also set
+`TZ` to your time zone (e.g. `America/Los_Angeles`), so "today" is your today.
 
 Then add `https://<your-server>/mcp` as a custom connector in claude.ai
-(Settings → Connectors) or any MCP client. It opens a WhatDo page asking for the
-password, and the client then keeps a token. Changing the password signs out
-every connected client. claude.ai has to reach the server, so it needs a public
-HTTPS address (e.g. Tailscale Funnel, Caddy, Fly).
+(Settings → Connectors) or any MCP client. It opens WhatDo in your browser: sign
+in with GitHub if you aren't already, click Allow, and the client keeps a token.
+claude.ai has to reach the server, so it needs a public HTTPS address (e.g.
+Tailscale Funnel, Caddy, Fly).
 
-Production's connector URL is **https://junebash-whatdo.fly.dev/mcp**, and it's
-on. `WHATDO_ACCOUNT_USER` and `TZ` are in `fly.toml`; the password is a Fly
-secret (`fly secrets set -a junebash-whatdo WHATDO_MCP_PASSWORD=…`). oauth2-proxy
-lets `/mcp` and its OAuth endpoints through without GitHub sign-in
-(`skip_auth_routes` in `deploy/oauth2-proxy.cfg`).
+Each connection shows up under **Connected apps** at the bottom of the app, with
+Disconnect, which cuts the client off immediately. Access tokens last an hour;
+refresh tokens rotate on every use and lapse after 90 days unused. Replaying an
+old refresh token or a used code disconnects that client (only a copy gets
+replayed). Clients can also revoke themselves at `/revoke` (RFC 7009).
+Connections live in the `whatdo_mcp_grants` table in the `DB` file.
+
+Production's connector URL is **https://junebash-whatdo.fly.dev/mcp**.
+`WHATDO_ACCOUNT_USER` and `TZ` are in `fly.toml`. oauth2-proxy lets `/mcp` and
+the OAuth endpoints clients call directly through without GitHub sign-in
+(`skip_auth_routes` in `deploy/oauth2-proxy.cfg`); `/authorize` and
+`/connected-apps` keep it, and the app allows only `WHATDO_ACCOUNT_USER` there.
 
 The endpoint works like another device: it holds the account's sync key, keeps
 its journal in memory, and syncs with the server over `/sync`.

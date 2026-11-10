@@ -1,4 +1,4 @@
-import { Config, Effect, Layer, Option, Schema, Stream } from "effect"
+import { Config, Effect, Layer, Schema, Stream } from "effect"
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
 import * as EventJournal from "effect/eventlog/EventJournal"
 import * as EventLog from "effect/eventlog/EventLog"
@@ -63,15 +63,12 @@ const ToolsLive = Tools.toLayer(Effect.gen(function*() {
   })
 }))
 
-/** Off unless WHATDO_MCP_PASSWORD (at least 12 characters) is set. Acts as the account's device. */
+/** Acts as the account's device; connecting a client takes the account's GitHub sign-in. */
 export const Mcp = Layer.unwrap(Effect.gen(function*() {
-  const password = yield* Config.option(Config.String("WHATDO_MCP_PASSWORD"))
-  if (Option.isNone(password)) return Layer.empty
-  if (password.value.length < 12) return yield* Effect.die("WHATDO_MCP_PASSWORD must be at least 12 characters")
-  const { key } = yield* Account
+  const { key, user } = yield* Account
   const identity = EventLog.decodeIdentityString(key)
   const port = yield* Config.Port("PORT").pipe(Config.withDefault(3000))
-  const oauth = OAuth.make(key, password.value)
+  const oauth = yield* OAuth.make(key, user)
   const mcp = McpServer.layerHttp({
     name: "whatdo",
     version: "0.0.0",
