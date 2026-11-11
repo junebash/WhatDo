@@ -57,8 +57,16 @@ textarea {
   padding: max(16px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
 }
 
+.header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+
 .header h1 {
-  margin: 8px 0 0;
+  margin: 0;
   font-size: 1.75rem;
   letter-spacing: -0.02em;
 }
@@ -94,6 +102,27 @@ textarea {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
 }
 
+.tabs.mode {
+  flex: none;
+  margin: 0;
+}
+
+.tabs.mode .tab {
+  flex: none;
+  padding: 6px 14px;
+}
+
+.count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--review);
+  box-shadow: inset 0 0 0 1px var(--review-border);
+  color: var(--text);
+  font-size: 0.8em;
+  font-weight: 400;
+}
+
 section {
   margin-bottom: 24px;
 }
@@ -115,6 +144,18 @@ h2 {
   margin-top: 16px;
 }
 
+.project-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.project .add {
+  margin-top: 8px;
+}
+
 .hint,
 .empty {
   margin: 4px 0 12px;
@@ -125,6 +166,10 @@ h2 {
 .empty {
   padding: 24px 0;
   text-align: center;
+}
+
+.empty:focus {
+  outline: none;
 }
 
 .section-head {
@@ -204,7 +249,8 @@ h2 {
 
 .meta {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   align-items: center;
   color: var(--text-muted);
   font-size: 0.8rem;
@@ -214,6 +260,18 @@ h2 {
   padding: 0 6px;
   border-radius: 999px;
   background: var(--surface-muted);
+  font-weight: 400;
+}
+
+.badge.next {
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+
+.badge.warn {
+  background: var(--review);
+  box-shadow: inset 0 0 0 1px var(--review-border);
+  color: var(--text);
 }
 
 .more {
@@ -234,9 +292,26 @@ h2 {
 
 .actions {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 0 12px 34px;
+}
+
+.chips {
+  display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 0 0 12px 34px;
+}
+
+.chips-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.filters {
+  margin-bottom: 12px;
 }
 
 .chip {
@@ -261,6 +336,39 @@ a.chip {
 
 .chip.danger {
   color: var(--danger);
+}
+
+.chip.sm {
+  padding: 5px 10px;
+  font-size: 0.8rem;
+}
+
+.chip.dashed {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+/* Sits in a line of text, so it takes that line's size and adds almost no height. */
+.chip.ghost {
+  padding: 1px 8px;
+  font-size: inherit;
+  font-weight: 400;
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.chip-input {
+  width: 132px;
+  padding: 5px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.85rem;
 }
 
 .connected-app {
@@ -306,7 +414,8 @@ a.chip {
   overflow: hidden;
 }
 
-.add-input:focus {
+.add-input:focus,
+.chip-input:focus {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
 }

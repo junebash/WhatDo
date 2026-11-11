@@ -4,6 +4,7 @@ import * as EventJournal from "effect/eventlog/EventJournal"
 import * as EventLog from "effect/eventlog/EventLog"
 import * as LocalDate from "../src/domain/LocalDate.ts"
 import { isOpen, Placement, TaskId, TaskNotFound } from "../src/domain/Task.ts"
+import * as TaskBook from "../src/domain/TaskBook.ts"
 import * as Storage from "../src/store/Storage.ts"
 import { InvalidTitle, StorageError, TaskStore } from "../src/store/TaskStore.ts"
 import { Account } from "./account.ts"
@@ -21,9 +22,11 @@ const PlacementParam = Placement.annotate({
 
 const Tools = Toolkit.make(
   Tool.make("list_tasks", {
-    description: "List tasks with their ids and placements, plus today's date. Open tasks scheduled before today are leftovers awaiting a decision.",
+    description: "List tasks with their ids, placements, contexts and project ids, plus the projects and today's date. Open tasks scheduled before today are leftovers awaiting a decision. Open tasks without a context are still to be processed. A project's next action is its first open task in the list.",
     parameters: Schema.Struct({
-      includeClosed: Schema.optional(Schema.Boolean).annotate({ description: "Also include done and canceled tasks" })
+      includeClosed: Schema.optional(Schema.Boolean).annotate({
+        description: "Also include done and canceled tasks, and closed projects"
+      })
     }),
     success: Schema.Unknown
   }).annotate(Tool.Readonly, true),
@@ -53,9 +56,13 @@ const ToolsLive = Tools.toLayer(Effect.gen(function*() {
   return Tools.of({
     list_tasks: ({ includeClosed }) =>
       Effect.gen(function*() {
-        const book = yield* store.changes.pipe(Stream.runHead, Effect.map((b) => b._tag === "Some" ? b.value : new Map()))
-        const tasks = [...book.values()].filter((t) => includeClosed || isOpen(t.placement))
-        return { today: yield* LocalDate.today, tasks }
+        const book = yield* store.changes.pipe(
+          Stream.runHead,
+          Effect.map((b) => b._tag === "Some" ? b.value : TaskBook.empty)
+        )
+        const tasks = [...book.tasks.values()].filter((t) => includeClosed || isOpen(t.placement))
+        const projects = [...book.projects.values()].filter((p) => includeClosed || !p.closed)
+        return { today: yield* LocalDate.today, tasks, projects }
       }),
     add_task: ({ title, placement }) => store.add(title, placement),
     rename_task: ({ id, title }) => store.rename(id, title),

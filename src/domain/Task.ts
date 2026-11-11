@@ -1,5 +1,7 @@
 import { Schema } from "effect"
+import type { Context } from "./Context.ts"
 import { LocalDate } from "./LocalDate.ts"
+import type { ProjectId } from "./Project.ts"
 
 export const TaskId = Schema.String.pipe(Schema.brand("TaskId"))
 export type TaskId = typeof TaskId.Type
@@ -35,6 +37,9 @@ export interface Task {
   readonly id: TaskId
   readonly title: Title
   readonly placement: Placement
+  /** Without one, an open task is still waiting to be processed. */
+  readonly context: Context | undefined
+  readonly project: ProjectId | undefined
   readonly createdAt: number
   /** Times the task was pushed to a later day while still open. */
   readonly deferrals: number

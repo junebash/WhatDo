@@ -1,6 +1,8 @@
 import { Schema } from "effect"
 import * as Event from "effect/eventlog/Event"
 import * as EventGroup from "effect/eventlog/EventGroup"
+import { Context } from "./Context.ts"
+import { ProjectId } from "./Project.ts"
 import { Placement, TaskId, TaskNotFound, Title } from "./Task.ts"
 
 /**
@@ -12,7 +14,13 @@ export const TaskEvents = EventGroup.empty
   .add({
     tag: "TaskCreated",
     primaryKey: (p) => p.id,
-    payload: Schema.Struct({ id: TaskId, title: Title, placement: Placement })
+    payload: Schema.Struct({
+      id: TaskId,
+      title: Title,
+      placement: Placement,
+      context: Schema.optionalKey(Context),
+      project: Schema.optionalKey(ProjectId)
+    })
   })
   .add({
     tag: "TaskRenamed",
@@ -35,6 +43,30 @@ export const TaskEvents = EventGroup.empty
     // created concurrently on another device lands in the same place whichever event a device sees first.
     payload: Schema.Struct({ id: TaskId, anchor: TaskId, side: Schema.Literals(["before", "after"]) }),
     error: TaskNotFound
+  })
+  .add({
+    tag: "TaskContextSet",
+    primaryKey: (p) => p.id,
+    // No `context` clears it.
+    payload: Schema.Struct({ id: TaskId, context: Schema.optionalKey(Context) }),
+    error: TaskNotFound
+  })
+  .add({
+    tag: "TaskProjectSet",
+    primaryKey: (p) => p.id,
+    // No `project` takes the task out of its project.
+    payload: Schema.Struct({ id: TaskId, project: Schema.optionalKey(ProjectId) }),
+    error: TaskNotFound
+  })
+  .add({
+    tag: "ProjectCreated",
+    primaryKey: (p) => p.id,
+    payload: Schema.Struct({ id: ProjectId, name: Title })
+  })
+  .add({
+    tag: "ProjectClosed",
+    primaryKey: (p) => p.id,
+    payload: Schema.Struct({ id: ProjectId })
   })
 
 export type TaskEvent = Event.TaggedPayload<EventGroup.Events<typeof TaskEvents>>

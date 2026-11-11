@@ -7,6 +7,7 @@ import { EventLogCompactionRpcs, EventLogRemoteRpcs } from "effect/eventlog/Even
 import * as EventLogRemote from "effect/eventlog/EventLogRemote"
 import * as EventLogServerEncrypted from "effect/eventlog/EventLogServerEncrypted"
 import { RpcTest } from "effect/rpc"
+import { Context as TaskContext } from "../domain/Context.ts"
 import { LocalDate } from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import * as Storage from "./Storage.ts"
@@ -29,7 +30,7 @@ describe("TaskStore", () => {
       yield* store.move(id, Task.scheduled(tomorrow))
       yield* store.move(id, Task.done(tomorrow))
 
-      const task = (yield* current).get(id)
+      const task = (yield* current).tasks.get(id)
       assert.strictEqual(task?.title, "Water plants")
       assert.deepStrictEqual(task?.placement, Task.done(tomorrow))
       assert.strictEqual(task?.deferrals, 1)
@@ -40,7 +41,7 @@ describe("TaskStore", () => {
       const store = yield* TaskStore
       const error = yield* Effect.flip(store.add("   ", Task.backlog))
       assert.strictEqual(error._tag, "InvalidTitle")
-      assert.strictEqual((yield* current).size, 0)
+      assert.strictEqual((yield* current).tasks.size, 0)
     }).pipe(Effect.provide(TestStore)))
 
   it.effect("refuses to change a task that doesn't exist", () =>
@@ -71,7 +72,7 @@ describe("TaskStore", () => {
       const stamps = (yield* journal.entries).map((e) => e.createdAtMillis)
       assert.deepStrictEqual(stamps, [...new Set(stamps)].sort((a, b) => a - b))
       const restored = yield* current.pipe(Effect.provide(session))
-      assert.deepStrictEqual(restored.get(id)?.placement, Task.scheduled(tomorrow))
+      assert.deepStrictEqual(restored.tasks.get(id)?.placement, Task.scheduled(tomorrow))
     }))
 
   it.effect("keeps writing when the wall clock stalls", () =>
@@ -81,7 +82,7 @@ describe("TaskStore", () => {
       yield* Effect.addFinalizer(() => Effect.sync(() => now.mockRestore()))
       const id = yield* store.add("Frozen", Task.backlog)
       yield* store.move(id, Task.scheduled(today))
-      assert.deepStrictEqual((yield* current).get(id)?.placement, Task.scheduled(today))
+      assert.deepStrictEqual((yield* current).tasks.get(id)?.placement, Task.scheduled(today))
     }).pipe(Effect.scoped, Effect.provide(TestStore)))
 
   it.effect("rebuilds the same book from the journal on restart", () =>
@@ -101,8 +102,45 @@ describe("TaskStore", () => {
       }).pipe(Effect.provide(session))
 
       const restored = yield* current.pipe(Effect.provide(session))
-      assert.strictEqual(restored.get(id)?.title, "Call Mom")
-      assert.deepStrictEqual(restored.get(id)?.placement, Task.backlog)
+      assert.strictEqual(restored.tasks.get(id)?.title, "Call Mom")
+      assert.deepStrictEqual(restored.tasks.get(id)?.placement, Task.backlog)
+    }))
+
+  it.effect("keeps contexts and projects across a restart", () =>
+    Effect.gen(function*() {
+      const journal = yield* EventJournal.makeMemory
+      const session = TaskStore.layer.pipe(
+        Layer.provide(Layer.merge(Layer.succeed(EventJournal.EventJournal, journal), Storage.ephemeralIdentity)),
+        Layer.fresh
+      )
+      const errands = TaskContext.make("errands")
+
+      const written = yield* Effect.gen(function*() {
+        const store = yield* TaskStore
+        assert.strictEqual((yield* Effect.flip(store.createProject("  ")))._tag, "InvalidTitle")
+        const trip = yield* store.createProject(" Trip to Lisbon ")
+        const done = yield* store.createProject("Done with")
+        const flights = yield* store.add("Book flights", Task.backlog, { context: errands, project: trip })
+        const pack = yield* store.add("Pack", Task.scheduled(today))
+        yield* store.setProject(pack, trip)
+        yield* store.setContext(pack, errands)
+        yield* store.setContext(flights, undefined)
+        yield* store.setProject(flights, undefined)
+        yield* store.closeProject(done)
+        return { book: yield* current, trip, done, flights, pack }
+      }).pipe(Effect.provide(session))
+
+      const { book, trip, done, flights, pack } = written
+      assert.strictEqual(book.projects.get(trip)?.name, "Trip to Lisbon")
+      assert.strictEqual(book.projects.get(done)?.closed, true)
+      assert.strictEqual(book.tasks.get(flights)?.context, undefined)
+      assert.strictEqual(book.tasks.get(flights)?.project, undefined)
+      assert.strictEqual(book.tasks.get(pack)?.context, errands)
+      assert.strictEqual(book.tasks.get(pack)?.project, trip)
+
+      const restored = yield* current.pipe(Effect.provide(session))
+      assert.deepStrictEqual([...restored.tasks], [...book.tasks])
+      assert.deepStrictEqual([...restored.projects], [...book.projects])
     }))
 
   it.live("devices sharing a sync key converge when an older edit syncs late", () =>
@@ -135,7 +173,7 @@ describe("TaskStore", () => {
           return scope
         })
       const titleOn = (device: Context.Context<TaskStore>, id: Task.TaskId) =>
-        current.pipe(Effect.map((book) => book.get(id)?.title), Effect.provide(device))
+        current.pipe(Effect.map((book) => book.tasks.get(id)?.title), Effect.provide(device))
       const eventually = (check: Effect.Effect<boolean>) =>
         check.pipe(
           Effect.flatMap((ok) => ok ? Effect.void : Effect.fail("not yet")),
@@ -169,7 +207,7 @@ describe("TaskStore", () => {
         TaskStore.use((store) => store.add(title, Task.backlog)).pipe(Effect.provide(a)))
       const [first, second, third] = [id, later[0]!, later[1]!]
       const orderOn = (device: Context.Context<TaskStore>) =>
-        current.pipe(Effect.map((book) => [...book.keys()].join()), Effect.provide(device))
+        current.pipe(Effect.map((book) => [...book.tasks.keys()].join()), Effect.provide(device))
       yield* eventually(orderOn(b).pipe(Effect.map((order) => order === [first, second, third].join())))
 
       yield* Scope.close(bBackOnline, Exit.void)

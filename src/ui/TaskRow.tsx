@@ -1,48 +1,74 @@
-import { useAtomSet } from "@effect/atom-solid"
-import { createSignal, For, type JSX, Show } from "solid-js"
+import { useAtomSet, useAtomValue } from "@effect/atom-solid"
+import { type Accessor, createMemo, createSignal, For, type JSX, Show } from "solid-js"
 import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
-import { moveTask, renameTask } from "./atoms.ts"
+import { moveTask, planAtom, renameTask, reorderTask } from "./atoms.ts"
+import { ContextChips, ProjectChips } from "./TagChips.tsx"
 
-export type Action = "today" | "tomorrow" | "pick" | "backlog" | "cancel"
+type Group = "where" | "project" | "when"
 
-const actionLabels: Record<Exclude<Action, "pick">, string> = {
-  today: "Today",
-  tomorrow: "Tomorrow",
-  backlog: "Backlog",
-  cancel: "Cancel"
+/** Where an open task sits, for lists that mix days and the backlog. */
+export const whenLabel = (task: Task.Task, today: LocalDate.LocalDate): string | undefined =>
+  task.placement._tag === "Scheduled"
+    ? LocalDate.label(task.placement.date, today)
+    : task.placement._tag === "Backlog"
+    ? "Backlog"
+    : undefined
+
+/**
+ * Lists tasks by id, so a row keeps what it's showing (its chips, a rename under way, focus) when its task
+ * changes: every change to a task makes a new object, which `For` alone would take for a different row.
+ */
+export function EachTask(props: {
+  readonly tasks: ReadonlyArray<Task.Task>
+  readonly fallback?: JSX.Element
+  readonly children: (task: Accessor<Task.Task>, index: Accessor<number>) => JSX.Element
+}) {
+  return (
+    <For each={props.tasks.map((task) => task.id)} fallback={props.fallback}>
+      {(id, index) => {
+        // A task that just left the list is still read once more before its row goes.
+        const task = createMemo<Task.Task | undefined>((last) => props.tasks.find((task) => task.id === id) ?? last)
+        return props.children(() => task()!, index)
+      }}
+    </For>
+  )
 }
 
 export function TaskRow(props: {
   readonly task: Task.Task
   readonly today: LocalDate.LocalDate
-  readonly actions: ReadonlyArray<Action>
   readonly meta?: string | undefined
-  /** Show the actions without needing to open the row first. */
-  readonly reviewing?: boolean
+  /** The one group of chips shown without opening the row: "when" to review leftovers, "where" to process. */
+  readonly pinned?: "when" | "where" | undefined
+  /** Listed under its project, so the project isn't named again. */
+  readonly inProject?: boolean | undefined
   /** Drag handle, shown at the row's end. */
   readonly handle?: JSX.Element
 }) {
   const move = useAtomSet(() => moveTask)
   const rename = useAtomSet(() => renameTask)
+  const reorder = useAtomSet(() => reorderTask)
+  const plan = useAtomValue(() => planAtom)
   const [open, setOpen] = createSignal(false)
   const [editing, setEditing] = createSignal(false)
 
   const isDone = () => props.task.placement._tag === "Done"
-  const showActions = () => props.reviewing === true || open()
+  const shows = (group: Group) => !isDone() && (open() || props.pinned === group)
+  const isOn = (date: LocalDate.LocalDate) =>
+    props.task.placement._tag === "Scheduled" && props.task.placement.date === date
+  const tomorrow = () => LocalDate.addDays(props.today, 1)
 
-  const placementFor = (action: Exclude<Action, "pick">): Task.Placement => {
-    switch (action) {
-      case "today":
-        return Task.scheduled(props.today)
-      case "tomorrow":
-        return Task.scheduled(LocalDate.addDays(props.today, 1))
-      case "backlog":
-        return Task.backlog
-      case "cancel":
-        return Task.canceled
-    }
+  const project = () => plan().projects.find((entry) => entry.project.id === props.task.project)
+  const next = () => project()?.steps[0]
+  const isNext = () => next()?.id === props.task.id
+  const projectBadge = () => {
+    const entry = project()
+    if (entry === undefined) return undefined
+    if (props.inProject === true) return isNext() ? "Next action" : undefined
+    return isNext() ? `Next for ${entry.project.name}` : entry.project.name
   }
+  const needsContext = () => !isDone() && props.task.context === undefined && !shows("where")
 
   const moveTo = (to: Task.Placement) => {
     setOpen(false)
@@ -61,8 +87,20 @@ export function TaskRow(props: {
     if (title !== "" && title !== props.task.title) rename({ id: props.task.id, title })
   }
 
+  // Labels tell the groups apart; a pinned "when" group is alone under a heading that already says what it's for.
+  const group = (name: Group, label: string, chips: () => JSX.Element) => (
+    <Show when={shows(name)}>
+      <div role="group" aria-label={label}>
+        <Show when={open() || name !== "when"}>
+          <span class="chips-label">{label}</span>
+        </Show>
+        <div class="chips">{chips()}</div>
+      </div>
+    </Show>
+  )
+
   return (
-    <li class="task" classList={{ done: isDone(), open: showActions() }}>
+    <li class="task" classList={{ done: isDone(), open: shows("where") || shows("when") }}>
       <div class="task-main">
         <input
           type="checkbox"
@@ -91,18 +129,27 @@ export function TaskRow(props: {
               onBlur={(e) => commitTitle(e.currentTarget)}
             />
           </Show>
-          <Show when={props.meta !== undefined || props.task.deferrals > 0}>
-            <span class="meta">
-              {props.meta}
-              <Show when={props.task.deferrals > 0}>
-                <span class="badge" title="Times pushed to a later day">
-                  pushed {props.task.deferrals}×
-                </span>
-              </Show>
-            </span>
-          </Show>
+          <span class="meta">
+            <Show when={props.meta}>
+              <span>{props.meta}</span>
+            </Show>
+            <Show when={props.task.context}>
+              <span>@{props.task.context}</span>
+            </Show>
+            <Show when={needsContext()}>
+              <button class="chip dashed ghost" onClick={() => setOpen(true)}>Add context</button>
+            </Show>
+            <Show when={projectBadge()}>
+              <span class="badge" classList={{ next: isNext() }}>{projectBadge()}</span>
+            </Show>
+            <Show when={props.task.deferrals > 0}>
+              <span class="badge" title="Times pushed to a later day">
+                pushed {props.task.deferrals}×
+              </span>
+            </Show>
+          </span>
         </div>
-        <Show when={props.reviewing !== true && props.actions.length > 0 && !isDone()}>
+        <Show when={!isDone()}>
           <button
             class="more"
             aria-expanded={open()}
@@ -114,30 +161,45 @@ export function TaskRow(props: {
         </Show>
         {props.handle}
       </div>
-      <Show when={showActions() && !isDone()}>
+      <Show when={shows("where") || shows("when")}>
         <div class="actions">
-          <For each={props.actions}>
-            {(action) =>
-              action === "pick"
-                ? (
-                  <label class="chip pick">
-                    Pick day…
-                    <input
-                      type="date"
-                      min={LocalDate.addDays(props.today, 1)}
-                      onChange={(e) => {
-                        const date = e.currentTarget.value
-                        if (date !== "") moveTo(Task.scheduled(LocalDate.LocalDate.make(date)))
-                      }}
-                    />
-                  </label>
-                )
-                : (
-                  <button class="chip" classList={{ danger: action === "cancel" }} onClick={() => moveTo(placementFor(action))}>
-                    {actionLabels[action]}
+          {group("where", "Where", () => <ContextChips task={props.task} />)}
+          {group("project", "Project", () => <ProjectChips task={props.task} />)}
+          {group("when", "When", () => (
+            <>
+              <Show when={!isOn(props.today)}>
+                <button class="chip" onClick={() => moveTo(Task.scheduled(props.today))}>Today</button>
+              </Show>
+              <Show when={!isOn(tomorrow())}>
+                <button class="chip" onClick={() => moveTo(Task.scheduled(tomorrow()))}>Tomorrow</button>
+              </Show>
+              <label class="chip pick">
+                Pick day…
+                <input
+                  type="date"
+                  min={tomorrow()}
+                  onChange={(e) => {
+                    const date = e.currentTarget.value
+                    if (date !== "") moveTo(Task.scheduled(LocalDate.LocalDate.make(date)))
+                  }}
+                />
+              </label>
+              <Show when={props.task.placement._tag !== "Backlog"}>
+                <button class="chip" onClick={() => moveTo(Task.backlog)}>Backlog</button>
+              </Show>
+              <Show when={!isNext() && next()}>
+                {(next) => (
+                  <button
+                    class="chip"
+                    onClick={() => reorder({ id: props.task.id, anchor: next().id, side: "before" })}
+                  >
+                    Make next action
                   </button>
                 )}
-          </For>
+              </Show>
+              <button class="chip danger" onClick={() => moveTo(Task.canceled)}>Cancel</button>
+            </>
+          ))}
         </div>
       </Show>
     </li>

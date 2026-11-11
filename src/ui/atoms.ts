@@ -1,7 +1,11 @@
 import { Effect, Layer, Stream } from "effect"
+import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
+import type { Context } from "../domain/Context.ts"
 import * as LocalDate from "../domain/LocalDate.ts"
+import type { ProjectId } from "../domain/Project.ts"
 import type { Placement, TaskId } from "../domain/Task.ts"
+import * as TaskBook from "../domain/TaskBook.ts"
 import * as Storage from "../store/Storage.ts"
 import { TaskStore } from "../store/TaskStore.ts"
 
@@ -28,6 +32,30 @@ export const todayAtom = Atom.readable((get) => {
   return LocalDate.fromDate(now)
 }).pipe(Atom.keepAlive)
 
+/** What planning needs from the book, worked out once for every row and view that shows it. */
+export const planAtom = Atom.make((get) => {
+  const book = AsyncResult.getOrElse(get(bookAtom), () => TaskBook.empty)
+  return {
+    toProcess: TaskBook.toProcess(book),
+    projects: TaskBook.projects(book),
+    /** Contexts offered when tagging: any used lately, so finishing the last errand doesn't forget @errands. */
+    contexts: TaskBook.contexts(book, LocalDate.addDays(get(todayAtom), -30)),
+    /** Contexts with something left to do, which are the ones worth filtering by. */
+    activeContexts: TaskBook.contexts(book)
+  }
+})
+
+const chosenContextAtom = Atom.make<Context | undefined>(undefined)
+
+/** The context the day views are narrowed to. Falls back to none once nothing open has it. */
+export const contextFilterAtom = Atom.writable(
+  (get) => {
+    const chosen = get(chosenContextAtom)
+    return chosen !== undefined && get(planAtom).activeContexts.includes(chosen) ? chosen : undefined
+  },
+  (ctx, context: Context | undefined) => ctx.set(chosenContextAtom, context)
+)
+
 /** Joins the signed-in account's tasks at launch; true when signed out, so sync has stopped. */
 export const signedOutAtom = Atom.make(Storage.adoptAccountKey).pipe(Atom.keepAlive)
 
@@ -44,8 +72,45 @@ const reportFailure = (get: Atom.FnContext) => (error: { readonly _tag: string; 
 
 // Concurrent, so tapping two tasks quickly never interrupts the first write.
 export const addTask = runtime.fn(
-  (input: { readonly title: string; readonly placement: Placement }, get) =>
-    TaskStore.use((store) => store.add(input.title, input.placement)).pipe(Effect.tapError(reportFailure(get))),
+  (
+    input: {
+      readonly title: string
+      readonly placement: Placement
+      readonly context?: Context | undefined
+      readonly project?: ProjectId | undefined
+    },
+    get
+  ) =>
+    TaskStore.use((store) => store.add(input.title, input.placement, input)).pipe(Effect.tapError(reportFailure(get))),
+  { concurrent: true }
+)
+
+export const setTaskContext = runtime.fn(
+  (input: { readonly id: TaskId; readonly context: Context | undefined }, get) =>
+    TaskStore.use((store) => store.setContext(input.id, input.context)).pipe(Effect.tapError(reportFailure(get))),
+  { concurrent: true }
+)
+
+export const setTaskProject = runtime.fn(
+  (input: { readonly id: TaskId; readonly project: ProjectId | undefined }, get) =>
+    TaskStore.use((store) => store.setProject(input.id, input.project)).pipe(Effect.tapError(reportFailure(get))),
+  { concurrent: true }
+)
+
+/** Creates a project, and makes `task` its first step when given. */
+export const startProject = runtime.fn(
+  (input: { readonly name: string; readonly task?: TaskId }, get) =>
+    Effect.gen(function*() {
+      const store = yield* TaskStore
+      const project = yield* store.createProject(input.name)
+      if (input.task !== undefined) yield* store.setProject(input.task, project)
+    }).pipe(Effect.tapError(reportFailure(get))),
+  { concurrent: true }
+)
+
+export const closeProject = runtime.fn(
+  (id: ProjectId, get) =>
+    TaskStore.use((store) => store.closeProject(id)).pipe(Effect.tapError(reportFailure(get))),
   { concurrent: true }
 )
 

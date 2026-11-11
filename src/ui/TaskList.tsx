@@ -1,15 +1,17 @@
 import { useAtomSet } from "@effect/atom-solid"
-import { createComputed, createSignal, For, type JSX, on, Show } from "solid-js"
+import { createComputed, createSignal, type JSX, on, Show } from "solid-js"
 import type * as LocalDate from "../domain/LocalDate.ts"
 import type * as Task from "../domain/Task.ts"
 import { reorderTask } from "./atoms.ts"
-import { type Action, TaskRow } from "./TaskRow.tsx"
+import { EachTask, TaskRow } from "./TaskRow.tsx"
 
 /** Tasks the user can rearrange by dragging a row's handle, or with the arrow keys on a focused handle. */
 export function TaskList(props: {
   readonly tasks: ReadonlyArray<Task.Task>
   readonly today: LocalDate.LocalDate
-  readonly actions: ReadonlyArray<Action>
+  readonly meta?: (task: Task.Task) => string | undefined
+  /** Every task here is a step of one project, listed under its name. */
+  readonly inProject?: boolean
   readonly fallback?: JSX.Element
 }) {
   const reorder = useAtomSet(() => reorderTask, { mode: "promiseExit" })
@@ -87,18 +89,19 @@ export function TaskList(props: {
 
   return (
     <ul class="list" ref={list}>
-      <For each={shown()} fallback={props.fallback}>
+      <EachTask tasks={shown()} fallback={props.fallback}>
         {(task, index) => (
           <TaskRow
-            task={task}
+            task={task()}
             today={props.today}
-            actions={props.actions}
+            meta={props.meta?.(task())}
+            inProject={props.inProject}
             handle={
               <Show when={shown().length > 1}>
                 <button
                   class="handle"
-                  data-task={task.id}
-                  aria-label={`Reorder "${task.title}"`}
+                  data-task={task().id}
+                  aria-label={`Reorder "${task().title}"`}
                   title="Drag to reorder, or use the arrow keys"
                   onPointerDown={(e) => drag(index(), e)}
                   onKeyDown={(e) => {
@@ -121,7 +124,7 @@ export function TaskList(props: {
             }
           />
         )}
-      </For>
+      </EachTask>
     </ul>
   )
 }

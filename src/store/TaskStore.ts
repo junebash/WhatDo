@@ -1,6 +1,8 @@
 import { Context, Effect, Layer, Schema, Semaphore, Stream, SubscriptionRef } from "effect"
 import * as EventJournal from "effect/eventlog/EventJournal"
 import * as EventLog from "effect/eventlog/EventLog"
+import type { Context as TaskContext } from "../domain/Context.ts"
+import { ProjectId } from "../domain/Project.ts"
 import { type Placement, TaskId, TaskNotFound, Title } from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
 import { type TaskEvent, TaskEvents } from "../domain/TaskEvents.ts"
@@ -71,7 +73,7 @@ const record = (recorded: TaskBook.Recorded, conflicts: ReadonlyArray<unknown>) 
 const recordFor = (ids: ReadonlyArray<TaskId>, recorded: TaskBook.Recorded, conflicts: ReadonlyArray<unknown>) =>
   Effect.gen(function*() {
     const book = yield* SubscriptionRef.get(yield* Book)
-    const missing = ids.find((id) => !book.has(id))
+    const missing = ids.find((id) => !book.tasks.has(id))
     if (missing !== undefined) return yield* new TaskNotFound({ id: missing })
     yield* record(recorded, conflicts)
   })
@@ -89,7 +91,19 @@ const Handlers = EventLog.group(TaskEvents, (handlers) =>
         [payload.id, payload.anchor],
         { event: { _tag: "TaskReordered", payload }, at: entry.createdAtMillis },
         conflicts
-      )))
+      ))
+    .handle("TaskContextSet", ({ payload, entry, conflicts }) =>
+      recordFor([payload.id], { event: { _tag: "TaskContextSet", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("TaskProjectSet", ({ payload, entry, conflicts }) =>
+      recordFor([payload.id], { event: { _tag: "TaskProjectSet", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("ProjectCreated", ({ payload, entry, conflicts }) =>
+      record({ event: { _tag: "ProjectCreated", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("ProjectClosed", ({ payload, entry, conflicts }) =>
+      record({ event: { _tag: "ProjectClosed", payload }, at: entry.createdAtMillis }, conflicts)))
+
+// For payload keys that are left out rather than set to undefined.
+const given = <K extends string, V>(key: K, value: V | undefined): { readonly [P in K]?: V } =>
+  value === undefined ? {} : { [key]: value } as { readonly [P in K]: V }
 
 /**
  * The app's single entry point for reading and changing tasks.
@@ -101,7 +115,11 @@ const Handlers = EventLog.group(TaskEvents, (handlers) =>
 export class TaskStore extends Context.Service<TaskStore, {
   /** The current book, then every change. */
   readonly changes: Stream.Stream<TaskBook.TaskBook>
-  readonly add: (title: string, placement: Placement) => Effect.Effect<TaskId, InvalidTitle | StorageError>
+  readonly add: (
+    title: string,
+    placement: Placement,
+    tags?: { readonly context?: TaskContext | undefined; readonly project?: ProjectId | undefined }
+  ) => Effect.Effect<TaskId, InvalidTitle | StorageError>
   readonly rename: (id: TaskId, title: string) => Effect.Effect<void, InvalidTitle | TaskNotFound | StorageError>
   readonly move: (id: TaskId, to: Placement) => Effect.Effect<void, TaskNotFound | StorageError>
   /** Puts a task right before or after another one, in every list they share. */
@@ -110,6 +128,13 @@ export class TaskStore extends Context.Service<TaskStore, {
     anchor: TaskId,
     side: "before" | "after"
   ) => Effect.Effect<void, TaskNotFound | StorageError>
+  /** Gives a task its context, or with `undefined` sends it back to be processed. */
+  readonly setContext: (id: TaskId, context: TaskContext | undefined) => Effect.Effect<void, TaskNotFound | StorageError>
+  /** Makes a task a step of a project, or with `undefined` takes it out of its project. */
+  readonly setProject: (id: TaskId, project: ProjectId | undefined) => Effect.Effect<void, TaskNotFound | StorageError>
+  readonly createProject: (name: string) => Effect.Effect<ProjectId, InvalidTitle | StorageError>
+  /** Finishes or drops a project. Its tasks stay where they are. */
+  readonly closeProject: (id: ProjectId) => Effect.Effect<void, StorageError>
 }>()("whatdo/store/TaskStore") {
   /** Also exposes the event log's `Registry`, which a sync remote registers with. */
   static readonly layer: Layer.Layer<
@@ -154,10 +179,11 @@ export class TaskStore extends Context.Service<TaskStore, {
 
       return TaskStore.of({
         changes: SubscriptionRef.changes(book),
-        add: Effect.fn("TaskStore.add")(function*(raw: string, placement: Placement) {
+        add: Effect.fn("TaskStore.add")(function*(raw: string, placement: Placement, tags) {
           const title = yield* parseTitle(raw)
           const id = TaskId.make(crypto.randomUUID())
-          yield* commit(write({ event: "TaskCreated", payload: { id, title, placement } }))
+          const payload = { id, title, placement, ...given("context", tags?.context), ...given("project", tags?.project) }
+          yield* commit(write({ event: "TaskCreated", payload }))
           return id
         }),
         rename: Effect.fn("TaskStore.rename")(function*(id: TaskId, raw: string) {
@@ -169,6 +195,21 @@ export class TaskStore extends Context.Service<TaskStore, {
         }),
         reorder: Effect.fn("TaskStore.reorder")(function*(id: TaskId, anchor: TaskId, side: "before" | "after") {
           yield* commit(write({ event: "TaskReordered", payload: { id, anchor, side } }))
+        }),
+        setContext: Effect.fn("TaskStore.setContext")(function*(id: TaskId, context: TaskContext | undefined) {
+          yield* commit(write({ event: "TaskContextSet", payload: { id, ...given("context", context) } }))
+        }),
+        setProject: Effect.fn("TaskStore.setProject")(function*(id: TaskId, project: ProjectId | undefined) {
+          yield* commit(write({ event: "TaskProjectSet", payload: { id, ...given("project", project) } }))
+        }),
+        createProject: Effect.fn("TaskStore.createProject")(function*(raw: string) {
+          const name = yield* parseTitle(raw)
+          const id = ProjectId.make(crypto.randomUUID())
+          yield* commit(write({ event: "ProjectCreated", payload: { id, name } }))
+          return id
+        }),
+        closeProject: Effect.fn("TaskStore.closeProject")(function*(id: ProjectId) {
+          yield* commit(write({ event: "ProjectClosed", payload: { id } }))
         })
       })
     })

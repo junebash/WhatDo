@@ -1,70 +1,104 @@
+import type { Context } from "./Context.ts"
 import type { LocalDate } from "./LocalDate.ts"
-import type { Task, TaskId } from "./Task.ts"
+import type { Project, ProjectId } from "./Project.ts"
+import { isOpen, type Task, type TaskId } from "./Task.ts"
 import type { TaskEvent } from "./TaskEvents.ts"
 
 /**
- * Current state of every task, in list order: creation order, as rearranged by `TaskReordered`. Every view keeps
- * this order, so a task keeps its place relative to the others when it moves between lists.
- * Derived entirely from the event log.
+ * Current state of every task and project. Derived entirely from the event log.
  */
-export type TaskBook = ReadonlyMap<TaskId, Task>
+export interface TaskBook {
+  /**
+   * In list order: creation order, as rearranged by `TaskReordered`. Every view keeps this order, so a task
+   * keeps its place relative to the others when it moves between lists.
+   */
+  readonly tasks: ReadonlyMap<TaskId, Task>
+  /** In creation order. */
+  readonly projects: ReadonlyMap<ProjectId, Project>
+}
 
 export interface Recorded {
   readonly event: TaskEvent
   readonly at: number
 }
 
-export const empty: TaskBook = new Map()
+export const empty: TaskBook = { tasks: new Map(), projects: new Map() }
+
+interface Draft {
+  readonly tasks: Map<TaskId, Task>
+  readonly projects: Map<ProjectId, Project>
+}
 
 // Total: events that can't apply (e.g. replicas arriving out of order) are skipped, never thrown.
-const applyInPlace = (book: Map<TaskId, Task>, { event, at }: Recorded): void => {
+const applyInPlace = ({ tasks, projects }: Draft, { event, at }: Recorded): void => {
   switch (event._tag) {
     case "TaskCreated": {
-      const { id, title, placement } = event.payload
-      if (!book.has(id)) book.set(id, { id, title, placement, createdAt: at, deferrals: 0 })
+      const { id, title, placement, context, project } = event.payload
+      if (!tasks.has(id)) tasks.set(id, { id, title, placement, context, project, createdAt: at, deferrals: 0 })
       return
     }
     case "TaskRenamed": {
-      const task = book.get(event.payload.id)
-      if (task) book.set(task.id, { ...task, title: event.payload.title })
+      const task = tasks.get(event.payload.id)
+      if (task) tasks.set(task.id, { ...task, title: event.payload.title })
       return
     }
     case "TaskMoved": {
-      const task = book.get(event.payload.id)
+      const task = tasks.get(event.payload.id)
       if (!task) return
       const from = task.placement
       const to = event.payload.to
       const deferred = from._tag === "Scheduled" && to._tag === "Scheduled" && to.date > from.date
-      book.set(task.id, { ...task, placement: to, deferrals: task.deferrals + (deferred ? 1 : 0) })
+      tasks.set(task.id, { ...task, placement: to, deferrals: task.deferrals + (deferred ? 1 : 0) })
       return
     }
     case "TaskReordered": {
       const { id, anchor, side } = event.payload
-      const task = book.get(id)
-      if (!task || id === anchor || !book.has(anchor)) return
-      const tasks = Array.from(book.values()).filter((t) => t.id !== id)
-      tasks.splice(tasks.findIndex((t) => t.id === anchor) + (side === "after" ? 1 : 0), 0, task)
-      book.clear()
-      for (const t of tasks) book.set(t.id, t)
+      const task = tasks.get(id)
+      if (!task || id === anchor || !tasks.has(anchor)) return
+      const ordered = Array.from(tasks.values()).filter((t) => t.id !== id)
+      ordered.splice(ordered.findIndex((t) => t.id === anchor) + (side === "after" ? 1 : 0), 0, task)
+      tasks.clear()
+      for (const t of ordered) tasks.set(t.id, t)
+      return
+    }
+    case "TaskContextSet": {
+      const task = tasks.get(event.payload.id)
+      if (task) tasks.set(task.id, { ...task, context: event.payload.context })
+      return
+    }
+    case "TaskProjectSet": {
+      // The project isn't looked up: it may be created by an event this device hasn't seen yet.
+      const task = tasks.get(event.payload.id)
+      if (task) tasks.set(task.id, { ...task, project: event.payload.project })
+      return
+    }
+    case "ProjectCreated": {
+      const { id, name } = event.payload
+      if (!projects.has(id)) projects.set(id, { id, name, closed: false })
+      return
+    }
+    case "ProjectClosed": {
+      const project = projects.get(event.payload.id)
+      if (project) projects.set(project.id, { ...project, closed: true })
       return
     }
   }
 }
 
 export const apply = (book: TaskBook, recorded: Recorded): TaskBook => {
-  const next = new Map(book)
+  const next = { tasks: new Map(book.tasks), projects: new Map(book.projects) }
   applyInPlace(next, recorded)
   return next
 }
 
 export const replay = (history: Iterable<Recorded>): TaskBook => {
-  const book = new Map<TaskId, Task>()
+  const book: Draft = { tasks: new Map(), projects: new Map() }
   for (const recorded of history) applyInPlace(book, recorded)
   return book
 }
 
 const select = (book: TaskBook, keep: (task: Task) => boolean): Array<Task> =>
-  Array.from(book.values()).filter(keep)
+  Array.from(book.tasks.values()).filter(keep)
 
 const byDate = (a: Task, b: Task) => {
   const da = "date" in a.placement ? a.placement.date : ""
@@ -86,3 +120,32 @@ export const upcoming = (book: TaskBook, today: LocalDate) =>
   select(book, (t) => t.placement._tag === "Scheduled" && t.placement.date > today).sort(byDate)
 
 export const backlog = (book: TaskBook) => select(book, (t) => t.placement._tag === "Backlog")
+
+/** Open tasks that have no context yet. */
+export const toProcess = (book: TaskBook) => select(book, (t) => isOpen(t.placement) && t.context === undefined)
+
+/**
+ * The contexts open tasks have, sorted. With `since`, also those of tasks finished on or after that day, so a
+ * context with nothing left to do stays on offer for a while, and one nothing uses any more is forgotten.
+ */
+export const contexts = (book: TaskBook, since?: LocalDate): Array<Context> => {
+  const found = new Set<Context>()
+  for (const { context, placement } of book.tasks.values()) {
+    if (context === undefined) continue
+    const recent = since !== undefined && placement._tag === "Done" && placement.date >= since
+    if (isOpen(placement) || recent) found.add(context)
+  }
+  return Array.from(found).sort()
+}
+
+export interface ProjectSteps {
+  readonly project: Project
+  /** Its open tasks, in list order. The first is the next action; with none, the project is stalled. */
+  readonly steps: ReadonlyArray<Task>
+}
+
+/** Every project that isn't closed, with what's left to do in it. */
+export const projects = (book: TaskBook): Array<ProjectSteps> =>
+  Array.from(book.projects.values())
+    .filter((project) => !project.closed)
+    .map((project) => ({ project, steps: select(book, (t) => t.project === project.id && isOpen(t.placement)) }))

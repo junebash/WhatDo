@@ -3,6 +3,16 @@
 A daily to-do PWA. Plan today, push things to another day or the backlog, and
 each morning decide what happens to whatever didn't get done.
 
+The header switches between **Do** (Today, Upcoming, Backlog) and **Plan**:
+
+- **Contexts** say where a task gets done. End a task with `@errands` to tag it,
+  or pick a chip under the task's ⋯; a new name makes a new context. The day
+  views can be narrowed to one context. Plan → To process lists open tasks that
+  don't have one yet.
+- **Projects** group tasks. A project's next action is its first open task, and
+  Plan → Projects shows that one, folds the later steps away, and flags a
+  project that has none.
+
 ```sh
 npm install
 npm run dev        # http://localhost:5173
@@ -58,7 +68,8 @@ secret are Fly secrets (`OAUTH2_PROXY_*`).
 ## MCP (Claude and other LLMs)
 
 The server can expose a remote MCP endpoint at `/mcp` with `list_tasks`,
-`add_task`, `rename_task` and `move_task`, protected by OAuth. It's on whenever
+`add_task`, `rename_task` and `move_task`, protected by OAuth. `list_tasks`
+includes contexts and projects; no tool sets them yet. It's on whenever
 `WHATDO_ACCOUNT_USER` is set (so only behind oauth2-proxy, see Fly.io). Also set
 `TZ` to your time zone (e.g. `America/Los_Angeles`), so "today" is your today.
 
@@ -123,7 +134,8 @@ src/ui       Solid components + atoms that bridge Effect into Solid
 ```
 
 - **Every change is an event** (`TaskCreated`, `TaskRenamed`, `TaskMoved`,
-  `TaskReordered`) in a
+  `TaskReordered`, `TaskContextSet`, `TaskProjectSet`, `ProjectCreated`,
+  `ProjectClosed`) in a
   local journal (IndexedDB, via Effect's `eventlog`). The task list you see is
   a projection of that journal, rebuilt on startup.
 - **A task's state is its placement**: `Scheduled(date)`, `Backlog`,
@@ -133,6 +145,10 @@ src/ui       Solid components + atoms that bridge Effect into Solid
 - **Order is one list across every view.** Dragging a task's handle (or arrow
   keys on it) places it right before or after a neighbor, so a task keeps its
   place among the others when it moves between days or the backlog.
+- **Contexts and next actions are queries too.** A context exists while tasks
+  carry it (and for 30 days after the last one is done), so there is nothing to
+  create or delete. A project's next action is whichever of its open tasks
+  comes first in the list, so reordering is how you choose it.
 - **Rollover is a query, not a job.** Open tasks scheduled before today show up
   under "From earlier" until you decide. Nothing runs at midnight except the
   date changing.
