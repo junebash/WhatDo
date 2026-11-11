@@ -67,9 +67,21 @@ secret are Fly secrets (`OAUTH2_PROXY_*`).
 
 ## MCP (Claude and other LLMs)
 
-The server can expose a remote MCP endpoint at `/mcp` with `list_tasks`,
-`add_task`, `rename_task` and `move_task`, protected by OAuth. `list_tasks`
-includes contexts and projects; no tool sets them yet. It's on whenever
+The server can expose a remote MCP endpoint at `/mcp`, protected by OAuth, with
+these tools:
+
+- `list_tasks` reads tasks (with their contexts and project ids) and open projects.
+- `add_task`, `rename_task` and `move_task` create, retitle and reschedule tasks.
+  `add_task` also takes an optional `context` and `project`.
+- `set_task_context` and `set_task_project` set a task's context or project, or
+  clear it with `null`. Contexts are never created separately; typed text is
+  normalized like in the app (`@Phone calls` becomes `phone-calls`).
+- `create_project` and `close_project` start and finish a project.
+- `make_next_action` moves a task ahead of its project's other open tasks, like
+  "Make next action" in the app.
+
+Projects must exist and be open to take a task; asking otherwise is refused
+with a message rather than leaving a task pointing at nothing. It's on whenever
 `WHATDO_ACCOUNT_USER` is set (so only behind oauth2-proxy, see Fly.io). Also set
 `TZ` to your time zone (e.g. `America/Los_Angeles`), so "today" is your today.
 
