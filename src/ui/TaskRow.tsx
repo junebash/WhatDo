@@ -3,6 +3,7 @@ import { type Accessor, createMemo, createSignal, For, type JSX, Show } from "so
 import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import { moveTask, planAtom, renameTask, reorderTask } from "./atoms.ts"
+import { DayPicker } from "./DayPicker.tsx"
 import { ContextChips, ProjectChips } from "./TagChips.tsx"
 
 type Group = "where" | "project" | "when"
@@ -173,17 +174,13 @@ export function TaskRow(props: {
               <Show when={!isOn(tomorrow())}>
                 <button class="chip" onClick={() => moveTo(Task.scheduled(tomorrow()))}>Tomorrow</button>
               </Show>
-              <label class="chip pick">
-                Pick day…
-                <input
-                  type="date"
-                  min={tomorrow()}
-                  onChange={(e) => {
-                    const date = e.currentTarget.value
-                    if (date !== "") moveTo(Task.scheduled(LocalDate.LocalDate.make(date)))
-                  }}
-                />
-              </label>
+              <DayPicker
+                label="Pick day…"
+                today={props.today}
+                min={tomorrow()}
+                selected={props.task.placement._tag === "Scheduled" ? props.task.placement.date : undefined}
+                onPick={(day) => moveTo(Task.scheduled(day))}
+              />
               <Show when={props.task.placement._tag !== "Backlog"}>
                 <button class="chip" onClick={() => moveTo(Task.backlog)}>Backlog</button>
               </Show>

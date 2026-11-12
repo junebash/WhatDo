@@ -5,6 +5,7 @@ import * as LocalDate from "../domain/LocalDate.ts"
 import type { ProjectId } from "../domain/Project.ts"
 import * as Task from "../domain/Task.ts"
 import { addTask, planAtom, startProject } from "./atoms.ts"
+import { DayPicker } from "./DayPicker.tsx"
 
 /** A one-line box with a + button. Empties itself once `onAdd` reports success. */
 function AddBox(props: {
@@ -151,19 +152,13 @@ export function AddTask(props: {
           </Show>
           <Show when={props.pickDayAfter}>
             {(after) => (
-              <label class="chip pick add-day">
-                {shownDay() ? LocalDate.label(shownDay()!, after()) : "Pick day"} ▾
-                <input
-                  type="date"
-                  aria-label="Day"
-                  min={LocalDate.addDays(after(), 1)}
-                  value={shownDay() ?? ""}
-                  onChange={(e) => {
-                    const value = e.currentTarget.value
-                    setDay(value === "" ? undefined : LocalDate.LocalDate.make(value))
-                  }}
-                />
-              </label>
+              <DayPicker
+                label={`${shownDay() ? LocalDate.label(shownDay()!, after()) : "Pick day"} ▾`}
+                today={after()}
+                min={LocalDate.addDays(after(), 1)}
+                selected={shownDay()}
+                onPick={setDay}
+              />
             )}
           </Show>
         </>

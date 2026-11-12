@@ -16,6 +16,18 @@ describe("LocalDate", () => {
     expect(LocalDate.daysBetween(d("2026-11-01"), d("2026-11-02"))).toBe(1)
   })
 
+  it("lays out a month: its days, the weekday it starts on, and the months around it", () => {
+    expect(LocalDate.daysOfMonth(d("2028-02-10"))).toHaveLength(29)
+    expect(LocalDate.daysOfMonth(d("2026-11-12")).at(0)).toBe("2026-11-01")
+    expect(LocalDate.daysOfMonth(d("2026-11-12")).at(-1)).toBe("2026-11-30")
+    // 1 November 2026 is a Sunday, 1 December a Tuesday.
+    expect(LocalDate.weekday(d("2026-11-01"))).toBe(0)
+    expect(LocalDate.weekday(d("2026-12-01"))).toBe(2)
+    // From the 31st, so a month with fewer days isn't skipped.
+    expect(LocalDate.startOfMonth(d("2027-01-31"), 1)).toBe("2027-02-01")
+    expect(LocalDate.startOfMonth(d("2027-01-31"), -1)).toBe("2026-12-01")
+  })
+
   it("reads the local calendar day, not the UTC one", () => {
     expect(LocalDate.fromDate(new Date(2026, 9, 21, 23, 59))).toBe("2026-10-21")
   })

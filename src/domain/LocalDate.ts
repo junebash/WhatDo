@@ -26,10 +26,12 @@ const toUtc = (date: LocalDate) => {
   return new Date(Date.UTC(year, month - 1, day))
 }
 
+const fromUtc = (utc: Date) => format(utc.getUTCFullYear(), utc.getUTCMonth() + 1, utc.getUTCDate())
+
 export const addDays = (date: LocalDate, days: number): LocalDate => {
   const utc = toUtc(date)
   utc.setUTCDate(utc.getUTCDate() + days)
-  return format(utc.getUTCFullYear(), utc.getUTCMonth() + 1, utc.getUTCDate())
+  return fromUtc(utc)
 }
 
 export const daysBetween = (from: LocalDate, to: LocalDate): number =>
@@ -40,15 +42,31 @@ export const millisUntilNextDay = (now: Date): number => {
   return midnight.getTime() - now.getTime()
 }
 
+/** 0 for Sunday through 6 for Saturday. */
+export const weekday = (date: LocalDate): number => toUtc(date).getUTCDay()
+
+/** The first day of the month `date` is in, or of the month `months` after it. */
+export const startOfMonth = (date: LocalDate, months = 0): LocalDate => {
+  const utc = toUtc(date)
+  return fromUtc(new Date(Date.UTC(utc.getUTCFullYear(), utc.getUTCMonth() + months, 1)))
+}
+
+/** Every day of the month `date` is in, in order. */
+export const daysOfMonth = (date: LocalDate): ReadonlyArray<LocalDate> => {
+  const first = startOfMonth(date)
+  return Array.from({ length: daysBetween(first, startOfMonth(date, 1)) }, (_, i) => addDays(first, i))
+}
+
+/** The day written out for the user's locale, with the parts `options` asks for. */
+export const display = (date: LocalDate, options: Intl.DateTimeFormatOptions): string =>
+  toUtc(date).toLocaleDateString(undefined, { ...options, timeZone: "UTC" })
+
 /** Human label relative to `today`: "Today", "Tomorrow", "Yesterday", weekday within a week, else a short date. */
 export const label = (date: LocalDate, today: LocalDate): string => {
   const offset = daysBetween(today, date)
   if (offset === 0) return "Today"
   if (offset === 1) return "Tomorrow"
   if (offset === -1) return "Yesterday"
-  const utc = toUtc(date)
-  if (offset > 1 && offset < 7) {
-    return utc.toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" })
-  }
-  return utc.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })
+  if (offset > 1 && offset < 7) return display(date, { weekday: "long" })
+  return display(date, { weekday: "short", month: "short", day: "numeric" })
 }

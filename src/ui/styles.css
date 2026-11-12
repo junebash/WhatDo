@@ -378,12 +378,84 @@ a.chip {
   border-bottom: 1px solid var(--border);
 }
 
-/* The native date input sits invisibly on top of the chip so tapping it opens the platform picker. */
-.pick input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
+/* Among chips it takes a line of its own after the last one, wherever its own chip sits. */
+.calendar {
+  order: 1;
+  width: 100%;
+  max-width: 336px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.calendar-head {
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  font-weight: 600;
+}
+
+.calendar-head span {
+  flex: 1;
+}
+
+.calendar-nav,
+.calendar-day {
+  padding: 0;
+  border: 0;
+  background: transparent;
   cursor: pointer;
+}
+
+.calendar-nav {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  justify-items: center;
+}
+
+.calendar-weekday {
+  padding: 4px 0;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+}
+
+.calendar-day {
+  width: 100%;
+  max-width: 44px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+.calendar-day.today {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.calendar-nav:hover:enabled,
+.calendar-day:hover:enabled:not([aria-pressed="true"]) {
+  background: var(--surface-muted);
+}
+
+.calendar-day[aria-pressed="true"]:enabled {
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.calendar-nav:disabled,
+.calendar-day:disabled {
+  color: var(--text-muted);
+  opacity: 0.45;
+  cursor: default;
 }
 
 .add {
