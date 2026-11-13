@@ -8,45 +8,41 @@ import { closeProject, planAtom } from "./atoms.ts"
 import { TaskList } from "./TaskList.tsx"
 import { EachTask, TaskRow, whenLabel } from "./TaskRow.tsx"
 
-/** Open tasks nobody has said where to do yet. The first one's contexts are out, so tagging walks down the list. */
-export function ProcessView(props: { readonly today: LocalDate.LocalDate }) {
+/**
+ * Captured tasks waiting for a decision. A task leaves by getting a placement: a day, the backlog, done or canceled.
+ * Each row shows those choices without being opened, so deciding walks down the list.
+ */
+export function InboxView(props: { readonly today: LocalDate.LocalDate }) {
   const plan = useAtomValue(() => planAtom)
   let section!: HTMLElement
 
-  // Tagging or finishing a task takes its row away, and keyboard focus with it. The row that moves up into
-  // its place gets the focus, so the keyboard keeps walking down the list.
+  // Deciding a task takes its row away, and keyboard focus with it. The row that moves up into its place gets the
+  // focus, so the keyboard keeps walking down the list.
   let focused = -1
-  createComputed(on(() => plan().toProcess, () => {
+  createComputed(on(() => plan().inbox, () => {
     // Runs before the rows are redrawn, while the one about to leave still has the focus.
     const rows = Array.from(section.querySelectorAll(".task"))
     focused = rows.findIndex((row) => row.contains(document.activeElement))
   }, { defer: true }))
-  createEffect(on(() => plan().toProcess, () => {
+  createEffect(on(() => plan().inbox, () => {
     if (focused < 0 || section.contains(document.activeElement)) return
     const rows = section.querySelectorAll(".task")
     const row = rows[Math.min(focused, rows.length - 1)]
-    const next = row === undefined ? section.querySelector(".empty") : row.querySelector(".meta .chip, .actions .chip")
+    const next = row === undefined ? section.querySelector(".empty") : row.querySelector(".actions .chip")
     if (next instanceof HTMLElement) next.focus()
   }, { defer: true }))
 
   return (
-    <section aria-label="To process" ref={section}>
+    <section aria-label="Inbox" ref={section}>
       <Show
-        when={plan().toProcess.length > 0}
+        when={plan().inbox.length > 0}
         // Focusable only from code, as somewhere for focus to land after the last task.
-        fallback={<p class="empty" tabindex="-1">Nothing to process.</p>}
+        fallback={<p class="empty" tabindex="-1">Inbox is empty. Anything you capture lands here.</p>}
       >
-        <p class="hint">Tasks without a context yet.</p>
+        <p class="hint">Captured, not decided. Give each one a day, or send it to the backlog.</p>
         <ul class="list">
-          <EachTask tasks={plan().toProcess}>
-            {(task, index) => (
-              <TaskRow
-                task={task()}
-                today={props.today}
-                meta={whenLabel(task(), props.today)}
-                pinned={index() === 0 ? "where" : undefined}
-              />
-            )}
+          <EachTask tasks={plan().inbox}>
+            {(task) => <TaskRow task={task()} today={props.today} pinned="when" />}
           </EachTask>
         </ul>
       </Show>

@@ -128,7 +128,7 @@ export class TaskStore extends Context.Service<TaskStore, {
     anchor: TaskId,
     side: "before" | "after"
   ) => Effect.Effect<void, TaskNotFound | StorageError>
-  /** Gives a task its context, or with `undefined` sends it back to be processed. */
+  /** Gives a task its context, or with `undefined` clears it. */
   readonly setContext: (id: TaskId, context: TaskContext | undefined) => Effect.Effect<void, TaskNotFound | StorageError>
   /** Makes a task a step of a project, or with `undefined` takes it out of its project. */
   readonly setProject: (id: TaskId, project: ProjectId | undefined) => Effect.Effect<void, TaskNotFound | StorageError>

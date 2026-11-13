@@ -10,11 +10,13 @@ const firstWeekday = (): number => {
   return ((locale.getWeekInfo?.() ?? locale.weekInfo)?.firstDay ?? 7) % 7
 }
 
-// The calendar opens below its chip, which near the bottom of the screen is out of view. Not `scrollIntoView`:
-// iOS Safari counts what lies under its floating toolbar as in view.
+// The calendar opens below its chip, which near the bottom of the screen is out of view or under the capture bar
+// (which is fixed there, and lifted above the keyboard while typing). Not `scrollIntoView`: iOS Safari counts what
+// lies under its floating toolbar as in view.
 const reveal = (el: HTMLElement) => {
   const { top, bottom } = el.getBoundingClientRect()
-  const hidden = Math.min(bottom + 16 - window.innerHeight, top)
+  const covered = document.querySelector(".capture")?.getBoundingClientRect().top ?? window.innerHeight
+  const hidden = Math.min(bottom + 16 - Math.min(covered, window.innerHeight), top)
   if (hidden > 0) window.scrollBy({ top: hidden, behavior: "smooth" })
 }
 

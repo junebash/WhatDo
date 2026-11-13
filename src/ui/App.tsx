@@ -5,17 +5,17 @@ import type { Context } from "../domain/Context.ts"
 import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
-import { AddTask } from "./AddTask.tsx"
+import { CaptureBar } from "./AddTask.tsx"
 import { ConnectedApps } from "./ConnectedApps.tsx"
 import { bookAtom, contextFilterAtom, moveTask, noticeAtom, planAtom, signedOutAtom, todayAtom } from "./atoms.ts"
-import { ProcessView, ProjectsView } from "./PlanViews.tsx"
+import { InboxView, ProjectsView } from "./PlanViews.tsx"
 import { TaskList } from "./TaskList.tsx"
 import { EachTask, TaskRow, whenLabel } from "./TaskRow.tsx"
 
-/** Doing works through days; planning decides where tasks get done and what each project needs next. */
+/** Doing works through days; planning decides when captured tasks happen and what each project needs next. */
 const views = {
   do: [["today", "Today"], ["upcoming", "Upcoming"], ["backlog", "Backlog"]],
-  plan: [["process", "To process"], ["projects", "Projects"]]
+  plan: [["inbox", "Inbox"], ["projects", "Projects"]]
 } as const
 type Mode = keyof typeof views
 type View = (typeof views)[Mode][number][0]
@@ -26,12 +26,16 @@ export function App() {
   const plan = useAtomValue(() => planAtom)
   const [mode, setMode] = createSignal<Mode>("do")
   // Each mode comes back to the view it was left on.
-  const [chosen, setChosen] = createSignal<Record<Mode, View>>({ do: "today", plan: "process" })
+  const [chosen, setChosen] = createSignal<Record<Mode, View>>({ do: "today", plan: "inbox" })
   const view = () => chosen()[mode()]
+  const go = (to: Mode, view: View) => {
+    setChosen({ ...chosen(), [to]: view })
+    setMode(to)
+  }
 
   const stalled = () => plan().projects.filter((entry) => entry.steps.length === 0).length
   const waiting = (view: View) =>
-    view === "process" ? plan().toProcess.length : view === "projects" ? stalled() : 0
+    view === "inbox" ? plan().inbox.length : view === "projects" ? stalled() : 0
 
   const book = () => {
     const r = result()
@@ -48,7 +52,7 @@ export function App() {
             <Tab
               current={mode() === "plan"}
               onSelect={() => setMode("plan")}
-              waiting={plan().toProcess.length + stalled()}
+              waiting={plan().inbox.length + stalled()}
             >
               Plan
             </Tab>
@@ -89,7 +93,7 @@ export function App() {
           {(book) => (
             <Switch>
               <Match when={view() === "today"}>
-                <TodayView book={book()} today={today()} />
+                <TodayView book={book()} today={today()} go={go} />
               </Match>
               <Match when={view() === "upcoming"}>
                 <UpcomingView book={book()} today={today()} />
@@ -97,8 +101,8 @@ export function App() {
               <Match when={view() === "backlog"}>
                 <BacklogView book={book()} today={today()} />
               </Match>
-              <Match when={view() === "process"}>
-                <ProcessView today={today()} />
+              <Match when={view() === "inbox"}>
+                <InboxView today={today()} />
               </Match>
               <Match when={view() === "projects"}>
                 <ProjectsView today={today()} />
@@ -108,6 +112,7 @@ export function App() {
         </Show>
       </main>
       <ConnectedApps />
+      <CaptureBar today={today()} />
     </div>
   )
 }
@@ -183,7 +188,7 @@ function ContextFilter() {
 const inContext = (tasks: ReadonlyArray<Task.Task>, context: Context | undefined) =>
   context === undefined ? tasks : tasks.filter((task) => task.context === context)
 
-function TodayView(props: ViewProps) {
+function TodayView(props: ViewProps & { readonly go: (mode: Mode, view: View) => void }) {
   const move = useAtomSet(() => moveTask)
   const leftovers = createMemo(() => TaskBook.leftovers(props.book, props.today))
   const filter = useAtomValue(() => contextFilterAtom)
@@ -218,11 +223,6 @@ function TodayView(props: ViewProps) {
 
       <section aria-label="Today">
         <ContextFilter />
-        <AddTask
-          placeholder="Add a task for today, @ to tag"
-          placement={Task.scheduled(props.today)}
-          context={filter()}
-        />
         <TaskList tasks={planned()} today={props.today} />
         <Show when={planned().length === 0 && (filter() !== undefined || leftovers().length === 0)}>
           <p class="empty">
@@ -230,7 +230,13 @@ function TodayView(props: ViewProps) {
               ? `Nothing for @${filter()} today.`
               : finished().length > 0
               ? "All done for today."
-              : "Nothing planned yet."}
+              : (
+                <>
+                  Nothing planned yet. Pick something from the{" "}
+                  <button class="link" onClick={() => props.go("plan", "inbox")}>Inbox</button> or{" "}
+                  <button class="link" onClick={() => props.go("do", "backlog")}>Backlog</button>.
+                </>
+              )}
           </p>
         </Show>
       </section>
@@ -248,7 +254,6 @@ function TodayView(props: ViewProps) {
 }
 
 function UpcomingView(props: ViewProps) {
-  const tomorrow = () => LocalDate.addDays(props.today, 1)
   const filter = useAtomValue(() => contextFilterAtom)
   const groups = createMemo(() => {
     const byDay = new Map<LocalDate.LocalDate, Array<Task.Task>>()
@@ -264,12 +269,6 @@ function UpcomingView(props: ViewProps) {
   return (
     <section aria-label="Upcoming">
       <ContextFilter />
-      <AddTask
-        placeholder="Add a task for later, @ to tag"
-        placement={Task.scheduled(tomorrow())}
-        pickDayAfter={props.today}
-        context={filter()}
-      />
       <For
         each={groups()}
         fallback={
@@ -295,7 +294,6 @@ function BacklogView(props: ViewProps) {
   return (
     <section aria-label="Backlog">
       <ContextFilter />
-      <AddTask placeholder="Add to backlog, @ to tag" placement={Task.backlog} context={filter()} />
       <p class="hint">No date yet. Pull them into a day when you're ready.</p>
       <TaskList
         tasks={tasks()}

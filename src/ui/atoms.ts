@@ -36,7 +36,7 @@ export const todayAtom = Atom.readable((get) => {
 export const planAtom = Atom.make((get) => {
   const book = AsyncResult.getOrElse(get(bookAtom), () => TaskBook.empty)
   return {
-    toProcess: TaskBook.toProcess(book),
+    inbox: TaskBook.inbox(book),
     projects: TaskBook.projects(book),
     /** Contexts offered when tagging: any used lately, so finishing the last errand doesn't forget @errands. */
     contexts: TaskBook.contexts(book, LocalDate.addDays(get(todayAtom), -30)),
@@ -62,26 +62,22 @@ export const signedOutAtom = Atom.make(Storage.adoptAccountKey).pipe(Atom.keepAl
 /** The most recent failure, for a dismissible notice. */
 export const noticeAtom = Atom.make<string | undefined>(undefined)
 
-const reportFailure = (get: Atom.FnContext) => (error: { readonly _tag: string; readonly message?: string }) =>
-  Effect.sync(() =>
-    get.set(
-      noticeAtom,
-      error._tag === "StorageError" ? "Couldn't save that change. Please try again." : error.message ?? error._tag
-    )
-  )
+/** What to tell the user about a failed change. */
+export const failureMessage = (error: { readonly _tag: string; readonly message?: string }): string =>
+  error._tag === "StorageError" ? "Couldn't save that change. Please try again." : error.message ?? error._tag
 
-// Concurrent, so tapping two tasks quickly never interrupts the first write.
+const reportFailure = (get: Atom.FnContext) => (error: { readonly _tag: string; readonly message?: string }) =>
+  Effect.sync(() => get.set(noticeAtom, failureMessage(error)))
+
+// Concurrent, so tapping two tasks quickly never interrupts the first write. Failures are shown by the add box that
+// made the task, which is in view, unlike the notice at the top of the page.
 export const addTask = runtime.fn(
-  (
-    input: {
-      readonly title: string
-      readonly placement: Placement
-      readonly context?: Context | undefined
-      readonly project?: ProjectId | undefined
-    },
-    get
-  ) =>
-    TaskStore.use((store) => store.add(input.title, input.placement, input)).pipe(Effect.tapError(reportFailure(get))),
+  (input: {
+    readonly title: string
+    readonly placement: Placement
+    readonly context?: Context | undefined
+    readonly project?: ProjectId | undefined
+  }) => TaskStore.use((store) => store.add(input.title, input.placement, input)),
   { concurrent: true }
 )
 

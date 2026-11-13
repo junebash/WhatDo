@@ -14,6 +14,8 @@ export const whenLabel = (task: Task.Task, today: LocalDate.LocalDate): string |
     ? LocalDate.label(task.placement.date, today)
     : task.placement._tag === "Backlog"
     ? "Backlog"
+    : task.placement._tag === "Inbox"
+    ? "Inbox"
     : undefined
 
 /**
@@ -40,8 +42,8 @@ export function TaskRow(props: {
   readonly task: Task.Task
   readonly today: LocalDate.LocalDate
   readonly meta?: string | undefined
-  /** The one group of chips shown without opening the row: "when" to review leftovers, "where" to process. */
-  readonly pinned?: "when" | "where" | undefined
+  /** Shows the "when" chips without opening the row, for lists that ask for a decision on each task. */
+  readonly pinned?: "when" | undefined
   /** Listed under its project, so the project isn't named again. */
   readonly inProject?: boolean | undefined
   /** Drag handle, shown at the row's end. */
@@ -69,7 +71,6 @@ export function TaskRow(props: {
     if (props.inProject === true) return isNext() ? "Next action" : undefined
     return isNext() ? `Next for ${entry.project.name}` : entry.project.name
   }
-  const needsContext = () => !isDone() && props.task.context === undefined && !shows("where")
 
   const moveTo = (to: Task.Placement) => {
     setOpen(false)
@@ -136,9 +137,6 @@ export function TaskRow(props: {
             </Show>
             <Show when={props.task.context}>
               <span>@{props.task.context}</span>
-            </Show>
-            <Show when={needsContext()}>
-              <button class="chip dashed ghost" onClick={() => setOpen(true)}>Add context</button>
             </Show>
             <Show when={projectBadge()}>
               <span class="badge" classList={{ next: isNext() }}>{projectBadge()}</span>

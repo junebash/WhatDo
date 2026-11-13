@@ -1,21 +1,30 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-solid"
-import { type Accessor, createSignal, For, type JSX, Show } from "solid-js"
+import { Exit, Option } from "effect"
+import { type Accessor, createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js"
 import * as Context from "../domain/Context.ts"
-import * as LocalDate from "../domain/LocalDate.ts"
+import type * as LocalDate from "../domain/LocalDate.ts"
 import type { ProjectId } from "../domain/Project.ts"
 import * as Task from "../domain/Task.ts"
-import { addTask, planAtom, startProject } from "./atoms.ts"
-import { DayPicker } from "./DayPicker.tsx"
+import { addTask, failureMessage, moveTask, planAtom, startProject } from "./atoms.ts"
 
-/** A one-line box with a + button. Empties itself once `onAdd` reports success. */
+/**
+ * A one-line box with a + button. It empties the moment something is sent, so what's typed next is a new entry and
+ * a second Enter can't send the same text twice. A send that fails is listed under the box to try again.
+ */
 function AddBox(props: {
   readonly placeholder: string
   readonly label: string
-  readonly onAdd: (text: string) => Promise<boolean>
+  /** Resolves with what went wrong, or undefined once it's saved. */
+  readonly onAdd: (text: string) => Promise<string | undefined>
+  readonly fieldRef?: ((field: HTMLTextAreaElement) => void) | undefined
   /** Shown under the box. `replace` swaps what's typed and puts the caret back in the box. */
   readonly children?: (text: Accessor<string>, replace: (text: string) => void) => JSX.Element
 }) {
   const [text, setText] = createSignal("")
+  // Sends that failed. Each stays, with a way to try it again, until it's saved or dismissed: sending something else
+  // must not lose it. They don't go back in the box, which may be getting the next entry by then; even an empty box
+  // can be one keystroke into it, and the two would merge.
+  const [failed, setFailed] = createSignal<ReadonlyArray<{ readonly text: string; readonly message: string }>>([])
   let field!: HTMLTextAreaElement
 
   const fitHeight = () => {
@@ -28,15 +37,18 @@ function AddBox(props: {
     field.focus()
   }
 
-  const submit = async () => {
+  const send = async (sent: string) => {
+    const error = await props.onAdd(sent)
+    if (error !== undefined) setFailed((all) => [...all, { text: sent, message: error }])
+  }
+  const submit = () => {
     const sent = text()
     if (sent.trim() === "") return
-    // Only what was sent is cleared, not something typed while it was being saved.
-    if (await props.onAdd(sent) && text() === sent) {
-      setText("")
-      fitHeight()
-    }
+    setText("")
+    fitHeight()
+    send(sent)
   }
+  const drop = (failure: { readonly text: string }) => setFailed((all) => all.filter((f) => f !== failure))
 
   return (
     <form
@@ -48,7 +60,10 @@ function AddBox(props: {
     >
       <div class="add-row">
         <textarea
-          ref={field}
+          ref={(el) => {
+            field = el
+            props.fieldRef?.(el)
+          }}
           class="add-input"
           rows={1}
           value={text()}
@@ -72,33 +87,68 @@ function AddBox(props: {
           +
         </button>
       </div>
+      <Show when={failed().length > 0}>
+        <div class="add-failed" role="alert">
+          <p class="add-failed-head">Not saved yet:</p>
+          <ul>
+          <For each={failed()}>
+            {(failure) => (
+              <li class="add-error">
+                <span class="add-error-text">
+                  {failure.text}
+                  {/* A storage failure is said once, by the heading; anything else is the entry's own problem. */}
+                  <Show when={failure.message !== unsaved}>{` (${failure.message})`}</Show>
+                </span>
+                {/* Neither button takes the focus, so the keyboard stays up for the next thought. */}
+                <button
+                  type="button"
+                  class="chip sm"
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    drop(failure)
+                    send(failure.text)
+                  }}
+                >
+                  Try again
+                </button>
+                <button
+                  type="button"
+                  class="dismiss"
+                  aria-label={`Dismiss “${failure.text}”`}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => drop(failure)}
+                >
+                  ×
+                </button>
+              </li>
+            )}
+          </For>
+          </ul>
+        </div>
+      </Show>
       {props.children?.(text, replace)}
     </form>
   )
 }
 
+const unsaved = "Couldn't save it."
+
+const problem = (exit: Exit.Exit<unknown, { readonly _tag: string; readonly message?: string }>) =>
+  Option.match(Exit.findErrorOption(exit), {
+    onNone: () => unsaved,
+    onSome: (error) => error._tag === "StorageError" ? unsaved : failureMessage(error)
+  })
+
 /** Adds a task. Ending what's typed with "@errands" gives it that context, creating the context if it's new. */
 export function AddTask(props: {
   readonly placeholder: string
   readonly placement: Task.Placement
-  /** Shows a chip for choosing any day after this one instead of `placement`'s. */
-  readonly pickDayAfter?: LocalDate.LocalDate
-  /** The context a task gets when none is typed. */
-  readonly context?: Context.Context | undefined
   readonly project?: ProjectId | undefined
+  readonly onAdded?: (id: Task.TaskId, title: string) => void
+  readonly fieldRef?: ((field: HTMLTextAreaElement) => void) | undefined
 }) {
   const add = useAtomSet(() => addTask, { mode: "promiseExit" })
   const plan = useAtomValue(() => planAtom)
-  const [day, setDay] = createSignal<LocalDate.LocalDate | undefined>()
-
-  const placement = (): Task.Placement => {
-    const chosen = day()
-    return props.pickDayAfter !== undefined && chosen !== undefined ? Task.scheduled(chosen) : props.placement
-  }
-  const shownDay = () => {
-    const p = placement()
-    return p._tag === "Scheduled" ? p.date : undefined
-  }
 
   const offered = (text: string) => {
     const typed = Context.typing(text)
@@ -115,15 +165,13 @@ export function AddTask(props: {
     <AddBox
       placeholder={props.placeholder}
       label="Add task"
+      fieldRef={props.fieldRef}
       onAdd={async (text) => {
         const { title, context } = Context.extract(text)
-        const exit = await add({
-          title,
-          placement: placement(),
-          context: context ?? props.context,
-          project: props.project
-        })
-        return exit._tag === "Success"
+        const exit = await add({ title, placement: props.placement, context, project: props.project })
+        if (exit._tag === "Failure") return problem(exit)
+        props.onAdded?.(exit.value, title)
+        return undefined
       }}
     >
       {(text, replace) => (
@@ -150,17 +198,6 @@ export function AddTask(props: {
               </Show>
             </div>
           </Show>
-          <Show when={props.pickDayAfter}>
-            {(after) => (
-              <DayPicker
-                label={`${shownDay() ? LocalDate.label(shownDay()!, after()) : "Pick day"} ▾`}
-                today={after()}
-                min={LocalDate.addDays(after(), 1)}
-                selected={shownDay()}
-                onPick={setDay}
-              />
-            )}
-          </Show>
         </>
       )}
     </AddBox>
@@ -173,7 +210,107 @@ export function AddProject() {
     <AddBox
       placeholder="New project"
       label="Add project"
-      onAdd={async (name) => (await start({ name }))._tag === "Success"}
+      onAdd={async (name) => {
+        const exit = await start({ name })
+        return exit._tag === "Failure" ? problem(exit) : undefined
+      }}
     />
+  )
+}
+
+// How far the on-screen keyboard covers the bottom of the layout viewport. Browsers that only shrink the visual
+// viewport for the keyboard (iOS Safari, Chrome on Android by default) leave fixed elements under it.
+const keyboardInset = () => {
+  const [inset, setInset] = createSignal(0)
+  onMount(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const update = () => setInset(Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop)))
+    viewport.addEventListener("resize", update)
+    viewport.addEventListener("scroll", update)
+    onCleanup(() => {
+      viewport.removeEventListener("resize", update)
+      viewport.removeEventListener("scroll", update)
+    })
+  })
+  return inset
+}
+
+/**
+ * The one place to add a task, kept at the bottom of every screen. It files to the Inbox without asking anything,
+ * says where the task went, and offers to put it on today. The field keeps focus, so the next thought goes straight in.
+ */
+export function CaptureBar(props: { readonly today: LocalDate.LocalDate }) {
+  const move = useAtomSet(() => moveTask, { mode: "promiseExit" })
+  const [captured, setCaptured] = createSignal<{ id: Task.TaskId; title: string; onToday: boolean }>()
+  const inset = keyboardInset()
+  // On the root, so the page also leaves room under its last row for the keyboard, not just the bar.
+  createEffect(() => document.documentElement.style.setProperty("--keyboard", `${inset()}px`))
+  let bar!: HTMLDivElement
+  // The bar grows with the confirmation line and failed captures; the page keeps that much room under its last row.
+  onMount(() => {
+    const observer = new ResizeObserver(() =>
+      document.documentElement.style.setProperty("--capture-height", `${Math.ceil(bar.getBoundingClientRect().height)}px`)
+    )
+    observer.observe(bar)
+    onCleanup(() => observer.disconnect())
+  })
+  let field!: HTMLTextAreaElement
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const show = (next: { id: Task.TaskId; title: string; onToday: boolean }) => {
+    setCaptured(next)
+    clearTimeout(timer)
+    timer = setTimeout(() => setCaptured(undefined), 8000)
+  }
+  onCleanup(() => clearTimeout(timer))
+
+  // Opened from the "Capture" shortcut. Browsers open the keyboard for this only after a tap, so on a phone it
+  // places the caret and the keyboard waits for a tap on the field.
+  onMount(() => {
+    const url = new URL(location.href)
+    if (!url.searchParams.has("capture")) return
+    field.focus()
+    url.searchParams.delete("capture")
+    history.replaceState(history.state, "", url)
+  })
+
+  return (
+    <div class="capture" ref={bar} classList={{ keyboard: inset() > 0 }}>
+      <div class="capture-inner">
+        <div class="captured" role="status">
+          <Show when={captured()}>
+            {(task) => (
+              <>
+                <span class="captured-text">
+                  <span class="captured-where">{task().onToday ? "On Today" : "Added to Inbox"}</span>
+                  <span class="captured-title">{task().title}</span>
+                </span>
+                <Show when={!task().onToday}>
+                  <button
+                    class="chip"
+                    // Keeps the field focused, so the keyboard stays up for the next thought.
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={async () => {
+                      const { id, title } = task()
+                      const exit = await move({ id, to: Task.scheduled(props.today) })
+                      if (exit._tag === "Success") show({ id, title, onToday: true })
+                    }}
+                  >
+                    Do today
+                  </button>
+                </Show>
+              </>
+            )}
+          </Show>
+        </div>
+        <AddTask
+          placeholder="Capture a task"
+          placement={Task.inbox}
+          fieldRef={(el) => (field = el)}
+          onAdded={(id, title) => show({ id, title, onToday: false })}
+        />
+      </div>
+    </div>
   )
 }

@@ -111,20 +111,22 @@ describe("TaskBook", () => {
     expect(TaskBook.scheduledOn(book, today).map((t) => t.id)).toEqual(["d", "b", "c", "a"])
   })
 
-  it("lists open tasks without a context as still to process", () => {
+  it("keeps a task in the inbox until it gets a placement, whatever its tags", () => {
     const book = TaskBook.replay([
+      created("captured", Task.inbox),
+      created("tagged", Task.inbox),
+      tagged("tagged", "calls"),
+      created("planned", Task.inbox),
+      moved("planned", Task.scheduled(today)),
+      created("someday", Task.inbox),
+      moved("someday", Task.backlog),
       created("untagged", Task.backlog),
-      created("tagged", Task.scheduled(today), { context: context("home") }),
-      created("retagged", Task.backlog),
-      tagged("retagged", "calls"),
-      created("cleared", Task.scheduled(tomorrow), { context: context("home") }),
-      tagged("cleared", undefined),
-      created("finished", Task.scheduled(today)),
-      moved("finished", Task.done(today)),
-      tagged("ghost", "home")
+      created("returned", Task.scheduled(today)),
+      moved("returned", Task.inbox)
     ])
-    expect(TaskBook.toProcess(book).map((t) => t.id)).toEqual(["untagged", "cleared"])
-    expect(book.tasks.get(id("retagged"))?.context).toBe("calls")
+    expect(TaskBook.inbox(book).map((t) => t.id)).toEqual(["captured", "tagged", "returned"])
+    expect(TaskBook.backlog(book).map((t) => t.id)).toEqual(["someday", "untagged"])
+    expect(TaskBook.scheduledOn(book, today).map((t) => t.id)).toEqual(["planned"])
   })
 
   it("knows a context only while tasks use it", () => {

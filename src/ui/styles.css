@@ -54,7 +54,9 @@ textarea {
 .app {
   max-width: 560px;
   margin: 0 auto;
-  padding: max(16px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
+  /* The bottom leaves room to scroll the last row clear of the capture bar (its measured height, which includes the
+     home indicator's inset), and of the keyboard while it's up. */
+  padding: max(16px, env(safe-area-inset-top)) 16px calc(var(--capture-height, 144px) + 16px + var(--keyboard, 0px));
 }
 
 .header-top {
@@ -555,4 +557,145 @@ a.chip {
 .sorting,
 .sorting * {
   cursor: grabbing;
+}
+
+/*
+ * Fixed to the bottom, lifted by --keyboard (set from the visual viewport) where the on-screen keyboard would cover
+ * it. Above the keyboard the home indicator isn't there, but env(safe-area-inset-bottom) still reports it.
+ */
+.capture {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--keyboard, 0px);
+  z-index: 2;
+  padding: 8px 16px max(10px, env(safe-area-inset-bottom));
+  background: color-mix(in oklab, var(--bg) 92%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-top: 1px solid var(--border);
+}
+
+.capture.keyboard {
+  padding-bottom: 8px;
+}
+
+.capture-inner {
+  max-width: 528px;
+  margin: 0 auto;
+}
+
+.capture .add {
+  margin-bottom: 0;
+}
+
+.captured:empty {
+  display: none;
+}
+
+.captured {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 4px 8px;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+/* Where it went sits small above the title, so the title gets the line's whole width beside the chip. */
+.captured-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.captured-where {
+  font-size: 0.75rem;
+}
+
+.captured-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.captured .chip {
+  flex: none;
+  color: var(--text);
+}
+
+.add-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 0 4px;
+  color: var(--danger);
+  font-size: 0.85rem;
+}
+
+.add-error-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.add-error .chip {
+  flex: none;
+  color: var(--text);
+}
+
+/* Many failures scroll inside the list rather than push the field up the screen. */
+.add-failed {
+  width: 100%;
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.add-failed-head {
+  margin: 0 0 2px;
+  padding-left: 4px;
+  color: var(--danger);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.add-failed ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dismiss {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+/* Inline in a sentence: looks like a link, works like a button. */
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }

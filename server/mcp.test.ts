@@ -60,6 +60,24 @@ describe("MCP planning tools", () => {
       assert.deepStrictEqual(listed.projects, [])
     }).pipe(Effect.provide(Live)))
 
+  it.effect("captures to the inbox when no placement is given, or to the backlog with a project", () =>
+    Effect.gen(function*() {
+      const project = (yield* call("create_project", { name: "Trip" })).result as string
+      const step = (yield* call("add_task", { title: "Book flights", project })).result as string
+      const captured = (yield* call("add_task", { title: "Renew passport" })).result as string
+      const planned = (yield* call("add_task", { title: "Call Sam", placement: scheduled })).result as string
+      const filed = (yield* call("add_task", { title: "Plan trip", placement: { _tag: "Inbox" } })).result as string
+      yield* call("move_task", { id: filed, to: { _tag: "Backlog" } })
+
+      const placements = Object.fromEntries((yield* tasks()).map((t) => [t.id, t.placement]))
+      assert.deepStrictEqual(placements, {
+        [step]: { _tag: "Backlog" },
+        [captured]: { _tag: "Inbox" },
+        [planned]: scheduled,
+        [filed]: { _tag: "Backlog" }
+      })
+    }).pipe(Effect.provide(Live)))
+
   it.effect("rejects bad requests without writing anything", () =>
     Effect.gen(function*() {
       const project = (yield* call("create_project", { name: "Trip" })).result as string

@@ -121,8 +121,8 @@ export const upcoming = (book: TaskBook, today: LocalDate) =>
 
 export const backlog = (book: TaskBook) => select(book, (t) => t.placement._tag === "Backlog")
 
-/** Open tasks that have no context yet. */
-export const toProcess = (book: TaskBook) => select(book, (t) => isOpen(t.placement) && t.context === undefined)
+/** Captured tasks nobody has given a day or sent to the backlog yet. */
+export const inbox = (book: TaskBook) => select(book, (t) => t.placement._tag === "Inbox")
 
 /**
  * The contexts open tasks have, sorted. With `since`, also those of tasks finished on or after that day, so a

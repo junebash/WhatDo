@@ -23,6 +23,15 @@ export default defineConfig({
           { src: "pwa-192x192.png", sizes: "192x192", type: "image/png" },
           { src: "pwa-512x512.png", sizes: "512x512", type: "image/png" },
           { src: "maskable-icon-512x512.png", sizes: "512x512", type: "image/png", purpose: "maskable" }
+        ],
+        // Android and desktop Chrome/Edge list it on the app icon's menu; iOS has no manifest shortcuts.
+        shortcuts: [
+          {
+            name: "Capture a task",
+            short_name: "Capture",
+            url: "/?capture",
+            icons: [{ src: "pwa-192x192.png", sizes: "192x192", type: "image/png" }]
+          }
         ]
       }
     })

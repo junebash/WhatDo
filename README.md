@@ -1,14 +1,23 @@
 # WhatDo
 
-A daily to-do PWA. Plan today, push things to another day or the backlog, and
-each morning decide what happens to whatever didn't get done.
+A daily to-do PWA. Capture anything without deciding, plan today on purpose,
+push things to another day or the backlog, and each morning decide what happens
+to whatever didn't get done.
+
+The **capture bar** at the bottom of every screen is the one place to add a
+task. It asks nothing and files the task to the **Inbox**, says so, and offers
+"Do today" for the one just captured. The field keeps focus, so a brain dump is
+type, Enter, type, Enter. On Android and desktop Chrome, the installed app's
+icon menu has a "Capture" shortcut (`/?capture`) that opens the app with the
+field focused. iOS has no manifest shortcuts.
 
 The header switches between **Do** (Today, Upcoming, Backlog) and **Plan**:
 
-- **Contexts** say where a task gets done. End a task with `@errands` to tag it,
-  or pick a chip under the task's ⋯; a new name makes a new context. The day
-  views can be narrowed to one context. Plan → To process lists open tasks that
-  don't have one yet.
+- **Inbox** lists captured tasks. Each row shows Today, Tomorrow, Pick day,
+  Backlog and Cancel; a task leaves the inbox once it has a placement.
+- **Contexts** say where a task gets done, and are optional. End a captured
+  task with `@errands` to tag it, or pick a chip under the task's ⋯; a new name
+  makes a new context. The day views can be narrowed to one context.
 - **Projects** group tasks. A project's next action is its first open task, and
   Plan → Projects shows that one, folds the later steps away, and flags a
   project that has none.
@@ -72,7 +81,9 @@ these tools:
 
 - `list_tasks` reads tasks (with their contexts and project ids) and open projects.
 - `add_task`, `rename_task` and `move_task` create, retitle and reschedule tasks.
-  `add_task` also takes an optional `context` and `project`.
+  `add_task` files to the Inbox unless given a `placement` (or a `project`,
+  which files it to the backlog like the app's project boxes), and also takes
+  an optional `context` and `project`.
 - `set_task_context` and `set_task_project` set a task's context or project, or
   clear it with `null`. Contexts are never created separately; typed text is
   normalized like in the app (`@Phone calls` becomes `phone-calls`).
@@ -150,8 +161,10 @@ src/ui       Solid components + atoms that bridge Effect into Solid
   `ProjectClosed`) in a
   local journal (IndexedDB, via Effect's `eventlog`). The task list you see is
   a projection of that journal, rebuilt on startup.
-- **A task's state is its placement**: `Scheduled(date)`, `Backlog`,
-  `Done(date)`, or `Canceled`. Defer, carry over, backlog, cancel, complete and
+- **A task's state is its placement**: `Inbox`, `Scheduled(date)`, `Backlog`,
+  `Done(date)`, or `Canceled`. The inbox is stored as `Backlog` with
+  `inbox: true`, so a build from before the inbox reads it as backlog instead of
+  failing to decode it, which would stop that device's sync. Defer, carry over, backlog, cancel, complete and
   reopen are all one `move`. Any placement can move to any other, so there are
   no illegal transitions to guard against.
 - **Order is one list across every view.** Dragging a task's handle (or arrow
@@ -180,5 +193,8 @@ src/ui       Solid components + atoms that bridge Effect into Solid
   to `TaskBook.applyInPlace`. Events are stored forever: add new ones or
   optional fields, never change what an existing one means.
 - New place for tasks (e.g. "Waiting on someone") → add a case to `Placement`.
+  Older builds can't decode a tag they don't know, and a synced entry that fails
+  to decode stops their sync, so store it the way the inbox is stored: as an
+  optional field on an existing case (see `src/domain/Task.ts`).
 - New view → a query in `TaskBook.ts` plus a component. The UI never writes
   state directly; it calls `TaskStore` through the atoms in `src/ui/atoms.ts`.
