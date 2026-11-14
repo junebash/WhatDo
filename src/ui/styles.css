@@ -54,8 +54,8 @@ textarea {
 .app {
   max-width: 560px;
   margin: 0 auto;
-  /* The bottom leaves room to scroll the last row clear of the capture bar (its measured height, which includes the
-     home indicator's inset), and of the keyboard while it's up. */
+  /* The bottom leaves room to scroll the last row clear of the capture bar and the line floating above it (their
+     measured height, which includes the home indicator's inset), and of the keyboard while it's up. */
   padding: 0 16px calc(var(--capture-height, 128px) + 16px + var(--keyboard, 0px));
 }
 
@@ -120,10 +120,11 @@ main:focus {
   outline: none;
 }
 
-/* The three places, along the bottom of the capture bar where a thumb reaches them. */
+/* The three places, along the top of the capture bar: against the list they switch, where a thumb reaches them, and
+   apart from the field under them, which files to the Inbox from every place. */
 .places {
   display: flex;
-  margin: 6px -16px 0;
+  margin: 0 -16px;
 }
 
 .capture.keyboard .places {
@@ -1109,21 +1110,31 @@ a.chip {
   right: 0;
   bottom: var(--keyboard, 0px);
   z-index: 2;
-  /* The places run to the bottom edge, where only the home indicator's inset is left under them. */
-  padding: 8px 16px env(safe-area-inset-bottom);
   background: color-mix(in oklab, var(--bg) 92%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border-top: 1px solid var(--border);
 }
 
-.capture.keyboard {
-  padding-bottom: 8px;
+.capture-inner {
+  position: relative;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 16px;
 }
 
-.capture-inner {
-  max-width: 528px;
-  margin: 0 auto;
+/* The field's own band, a shade off the places above it: it files to the Inbox whichever place is open. It runs to
+   the bottom edge, where only the home indicator's inset is left under the field. */
+.capture-field {
+  padding: 10px 0 max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+/* The places are put away, so the bar's own top border is the band's. */
+.capture.keyboard .capture-field {
+  padding-bottom: 8px;
+  border-top: 0;
 }
 
 .capture .add {
@@ -1134,12 +1145,21 @@ a.chip {
   display: none;
 }
 
+/* A card over the end of the list, so the line comes and goes without moving the places or the field. */
 .captured {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: calc(100% + 10px);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 4px 4px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
   font-size: 0.9rem;
   color: var(--text-muted);
 }

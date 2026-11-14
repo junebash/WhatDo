@@ -240,11 +240,12 @@ const keyboardInset = () => {
  * The one place to add a task, kept at the bottom of every screen. It files to the Inbox without asking anything,
  * says where the task went, and offers to put it on today. The field keeps focus, so the next thought goes straight in.
  *
- * The line that confirms a capture also says what a decision about a task did, and offers to undo it.
+ * The line that confirms a capture floats above the bar, so it comes and goes without moving anything. It also says
+ * what a decision about a task did, and offers to undo it.
  */
 export function CaptureBar(props: {
   readonly today: LocalDate.LocalDate
-  /** Shown under the field as part of the bar, and put away while the keyboard is up. */
+  /** Shown above the field as part of the bar, and put away while the keyboard is up. */
   readonly children?: JSX.Element
 }) {
   const move = useAtomSet(() => moveTask, { mode: "promiseExit" })
@@ -255,13 +256,19 @@ export function CaptureBar(props: {
   // On the root, so the page also leaves room under its last row for the keyboard, not just the bar.
   createEffect(() => document.documentElement.style.setProperty("--keyboard", `${inset()}px`))
   let bar!: HTMLDivElement
-  // The bar grows with the confirmation line and failed captures, and shrinks when the keyboard puts its children
-  // away; the page keeps that much room under its last row.
+  let line!: HTMLDivElement
+  // The page keeps as much room under its last row as the bar covers, counted from the top of the confirmation line
+  // while that's up. The bar itself grows with failed captures and the contexts it offers, and shrinks when the
+  // keyboard puts its children away.
   onMount(() => {
-    const observer = new ResizeObserver(() =>
-      document.documentElement.style.setProperty("--capture-height", `${Math.ceil(bar.getBoundingClientRect().height)}px`)
-    )
+    const observer = new ResizeObserver(() => {
+      const { top, bottom } = bar.getBoundingClientRect()
+      // A line that isn't shown has no box.
+      const covered = bottom - (line.getClientRects()[0]?.top ?? top)
+      document.documentElement.style.setProperty("--capture-height", `${Math.ceil(covered)}px`)
+    })
     observer.observe(bar)
+    observer.observe(line)
     onCleanup(() => observer.disconnect())
   })
   let field!: HTMLTextAreaElement
@@ -300,7 +307,7 @@ export function CaptureBar(props: {
   return (
     <div class="capture" ref={bar} classList={{ keyboard: inset() > 0 }}>
       <div class="capture-inner">
-        <div class="captured" role="status">
+        <div class="captured" role="status" ref={line}>
           <Show
             when={decision()}
             fallback={
@@ -349,13 +356,17 @@ export function CaptureBar(props: {
             )}
           </Show>
         </div>
-        <AddTask
-          placeholder="Capture a task"
-          placement={Task.inbox}
-          fieldRef={(el) => (field = el)}
-          onAdded={(id, title) => show({ id, title, onToday: false })}
-        />
         {props.children}
+      </div>
+      <div class="capture-field">
+        <div class="capture-inner">
+          <AddTask
+            placeholder="Capture to Inbox"
+            placement={Task.inbox}
+            fieldRef={(el) => (field = el)}
+            onAdded={(id, title) => show({ id, title, onToday: false })}
+          />
+        </div>
       </div>
     </div>
   )

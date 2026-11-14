@@ -17,7 +17,10 @@ const reveal = (el: HTMLElement) => {
   // In a sheet it's the sheet that scrolls, and the page behind it must stay put.
   if (el.closest("dialog")) return el.scrollIntoView({ block: "nearest", behavior: "smooth" })
   const { top, bottom } = el.getBoundingClientRect()
-  const covered = document.querySelector(".capture")?.getBoundingClientRect().top ?? window.innerHeight
+  // From the line floating above the bar while that's up; one that isn't shown has no box.
+  const covering = document.querySelector(".captured")?.getClientRects()[0] ??
+    document.querySelector(".capture")?.getBoundingClientRect()
+  const covered = covering?.top ?? window.innerHeight
   const hidden = Math.min(bottom + 16 - Math.min(covered, window.innerHeight), top)
   if (hidden > 0) window.scrollBy({ top: hidden, behavior: "smooth" })
 }

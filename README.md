@@ -11,7 +11,7 @@ type, Enter, type, Enter. On Android and desktop Chrome, the installed app's
 icon menu has a "Capture" shortcut (`/?capture`) that opens the app with the
 field focused. iOS has no manifest shortcuts.
 
-Under the capture bar are the app's three places:
+Above its field, the bar has tabs for the app's three places:
 
 - **Inbox** is everything that wants a decision, as one queue: tasks left over
   from earlier days, then captured tasks with no placement yet, then projects
