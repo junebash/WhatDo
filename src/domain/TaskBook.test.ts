@@ -192,6 +192,27 @@ describe("TaskBook", () => {
     expect(ids(TaskBook.backlog(book))).toEqual(["someday"])
   })
 
+  it("logs what got done before a day by the day it got done, the latest day first", () => {
+    const lastWeek = day("2026-10-14")
+    const book = TaskBook.replay([
+      created("yesterday-first", Task.scheduled(yesterday)),
+      created("last-week", Task.backlog),
+      created("today", Task.scheduled(today)),
+      created("dropped", Task.scheduled(yesterday)),
+      created("yesterday-second", Task.inbox),
+      moved("yesterday-second", Task.done(yesterday)),
+      moved("last-week", Task.done(lastWeek)),
+      moved("today", Task.done(today)),
+      moved("dropped", Task.canceled),
+      moved("yesterday-first", Task.done(yesterday))
+    ])
+    const log = TaskBook.doneBefore(book, today).map(({ date, tasks }) => [date, tasks.map((t) => t.id)])
+    expect(log).toEqual([
+      [yesterday, ["yesterday-first", "yesterday-second"]],
+      [lastWeek, ["last-week"]]
+    ])
+  })
+
   it("ignores events for unknown tasks and duplicate creates", () => {
     const book = TaskBook.replay([
       moved("ghost", Task.done(today)),

@@ -157,6 +157,24 @@ export const scheduledOn = (book: TaskBook, date: LocalDate) =>
 export const doneOn = (book: TaskBook, date: LocalDate) =>
   select(book, (t) => t.placement._tag === "Done" && t.placement.date === date)
 
+export interface DoneDay {
+  readonly date: LocalDate
+  /** In list order. */
+  readonly tasks: ReadonlyArray<Task>
+}
+
+/** What got done before `date`, one entry per day that has any, the latest day first. */
+export const doneBefore = (book: TaskBook, date: LocalDate): Array<DoneDay> => {
+  const days = new Map<LocalDate, Array<Task>>()
+  for (const task of book.tasks.values()) {
+    if (task.placement._tag !== "Done" || task.placement.date >= date) continue
+    const day = days.get(task.placement.date) ?? []
+    day.push(task)
+    days.set(task.placement.date, day)
+  }
+  return Array.from(days, ([date, tasks]) => ({ date, tasks })).sort((a, b) => (a.date < b.date ? 1 : -1))
+}
+
 /** Open tasks from days already past. These wait for the user to decide their fate. */
 export const leftovers = (book: TaskBook, today: LocalDate) =>
   select(book, (t) => t.placement._tag === "Scheduled" && t.placement.date < today).sort(byDate)

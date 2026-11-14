@@ -279,7 +279,56 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
           </ul>
         </section>
       </Show>
+
+      <DoneLog book={props.book} today={props.today} />
     </>
+  )
+}
+
+/** Days the done log adds each time it's asked for more. */
+const doneLogPage = 7
+
+/** Headings for days gone by: "Yesterday", the weekday within a week, else the date with its weekday. */
+const pastDay = (date: LocalDate.LocalDate, today: LocalDate.LocalDate) => {
+  const days = LocalDate.daysBetween(date, today)
+  return days > 1 && days < 7 ? LocalDate.display(date, { weekday: "long" }) : LocalDate.label(date, today)
+}
+
+/** What got done on the days before today, latest first, folded away until asked for. */
+function DoneLog(props: ViewProps) {
+  const days = createMemo(() => TaskBook.doneBefore(props.book, props.today))
+  // How many days with something done are shown; none while folded.
+  const [shown, setShown] = createSignal(0)
+
+  return (
+    <Show when={days().length > 0}>
+      <section aria-label="Done before today">
+        <button
+          class="link under"
+          aria-expanded={shown() > 0}
+          onClick={() => setShown(shown() > 0 ? 0 : doneLogPage)}
+        >
+          {shown() > 0 ? "Hide earlier days" : "Show earlier days"}
+        </button>
+        {/* By the day and not by its entry, which is new on every change: a day keeps its rows, and their focus. */}
+        <For each={days().slice(0, shown()).map((day) => day.date)}>
+          {(date) => {
+            const tasks = () => days().find((day) => day.date === date)?.tasks ?? []
+            return (
+              <>
+                <h2 class="day-heading">{pastDay(date, props.today)} · {tasks().length}</h2>
+                <ul class="list">
+                  <EachTask tasks={tasks()}>{(task) => <TaskRow task={task()} today={props.today} />}</EachTask>
+                </ul>
+              </>
+            )
+          }}
+        </For>
+        <Show when={shown() > 0 && days().length > shown()}>
+          <button class="link under" onClick={() => setShown(shown() + doneLogPage)}>Show more days</button>
+        </Show>
+      </section>
+    </Show>
   )
 }
 

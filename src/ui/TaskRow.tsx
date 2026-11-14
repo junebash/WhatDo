@@ -81,11 +81,13 @@ export function TaskRow(props: {
   }
 
   // Finishing or pulling a task takes it out of the list in front of the user, so both can be undone. Unchecking
-  // needs no undo: it puts the task back on the day it was finished, next to the checkbox that brought it there.
+  // one finished today needs no undo: it goes back on today, next to the checkbox that brought it there. One finished
+  // on a day gone by goes to the Backlog, not back on that day where it would wait as a leftover, and can be undone.
   const toggleDone = () => {
     const placement = props.task.placement
-    if (placement._tag === "Done") move({ id: props.task.id, to: Task.scheduled(placement.date) })
-    else decide({ task: props.task, to: Task.done(props.today), today: props.today })
+    if (placement._tag !== "Done") decide({ task: props.task, to: Task.done(props.today), today: props.today })
+    else if (placement.date < props.today) decide({ task: props.task, to: Task.backlog, today: props.today })
+    else move({ id: props.task.id, to: Task.scheduled(placement.date) })
   }
 
   return (

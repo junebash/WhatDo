@@ -16,7 +16,10 @@ Under the capture bar are the app's three places:
 - **Inbox** is everything that wants a decision, as one queue: tasks left over
   from earlier days, then captured tasks with no placement yet, then projects
   with no next action. Its tab counts them.
-- **Today** is what's planned for today, and what got done.
+- **Today** is what's planned for today, and what got done. "Show earlier days"
+  under it lists what got done on the days before, latest first, seven days
+  at a time (skipping days with nothing done). Unchecking a task finished on
+  an earlier day sends it to the Backlog, with Undo.
 - **Later** is what comes after: the days ahead and the backlog, listed by day
   or by project. Each row has a "Today" button that pulls its task into today.
 
