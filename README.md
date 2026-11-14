@@ -13,9 +13,9 @@ field focused. iOS has no manifest shortcuts.
 
 Under the capture bar are the app's three places:
 
-- **Sort** is everything that wants a decision, as one queue: tasks left over
-  from earlier days, then the **Inbox** (captured tasks with no placement yet),
-  then projects with no next action. Its tab counts them.
+- **Inbox** is everything that wants a decision, as one queue: tasks left over
+  from earlier days, then captured tasks with no placement yet, then projects
+  with no next action. Its tab counts them.
 - **Today** is what's planned for today, and what got done.
 - **Later** is what comes after: the days ahead and the backlog, listed by day
   or by project. Each row has a "Today" button that pulls its task into today.
@@ -27,17 +27,19 @@ from the line that confirms it.
 
 - **Contexts** say where a task gets done, and are optional. End a captured
   task with `@errands` to tag it, or pick one under "Where" in the task's
-  sheet; a new name makes a new context. The header's "@ All" chip narrows
+  sheet or on its Inbox card; a new name makes a new context. The header's "@ All" chip narrows
   Today and Later's days to one context.
 - **Projects** group tasks. A project's next action is its first open task;
   Later → By project shows that one, folds the later steps away, and flags a
   project that has none.
 
-**Sorting.** Sort goes one card at a time: Today, Tomorrow, Pick day, Backlog,
-Did it or Drop, with Undo for every decision. "Skip for now" leaves the task
+**Sorting.** The Inbox goes one card at a time: Today, Tomorrow, Pick day,
+Backlog, Did it or Drop, with Undo for every decision. A card given a day or the
+Backlog stays up, showing where it went, so its context can still be set under
+"Where"; Next moves on. "Skip for now" leaves the task
 where it is and asks again after the others; "Think it through" walks one card
 through whether it's still wanted, its first physical step, and when. A project
-with no next action gets a card that asks for one. "Sort as a list" under the
+with no next action gets a card that asks for one. "Inbox as a list" under the
 header's ⋯ shows the queue as a list instead, and each device remembers which.
 After 7 days away (`welcomeBackAfterDays` in `src/ui/device.ts`), Today first
 offers to send what piled up to the Backlog.
@@ -195,7 +197,7 @@ src/ui       Solid components + atoms that bridge Effect into Solid
   create or delete. A project's next action is whichever of its open tasks
   comes first in the list, so reordering is how you choose it.
 - **Rollover is a query, not a job.** Open tasks scheduled before today show up
-  in Sort, marked "From earlier", until you decide. Nothing runs at midnight
+  in the Inbox, marked "From earlier", until you decide. Nothing runs at midnight
   except the date changing.
 - **Skipping is counted, not moved.** "Skip for now" leaves a task where it is
   and adds one to its `skips`. A task also remembers the earliest day it was

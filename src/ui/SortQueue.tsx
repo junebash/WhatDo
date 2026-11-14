@@ -1,13 +1,24 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-solid"
+import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { createComputed, createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js"
 import * as LocalDate from "../domain/LocalDate.ts"
 import type { Project, ProjectId } from "../domain/Project.ts"
 import * as Task from "../domain/Task.ts"
+import * as TaskBook from "../domain/TaskBook.ts"
 import { AddTask } from "./AddTask.tsx"
-import { closeProject, decideTask, planAtom, rewriteAsFirstStep, sendAllToBacklog, skipTask } from "./atoms.ts"
+import {
+  bookAtom,
+  closeProject,
+  decideTask,
+  planAtom,
+  rewriteAsFirstStep,
+  sendAllToBacklog,
+  skipTask
+} from "./atoms.ts"
 import { DayPicker } from "./DayPicker.tsx"
 import { sortViewAtom, welcomeBackAtom } from "./device.ts"
 import { ProjectSteps } from "./Projects.tsx"
+import { ContextChips } from "./TagChips.tsx"
 import { EachTask, putOffLabel, skippedLabel, TaskRow } from "./TaskRow.tsx"
 
 /** A card skipped this often asks what's in the way instead of offering the same buttons again. */
@@ -21,7 +32,7 @@ const since = (task: Task.Task, today: LocalDate.LocalDate): string | undefined 
     : undefined
 
 /** Why a task is waiting to be sorted. */
-const origin = (task: Task.Task): string => (task.placement._tag === "Inbox" ? "Inbox" : "From earlier")
+const origin = (task: Task.Task): string => (task.placement._tag === "Inbox" ? "New" : "From earlier")
 
 // Where keyboard focus lands when what had it is gone: the first thing to act on, whichever state is on show.
 const landing = ".card .big, .card .add-input, .task .task-body, .strip .chip, .empty"
@@ -30,7 +41,8 @@ const landing = ".card .big, .card .add-input, .task .task-body, .strip .chip, .
  * Everything that wants a decision, as one queue: tasks left over from earlier days, then the inbox, then projects
  * with no next action. It's gone through one card at a time, or shown as a list when this device is set to that.
  * Skipping a card leaves what it's about where it is and sets it aside until the others are through. Something
- * leaves the queue by being decided, here or anywhere else.
+ * leaves the queue by being decided, here or anywhere else. A card given a day or the backlog stays up until Next, so
+ * its context can still be set.
  */
 export function SortQueue(props: {
   /** Leftovers, then the inbox. */
@@ -40,6 +52,7 @@ export function SortQueue(props: {
   readonly today: LocalDate.LocalDate
 }) {
   const view = useAtomValue(() => sortViewAtom)
+  const book = useAtomValue(() => bookAtom)
   const allToBacklog = useAtomSet(() => sendAllToBacklog)
   const skip = useAtomSet(() => skipTask)
   let root!: HTMLElement
@@ -50,11 +63,22 @@ export function SortQueue(props: {
   const isAside = (task: Task.Task) => task.skips >= (aside().get(task.id) ?? Infinity)
   // Skipping a project is only remembered here: nothing about the project changes, so there is nothing to undo.
   const [passed, setPassed] = createSignal<ReadonlySet<ProjectId>>(new Set())
-  const tasks = createMemo(() => props.tasks.filter((task) => !isAside(task)))
-  const skipped = createMemo(() => props.tasks.filter(isAside))
+  // The card that was given a day or the backlog and stays up, read from the book because it has left the queue.
+  // Done or dropped, from here or anywhere else, it goes.
+  const [kept, setKept] = createSignal<Task.TaskId>()
+  const keptTask = createMemo(() => {
+    const id = kept()
+    const task = id === undefined ? undefined : AsyncResult.getOrElse(book(), () => TaskBook.empty).tasks.get(id)
+    return task !== undefined && Task.isOpen(task.placement) ? task : undefined
+  })
+  // Undo can put the kept task back in the queue while its card is still up, so it's left out of the queue's own.
+  const queued = createMemo(() => props.tasks.filter((task) => task.id !== keptTask()?.id))
+  const tasks = createMemo(() => queued().filter((task) => !isAside(task)))
+  const skipped = createMemo(() => queued().filter(isAside))
   const projects = createMemo(() => props.projects.filter((project) => !passed().has(project.id)))
-  const waiting = () => tasks().length + projects().length
-  const total = () => props.tasks.length + props.projects.length
+  const keeping = () => (keptTask() === undefined ? 0 : 1)
+  const waiting = () => tasks().length + projects().length + keeping()
+  const total = () => queued().length + props.projects.length + keeping()
 
   // Everything that has been part of this round, so "3 of 10" counts up as cards leave, and counts one that arrives.
   const everything = (): ReadonlyArray<string> => [
@@ -104,17 +128,24 @@ export function SortQueue(props: {
     if (follows) land(act)
   }
 
+  // Before the move is made, so a card that stays never goes without its task in between. One that was staying and
+  // is now done or dropped hands the focus to the card after it, like any other decision.
+  const moved = (task: Task.Task, to: Task.Placement) => {
+    if (to._tag === "Scheduled" || to._tag === "Backlog") setKept(task.id)
+    else if (kept() !== undefined) follow(() => setKept(undefined), to._tag === "Done" ? "done" : "drop")
+  }
+
   const skipCard = (task: Task.Task) => {
     setAside(new Map(aside()).set(task.id, task.skips + 1))
     skip(task)
   }
 
   return (
-    <section aria-label="Sort" ref={root}>
+    <section aria-label="Inbox" ref={root}>
       <Switch>
         <Match when={total() === 0}>
           {/* Focusable only from code, as somewhere for focus to land after the last decision. */}
-          <p class="empty" tabindex="-1">Nothing to sort. Anything you capture lands here.</p>
+          <p class="empty" tabindex="-1">All clear. Anything you capture lands here.</p>
         </Match>
         <Match when={view() === "list"}>
           <ul class="list">
@@ -142,13 +173,23 @@ export function SortQueue(props: {
             </button>
           </div>
         </Match>
-        <Match when={tasks().length > 0}>
-          {/* By id, so each task gets a card of its own: the next one starts from the quick buttons. */}
-          <EachTask tasks={tasks().slice(0, 1)}>
-            {(task) => (
-              <Card task={task()} today={props.today} progress={progress()} onSkip={() => skipCard(task())} />
-            )}
-          </EachTask>
+        <Match when={keptTask() ?? tasks()[0]}>
+          {/* By id, so each task gets a card of its own: the next one starts from the quick buttons. Keeping a card
+              up hands it the same task, so it stays, along with the focus. */}
+          {(current) => (
+            <EachTask tasks={[current()]}>
+              {(task) => (
+                <Card
+                  task={task()}
+                  today={props.today}
+                  progress={progress()}
+                  onSkip={() => skipCard(task())}
+                  onMove={(to) => moved(task(), to)}
+                  onNext={() => follow(() => setKept(undefined))}
+                />
+              )}
+            </EachTask>
+          )}
         </Match>
         <Match when={true}>
           <For each={projects().slice(0, 1)}>
@@ -162,9 +203,9 @@ export function SortQueue(props: {
           </For>
         </Match>
       </Switch>
-      <Show when={props.tasks.length > 1}>
-        <button class="link under" data-act="all" onClick={() => allToBacklog(props.tasks)}>
-          All {props.tasks.length} to backlog
+      <Show when={queued().length > 1}>
+        <button class="link under" data-act="all" onClick={() => allToBacklog(queued())}>
+          All {queued().length} to backlog
         </button>
       </Show>
     </section>
@@ -242,6 +283,10 @@ function Card(props: {
   readonly today: LocalDate.LocalDate
   readonly progress: string
   readonly onSkip: () => void
+  /** Told of each decision just before it's made. */
+  readonly onMove: (to: Task.Placement) => void
+  /** Moves on from a card that was given a day or the backlog. */
+  readonly onNext: () => void
 }) {
   const decide = useAtomSet(() => decideTask)
   const rewrite = useAtomSet(() => rewriteAsFirstStep, { mode: "promiseExit" })
@@ -253,15 +298,33 @@ function Card(props: {
   let body!: HTMLDivElement
   let field!: HTMLInputElement
 
+  // Read once: the card comes up while its task is in the queue, and stays with it after it's given a day.
+  const from = origin(props.task)
   const tomorrow = () => LocalDate.addDays(props.today, 1)
-  const stuck = () => props.task.skips >= stuckAfterSkips && mode() === "quick" && !allOptions()
-  const moveTo = (to: Task.Placement) => decide({ task: props.task, to, today: props.today })
+  const day = () => (props.task.placement._tag === "Scheduled" ? props.task.placement.date : undefined)
+  // Given a day or the backlog here: the task has left the queue, and the card waits for Next.
+  const decided = () => props.task.placement._tag === "Backlog" || (day() ?? "") >= props.today
+  const stuck = () => props.task.skips >= stuckAfterSkips && mode() === "quick" && !allOptions() && !decided()
+  const isAt = (to: Task.Placement) =>
+    props.task.placement._tag === to._tag && (to._tag !== "Scheduled" || day() === to.date)
+  // A day past tomorrow, which the "Pick day" button then names.
+  const picked = () => {
+    const on = day()
+    return on !== undefined && on > tomorrow() ? on : undefined
+  }
+  const moveTo = (to: Task.Placement) => {
+    if (isAt(to)) return
+    // Read first: telling the queue can take this card away.
+    const task = props.task
+    props.onMove(to)
+    decide({ task, to, today: props.today })
+  }
 
   const meta = () => {
     const entry = plan().projects.find((entry) => entry.project.id === props.task.project)
     return [
-      since(props.task, props.today),
-      props.task.context === undefined ? undefined : `@${props.task.context}`,
+      // Once decided, the buttons say where it went. The context is under Where.
+      decided() ? undefined : since(props.task, props.today),
       entry === undefined
         ? undefined
         : entry.steps[0]?.id === props.task.id
@@ -297,19 +360,35 @@ function Card(props: {
     show(() => setMode("when"))
   }
 
+  const whenButton = (act: string, label: string, to: () => Task.Placement) => (
+    <button class="big" data-act={act} aria-current={isAt(to()) ? "true" : undefined} onClick={() => moveTo(to())}>
+      {label}
+    </button>
+  )
   const when = () => (
     <>
-      <button class="big" data-act="today" onClick={() => moveTo(Task.scheduled(props.today))}>Today</button>
-      <button class="big" data-act="tomorrow" onClick={() => moveTo(Task.scheduled(tomorrow()))}>Tomorrow</button>
+      {whenButton("today", "Today", () => Task.scheduled(props.today))}
+      {whenButton("tomorrow", "Tomorrow", () => Task.scheduled(tomorrow()))}
       <DayPicker
-        label="Pick day"
+        label={picked() === undefined ? "Pick day" : LocalDate.label(picked()!, props.today)}
         class="big"
+        current={picked() !== undefined}
         today={props.today}
         min={tomorrow()}
+        selected={day()}
         onPick={(day) => moveTo(Task.scheduled(day))}
       />
-      <button class="big" data-act="backlog" onClick={() => moveTo(Task.backlog)}>Backlog</button>
+      {whenButton("backlog", "Backlog", () => Task.backlog)}
     </>
+  )
+  // Under the day buttons, so the context can be set before the day or after it.
+  const where = () => (
+    <div class="card-where" role="group" aria-label="Where">
+      <span class="sheet-label">Where</span>
+      <div class="chips scroll">
+        <ContextChips task={props.task} />
+      </div>
+    </div>
   )
   const question = (step: number, asks: string) => (
     <div class="question-row">
@@ -324,7 +403,7 @@ function Card(props: {
     <div class="card" ref={card}>
       <div class="card-top">
         <span>{props.progress}</span>
-        <span>{origin(props.task)}</span>
+        <span>{from}</span>
       </div>
       <h3 class="card-title">{props.task.title}</h3>
       <p class="card-meta">{meta()}</p>
@@ -357,6 +436,7 @@ function Card(props: {
               <button class="big" data-act="done" onClick={() => moveTo(Task.done(props.today))}>Did it</button>
               <button class="big danger" data-act="drop" onClick={() => moveTo(Task.canceled)}>Drop</button>
             </div>
+            {where()}
           </Match>
           <Match when={mode() === "want"}>
             {question(1, "Still want to do this?")}
@@ -400,29 +480,35 @@ function Card(props: {
           <Match when={mode() === "when"}>
             {question(3, "When will you do it?")}
             <div class="grid">{when()}</div>
+            {where()}
           </Match>
         </Switch>
       </div>
-      <div class="card-foot">
-        <Show
-          when={mode() === "quick"}
-          fallback={
-            <button
-              class="link"
-              onClick={() =>
-                show(() => {
-                  setMode("quick")
-                  setAllOptions(false)
-                })}
-            >
-              Back to quick options
-            </button>
-          }
-        >
-          <button class="link" onClick={() => show(() => setMode("want"))}>Think it through</button>
-        </Show>
-        <button class="skip" data-act="skip" onClick={props.onSkip}>Skip for now</button>
-      </div>
+      <Show
+        when={!decided()}
+        fallback={<button class="big primary next" data-act="next" onClick={props.onNext}>Next</button>}
+      >
+        <div class="card-foot">
+          <Show
+            when={mode() === "quick"}
+            fallback={
+              <button
+                class="link"
+                onClick={() =>
+                  show(() => {
+                    setMode("quick")
+                    setAllOptions(false)
+                  })}
+              >
+                Back to quick options
+              </button>
+            }
+          >
+            <button class="link" onClick={() => show(() => setMode("want"))}>Think it through</button>
+          </Show>
+          <button class="skip" data-act="skip" onClick={props.onSkip}>Skip for now</button>
+        </div>
+      </Show>
     </div>
   )
 }

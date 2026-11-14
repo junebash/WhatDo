@@ -632,6 +632,13 @@ a.chip {
   background: var(--surface-muted);
 }
 
+/* Where the card's task was just put. */
+.big[aria-current="true"] {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 16%, var(--surface));
+  font-weight: 600;
+}
+
 .big.primary {
   border-color: var(--accent);
   background: var(--accent);
@@ -718,6 +725,20 @@ a.chip {
 
 .card-foot {
   margin-top: 12px;
+}
+
+.card-where {
+  margin-top: 14px;
+}
+
+.card-where .chip {
+  min-height: 36px;
+  padding: 7px 12px;
+}
+
+.big.next {
+  width: 100%;
+  margin-top: 14px;
 }
 
 .card-foot .link {

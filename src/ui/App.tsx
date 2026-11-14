@@ -17,7 +17,7 @@ import { EachTask, TaskRow } from "./TaskRow.tsx"
 import { TaskSheet } from "./TaskSheet.tsx"
 
 /** The day in three places: decide what happens to what's waiting, do today's tasks, look at what comes after. */
-const places = { sort: "Sort", today: "Today", later: "Later" } as const
+const places = { sort: "Inbox", today: "Today", later: "Later" } as const
 type Place = keyof typeof places
 
 /** Later lists the same tasks under the day they're on, or under the project they belong to. */
@@ -220,7 +220,7 @@ function ContextFilter() {
   )
 }
 
-/** Whether Sort lists everything at once instead of going one card at a time. Each device remembers its own. */
+/** Whether the Inbox lists everything at once instead of going one card at a time. Each device remembers its own. */
 function SortAsList() {
   const [view, setView] = useAtom(() => sortViewAtom)
   return (
@@ -229,7 +229,7 @@ function SortAsList() {
       aria-pressed={view() === "list"}
       onClick={() => setView(view() === "list" ? "cards" : "list")}
     >
-      Sort as a list
+      Inbox as a list
     </button>
   )
 }
@@ -263,7 +263,7 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
               : (
                 <>
                   Nothing planned yet. Pick something from{" "}
-                  <button class="link" onClick={() => props.go("sort")}>Sort</button> or{" "}
+                  <button class="link" onClick={() => props.go("sort")}>Inbox</button> or{" "}
                   <button class="link" onClick={() => props.go("later")}>Later</button>.
                 </>
               )}
