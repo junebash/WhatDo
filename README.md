@@ -11,25 +11,36 @@ type, Enter, type, Enter. On Android and desktop Chrome, the installed app's
 icon menu has a "Capture" shortcut (`/?capture`) that opens the app with the
 field focused. iOS has no manifest shortcuts.
 
-The header switches between **Do** (Today, Upcoming, Backlog) and **Plan**:
+Under the capture bar are the app's three places:
 
-- **Inbox** holds captured tasks until each has a placement. It is sorted the
-  same way as leftovers (see Sorting below).
+- **Sort** is everything that wants a decision, as one queue: tasks left over
+  from earlier days, then the **Inbox** (captured tasks with no placement yet),
+  then projects with no next action. Its tab counts them.
+- **Today** is what's planned for today, and what got done.
+- **Later** is what comes after: the days ahead and the backlog, listed by day
+  or by project. Each row has a "Today" button that pulls its task into today.
+
+Tapping a task opens its sheet, where it is renamed, moved (Today, Tomorrow,
+Pick day, Backlog), given a context or a project, made its project's next
+action, or dropped. Finishing, moving and dropping a task can each be undone
+from the line that confirms it.
+
 - **Contexts** say where a task gets done, and are optional. End a captured
-  task with `@errands` to tag it, or pick a chip under the task's ⋯; a new name
-  makes a new context. The day views can be narrowed to one context.
-- **Projects** group tasks. A project's next action is its first open task, and
-  Plan → Projects shows that one, folds the later steps away, and flags a
+  task with `@errands` to tag it, or pick one under "Where" in the task's
+  sheet; a new name makes a new context. The header's "@ All" chip narrows
+  Today and Later's days to one context.
+- **Projects** group tasks. A project's next action is its first open task;
+  Later → By project shows that one, folds the later steps away, and flags a
   project that has none.
 
-**Sorting.** Leftovers ("From earlier" on Today) and the Inbox are sorted one
-card at a time: Today, Tomorrow, Pick day, Backlog, Did it or Drop, with Undo
-for every decision. "Skip for now" leaves the task where it is and asks again
-after the others; "Think it through" walks one card through whether it's still
-wanted, its first physical step, and when. A switch shows the pile as a list
-instead, and each device remembers which. After 7 days away
-(`welcomeBackAfterDays` in `src/ui/device.ts`), Today first offers to send
-everything to the Backlog.
+**Sorting.** Sort goes one card at a time: Today, Tomorrow, Pick day, Backlog,
+Did it or Drop, with Undo for every decision. "Skip for now" leaves the task
+where it is and asks again after the others; "Think it through" walks one card
+through whether it's still wanted, its first physical step, and when. A project
+with no next action gets a card that asks for one. "Sort as a list" under the
+header's ⋯ shows the queue as a list instead, and each device remembers which.
+After 7 days away (`welcomeBackAfterDays` in `src/ui/device.ts`), Today first
+offers to send what piled up to the Backlog.
 
 ```sh
 npm install
@@ -111,7 +122,7 @@ in with GitHub if you aren't already, click Allow, and the client keeps a token.
 claude.ai has to reach the server, so it needs a public HTTPS address (e.g.
 Tailscale Funnel, Caddy, Fly).
 
-Each connection shows up under **Connected apps** at the bottom of the app, with
+Each connection shows up under **Connected apps** in the header's ⋯ menu, with
 Disconnect, which cuts the client off immediately. Access tokens last an hour;
 refresh tokens rotate on every use and lapse after 90 days unused. Replaying an
 old refresh token or a used code disconnects that client (only a copy gets
@@ -184,8 +195,8 @@ src/ui       Solid components + atoms that bridge Effect into Solid
   create or delete. A project's next action is whichever of its open tasks
   comes first in the list, so reordering is how you choose it.
 - **Rollover is a query, not a job.** Open tasks scheduled before today show up
-  under "From earlier" until you decide. Nothing runs at midnight except the
-  date changing.
+  in Sort, marked "From earlier", until you decide. Nothing runs at midnight
+  except the date changing.
 - **Skipping is counted, not moved.** "Skip for now" leaves a task where it is
   and adds one to its `skips`. A task also remembers the earliest day it was
   scheduled for (`firstPlanned`), which is where "put off N days" comes from.

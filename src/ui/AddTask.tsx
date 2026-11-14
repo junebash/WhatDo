@@ -240,9 +240,13 @@ const keyboardInset = () => {
  * The one place to add a task, kept at the bottom of every screen. It files to the Inbox without asking anything,
  * says where the task went, and offers to put it on today. The field keeps focus, so the next thought goes straight in.
  *
- * The line that confirms a capture also says what a decision made while sorting did, and offers to undo it.
+ * The line that confirms a capture also says what a decision about a task did, and offers to undo it.
  */
-export function CaptureBar(props: { readonly today: LocalDate.LocalDate }) {
+export function CaptureBar(props: {
+  readonly today: LocalDate.LocalDate
+  /** Shown under the field as part of the bar, and put away while the keyboard is up. */
+  readonly children?: JSX.Element
+}) {
   const move = useAtomSet(() => moveTask, { mode: "promiseExit" })
   const [captured, setCaptured] = createSignal<{ id: Task.TaskId; title: string; onToday: boolean }>()
   const [decision, setDecision] = useAtom(() => decisionAtom)
@@ -251,7 +255,8 @@ export function CaptureBar(props: { readonly today: LocalDate.LocalDate }) {
   // On the root, so the page also leaves room under its last row for the keyboard, not just the bar.
   createEffect(() => document.documentElement.style.setProperty("--keyboard", `${inset()}px`))
   let bar!: HTMLDivElement
-  // The bar grows with the confirmation line and failed captures; the page keeps that much room under its last row.
+  // The bar grows with the confirmation line and failed captures, and shrinks when the keyboard puts its children
+  // away; the page keeps that much room under its last row.
   onMount(() => {
     const observer = new ResizeObserver(() =>
       document.documentElement.style.setProperty("--capture-height", `${Math.ceil(bar.getBoundingClientRect().height)}px`)
@@ -350,6 +355,7 @@ export function CaptureBar(props: { readonly today: LocalDate.LocalDate }) {
           fieldRef={(el) => (field = el)}
           onAdded={(id, title) => show({ id, title, onToday: false })}
         />
+        {props.children}
       </div>
     </div>
   )

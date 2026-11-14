@@ -56,42 +56,86 @@ textarea {
   margin: 0 auto;
   /* The bottom leaves room to scroll the last row clear of the capture bar (its measured height, which includes the
      home indicator's inset), and of the keyboard while it's up. */
-  padding: max(16px, env(safe-area-inset-top)) 16px calc(var(--capture-height, 144px) + 16px + var(--keyboard, 0px));
+  padding: 0 16px calc(var(--capture-height, 128px) + 16px + var(--keyboard, 0px));
 }
 
-.header-top {
+/* One line that stays in view: where you are, and the two things that apply to every list. */
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 8px;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 -16px 8px;
+  padding: max(10px, env(safe-area-inset-top)) 8px 6px 16px;
+  background: var(--bg);
 }
 
 .header h1 {
   margin: 0;
-  font-size: 1.75rem;
-  letter-spacing: -0.02em;
+  font-size: 1.375rem;
+  letter-spacing: -0.01em;
 }
 
 .date {
-  margin: 2px 0 16px;
   color: var(--text-muted);
+  font-size: 0.9rem;
+  white-space: nowrap;
 }
 
-.tabs {
+.header-tools {
   display: flex;
+  align-items: center;
   gap: 4px;
-  padding: 4px;
-  margin-bottom: 20px;
+  margin-left: auto;
+  /* Its buttons are taller than the title's text, and the line is laid out by that text's baseline. */
+  align-self: center;
+}
+
+.icon {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+/* Its menu comes right after it (Menu.tsx), which is how the button knows it's open. */
+.icon:hover,
+.icon:has(+ :popover-open) {
   background: var(--surface-muted);
-  border-radius: var(--radius);
+}
+
+/* The filter chip, given more of the header's height to tap. */
+.header-tools .chip {
+  min-height: 36px;
+}
+
+main:focus {
+  outline: none;
+}
+
+/* The three places, along the bottom of the capture bar where a thumb reaches them. */
+.places {
+  display: flex;
+  margin: 6px -16px 0;
+}
+
+.capture.keyboard .places {
+  display: none;
 }
 
 .tab {
   flex: 1;
-  padding: 8px;
+  min-height: 46px;
+  padding: 0 4px 2px;
   border: 0;
-  border-radius: 9px;
+  border-top: 2px solid transparent;
   background: transparent;
   color: var(--text-muted);
   font-weight: 500;
@@ -99,19 +143,8 @@ textarea {
 }
 
 .tab[aria-current="page"] {
-  background: var(--surface);
+  border-top-color: var(--accent);
   color: var(--text);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
-}
-
-.tabs.mode {
-  flex: none;
-  margin: 0;
-}
-
-.tabs.mode .tab {
-  flex: none;
-  padding: 6px 14px;
 }
 
 .count {
@@ -174,20 +207,6 @@ h2 {
   outline: none;
 }
 
-.section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.review {
-  padding: 14px;
-  background: var(--review);
-  border: 1px solid var(--review-border);
-  border-radius: var(--radius);
-}
-
 .list {
   list-style: none;
   margin: 0;
@@ -195,30 +214,24 @@ h2 {
 }
 
 .task {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
   border-bottom: 1px solid var(--border);
 }
 
-.review .task:last-child {
-  border-bottom: 0;
-}
-
-.review .list {
-  margin-top: 4px;
-}
-
-.section-head .hint {
-  margin: 0;
-}
-
-.task-main {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 48px;
+/* A thumb-sized target around the box, pulled left so the box itself lines up with the page's edge. */
+.check-hit {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -11px;
+  cursor: pointer;
 }
 
 .check {
-  flex: none;
   width: 22px;
   height: 22px;
   margin: 0;
@@ -226,35 +239,29 @@ h2 {
   cursor: pointer;
 }
 
-.task-text {
+/* The rest of the row is one button, which opens the task's sheet. */
+.task-body {
   flex: 1;
   min-width: 0;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
-  padding: 8px 0;
-}
-
-.title {
-  padding: 0;
+  justify-content: center;
+  gap: 1px;
+  padding: 8px 0 8px 2px;
   border: 0;
   background: none;
   text-align: left;
+  cursor: pointer;
+}
+
+.title {
   overflow-wrap: anywhere;
-  cursor: text;
 }
 
 .task.done .title {
   color: var(--text-muted);
   text-decoration: line-through;
-}
-
-.title-input {
-  width: 100%;
-  padding: 4px 6px;
-  margin: -5px -7px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: var(--surface);
 }
 
 .meta {
@@ -284,44 +291,30 @@ h2 {
   color: var(--text);
 }
 
-.more {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 1.25rem;
-  cursor: pointer;
-}
-
-.more[aria-expanded="true"] {
-  background: var(--surface-muted);
-}
-
-.actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0 0 12px 34px;
-}
-
 .chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
 
-.chips-label {
-  display: block;
-  margin-bottom: 4px;
-  color: var(--text-muted);
-  font-size: 0.8rem;
+/* One line that scrolls sideways, so a long list of choices doesn't make what holds it taller. */
+.chips.scroll {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  /* Reaches both edges of the sheet, so a chip cut short at one shows there are more. The room above and below is
+     for the chips' focus rings, which the scrolling would otherwise clip. */
+  margin: -3px -16px;
+  padding: 3px 16px;
 }
 
-.filters {
-  margin-bottom: 12px;
+.chips.scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.chips.scroll > * {
+  flex: none;
+  white-space: nowrap;
 }
 
 .chip {
@@ -366,10 +359,23 @@ a.chip {
   font-weight: 400;
 }
 
-.chip[aria-pressed="true"] {
+.chip[aria-pressed="true"],
+.chip[aria-current="true"] {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--accent-text);
+}
+
+/* On a row among later tasks. The chip is small for a thumb, so what counts as a tap on it reaches further. */
+.pull {
+  flex: none;
+  margin-left: 8px;
+}
+
+.pull::before {
+  content: "";
+  position: absolute;
+  inset: -10px -6px;
 }
 
 .chip-input {
@@ -386,6 +392,14 @@ a.chip {
   align-items: center;
   gap: 12px;
   border-bottom: 1px solid var(--border);
+}
+
+.connected-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0;
 }
 
 /* Among chips it takes a line of its own after the last one, wherever its own chip sits. */
@@ -468,27 +482,18 @@ a.chip {
   cursor: default;
 }
 
-/* A pile being sorted: what's left over from earlier days, and the inbox. */
-.pile-head {
-  margin-bottom: 8px;
-}
-
-.h2-count {
-  color: var(--text-muted);
-  font-weight: 400;
-}
-
 .seg {
-  flex: none;
   display: flex;
   gap: 2px;
+  margin-bottom: 8px;
   padding: 3px;
   border-radius: 10px;
   background: var(--surface-muted);
 }
 
 .seg button {
-  min-height: 32px;
+  flex: 1;
+  min-height: 36px;
   padding: 0 10px;
   border: 0;
   border-radius: 8px;
@@ -515,6 +520,18 @@ a.chip {
 .card.welcome {
   border-color: var(--review-border);
   background: var(--review);
+}
+
+/* The next action a stalled project is asked for. */
+.card .add {
+  margin: 12px 0 0;
+}
+
+/* Under the card or list being sorted, out of the way of the decisions. */
+.link.under {
+  margin: 10px 2px 0;
+  padding: 6px 0;
+  font-size: 0.85rem;
 }
 
 .card-top,
@@ -712,13 +729,6 @@ a.chip {
   font-size: 0.85rem;
 }
 
-.skip-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-}
-
 .skip {
   min-height: 40px;
   padding: 0 14px;
@@ -733,16 +743,15 @@ a.chip {
   border-color: var(--accent);
 }
 
-.skip-note {
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  text-align: right;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .card,
-  .captured-decision {
+  .captured-decision,
+  .menu-layer:popover-open .menu {
     animation: arrive 160ms ease-out;
+  }
+
+  .sheet[open] {
+    animation: rise 180ms ease-out;
   }
 }
 
@@ -751,6 +760,169 @@ a.chip {
     opacity: 0;
     transform: translateY(2px);
   }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+/* The popover a menu sits in (Menu.tsx). It covers the screen, so the tap that closes the menu lands on it. */
+.menu-layer {
+  inset: 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+}
+
+/* Opened by a header button, and put under it by Menu.tsx. */
+.menu {
+  position: absolute;
+  min-width: 180px;
+  max-height: calc(100dvh - 120px);
+  padding: 4px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 20px -6px rgb(0 0 0 / 0.25);
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.menu-item:hover {
+  background: var(--surface-muted);
+}
+
+.menu-item[aria-pressed="true"]::after {
+  content: "✓";
+  color: var(--accent);
+}
+
+/*
+ * A panel over the page, up from the bottom edge (Sheet.tsx). Like the capture bar, it is lifted by --keyboard so
+ * the keyboard doesn't cover it while its title is being typed.
+ */
+.sheet {
+  inset: auto 0 var(--keyboard, 0px);
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100dvh - var(--keyboard, 0px) - 40px);
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 -8px 28px -10px rgb(0 0 0 / 0.3);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.sheet::backdrop {
+  background: rgb(0 0 0 / 0.3);
+}
+
+/* Under a finger, the page behind a sheet stays put. Not with a mouse: there the scrollbar takes room, and the
+   page would jump sideways as it went. */
+@media (pointer: coarse) {
+  html:has(.sheet[open]) {
+    overflow: hidden;
+  }
+}
+
+.sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px max(16px, env(safe-area-inset-bottom));
+}
+
+.sheet-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* Reads as the sheet's heading until it's tapped, when it shows itself as the field it is. */
+.sheet-title {
+  flex: 1;
+  min-width: 0;
+  max-height: 9em;
+  margin-left: -9px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 1.1rem;
+  font-weight: 600;
+  line-height: 1.3;
+  resize: none;
+}
+
+.sheet-title:hover {
+  border-color: var(--border);
+}
+
+.sheet-title:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.sheet-heading {
+  flex: 1;
+  font-size: 1.1rem;
+}
+
+.sheet-label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+/* In a sheet the chips are the whole point, so they get a thumb's height. */
+.sheet .chip {
+  min-height: 36px;
+  padding: 7px 12px;
+}
+
+.sheet-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.sheet-foot .danger {
+  margin-left: auto;
+}
+
+.new-project {
+  margin-top: 24px;
 }
 
 .add {
@@ -863,7 +1035,8 @@ a.chip {
   right: 0;
   bottom: var(--keyboard, 0px);
   z-index: 2;
-  padding: 8px 16px max(10px, env(safe-area-inset-bottom));
+  /* The places run to the bottom edge, where only the home indicator's inset is left under them. */
+  padding: 8px 16px env(safe-area-inset-bottom);
   background: color-mix(in oklab, var(--bg) 92%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);

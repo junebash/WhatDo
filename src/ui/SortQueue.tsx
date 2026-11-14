@@ -1,19 +1,14 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-solid"
-import { createComputed, createEffect, createMemo, createSignal, For, type JSX, Match, on, Show, Switch } from "solid-js"
+import { createComputed, createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js"
 import * as LocalDate from "../domain/LocalDate.ts"
+import type { Project, ProjectId } from "../domain/Project.ts"
 import * as Task from "../domain/Task.ts"
-import { decideTask, planAtom, rewriteAsFirstStep, sendAllToBacklog, skipTask } from "./atoms.ts"
+import { AddTask } from "./AddTask.tsx"
+import { closeProject, decideTask, planAtom, rewriteAsFirstStep, sendAllToBacklog, skipTask } from "./atoms.ts"
 import { DayPicker } from "./DayPicker.tsx"
 import { sortViewAtom, welcomeBackAtom } from "./device.ts"
+import { ProjectSteps } from "./Projects.tsx"
 import { EachTask, putOffLabel, skippedLabel, TaskRow } from "./TaskRow.tsx"
-
-const piles = {
-  earlier: { heading: "From earlier", stays: "here", still: "from earlier" },
-  inbox: { heading: "Inbox", stays: "in the inbox", still: "in the inbox" }
-} as const
-
-/** A pile of tasks that each want a decision: what's left over from earlier days, or the inbox. */
-export type Pile = keyof typeof piles
 
 /** A card skipped this often asks what's in the way instead of offering the same buttons again. */
 const stuckAfterSkips = 3
@@ -25,45 +20,64 @@ const since = (task: Task.Task, today: LocalDate.LocalDate): string | undefined 
     ? `Captured ${LocalDate.ago(LocalDate.fromDate(new Date(task.createdAt)), today)}`
     : undefined
 
+/** Why a task is waiting to be sorted. */
+const origin = (task: Task.Task): string => (task.placement._tag === "Inbox" ? "Inbox" : "From earlier")
+
+// Where keyboard focus lands when what had it is gone: the first thing to act on, whichever state is on show.
+const landing = ".card .big, .card .add-input, .task .task-body, .strip .chip, .empty"
+
 /**
- * Sorts a pile one card at a time, or as a list when this device is set to that. Skipping a card leaves its task
- * where it is and sets it aside until the others are through. The pile is `tasks`; a task leaves it by being
- * decided, here or anywhere else.
+ * Everything that wants a decision, as one queue: tasks left over from earlier days, then the inbox, then projects
+ * with no next action. It's gone through one card at a time, or shown as a list when this device is set to that.
+ * Skipping a card leaves what it's about where it is and sets it aside until the others are through. Something
+ * leaves the queue by being decided, here or anywhere else.
  */
-export function SortPile(props: {
-  readonly pile: Pile
+export function SortQueue(props: {
+  /** Leftovers, then the inbox. */
   readonly tasks: ReadonlyArray<Task.Task>
+  /** Projects with no next action. */
+  readonly projects: ReadonlyArray<Project>
   readonly today: LocalDate.LocalDate
-  /** Said once nothing is left. */
-  readonly empty?: string
 }) {
-  const [view, setView] = useAtom(() => sortViewAtom)
-  const [welcomeBack, setWelcomeBack] = useAtom(() => welcomeBackAtom)
+  const view = useAtomValue(() => sortViewAtom)
   const allToBacklog = useAtomSet(() => sendAllToBacklog)
   const skip = useAtomSet(() => skipTask)
   let root!: HTMLElement
-
-  const text = () => piles[props.pile]
-  const offer = () => props.pile === "earlier" && welcomeBack() && props.tasks.length > 0
 
   // The skip count that set each task aside this round. Read against the task's own count, so a skip that didn't
   // save sets nothing aside, and taking one back with Undo brings its card back.
   const [aside, setAside] = createSignal<ReadonlyMap<Task.TaskId, number>>(new Map())
   const isAside = (task: Task.Task) => task.skips >= (aside().get(task.id) ?? Infinity)
-  const queue = createMemo(() => props.tasks.filter((task) => !isAside(task)))
+  // Skipping a project is only remembered here: nothing about the project changes, so there is nothing to undo.
+  const [passed, setPassed] = createSignal<ReadonlySet<ProjectId>>(new Set())
+  const tasks = createMemo(() => props.tasks.filter((task) => !isAside(task)))
   const skipped = createMemo(() => props.tasks.filter(isAside))
+  const projects = createMemo(() => props.projects.filter((project) => !passed().has(project.id)))
+  const waiting = () => tasks().length + projects().length
+  const total = () => props.tasks.length + props.projects.length
 
-  // Every task that has been part of this round, so "3 of 10" counts up as cards leave, and counts one that arrives.
-  const [round, setRound] = createSignal<ReadonlySet<Task.TaskId>>(new Set())
+  // Everything that has been part of this round, so "3 of 10" counts up as cards leave, and counts one that arrives.
+  const everything = (): ReadonlyArray<string> => [
+    ...props.tasks.map((task) => task.id),
+    ...props.projects.map((project) => project.id)
+  ]
+  const [round, setRound] = createSignal<ReadonlySet<string>>(new Set())
   createComputed(() => {
-    const ids = props.tasks.map((task) => task.id)
+    const ids = everything()
     setRound((seen) => ids.every((id) => seen.has(id)) ? seen : new Set([...seen, ...ids]))
   })
+  const progress = () => `${round().size - waiting() + 1} of ${round().size}`
+
+  const land = (act: string | undefined) => {
+    const next = (act === undefined ? null : root.querySelector(`[data-act="${act}"]`)) ?? root.querySelector(landing)
+    if (next instanceof HTMLElement) next.focus({ preventScroll: true })
+  }
 
   // A decision takes the card or row away, and keyboard focus with it. Focus goes to the same button on the card
-  // that follows, or to the row that moved up, so the keyboard keeps going through the pile.
+  // that follows, or to the row that moved up, so the keyboard keeps going through the queue.
+  const decided = [() => props.tasks, () => props.projects]
   let held: { readonly act: string | undefined; readonly row: number; readonly check: boolean } | undefined
-  createComputed(on(() => props.tasks, () => {
+  createComputed(on(decided, () => {
     // Runs before anything is redrawn, while what's about to leave still has the focus.
     const el = document.activeElement
     held = el instanceof HTMLElement && root.contains(el)
@@ -74,112 +88,149 @@ export function SortPile(props: {
       }
       : undefined
   }, { defer: true }))
-  createEffect(on(() => props.tasks, () => {
+  createEffect(on(decided, () => {
     if (held === undefined || root.contains(document.activeElement)) return
     const rows = root.querySelectorAll(".task")
     const row = held.row < 0 ? undefined : rows[Math.min(held.row, rows.length - 1)]
-    const next = row?.querySelector(held.check ? ".check" : ".more")
-      ?? (held.act === undefined ? null : root.querySelector(`[data-act="${held.act}"]`))
-      ?? root.querySelector(".card .big, .strip .chip, .empty")
+    const next = row?.querySelector(held.check ? ".check" : ".task-body")
     if (next instanceof HTMLElement) next.focus({ preventScroll: true })
+    else land(held.act)
   }, { defer: true }))
+
+  // For a change made here that swaps what's on show without anything being decided.
+  const follow = (change: () => void, act?: string) => {
+    const follows = root.contains(document.activeElement)
+    change()
+    if (follows) land(act)
+  }
 
   const skipCard = (task: Task.Task) => {
     setAside(new Map(aside()).set(task.id, task.skips + 1))
     skip(task)
   }
-  const goThrough = (start: () => void) => {
-    const follows = root.contains(document.activeElement)
-    start()
-    if (follows) root.querySelector<HTMLElement>(".card .big, .task .more")?.focus({ preventScroll: true })
-  }
-  const allChip = () => (
-    <button class="chip" data-act="all" onClick={() => allToBacklog(props.tasks)}>
-      All {props.tasks.length} to backlog
-    </button>
-  )
 
   return (
-    <section aria-label={text().heading} ref={root} hidden={props.tasks.length === 0 && props.empty === undefined}>
-      <Show when={props.tasks.length > 0 && !offer()}>
-        <div class="section-head pile-head">
-          <h2>
-            {text().heading}
-            <span class="h2-count"> · {props.tasks.length}</span>
-          </h2>
-          <div class="seg" role="group" aria-label="Show">
-            <button aria-pressed={view() === "cards"} onClick={() => setView("cards")}>One by one</button>
-            <button aria-pressed={view() === "list"} onClick={() => setView("list")}>List</button>
-          </div>
-        </div>
-      </Show>
+    <section aria-label="Sort" ref={root}>
       <Switch>
-        <Match when={props.tasks.length === 0}>
-          {/* Focusable only from code, as somewhere for focus to land after the last task. */}
-          <Show when={props.empty}>
-            <p class="empty" tabindex="-1">{props.empty}</p>
-          </Show>
-        </Match>
-        <Match when={offer()}>
-          <div class="card welcome">
-            <h2 class="card-title">Welcome back.</h2>
-            <p class="hint">
-              {props.tasks.length} {props.tasks.length === 1 ? "thing" : "things"}{" "}
-              piled up while you were away. Nothing is lost: send them all to the Backlog and start fresh, or go
-              through them now.
-            </p>
-            <div class="grid two">
-              {/* The offer stays up for the day, so taking this back with Undo brings it back too. */}
-              <button class="big primary" onClick={() => allToBacklog(props.tasks)}>All to backlog</button>
-              <button class="big" onClick={() => goThrough(() => setWelcomeBack(false))}>Go through them</button>
-            </div>
-          </div>
+        <Match when={total() === 0}>
+          {/* Focusable only from code, as somewhere for focus to land after the last decision. */}
+          <p class="empty" tabindex="-1">Nothing to sort. Anything you capture lands here.</p>
         </Match>
         <Match when={view() === "list"}>
-          <div class="review">
-            <div class="section-head">
-              <p class="hint">Tap ⋯ to decide one.</p>
-              {allChip()}
-            </div>
-            <ul class="list">
-              <EachTask tasks={[...queue(), ...skipped()]}>
-                {(task) => <TaskRow task={task()} today={props.today} meta={since(task(), props.today)} deciding />}
-              </EachTask>
-            </ul>
-          </div>
+          <ul class="list">
+            <EachTask tasks={[...tasks(), ...skipped()]}>
+              {(task) => <TaskRow task={task()} today={props.today} meta={since(task(), props.today)} />}
+            </EachTask>
+          </ul>
+          <For each={props.projects.map((project) => project.id)}>
+            {(id) => <ProjectSteps id={id} today={props.today} />}
+          </For>
         </Match>
-        <Match when={queue().length === 0}>
+        <Match when={waiting() === 0}>
           <div class="strip">
-            <span>{skipped().length} skipped, still {text().still}</span>
+            <span>{total()} skipped, still here</span>
             <button
               class="chip"
               onClick={() =>
-                goThrough(() => {
-                  setRound(new Set(props.tasks.map((task) => task.id)))
+                follow(() => {
+                  setRound(new Set(everything()))
                   setAside(new Map())
+                  setPassed(new Set<ProjectId>())
                 })}
             >
               Go through again
             </button>
           </div>
         </Match>
-        <Match when={true}>
+        <Match when={tasks().length > 0}>
           {/* By id, so each task gets a card of its own: the next one starts from the quick buttons. */}
-          <EachTask tasks={queue().slice(0, 1)}>
+          <EachTask tasks={tasks().slice(0, 1)}>
             {(task) => (
-              <Card
-                task={task()}
-                today={props.today}
-                progress={`${round().size - queue().length + 1} of ${round().size}`}
-                stays={text().stays}
-                allToBacklog={allChip()}
-                onSkip={() => skipCard(task())}
-              />
+              <Card task={task()} today={props.today} progress={progress()} onSkip={() => skipCard(task())} />
             )}
           </EachTask>
         </Match>
+        <Match when={true}>
+          <For each={projects().slice(0, 1)}>
+            {(project) => (
+              <ProjectCard
+                project={project}
+                progress={progress()}
+                onSkip={() => follow(() => setPassed(new Set(passed()).add(project.id)), "skip")}
+              />
+            )}
+          </For>
+        </Match>
       </Switch>
+      <Show when={props.tasks.length > 1}>
+        <button class="link under" data-act="all" onClick={() => allToBacklog(props.tasks)}>
+          All {props.tasks.length} to backlog
+        </button>
+      </Show>
     </section>
+  )
+}
+
+/**
+ * Offered on Today on the day the app is opened again after a while away, in place of a pile to face first: send
+ * what piled up to the backlog, or go and sort it.
+ */
+export function WelcomeBack(props: {
+  /** What was left over from the days away. */
+  readonly tasks: ReadonlyArray<Task.Task>
+  readonly onGoThrough: () => void
+}) {
+  const [welcomeBack, setWelcomeBack] = useAtom(() => welcomeBackAtom)
+  const allToBacklog = useAtomSet(() => sendAllToBacklog)
+  return (
+    <Show when={welcomeBack() && props.tasks.length > 0}>
+      <section class="card welcome" aria-labelledby="welcome-heading">
+        <h2 class="card-title" id="welcome-heading">Welcome back.</h2>
+        <p class="hint">
+          {props.tasks.length} {props.tasks.length === 1 ? "thing" : "things"}{" "}
+          piled up while you were away. Nothing is lost: send them all to the Backlog and start fresh, or go through
+          them now.
+        </p>
+        <div class="grid two">
+          {/* The offer stays up for the day, so taking this back with Undo brings it back too. */}
+          <button class="big primary" onClick={() => allToBacklog(props.tasks)}>All to backlog</button>
+          <button
+            class="big"
+            onClick={() => {
+              // Going first, while this button still has the focus for the next place to take over.
+              props.onGoThrough()
+              setWelcomeBack(false)
+            }}
+          >
+            Go through them
+          </button>
+        </div>
+      </section>
+    </Show>
+  )
+}
+
+/** A project with nothing to do next: it gets a next action, is finished, or waits. */
+function ProjectCard(props: {
+  readonly project: Project
+  readonly progress: string
+  readonly onSkip: () => void
+}) {
+  const close = useAtomSet(() => closeProject)
+  return (
+    <div class="card">
+      <div class="card-top">
+        <span>{props.progress}</span>
+        <span>Project</span>
+      </div>
+      <h3 class="card-title">{props.project.name}</h3>
+      <p class="card-meta">No next action</p>
+      <AddTask placeholder="What's the next action?" placement={Task.backlog} project={props.project.id} />
+      <div class="card-foot">
+        <button class="chip" onClick={() => close(props.project.id)}>Project is finished</button>
+        <button class="skip" data-act="skip" onClick={props.onSkip}>Skip for now</button>
+      </div>
+    </div>
   )
 }
 
@@ -190,9 +241,6 @@ function Card(props: {
   readonly task: Task.Task
   readonly today: LocalDate.LocalDate
   readonly progress: string
-  /** Where a skipped task stays, to end "Stays …". */
-  readonly stays: string
-  readonly allToBacklog: JSX.Element
   readonly onSkip: () => void
 }) {
   const decide = useAtomSet(() => decideTask)
@@ -276,7 +324,7 @@ function Card(props: {
     <div class="card" ref={card}>
       <div class="card-top">
         <span>{props.progress}</span>
-        {props.allToBacklog}
+        <span>{origin(props.task)}</span>
       </div>
       <h3 class="card-title">{props.task.title}</h3>
       <p class="card-meta">{meta()}</p>
@@ -373,10 +421,7 @@ function Card(props: {
         >
           <button class="link" onClick={() => show(() => setMode("want"))}>Think it through</button>
         </Show>
-        <span class="skip-wrap">
-          <button class="skip" data-act="skip" onClick={props.onSkip}>Skip for now</button>
-          <span class="skip-note">Stays {props.stays}, asks again later</span>
-        </span>
+        <button class="skip" data-act="skip" onClick={props.onSkip}>Skip for now</button>
       </div>
     </div>
   )

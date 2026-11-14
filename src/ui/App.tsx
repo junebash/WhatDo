@@ -6,37 +6,46 @@ import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
 import { CaptureBar } from "./AddTask.tsx"
-import { ConnectedApps } from "./ConnectedApps.tsx"
 import { bookAtom, contextFilterAtom, noticeAtom, planAtom, signedOutAtom, todayAtom } from "./atoms.ts"
-import { InboxView, ProjectsView } from "./PlanViews.tsx"
-import { SortPile } from "./SortPile.tsx"
+import { ConnectedApps, ConnectedAppsItem } from "./ConnectedApps.tsx"
+import { sortViewAtom } from "./device.ts"
+import { Menu } from "./Menu.tsx"
+import { ProjectsView } from "./Projects.tsx"
+import { SortQueue, WelcomeBack } from "./SortQueue.tsx"
 import { TaskList } from "./TaskList.tsx"
 import { EachTask, TaskRow } from "./TaskRow.tsx"
+import { TaskSheet } from "./TaskSheet.tsx"
 
-/** Doing works through days; planning decides when captured tasks happen and what each project needs next. */
-const views = {
-  do: [["today", "Today"], ["upcoming", "Upcoming"], ["backlog", "Backlog"]],
-  plan: [["inbox", "Inbox"], ["projects", "Projects"]]
-} as const
-type Mode = keyof typeof views
-type View = (typeof views)[Mode][number][0]
+/** The day in three places: decide what happens to what's waiting, do today's tasks, look at what comes after. */
+const places = { sort: "Sort", today: "Today", later: "Later" } as const
+type Place = keyof typeof places
+
+/** Later lists the same tasks under the day they're on, or under the project they belong to. */
+type Grouping = "day" | "project"
 
 export function App() {
   const result = useAtomValue(() => bookAtom)
   const today = useAtomValue(() => todayAtom)
   const plan = useAtomValue(() => planAtom)
-  const [mode, setMode] = createSignal<Mode>("do")
-  // Each mode comes back to the view it was left on.
-  const [chosen, setChosen] = createSignal<Record<Mode, View>>({ do: "today", plan: "inbox" })
-  const view = () => chosen()[mode()]
-  const go = (to: Mode, view: View) => {
-    setChosen({ ...chosen(), [to]: view })
-    setMode(to)
+  const [place, setPlace] = createSignal<Place>("today")
+  const [grouping, setGrouping] = createSignal<Grouping>("day")
+  let main!: HTMLElement
+
+  const go = (to: Place) => {
+    // What had the focus in the place being left goes away with it, so the new place takes the focus over.
+    const within = main.contains(document.activeElement)
+    setPlace(to)
+    window.scrollTo(0, 0)
+    if (within) main.focus({ preventScroll: true })
   }
 
-  const stalled = () => plan().projects.filter((entry) => entry.steps.length === 0).length
-  const waiting = (view: View) =>
-    view === "inbox" ? plan().inbox.length : view === "projects" ? stalled() : 0
+  const toSort = createMemo(() => [...plan().leftovers, ...plan().inbox])
+  const stalled = createMemo(() =>
+    plan().projects.filter((entry) => entry.steps.length === 0).map((entry) => entry.project)
+  )
+  const waiting = (place: Place) => (place === "sort" ? toSort().length + stalled().length : 0)
+  // A context narrows the lists of days. Sorting goes through everything, and a project shows all its steps.
+  const narrows = () => place() === "today" || (place() === "later" && grouping() === "day")
 
   const book = () => {
     const r = result()
@@ -46,43 +55,27 @@ export function App() {
   return (
     <div class="app">
       <header class="header">
-        <div class="header-top">
-          <h1>WhatDo</h1>
-          <nav class="tabs mode" aria-label="Areas">
-            <Tab current={mode() === "do"} onSelect={() => setMode("do")}>Do</Tab>
-            <Tab
-              current={mode() === "plan"}
-              onSelect={() => setMode("plan")}
-              waiting={plan().inbox.length + stalled()}
-            >
-              Plan
-            </Tab>
-          </nav>
-        </div>
-        <p class="date">
-          {new Date(`${today()}T12:00`).toLocaleDateString(undefined, {
-            weekday: "long",
-            month: "long",
-            day: "numeric"
-          })}
-        </p>
-        <nav class="tabs" aria-label="Views">
-          <For each={views[mode()]}>
-            {([id, label]) => (
-              <Tab
-                current={view() === id}
-                onSelect={() => setChosen({ ...chosen(), [mode()]: id })}
-                waiting={waiting(id)}
-              >
-                {label}
-              </Tab>
+        <h1>{places[place()]}</h1>
+        <Show when={place() === "today"}>
+          <span class="date">{LocalDate.display(today(), { weekday: "short", month: "short", day: "numeric" })}</span>
+        </Show>
+        <span class="header-tools">
+          <Show when={narrows()}>
+            <ContextFilter />
+          </Show>
+          <Menu class="icon" label="More" button="⋯">
+            {(close) => (
+              <>
+                <SortAsList />
+                <ConnectedAppsItem closeMenu={close} />
+              </>
             )}
-          </For>
-        </nav>
+          </Menu>
+        </span>
       </header>
       <SignedOut />
       <Notice />
-      <main>
+      <main ref={main} tabindex="-1">
         <Show
           when={book()}
           fallback={
@@ -93,27 +86,38 @@ export function App() {
         >
           {(book) => (
             <Switch>
-              <Match when={view() === "today"}>
+              <Match when={place() === "sort"}>
+                <SortQueue tasks={toSort()} projects={stalled()} today={today()} />
+              </Match>
+              <Match when={place() === "today"}>
                 <TodayView book={book()} today={today()} go={go} />
               </Match>
-              <Match when={view() === "upcoming"}>
-                <UpcomingView book={book()} today={today()} />
-              </Match>
-              <Match when={view() === "backlog"}>
-                <BacklogView book={book()} today={today()} />
-              </Match>
-              <Match when={view() === "inbox"}>
-                <InboxView today={today()} />
-              </Match>
-              <Match when={view() === "projects"}>
-                <ProjectsView today={today()} />
+              <Match when={place() === "later"}>
+                <LaterView
+                  book={book()}
+                  today={today()}
+                  grouping={grouping()}
+                  onGroup={setGrouping}
+                  stalled={stalled().length}
+                />
               </Match>
             </Switch>
           )}
         </Show>
       </main>
+      <TaskSheet today={today()} />
       <ConnectedApps />
-      <CaptureBar today={today()} />
+      <CaptureBar today={today()}>
+        <nav class="places" aria-label="Places">
+          <For each={Object.keys(places) as Array<Place>}>
+            {(id) => (
+              <Tab current={place() === id} onSelect={() => go(id)} waiting={waiting(id)}>
+                {places[id]}
+              </Tab>
+            )}
+          </For>
+        </nav>
+      </CaptureBar>
     </div>
   )
 }
@@ -159,50 +163,98 @@ function Notice() {
   )
 }
 
+/**
+ * Narrows the day lists to one context. With none chosen it's a chip that opens the choices; with one chosen, the
+ * chip names it and takes it off again. Only shown once some open task has a context.
+ */
+function ContextFilter() {
+  const plan = useAtomValue(() => planAtom)
+  const [filter, setFilter] = useAtom(() => contextFilterAtom)
+  let chips!: HTMLSpanElement
+
+  // Choosing and clearing each swap one chip for the other, which takes over the focus the first one had.
+  const narrowTo = (context: Context | undefined) => {
+    const follows = chips.contains(document.activeElement)
+    setFilter(context)
+    if (follows) chips.querySelector("button")?.focus()
+  }
+
+  return (
+    <Show when={plan().activeContexts.length > 0}>
+      <span ref={chips}>
+        <Show
+          when={filter()}
+          fallback={
+            <Menu class="chip sm" label="Show one context" button="@ All">
+              {(close) => (
+                <For each={plan().activeContexts}>
+                  {(context) => (
+                    <button
+                      class="menu-item"
+                      onClick={() => {
+                        close()
+                        narrowTo(context)
+                      }}
+                    >
+                      @{context}
+                    </button>
+                  )}
+                </For>
+              )}
+            </Menu>
+          }
+        >
+          {(context) => (
+            <button
+              class="chip sm"
+              aria-pressed="true"
+              aria-label={`Showing only @${context()}. Show all.`}
+              onClick={() => narrowTo(undefined)}
+            >
+              @{context()} ×
+            </button>
+          )}
+        </Show>
+      </span>
+    </Show>
+  )
+}
+
+/** Whether Sort lists everything at once instead of going one card at a time. Each device remembers its own. */
+function SortAsList() {
+  const [view, setView] = useAtom(() => sortViewAtom)
+  return (
+    <button
+      class="menu-item"
+      aria-pressed={view() === "list"}
+      onClick={() => setView(view() === "list" ? "cards" : "list")}
+    >
+      Sort as a list
+    </button>
+  )
+}
+
 interface ViewProps {
   readonly book: TaskBook.TaskBook
   readonly today: LocalDate.LocalDate
 }
 
-/** Narrows the day views to one context. Only shown once some open task has a context. */
-function ContextFilter() {
-  const plan = useAtomValue(() => planAtom)
-  const [filter, setFilter] = useAtom(() => contextFilterAtom)
-  return (
-    <Show when={plan().activeContexts.length > 0}>
-      <div class="chips filters" role="group" aria-label="Context">
-        <button class="chip sm" aria-pressed={filter() === undefined} onClick={() => setFilter(undefined)}>
-          All
-        </button>
-        <For each={plan().activeContexts}>
-          {(context) => (
-            <button class="chip sm" aria-pressed={filter() === context} onClick={() => setFilter(context)}>
-              @{context}
-            </button>
-          )}
-        </For>
-      </div>
-    </Show>
-  )
-}
-
 const inContext = (tasks: ReadonlyArray<Task.Task>, context: Context | undefined) =>
   context === undefined ? tasks : tasks.filter((task) => task.context === context)
 
-function TodayView(props: ViewProps & { readonly go: (mode: Mode, view: View) => void }) {
-  const leftovers = createMemo(() => TaskBook.leftovers(props.book, props.today))
+function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
+  const plan = useAtomValue(() => planAtom)
   const filter = useAtomValue(() => contextFilterAtom)
   const planned = createMemo(() => inContext(TaskBook.scheduledOn(props.book, props.today), filter()))
   const finished = createMemo(() => TaskBook.doneOn(props.book, props.today))
 
   return (
     <>
-      <SortPile pile="earlier" tasks={leftovers()} today={props.today} />
+      <WelcomeBack tasks={plan().leftovers} onGoThrough={() => props.go("sort")} />
 
       <section aria-label="Today">
-        <ContextFilter />
         <TaskList tasks={planned()} today={props.today} />
-        <Show when={planned().length === 0 && (filter() !== undefined || leftovers().length === 0)}>
+        <Show when={planned().length === 0}>
           <p class="empty">
             {filter() !== undefined
               ? `Nothing for @${filter()} today.`
@@ -210,9 +262,9 @@ function TodayView(props: ViewProps & { readonly go: (mode: Mode, view: View) =>
               ? "All done for today."
               : (
                 <>
-                  Nothing planned yet. Pick something from the{" "}
-                  <button class="link" onClick={() => props.go("plan", "inbox")}>Inbox</button> or{" "}
-                  <button class="link" onClick={() => props.go("do", "backlog")}>Backlog</button>.
+                  Nothing planned yet. Pick something from{" "}
+                  <button class="link" onClick={() => props.go("sort")}>Sort</button> or{" "}
+                  <button class="link" onClick={() => props.go("later")}>Later</button>.
                 </>
               )}
           </p>
@@ -231,55 +283,71 @@ function TodayView(props: ViewProps & { readonly go: (mode: Mode, view: View) =>
   )
 }
 
-function UpcomingView(props: ViewProps) {
-  const filter = useAtomValue(() => contextFilterAtom)
-  const groups = createMemo(() => {
-    const byDay = new Map<LocalDate.LocalDate, Array<Task.Task>>()
-    for (const task of inContext(TaskBook.upcoming(props.book, props.today), filter())) {
-      if (task.placement._tag !== "Scheduled") continue
-      const day = byDay.get(task.placement.date) ?? []
-      day.push(task)
-      byDay.set(task.placement.date, day)
-    }
-    return [...byDay]
-  })
-
+function LaterView(
+  props: ViewProps & {
+    readonly grouping: Grouping
+    readonly onGroup: (grouping: Grouping) => void
+    /** How many projects have no next action. */
+    readonly stalled: number
+  }
+) {
   return (
-    <section aria-label="Upcoming">
-      <ContextFilter />
-      <For
-        each={groups()}
-        fallback={
-          <p class="empty">
-            {filter() !== undefined ? `Nothing for @${filter()} after today.` : "Nothing scheduled after today."}
-          </p>
-        }
-      >
-        {([day, tasks]) => (
-          <>
-            <h2 class="day-heading">{LocalDate.label(day, props.today)}</h2>
-            <TaskList tasks={tasks} today={props.today} />
-          </>
-        )}
-      </For>
-    </section>
+    <>
+      <div class="seg" role="group" aria-label="List">
+        <button aria-pressed={props.grouping === "day"} onClick={() => props.onGroup("day")}>By day</button>
+        <button aria-pressed={props.grouping === "project"} onClick={() => props.onGroup("project")}>
+          By project
+          <Show when={props.stalled}>
+            <span class="count">{props.stalled}</span>
+          </Show>
+        </button>
+      </div>
+      <Show when={props.grouping === "day"} fallback={<ProjectsView today={props.today} />}>
+        <ByDay book={props.book} today={props.today} />
+      </Show>
+    </>
   )
 }
 
-function BacklogView(props: ViewProps) {
+/** What's on a day after today, day by day, then what has no day yet. */
+function ByDay(props: ViewProps) {
   const filter = useAtomValue(() => contextFilterAtom)
-  const tasks = createMemo(() => inContext(TaskBook.backlog(props.book), filter()))
+  const days = createMemo(() => {
+    const days = new Map<LocalDate.LocalDate, Array<Task.Task>>()
+    for (const task of inContext(TaskBook.upcoming(props.book, props.today), filter())) {
+      if (task.placement._tag !== "Scheduled") continue
+      const day = days.get(task.placement.date) ?? []
+      day.push(task)
+      days.set(task.placement.date, day)
+    }
+    return days
+  })
+  const backlog = createMemo(() => inContext(TaskBook.backlog(props.book), filter()))
+
   return (
-    <section aria-label="Backlog">
-      <ContextFilter />
-      <p class="hint">No date yet. Pull them into a day when you're ready.</p>
-      <TaskList
-        tasks={tasks()}
-        today={props.today}
-        fallback={
-          <p class="empty">{filter() !== undefined ? `Nothing for @${filter()} in the backlog.` : "Backlog is empty."}</p>
-        }
-      />
-    </section>
+    <>
+      <Show when={days().size === 0 && backlog().length === 0}>
+        <p class="empty">{filter() !== undefined ? `Nothing for @${filter()} after today.` : "Nothing after today."}</p>
+      </Show>
+      <Show when={days().size > 0}>
+        <section aria-label="Upcoming">
+          {/* By the day and not by its list, which is new on every change: a day keeps its rows, and their focus. */}
+          <For each={[...days().keys()]}>
+            {(day) => (
+              <>
+                <h2 class="day-heading">{LocalDate.label(day, props.today)}</h2>
+                <TaskList tasks={days().get(day) ?? []} today={props.today} pull />
+              </>
+            )}
+          </For>
+        </section>
+      </Show>
+      <Show when={backlog().length > 0}>
+        <section aria-labelledby="backlog-heading">
+          <h2 class="day-heading" id="backlog-heading">Backlog</h2>
+          <TaskList tasks={backlog()} today={props.today} pull />
+        </section>
+      </Show>
+    </>
   )
 }

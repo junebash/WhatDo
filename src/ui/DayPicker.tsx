@@ -14,6 +14,8 @@ const firstWeekday = (): number => {
 // (which is fixed there, and lifted above the keyboard while typing). Not `scrollIntoView`: iOS Safari counts what
 // lies under its floating toolbar as in view.
 const reveal = (el: HTMLElement) => {
+  // In a sheet it's the sheet that scrolls, and the page behind it must stay put.
+  if (el.closest("dialog")) return el.scrollIntoView({ block: "nearest", behavior: "smooth" })
   const { top, bottom } = el.getBoundingClientRect()
   const covered = document.querySelector(".capture")?.getBoundingClientRect().top ?? window.innerHeight
   const hidden = Math.min(bottom + 16 - Math.min(covered, window.innerHeight), top)
@@ -35,6 +37,8 @@ export function DayPicker(props: {
   /** The first day that can be picked. */
   readonly min: LocalDate.LocalDate
   readonly selected?: LocalDate.LocalDate | undefined
+  /** The button stands for where things are now, among others that do: its label names the day picked earlier. */
+  readonly current?: boolean | undefined
   readonly onPick: (day: LocalDate.LocalDate) => void
 }) {
   // The first day of the month on show; undefined while the calendar is closed.
@@ -61,6 +65,13 @@ export function DayPicker(props: {
     close()
     props.onPick(day)
   }
+  // On the button and in the calendar, wherever the focus is while it's open. Only the calendar goes: in a sheet,
+  // Escape would otherwise close the sheet as well.
+  const escape = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || month() === undefined) return
+    e.preventDefault()
+    close()
+  }
 
   const step = (e: KeyboardEvent, day: LocalDate.LocalDate) => {
     const by = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[e.key]
@@ -74,7 +85,15 @@ export function DayPicker(props: {
 
   return (
     <>
-      <button type="button" class={props.class ?? "chip"} ref={chip} aria-expanded={month() !== undefined} onClick={toggle}>
+      <button
+        type="button"
+        class={props.class ?? "chip"}
+        ref={chip}
+        aria-expanded={month() !== undefined}
+        aria-current={props.current === true ? "true" : undefined}
+        onClick={toggle}
+        onKeyDown={escape}
+      >
         {props.label}
       </button>
       <Show when={month()}>
@@ -84,9 +103,7 @@ export function DayPicker(props: {
             ref={(el) => queueMicrotask(() => reveal(el))}
             role="group"
             aria-label="Pick a day"
-            onKeyDown={(e) => {
-              if (e.key === "Escape") close()
-            }}
+            onKeyDown={escape}
           >
             <div class="calendar-head">
               <span aria-live="polite">{LocalDate.display(month(), { month: "long", year: "numeric" })}</span>

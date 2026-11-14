@@ -5,41 +5,28 @@ import type { ProjectId } from "../domain/Project.ts"
 import * as Task from "../domain/Task.ts"
 import { AddProject, AddTask } from "./AddTask.tsx"
 import { closeProject, planAtom } from "./atoms.ts"
-import { SortPile } from "./SortPile.tsx"
 import { TaskList } from "./TaskList.tsx"
 import { whenLabel } from "./TaskRow.tsx"
 
-/**
- * Captured tasks waiting for a decision. A task leaves by getting a placement: a day, the backlog, done or dropped.
- */
-export function InboxView(props: { readonly today: LocalDate.LocalDate }) {
-  const plan = useAtomValue(() => planAtom)
-  return (
-    <SortPile
-      pile="inbox"
-      tasks={plan().inbox}
-      today={props.today}
-      empty="Inbox is empty. Anything you capture lands here."
-    />
-  )
-}
-
+/** Every open project, and under them a box to start another. */
 export function ProjectsView(props: { readonly today: LocalDate.LocalDate }) {
   const plan = useAtomValue(() => planAtom)
   // By id, so a project keeps its open steps and half-typed step while the book changes under it.
   const ids = () => plan().projects.map((entry) => entry.project.id)
   return (
     <section aria-label="Projects">
-      <AddProject />
       <For each={ids()} fallback={<p class="empty">No projects yet.</p>}>
         {(id) => <ProjectSteps id={id} today={props.today} />}
       </For>
+      <div class="new-project">
+        <AddProject />
+      </div>
     </section>
   )
 }
 
 /** A project shows its next action and keeps the rest folded away, or asks for one when it has none. */
-function ProjectSteps(props: { readonly id: ProjectId; readonly today: LocalDate.LocalDate }) {
+export function ProjectSteps(props: { readonly id: ProjectId; readonly today: LocalDate.LocalDate }) {
   const plan = useAtomValue(() => planAtom)
   const close = useAtomSet(() => closeProject)
   const [unfolded, setUnfolded] = createSignal(false)
@@ -77,6 +64,7 @@ function ProjectSteps(props: { readonly id: ProjectId; readonly today: LocalDate
           today={props.today}
           meta={(task) => whenLabel(task, props.today)}
           inProject
+          pull
         />
         <Show when={unfolded()}>
           <AddTask placeholder="Add a step" placement={Task.backlog} project={props.id} />

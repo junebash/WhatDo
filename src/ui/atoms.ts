@@ -36,15 +36,31 @@ export const todayAtom = Atom.readable((get) => {
 /** What planning needs from the book, worked out once for every row and view that shows it. */
 export const planAtom = Atom.make((get) => {
   const book = AsyncResult.getOrElse(get(bookAtom), () => TaskBook.empty)
+  const today = get(todayAtom)
   return {
+    leftovers: TaskBook.leftovers(book, today),
     inbox: TaskBook.inbox(book),
     projects: TaskBook.projects(book),
     /** Contexts offered when tagging: any used lately, so finishing the last errand doesn't forget @errands. */
-    contexts: TaskBook.contexts(book, LocalDate.addDays(get(todayAtom), -30)),
+    contexts: TaskBook.contexts(book, LocalDate.addDays(today, -30)),
     /** Contexts with something left to do, which are the ones worth filtering by. */
     activeContexts: TaskBook.contexts(book)
   }
 })
+
+const openTaskIdAtom = Atom.make<TaskId | undefined>(undefined)
+
+/**
+ * The task whose sheet is open. Set to a task's id to open its sheet and to undefined to close it. Held here and
+ * not by the row that was tapped, so the sheet stays open while what it changes moves that row to another list.
+ */
+export const openTaskAtom = Atom.writable(
+  (get) => {
+    const id = get(openTaskIdAtom)
+    return id === undefined ? undefined : AsyncResult.getOrElse(get(bookAtom), () => TaskBook.empty).tasks.get(id)
+  },
+  (ctx, id: TaskId | undefined) => ctx.set(openTaskIdAtom, id)
+)
 
 const chosenContextAtom = Atom.make<Context | undefined>(undefined)
 

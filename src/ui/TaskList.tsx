@@ -12,6 +12,8 @@ export function TaskList(props: {
   readonly meta?: (task: Task.Task) => string | undefined
   /** Every task here is a step of one project, listed under its name. */
   readonly inProject?: boolean
+  /** These come after today, so each row offers to pull its task into today. */
+  readonly pull?: boolean
   readonly fallback?: JSX.Element
 }) {
   const reorder = useAtomSet(() => reorderTask, { mode: "promiseExit" })
@@ -96,6 +98,7 @@ export function TaskList(props: {
             today={props.today}
             meta={props.meta?.(task())}
             inProject={props.inProject}
+            pull={props.pull}
             handle={
               <Show when={shown().length > 1}>
                 <button

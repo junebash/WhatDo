@@ -110,8 +110,16 @@ function NewChip(props: {
         enterkeyhint="done"
         onKeyDown={(e) => {
           if (e.isComposing) return
-          if (e.key === "Enter") create()
-          if (e.key === "Escape") stop()
+          if (e.key === "Enter") {
+            // Focus moves to the chip that comes back, and the same key press would go on to press it.
+            e.preventDefault()
+            create()
+          }
+          if (e.key === "Escape") {
+            // Only the field goes. In a sheet, Escape would otherwise close the sheet as well.
+            e.preventDefault()
+            stop()
+          }
         }}
       />
       <button class="chip" onClick={create}>Add</button>
