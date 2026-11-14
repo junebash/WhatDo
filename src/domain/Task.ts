@@ -24,31 +24,41 @@ const Backlog = Schema.TaggedStruct("Backlog", {})
 const Done = Schema.TaggedStruct("Done", { date: LocalDate })
 const Canceled = Schema.TaggedStruct("Canceled", {})
 
-// The inbox is stored and synced as a Backlog placement with `inbox: true`. Builds from before the inbox skip the
-// field they don't know and show the task in their backlog. A new tag would fail to decode there, and a synced entry
-// that fails to decode stops that device's sync until it updates. (The binary format tells union members apart by
-// their required literal fields, which is why this is an optional field on Backlog and not a member of its own.)
+// The inbox is stored and synced as a Backlog placement with `inbox: true`, and waiting as a Scheduled one with
+// `waiting: true` on its check-back day. Builds from before them skip the field they don't know and show the task in
+// their backlog, or on that day. A new tag would fail to decode there, and a synced entry that fails to decode stops
+// that device's sync until it updates. (The binary format tells union members apart by their required literal
+// fields, which is why these are optional fields and not members of their own.)
 const StoredPlacement = Schema.Union([
-  Scheduled,
+  Schema.TaggedStruct("Scheduled", { date: LocalDate, waiting: Schema.optionalKey(Schema.Boolean) }),
   Schema.TaggedStruct("Backlog", { inbox: Schema.optionalKey(Schema.Boolean) }),
   Done,
   Canceled
 ])
 
+/** Can't be done yet. `date` is the day to check back, when the task comes back to the Inbox. */
+const Waiting = Schema.TaggedStruct("Waiting", { date: LocalDate })
+
 /**
- * Where a task lives. Open tasks are in the inbox, on a day, or in the backlog.
+ * Where a task lives. Open tasks are in the inbox, on a day, in the backlog, or waiting.
  * Moving between any two placements is always allowed, which is what makes
  * capture / defer / carry over / backlog / drop / reopen all one operation.
  */
 export const Placement = StoredPlacement.pipe(
-  Schema.decodeTo(Schema.Union([Schema.TaggedStruct("Inbox", {}), Scheduled, Backlog, Done, Canceled]), {
+  Schema.decodeTo(Schema.Union([Schema.TaggedStruct("Inbox", {}), Scheduled, Backlog, Waiting, Done, Canceled]), {
     decode: SchemaGetter.transform((stored) =>
-      stored._tag !== "Backlog" ? stored : { _tag: stored.inbox === true ? "Inbox" as const : "Backlog" as const }
+      stored._tag === "Backlog"
+        ? { _tag: stored.inbox === true ? "Inbox" as const : "Backlog" as const }
+        : stored._tag === "Scheduled"
+        ? { _tag: stored.waiting === true ? "Waiting" as const : "Scheduled" as const, date: stored.date }
+        : stored
     ),
-    // Only the inbox changes shape; the other cases already hold decoded dates.
+    // Only the inbox and waiting change shape; the other cases already hold decoded dates.
     encode: SchemaGetter.transform((placement) =>
       placement._tag === "Inbox"
         ? { _tag: "Backlog" as const, inbox: true }
+        : placement._tag === "Waiting"
+        ? { _tag: "Scheduled" as const, date: placement.date as LocalDate, waiting: true }
         : placement as typeof StoredPlacement.Type
     )
   })
@@ -59,11 +69,13 @@ export type Placement = typeof Placement.Type
 export const inbox: Placement = { _tag: "Inbox" }
 export const scheduled = (date: LocalDate): Placement => ({ _tag: "Scheduled", date })
 export const backlog: Placement = { _tag: "Backlog" }
+export const waiting = (date: LocalDate): Placement => ({ _tag: "Waiting", date })
 export const done = (date: LocalDate): Placement => ({ _tag: "Done", date })
 export const canceled: Placement = { _tag: "Canceled" }
 
 export const isOpen = (placement: Placement): boolean =>
-  placement._tag === "Inbox" || placement._tag === "Scheduled" || placement._tag === "Backlog"
+  placement._tag === "Inbox" || placement._tag === "Scheduled" || placement._tag === "Backlog" ||
+  placement._tag === "Waiting"
 
 export interface Task {
   readonly id: TaskId

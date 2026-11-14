@@ -15,6 +15,7 @@ import {
   sendAllToBacklog,
   skipTask
 } from "./atoms.ts"
+import { CheckBack } from "./CheckBack.tsx"
 import { DayPicker } from "./DayPicker.tsx"
 import { sortViewAtom, welcomeBackAtom } from "./device.ts"
 import { NotesField } from "./NotesField.tsx"
@@ -30,23 +31,26 @@ const since = (task: Task.Task, today: LocalDate.LocalDate): string | undefined 
     ? `Planned ${LocalDate.ago(task.placement.date, today)}`
     : task.placement._tag === "Inbox"
     ? `Captured ${LocalDate.ago(LocalDate.fromDate(new Date(task.createdAt)), today)}`
+    : task.placement._tag === "Waiting"
+    ? task.placement.date < today ? `Check back was ${LocalDate.ago(task.placement.date, today)}` : "Check back today"
     : undefined
 
-/** Why a task is waiting to be sorted. */
-const origin = (task: Task.Task): string => (task.placement._tag === "Inbox" ? "New" : "From earlier")
+/** Why a task is up for sorting. */
+const origin = (task: Task.Task): string =>
+  task.placement._tag === "Inbox" ? "New" : task.placement._tag === "Waiting" ? "Waiting" : "From earlier"
 
 // Where keyboard focus lands when what had it is gone: the first thing to act on, whichever state is on show.
 const landing = ".card .big, .card .add-input, .task .task-body, .strip .chip, .empty"
 
 /**
- * Everything that wants a decision, as one queue: tasks left over from earlier days, then the inbox, then projects
- * with no next action. It's gone through one card at a time, or shown as a list when this device is set to that.
- * Skipping a card leaves what it's about where it is and sets it aside until the others are through. Something
- * leaves the queue by being decided, here or anywhere else. A card given a day or the backlog stays up until Next, so
- * its context can still be set.
+ * Everything that wants a decision, as one queue: tasks left over from earlier days, then waiting tasks whose day to
+ * check back has come, then the inbox, then projects with no next action. It's gone through one card at a time, or
+ * shown as a list when this device is set to that. Skipping a card leaves what it's about where it is and sets it
+ * aside until the others are through. Something leaves the queue by being decided, here or anywhere else. A card
+ * given a day, the backlog or a day to check back stays up until Next, so its context can still be set.
  */
 export function SortQueue(props: {
-  /** Leftovers, then the inbox. */
+  /** Leftovers, then waiting tasks to check back on, then the inbox. */
   readonly tasks: ReadonlyArray<Task.Task>
   /** Projects with no next action. */
   readonly projects: ReadonlyArray<Project>
@@ -132,7 +136,7 @@ export function SortQueue(props: {
   // Before the move is made, so a card that stays never goes without its task in between. One that was staying and
   // is now done or dropped hands the focus to the card after it, like any other decision.
   const moved = (task: Task.Task, to: Task.Placement) => {
-    if (to._tag === "Scheduled" || to._tag === "Backlog") setKept(task.id)
+    if (to._tag === "Scheduled" || to._tag === "Backlog" || to._tag === "Waiting") setKept(task.id)
     else if (kept() !== undefined) follow(() => setKept(undefined), to._tag === "Done" ? "done" : "drop")
   }
 
@@ -276,8 +280,11 @@ function ProjectCard(props: {
   )
 }
 
-/** The guided path's steps, after the quick buttons: still wanted, the first physical step, then when. */
-type Mode = "quick" | "want" | "first" | "when"
+/**
+ * The guided path's steps, after the quick buttons: still wanted, the first physical step, then when. Or, for a task
+ * that can't be done yet, when to check back.
+ */
+type Mode = "quick" | "want" | "first" | "when" | "wait"
 
 function Card(props: {
   readonly task: Task.Task
@@ -303,11 +310,20 @@ function Card(props: {
   const from = origin(props.task)
   const tomorrow = () => LocalDate.addDays(props.today, 1)
   const day = () => (props.task.placement._tag === "Scheduled" ? props.task.placement.date : undefined)
-  // Given a day or the backlog here: the task has left the queue, and the card waits for Next.
-  const decided = () => props.task.placement._tag === "Backlog" || (day() ?? "") >= props.today
+  // Read once, like `from`: a card that came up to check back keeps asking "still waiting?" after it's answered.
+  const wasWaiting = props.task.placement._tag === "Waiting"
+  // Given a day, the backlog or a later day to check back here: the task has left the queue, and the card waits for
+  // Next.
+  const decided = () => {
+    const at = props.task.placement
+    return at._tag === "Backlog" || (at._tag === "Scheduled" && at.date >= props.today) ||
+      (at._tag === "Waiting" && at.date > props.today)
+  }
   const stuck = () => props.task.skips >= stuckAfterSkips && mode() === "quick" && !allOptions() && !decided()
-  const isAt = (to: Task.Placement) =>
-    props.task.placement._tag === to._tag && (to._tag !== "Scheduled" || day() === to.date)
+  const isAt = (to: Task.Placement) => {
+    const at = props.task.placement
+    return at._tag === to._tag && (!("date" in to) || ("date" in at && at.date === to.date))
+  }
   // A day past tomorrow, which the "Pick day" button then names.
   const picked = () => {
     const on = day()
@@ -382,6 +398,12 @@ function Card(props: {
       {whenButton("backlog", "Backlog", () => Task.backlog)}
     </>
   )
+  // Under the day buttons, as the answer for a task that can't be done yet.
+  const waitButton = () => (
+    <button class="big wide" data-act="wait" onClick={() => show(() => setMode("wait"))}>
+      {wasWaiting ? "Still waiting" : "Waiting"}
+    </button>
+  )
   // Under the day buttons, so the context can be set before the day or after it.
   const where = () => (
     <div class="card-where" role="group" aria-label="Where">
@@ -433,10 +455,25 @@ function Card(props: {
             <button class="link" onClick={() => show(() => setAllOptions(true))}>Show all options</button>
           </Match>
           <Match when={mode() === "quick"}>
+            <Show when={wasWaiting}>
+              <div class="question-row">
+                <p class="question">Can you do it now?</p>
+              </div>
+            </Show>
             <div class="grid">
               {when()}
               <button class="big" data-act="done" onClick={() => moveTo(Task.done(props.today))}>Did it</button>
               <button class="big danger" data-act="drop" onClick={() => moveTo(Task.canceled)}>Drop</button>
+              {waitButton()}
+            </div>
+            {where()}
+          </Match>
+          <Match when={mode() === "wait"}>
+            <div class="question-row">
+              <p class="question">Check back when?</p>
+            </div>
+            <div class="grid">
+              <CheckBack task={props.task} today={props.today} class="big" onPick={(day) => moveTo(Task.waiting(day))} />
             </div>
             {where()}
           </Match>
@@ -481,7 +518,10 @@ function Card(props: {
           </Match>
           <Match when={mode() === "when"}>
             {question(3, "When will you do it?")}
-            <div class="grid">{when()}</div>
+            <div class="grid">
+              {when()}
+              {waitButton()}
+            </div>
             {where()}
           </Match>
         </Switch>

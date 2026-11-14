@@ -1,8 +1,9 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-solid"
-import { createEffect, on, Show } from "solid-js"
+import { createEffect, createSignal, on, Show } from "solid-js"
 import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import { decideTask, openTaskAtom, planAtom, renameTask, reorderTask } from "./atoms.ts"
+import { CheckBack } from "./CheckBack.tsx"
 import { DayPicker } from "./DayPicker.tsx"
 import { NotesField } from "./NotesField.tsx"
 import { Sheet } from "./Sheet.tsx"
@@ -43,6 +44,8 @@ function Details(props: {
     const at = props.task.placement
     return at._tag === to._tag && (to._tag !== "Scheduled" || day() === to.date)
   }
+  // Waiting asks when to check back before it moves anything; a waiting task shows when it will.
+  const [holding, setHolding] = createSignal(props.task.placement._tag === "Waiting")
 
   // The project's next action, when this task could take its place.
   const ahead = () => {
@@ -107,7 +110,11 @@ function Details(props: {
       </div>
       <label>
         <span class="sheet-label">Notes</span>
-        <NotesField task={props.task} class="sheet-notes" placeholder="A number, an address, the first step" />
+        <NotesField
+          task={props.task}
+          class="sheet-notes"
+          placeholder={holding() ? "What's it waiting on?" : "A number, an address, the first step"}
+        />
       </label>
       <Show when={Task.isOpen(props.task.placement)}>
         <div role="group" aria-label="When">
@@ -124,7 +131,21 @@ function Details(props: {
               onPick={(day) => moveTo(Task.scheduled(day))}
             />
             {when("Backlog", () => Task.backlog)}
+            <button
+              class="chip"
+              aria-current={props.task.placement._tag === "Waiting" ? "true" : undefined}
+              aria-expanded={holding()}
+              onClick={() => setHolding(!holding())}
+            >
+              Waiting
+            </button>
           </div>
+          <Show when={holding()}>
+            <span class="sheet-label">Check back</span>
+            <div class="chips">
+              <CheckBack task={props.task} today={props.today} class="chip" onPick={(day) => moveTo(Task.waiting(day))} />
+            </div>
+          </Show>
         </div>
         <div role="group" aria-label="Where">
           <span class="sheet-label">Where</span>

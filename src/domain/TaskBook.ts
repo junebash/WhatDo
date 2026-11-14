@@ -77,7 +77,8 @@ const applyInPlace = ({ tasks, projects }: Draft, { event, at }: Recorded): void
         ...task,
         placement: to,
         deferrals: task.deferrals + (deferred ? 1 : 0),
-        firstPlanned: earliestPlanned(task.firstPlanned, to)
+        // Waiting is out of the user's hands, so the time spent on hold doesn't count as putting the task off.
+        firstPlanned: to._tag === "Waiting" ? undefined : earliestPlanned(task.firstPlanned, to)
       })
       return
     }
@@ -183,6 +184,14 @@ export const upcoming = (book: TaskBook, today: LocalDate) =>
   select(book, (t) => t.placement._tag === "Scheduled" && t.placement.date > today).sort(byDate)
 
 export const backlog = (book: TaskBook) => select(book, (t) => t.placement._tag === "Backlog")
+
+/** Waiting tasks whose day to check back is still ahead, the soonest first. */
+export const waiting = (book: TaskBook, today: LocalDate) =>
+  select(book, (t) => t.placement._tag === "Waiting" && t.placement.date > today).sort(byDate)
+
+/** Waiting tasks whose day to check back has come, the longest waiting first. They're back in the Inbox. */
+export const checkBack = (book: TaskBook, today: LocalDate) =>
+  select(book, (t) => t.placement._tag === "Waiting" && t.placement.date <= today).sort(byDate)
 
 /** Captured tasks nobody has given a day or sent to the backlog yet. */
 export const inbox = (book: TaskBook) => select(book, (t) => t.placement._tag === "Inbox")

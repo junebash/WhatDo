@@ -26,4 +26,10 @@ describe("Placement", () => {
       expect(Schema.decodeUnknownSync(now)(Schema.encodeSync(before)({ id, to } as never)).to).toEqual(to)
     }
   })
+
+  it("syncs with builds from before waiting, which see a waiting task on its day to check back", () => {
+    const written = Schema.encodeSync(now)({ id, to: Task.waiting(day) })
+    expect(Schema.decodeUnknownSync(now)(written).to).toEqual(Task.waiting(day))
+    expect(Schema.decodeUnknownSync(before)(written).to).toEqual(Task.scheduled(day))
+  })
 })

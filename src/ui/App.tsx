@@ -13,7 +13,7 @@ import { Menu } from "./Menu.tsx"
 import { ProjectsView } from "./Projects.tsx"
 import { SortQueue, WelcomeBack } from "./SortQueue.tsx"
 import { TaskList } from "./TaskList.tsx"
-import { EachTask, TaskRow } from "./TaskRow.tsx"
+import { EachTask, TaskRow, whenLabel } from "./TaskRow.tsx"
 import { TaskSheet } from "./TaskSheet.tsx"
 
 /** The day in three places: decide what happens to what's waiting, do today's tasks, look at what comes after. */
@@ -39,7 +39,7 @@ export function App() {
     if (within) main.focus({ preventScroll: true })
   }
 
-  const toSort = createMemo(() => [...plan().leftovers, ...plan().inbox])
+  const toSort = createMemo(() => [...plan().leftovers, ...plan().checkBack, ...plan().inbox])
   const stalled = createMemo(() =>
     plan().projects.filter((entry) => entry.steps.length === 0).map((entry) => entry.project)
   )
@@ -358,7 +358,7 @@ function LaterView(
   )
 }
 
-/** What's on a day after today, day by day, then what has no day yet. */
+/** What's on a day after today, day by day, then what has no day yet, then what can't be done yet. */
 function ByDay(props: ViewProps) {
   const filter = useAtomValue(() => contextFilterAtom)
   const days = createMemo(() => {
@@ -372,10 +372,11 @@ function ByDay(props: ViewProps) {
     return days
   })
   const backlog = createMemo(() => inContext(TaskBook.backlog(props.book), filter()))
+  const waiting = createMemo(() => inContext(TaskBook.waiting(props.book, props.today), filter()))
 
   return (
     <>
-      <Show when={days().size === 0 && backlog().length === 0}>
+      <Show when={days().size === 0 && backlog().length === 0 && waiting().length === 0}>
         <p class="empty">{filter() !== undefined ? `Nothing for @${filter()} after today.` : "Nothing after today."}</p>
       </Show>
       <Show when={days().size > 0}>
@@ -395,6 +396,12 @@ function ByDay(props: ViewProps) {
         <section aria-labelledby="backlog-heading">
           <h2 class="day-heading" id="backlog-heading">Backlog</h2>
           <TaskList tasks={backlog()} today={props.today} pull />
+        </section>
+      </Show>
+      <Show when={waiting().length > 0}>
+        <section aria-labelledby="waiting-heading">
+          <h2 class="day-heading" id="waiting-heading">Waiting</h2>
+          <TaskList tasks={waiting()} today={props.today} meta={(task) => whenLabel(task, props.today)} pull />
         </section>
       </Show>
     </>

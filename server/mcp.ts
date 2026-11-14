@@ -21,8 +21,8 @@ import * as OAuth from "./oauth.ts"
 class Rejected extends Schema.TaggedError<Rejected>()("Rejected", { message: Schema.String }) {}
 
 const Failure = Schema.Union([InvalidTitle, InvalidNotes, TaskNotFound, StorageError, Rejected])
-// Clients write the inbox as its own tag; how the journal stores it is the store's business.
-const placements = `{"_tag":"Inbox"} | {"_tag":"Scheduled","date":"YYYY-MM-DD"} | {"_tag":"Backlog"} | {"_tag":"Done","date":"YYYY-MM-DD"} | {"_tag":"Canceled"}`
+// Clients write the inbox and waiting as their own tags; how the journal stores them is the store's business.
+const placements = `{"_tag":"Inbox"} | {"_tag":"Scheduled","date":"YYYY-MM-DD"} | {"_tag":"Backlog"} | {"_tag":"Waiting","date":"YYYY-MM-DD"} | {"_tag":"Done","date":"YYYY-MM-DD"} | {"_tag":"Canceled"}`
 const PlacementParam = Schema.toType(Placement).annotate({ description: placements })
 
 const ContextParam = Schema.String.annotate({
@@ -35,7 +35,7 @@ const ProjectParam = ProjectId.annotate({ description: "The id of an open projec
 
 export const Tools = Toolkit.make(
   Tool.make("list_tasks", {
-    description: "List tasks with their ids, placements, contexts, project ids and notes, plus the projects and today's date. Open tasks scheduled before today are leftovers awaiting a decision. Open tasks in the Inbox were captured without a decision; they leave it when moved to a day, the backlog, done or dropped. A task's skips is how often the user passed it over while sorting leftovers or the inbox, and firstPlanned is the earliest day it was scheduled for: a task still scheduled long after that is being put off. Contexts are optional tags. A project's next action is its first open task in the list.",
+    description: "List tasks with their ids, placements, contexts, project ids and notes, plus the projects and today's date. Open tasks scheduled before today are leftovers awaiting a decision. Open tasks in the Inbox were captured without a decision; they leave it when moved to a day, the backlog, done or dropped. Waiting tasks can't be done yet: they stay off every day until their date, the day to check back, when they return to the Inbox for the user to decide again. A task's skips is how often the user passed it over while sorting leftovers or the inbox, and firstPlanned is the earliest day it was scheduled for: a task still scheduled long after that is being put off. Contexts are optional tags. A project's next action is its first open task in the list.",
     parameters: Schema.Struct({
       includeClosed: Schema.optional(Schema.Boolean).annotate({
         description: "Also include done and dropped tasks, and closed projects"
@@ -63,7 +63,7 @@ export const Tools = Toolkit.make(
     failureMode: "return"
   }),
   Tool.make("move_task", {
-    description: "Move a task anywhere: reschedule, defer, backlog, complete (Done on a date), drop (Canceled), or reopen.",
+    description: "Move a task anywhere: reschedule, defer, backlog, put on hold until a day to check back (Waiting, for something the user can't do yet; put what it waits on in its notes), complete (Done on a date), drop (Canceled), or reopen.",
     parameters: Schema.Struct({ id: TaskId, to: PlacementParam }),
     failure: Failure,
     failureMode: "return"

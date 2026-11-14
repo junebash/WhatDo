@@ -118,7 +118,12 @@ describe("TaskBook", () => {
       created("parked", Task.scheduled(day("2026-10-01"))),
       moved("parked", Task.backlog),
       created("finished", Task.scheduled(day("2026-10-01"))),
-      moved("finished", Task.done(today))
+      moved("finished", Task.done(today)),
+      created("waited", Task.scheduled(day("2026-10-10"))),
+      moved("waited", Task.waiting(yesterday)),
+      moved("waited", Task.scheduled(today)),
+      created("waiting", Task.scheduled(day("2026-10-10"))),
+      moved("waiting", Task.waiting(tomorrow))
     ])
     const putOff = (taskId: string) => Task.daysPutOff(book.tasks.get(id(taskId))!, today)
     expect(putOff("carried")).toBe(11)
@@ -129,6 +134,10 @@ describe("TaskBook", () => {
     expect(putOff("unplanned again")).toBe(0)
     expect(putOff("parked")).toBe(0)
     expect(putOff("finished")).toBe(0)
+    // Time on hold isn't time putting it off: it counts from the day it was planned for once it could be done.
+    expect(putOff("waited")).toBe(0)
+    expect(book.tasks.get(id("waited"))?.deferrals).toBe(0)
+    expect(putOff("waiting")).toBe(0)
   })
 
   it("leaves a task as it was once a move is undone", () => {
@@ -141,7 +150,7 @@ describe("TaskBook", () => {
     ]
     const before = TaskBook.replay(history).tasks
     const names = ["carried", "rewritten", "captured"]
-    for (const decision of [Task.backlog, Task.done(today), Task.canceled, Task.scheduled(tomorrow)]) {
+    for (const decision of [Task.backlog, Task.done(today), Task.canceled, Task.scheduled(tomorrow), Task.waiting(tomorrow)]) {
       const undone = TaskBook.replay([
         ...history,
         ...names.flatMap((name) => [moved(name, decision), putBack(name, before.get(id(name))!)])
@@ -182,7 +191,12 @@ describe("TaskBook", () => {
       created("finished", Task.scheduled(today)),
       moved("finished", Task.done(today)),
       created("dropped", Task.scheduled(yesterday)),
-      moved("dropped", Task.canceled)
+      moved("dropped", Task.canceled),
+      created("check back today", Task.waiting(today)),
+      created("check back next week", Task.inbox),
+      moved("check back next week", Task.waiting(day("2026-10-28"))),
+      created("check back late", Task.waiting(day("2026-10-19"))),
+      created("check back tomorrow", Task.waiting(tomorrow))
     ])
     const ids = (tasks: ReadonlyArray<Task.Task>) => tasks.map((t) => t.id)
     expect(ids(TaskBook.leftovers(book, today))).toEqual(["old", "late"])
@@ -190,6 +204,8 @@ describe("TaskBook", () => {
     expect(ids(TaskBook.doneOn(book, today))).toEqual(["finished"])
     expect(ids(TaskBook.upcoming(book, today))).toEqual(["next"])
     expect(ids(TaskBook.backlog(book))).toEqual(["someday"])
+    expect(ids(TaskBook.waiting(book, today))).toEqual(["check back tomorrow", "check back next week"])
+    expect(ids(TaskBook.checkBack(book, today))).toEqual(["check back late", "check back today"])
   })
 
   it("logs what got done before a day by the day it got done, the latest day first", () => {

@@ -39,6 +39,7 @@ export const planAtom = Atom.make((get) => {
   const today = get(todayAtom)
   return {
     leftovers: TaskBook.leftovers(book, today),
+    checkBack: TaskBook.checkBack(book, today),
     inbox: TaskBook.inbox(book),
     projects: TaskBook.projects(book),
     /** Contexts offered when tagging: any used lately, so finishing the last errand doesn't forget @errands. */

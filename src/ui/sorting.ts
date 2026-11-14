@@ -28,6 +28,12 @@ const moveAll = (tasks: ReadonlyArray<Task>, to: Placement) =>
     return putBack
   })
 
+/** When a waiting task comes back, for a day from today on: "Check back tomorrow", "Check back Saturday". */
+export const checkBackLabel = (date: LocalDate.LocalDate, today: LocalDate.LocalDate): string => {
+  const day = LocalDate.label(date, today)
+  return `Check back ${LocalDate.daysBetween(today, date) <= 1 ? day.toLowerCase() : day}`
+}
+
 /** Moves a task. Undo puts it back as it was. */
 export const decide = (
   task: Task,
@@ -39,6 +45,8 @@ export const decide = (
     ? `Done: ${title}`
     : to._tag === "Canceled"
     ? `Dropped ${title}`
+    : to._tag === "Waiting"
+    ? `${title} → ${checkBackLabel(to.date, today)}`
     : `${title} → ${to._tag === "Scheduled" ? LocalDate.label(to.date, today) : to._tag}`
   return Effect.map(moveAll([task], to), (undo) => ({ text, undo }))
 }

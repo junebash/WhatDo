@@ -645,7 +645,8 @@ a.chip {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.grid .calendar {
+.grid .calendar,
+.grid .wide {
   grid-column: 1 / -1;
 }
 
@@ -977,6 +978,11 @@ a.chip {
   margin-bottom: 5px;
   color: var(--text-muted);
   font-size: 0.8rem;
+}
+
+/* A second set of choices within a group, such as when a waiting task comes back. */
+.chips + .sheet-label {
+  margin-top: 12px;
 }
 
 /* In a sheet the chips are the whole point, so they get a thumb's height. */

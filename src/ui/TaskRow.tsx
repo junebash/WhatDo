@@ -3,6 +3,7 @@ import { type Accessor, createMemo, For, type JSX, Show } from "solid-js"
 import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import { decideTask, moveTask, openTaskAtom, planAtom } from "./atoms.ts"
+import { checkBackLabel } from "./sorting.ts"
 
 /** Where an open task sits, for lists that mix days and the backlog. */
 export const whenLabel = (task: Task.Task, today: LocalDate.LocalDate): string | undefined =>
@@ -12,6 +13,8 @@ export const whenLabel = (task: Task.Task, today: LocalDate.LocalDate): string |
     ? "Backlog"
     : task.placement._tag === "Inbox"
     ? "Inbox"
+    : task.placement._tag === "Waiting"
+    ? checkBackLabel(task.placement.date, today)
     : undefined
 
 /** Being put off gets a mention once it has lasted this many days. */
@@ -129,7 +132,8 @@ export function TaskRow(props: {
           aria-label={`Do "${props.task.title}" today`}
           onClick={() => decide({ task: props.task, to: Task.scheduled(props.today), today: props.today })}
         >
-          Today
+          {/* What a waiting task is pulled in by: it no longer has to wait. */}
+          {props.task.placement._tag === "Waiting" ? "Ready" : "Today"}
         </button>
       </Show>
       {props.handle}

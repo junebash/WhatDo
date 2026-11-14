@@ -14,22 +14,30 @@ field focused. iOS has no manifest shortcuts.
 Above its field, the bar has tabs for the app's three places:
 
 - **Inbox** is everything that wants a decision, as one queue: tasks left over
-  from earlier days, then captured tasks with no placement yet, then projects
-  with no next action. Its tab counts them.
+  from earlier days, then waiting tasks whose day to check back has come, then
+  captured tasks with no placement yet, then projects with no next action. Its
+  tab counts them.
 - **Today** is what's planned for today, and what got done. "Show earlier days"
   under it lists what got done on the days before, latest first, seven days
   at a time (skipping days with nothing done). Unchecking a task finished on
   an earlier day sends it to the Backlog, with Undo.
-- **Later** is what comes after: the days ahead and the backlog, listed by day
-  or by project. Each row has a "Today" button that pulls its task into today.
+- **Later** is what comes after: the days ahead, the backlog and what's
+  waiting, listed by day or by project. Each row has a "Today" button that
+  pulls its task into today ("Ready" on a waiting task).
 
 Tapping a task opens its sheet, where it is renamed, given notes, moved (Today,
-Tomorrow, Pick day, Backlog), given a context or a project, made its project's
+Tomorrow, Pick day, Backlog, Waiting), given a context or a project, made its project's
 next action, or dropped. Notes hold what the title can't, such as a phone number
 or the first step; they save when you leave the field. Their first line shows
 under the task's title in lists, and its Inbox card shows them in full, where
 they can be written or edited too. Finishing, moving and dropping a task can each be undone
 from the line that confirms it.
+
+- **Waiting** is for a task you can't act on yet but will later. It asks when
+  to check back (in 3 days, next week, or a picked day), keeps the task off
+  every day until then, and doesn't count the wait as putting it off. What
+  it's waiting on goes in its notes. On the day, it comes back to the Inbox
+  asking "Can you do it now?", with "Still waiting" to pick a new day.
 
 - **Contexts** say where a task gets done, and are optional. End a captured
   task with `@errands` to tag it, or pick one under "Where" in the task's
@@ -40,8 +48,8 @@ from the line that confirms it.
   project that has none.
 
 **Sorting.** The Inbox goes one card at a time: Today, Tomorrow, Pick day,
-Backlog, Did it or Drop, with Undo for every decision. A card given a day or the
-Backlog stays up, showing where it went, so its context can still be set under
+Backlog, Did it, Drop or Waiting, with Undo for every decision. A card given a
+day, the Backlog or a day to check back stays up, showing where it went, so its context can still be set under
 "Where"; Next moves on. "Skip for now" leaves the task
 where it is and asks again after the others; "Think it through" walks one card
 through whether it's still wanted, its first physical step, and when. A project
@@ -109,6 +117,8 @@ these tools:
 
 - `list_tasks` reads tasks (with their contexts, project ids and notes) and open projects.
 - `add_task`, `rename_task` and `move_task` create, retitle and reschedule tasks.
+  `move_task` also puts a task on hold with `{"_tag":"Waiting","date":…}`,
+  the day to check back.
   `add_task` files to the Inbox unless given a `placement` (or a `project`,
   which files it to the backlog like the app's project boxes), and also takes
   an optional `context`, `project` and `notes`.
@@ -190,9 +200,12 @@ src/ui       Solid components + atoms that bridge Effect into Solid
   local journal (IndexedDB, via Effect's `eventlog`). The task list you see is
   a projection of that journal, rebuilt on startup.
 - **A task's state is its placement**: `Inbox`, `Scheduled(date)`, `Backlog`,
-  `Done(date)`, or `Canceled`. The inbox is stored as `Backlog` with
-  `inbox: true`, so a build from before the inbox reads it as backlog instead of
-  failing to decode it, which would stop that device's sync. Defer, carry over, backlog, drop, complete and
+  `Waiting(date)`, `Done(date)`, or `Canceled`. The inbox is stored as
+  `Backlog` with `inbox: true`, and waiting as `Scheduled` on its day to check
+  back with `waiting: true`, so a build from before them reads the task as
+  backlog, or on that day, instead of failing to decode it, which would stop
+  that device's sync. Moving a task to `Waiting` clears its `firstPlanned`, so
+  the wait isn't counted as putting it off. Defer, carry over, backlog, drop, complete and
   reopen are all one `move`. Any placement can move to any other, so there are
   no illegal transitions to guard against.
 - **Order is one list across every view.** Dragging a task's handle (or arrow
@@ -228,9 +241,9 @@ src/ui       Solid components + atoms that bridge Effect into Solid
 - New kind of change → add an event to `src/domain/TaskEvents.ts` and a case
   to `TaskBook.applyInPlace`. Events are stored forever: add new ones or
   optional fields, never change what an existing one means.
-- New place for tasks (e.g. "Waiting on someone") → add a case to `Placement`.
-  Older builds can't decode a tag they don't know, and a synced entry that fails
-  to decode stops their sync, so store it the way the inbox is stored: as an
-  optional field on an existing case (see `src/domain/Task.ts`).
+- New place for tasks → add a case to `Placement`. Older builds can't decode a
+  tag they don't know, and a synced entry that fails to decode stops their
+  sync, so store it the way the inbox and waiting are stored: as an optional
+  field on an existing case (see `src/domain/Task.ts`).
 - New view → a query in `TaskBook.ts` plus a component. The UI never writes
   state directly; it calls `TaskStore` through the atoms in `src/ui/atoms.ts`.

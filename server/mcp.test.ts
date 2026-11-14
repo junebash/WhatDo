@@ -74,13 +74,16 @@ describe("MCP planning tools", () => {
       const planned = (yield* call("add_task", { title: "Call Sam", placement: scheduled })).result as string
       const filed = (yield* call("add_task", { title: "Plan trip", placement: { _tag: "Inbox" } })).result as string
       yield* call("move_task", { id: filed, to: { _tag: "Backlog" } })
+      const held = (yield* call("add_task", { title: "Book the vet follow-up" })).result as string
+      yield* call("move_task", { id: held, to: { _tag: "Waiting", date: day } })
 
       const placements = Object.fromEntries((yield* tasks()).map((t) => [t.id, t.placement]))
       assert.deepStrictEqual(placements, {
         [step]: { _tag: "Backlog" },
         [captured]: { _tag: "Inbox" },
         [planned]: scheduled,
-        [filed]: { _tag: "Backlog" }
+        [filed]: { _tag: "Backlog" },
+        [held]: { _tag: "Waiting", date: day }
       })
     }).pipe(Effect.provide(Live)))
 
