@@ -149,11 +149,12 @@ export const reorderTask = runtime.fn(
   { concurrent: true }
 )
 
+// Kept alive like setTaskNotes: a title is saved as the sheet closes, which drops the sheet that asked.
 export const renameTask = runtime.fn(
   (input: { readonly id: TaskId; readonly title: string }, get) =>
     TaskStore.use((store) => store.rename(input.id, input.title)).pipe(Effect.tapError(reportFailure(get))),
   { concurrent: true }
-)
+).pipe(Atom.keepAlive)
 
 /** The decision just made, which the capture bar shows for a few seconds with a way to take it back. */
 export const decisionAtom = Atom.make<Sorting.Decision | undefined>(undefined).pipe(Atom.keepAlive)
