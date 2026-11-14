@@ -137,7 +137,7 @@ describe("TaskStore", () => {
       assert.deepStrictEqual(restored.tasks.get(garage)?.placement, Task.inbox)
     }))
 
-  it.effect("keeps contexts and projects across a restart", () =>
+  it.effect("keeps contexts, projects and notes across a restart", () =>
     Effect.gen(function*() {
       const journal = yield* EventJournal.makeMemory
       const session = TaskStore.layer.pipe(
@@ -152,22 +152,30 @@ describe("TaskStore", () => {
         const trip = yield* store.createProject(" Trip to Lisbon ")
         const done = yield* store.createProject("Done with")
         const flights = yield* store.add("Book flights", Task.backlog, { context: errands, project: trip })
-        const pack = yield* store.add("Pack", Task.scheduled(today))
+        const pack = yield* store.add("Pack", Task.scheduled(today), { notes: "  passport\n\n  chargers  " })
+        const call = yield* store.add("Call dentist", Task.inbox, { notes: "   " })
+        yield* store.setNotes(call, "555-0134, ask for Dr. Ruiz")
+        yield* store.setNotes(flights, "TAP")
+        yield* store.setNotes(flights, " \n ")
+        assert.strictEqual((yield* Effect.flip(store.setNotes(pack, "x".repeat(5001))))._tag, "InvalidNotes")
         yield* store.setProject(pack, trip)
         yield* store.setContext(pack, errands)
         yield* store.setContext(flights, undefined)
         yield* store.setProject(flights, undefined)
         yield* store.closeProject(done)
-        return { book: yield* current, trip, done, flights, pack }
+        return { book: yield* current, trip, done, flights, pack, call }
       }).pipe(Effect.provide(session))
 
-      const { book, trip, done, flights, pack } = written
+      const { book, trip, done, flights, pack, call } = written
       assert.strictEqual(book.projects.get(trip)?.name, "Trip to Lisbon")
       assert.strictEqual(book.projects.get(done)?.closed, true)
       assert.strictEqual(book.tasks.get(flights)?.context, undefined)
       assert.strictEqual(book.tasks.get(flights)?.project, undefined)
       assert.strictEqual(book.tasks.get(pack)?.context, errands)
       assert.strictEqual(book.tasks.get(pack)?.project, trip)
+      assert.strictEqual(book.tasks.get(pack)?.notes, "passport\n\n  chargers")
+      assert.strictEqual(book.tasks.get(call)?.notes, "555-0134, ask for Dr. Ruiz")
+      assert.strictEqual(book.tasks.get(flights)?.notes, undefined)
 
       const restored = yield* current.pipe(Effect.provide(session))
       assert.deepStrictEqual([...restored.tasks], [...book.tasks])

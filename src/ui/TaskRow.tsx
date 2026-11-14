@@ -22,6 +22,9 @@ export const putOffLabel = (task: Task.Task, today: LocalDate.LocalDate): string
   return days >= putOffFromDays ? `put off ${days} days` : undefined
 }
 
+/** The first line of a task's notes, or undefined without any. */
+export const firstLine = (task: Task.Task): string | undefined => task.notes?.split("\n", 1)[0]
+
 export const skippedLabel = (task: Task.Task): string | undefined =>
   task.skips > 0 ? `skipped ${task.skips}×` : undefined
 
@@ -99,6 +102,7 @@ export function TaskRow(props: {
       </label>
       <button class="task-body" aria-haspopup="dialog" onClick={() => open(props.task.id)}>
         <span class="title">{props.task.title}</span>
+        <Show when={firstLine(props.task)}>{(line) => <span class="notes-line">{line()}</span>}</Show>
         <span class="meta">
           <Show when={props.meta}>
             <span>{props.meta}</span>

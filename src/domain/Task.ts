@@ -12,6 +12,13 @@ export const Title = Schema.String.pipe(
 )
 export type Title = typeof Title.Type
 
+/** Free text kept with a task, such as a phone number or the first step. Unlike a title, it can span lines. */
+export const Notes = Schema.String.pipe(
+  Schema.check(Schema.isTrimmed(), Schema.isNonEmpty(), Schema.isMaxLength(5000)),
+  Schema.brand("Notes")
+)
+export type Notes = typeof Notes.Type
+
 const Scheduled = Schema.TaggedStruct("Scheduled", { date: LocalDate })
 const Backlog = Schema.TaggedStruct("Backlog", {})
 const Done = Schema.TaggedStruct("Done", { date: LocalDate })
@@ -65,6 +72,7 @@ export interface Task {
   /** Where the task gets done, such as "errands". Optional. */
   readonly context: Context | undefined
   readonly project: ProjectId | undefined
+  readonly notes: Notes | undefined
   readonly createdAt: number
   /** Times the task was pushed to a later day while still open. */
   readonly deferrals: number

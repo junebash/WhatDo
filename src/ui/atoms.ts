@@ -104,6 +104,13 @@ export const setTaskContext = runtime.fn(
   { concurrent: true }
 )
 
+// Kept alive: notes are saved as the sheet closes, which drops the sheet that asked.
+export const setTaskNotes = runtime.fn(
+  (input: { readonly id: TaskId; readonly notes: string }, get) =>
+    TaskStore.use((store) => store.setNotes(input.id, input.notes)).pipe(Effect.tapError(reportFailure(get))),
+  { concurrent: true }
+).pipe(Atom.keepAlive)
+
 export const setTaskProject = runtime.fn(
   (input: { readonly id: TaskId; readonly project: ProjectId | undefined }, get) =>
     TaskStore.use((store) => store.setProject(input.id, input.project)).pipe(Effect.tapError(reportFailure(get))),

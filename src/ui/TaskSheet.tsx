@@ -2,7 +2,7 @@ import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-solid"
 import { createEffect, on, Show } from "solid-js"
 import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
-import { decideTask, openTaskAtom, planAtom, renameTask, reorderTask } from "./atoms.ts"
+import { decideTask, openTaskAtom, planAtom, renameTask, reorderTask, setTaskNotes } from "./atoms.ts"
 import { DayPicker } from "./DayPicker.tsx"
 import { Sheet } from "./Sheet.tsx"
 import { ContextChips, ProjectChips } from "./TagChips.tsx"
@@ -28,6 +28,7 @@ function Details(props: {
 }) {
   const decide = useAtomSet(() => decideTask)
   const rename = useAtomSet(() => renameTask)
+  const setNotes = useAtomSet(() => setTaskNotes)
   const reorder = useAtomSet(() => reorderTask)
   const plan = useAtomValue(() => planAtom)
 
@@ -62,17 +63,26 @@ function Details(props: {
   )
 
   let title!: HTMLTextAreaElement
-  // The whole title shows, on as many lines as it takes. Measured a frame later, once the sheet is on screen.
-  const fitTitle = () => {
-    title.style.height = "auto"
-    title.style.height = `${title.scrollHeight}px`
+  let notes!: HTMLTextAreaElement
+  // The whole title and notes show, on as many lines as they take (up to each one's max-height). Measured a frame
+  // later, once the sheet is on screen.
+  const fit = (field: HTMLTextAreaElement) => {
+    field.style.height = "auto"
+    field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`
   }
+  const fitTitle = () => fit(title)
   createEffect(on(() => props.task.title, () => requestAnimationFrame(fitTitle)))
+  createEffect(on(() => props.task.notes, () => requestAnimationFrame(() => fit(notes))))
 
   const commitTitle = () => {
     const typed = title.value.trim()
     if (typed !== "" && typed !== props.task.title) rename({ id: props.task.id, title: typed })
     else title.value = props.task.title
+  }
+
+  // Saved when the field is left, which closing the sheet also does, however it's closed.
+  const commitNotes = () => {
+    if (notes.value.trim() !== (props.task.notes ?? "")) setNotes({ id: props.task.id, notes: notes.value })
   }
 
   return (
@@ -104,6 +114,19 @@ function Details(props: {
         {/* Takes the focus when the sheet opens. The title would bring the keyboard up over the choices. */}
         <button class="chip" autofocus onClick={props.close}>Close</button>
       </div>
+      <label>
+        <span class="sheet-label">Notes</span>
+        <textarea
+          class="sheet-notes"
+          ref={notes}
+          rows={2}
+          value={props.task.notes ?? ""}
+          maxLength={5000}
+          placeholder="A number, an address, the first step"
+          onInput={() => fit(notes)}
+          onChange={commitNotes}
+        />
+      </label>
       <Show when={Task.isOpen(props.task.placement)}>
         <div role="group" aria-label="When">
           <span class="sheet-label">When</span>

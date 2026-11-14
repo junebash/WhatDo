@@ -8,7 +8,7 @@ import { ProjectId } from "../src/domain/Project.ts"
 import { backlog, inbox, isOpen, Placement, TaskId, TaskNotFound } from "../src/domain/Task.ts"
 import * as TaskBook from "../src/domain/TaskBook.ts"
 import * as Storage from "../src/store/Storage.ts"
-import { InvalidTitle, StorageError, TaskStore } from "../src/store/TaskStore.ts"
+import { InvalidNotes, InvalidTitle, StorageError, TaskStore } from "../src/store/TaskStore.ts"
 import { Account } from "./account.ts"
 import * as OAuth from "./oauth.ts"
 
@@ -20,7 +20,7 @@ import * as OAuth from "./oauth.ts"
 /** The request names something that can't be done, with a message saying what to change. */
 class Rejected extends Schema.TaggedError<Rejected>()("Rejected", { message: Schema.String }) {}
 
-const Failure = Schema.Union([InvalidTitle, TaskNotFound, StorageError, Rejected])
+const Failure = Schema.Union([InvalidTitle, InvalidNotes, TaskNotFound, StorageError, Rejected])
 // Clients write the inbox as its own tag; how the journal stores it is the store's business.
 const placements = `{"_tag":"Inbox"} | {"_tag":"Scheduled","date":"YYYY-MM-DD"} | {"_tag":"Backlog"} | {"_tag":"Done","date":"YYYY-MM-DD"} | {"_tag":"Canceled"}`
 const PlacementParam = Schema.toType(Placement).annotate({ description: placements })
@@ -28,11 +28,14 @@ const PlacementParam = Schema.toType(Placement).annotate({ description: placemen
 const ContextParam = Schema.String.annotate({
   description: `A context such as "errands" or "calls": where or with what the task gets done. Reuse names already on tasks in list_tasks. A leading @ is optional; it is lowercased, spaces become hyphens, and it is at most 20 characters.`
 })
+const NotesParam = Schema.String.annotate({
+  description: "Free text kept with the task, such as a phone number, an address or the first step. Up to 5000 characters; line breaks are kept."
+})
 const ProjectParam = ProjectId.annotate({ description: "The id of an open project, from list_tasks or create_project" })
 
 export const Tools = Toolkit.make(
   Tool.make("list_tasks", {
-    description: "List tasks with their ids, placements, contexts and project ids, plus the projects and today's date. Open tasks scheduled before today are leftovers awaiting a decision. Open tasks in the Inbox were captured without a decision; they leave it when moved to a day, the backlog, done or dropped. A task's skips is how often the user passed it over while sorting leftovers or the inbox, and firstPlanned is the earliest day it was scheduled for: a task still scheduled long after that is being put off. Contexts are optional tags. A project's next action is its first open task in the list.",
+    description: "List tasks with their ids, placements, contexts, project ids and notes, plus the projects and today's date. Open tasks scheduled before today are leftovers awaiting a decision. Open tasks in the Inbox were captured without a decision; they leave it when moved to a day, the backlog, done or dropped. A task's skips is how often the user passed it over while sorting leftovers or the inbox, and firstPlanned is the earliest day it was scheduled for: a task still scheduled long after that is being put off. Contexts are optional tags. A project's next action is its first open task in the list.",
     parameters: Schema.Struct({
       includeClosed: Schema.optional(Schema.Boolean).annotate({
         description: "Also include done and dropped tasks, and closed projects"
@@ -41,12 +44,13 @@ export const Tools = Toolkit.make(
     success: Schema.Unknown
   }).annotate(Tool.Readonly, true),
   Tool.make("add_task", {
-    description: "Create a task. Without a placement it goes to the Inbox, which is right for capturing anything the user hasn't committed to a day; give a placement only when the user said when (or said backlog). A task given a project and no placement goes to the backlog instead, since being a step of a project is already a decision. Optionally with its context and project. Returns its id. Don't write @context in the title; pass it as context.",
+    description: "Create a task. Without a placement it goes to the Inbox, which is right for capturing anything the user hasn't committed to a day; give a placement only when the user said when (or said backlog). A task given a project and no placement goes to the backlog instead, since being a step of a project is already a decision. Optionally with its context and project. Returns its id. Don't write @context in the title; pass it as context. Keep the title short and put details such as a phone number in notes.",
     parameters: Schema.Struct({
       title: Schema.String,
       placement: Schema.optional(PlacementParam.annotate({ description: `Defaults to {"_tag":"Inbox"}, or {"_tag":"Backlog"} with a project. ${placements}` })),
       context: Schema.optional(ContextParam),
-      project: Schema.optional(ProjectParam)
+      project: Schema.optional(ProjectParam),
+      notes: Schema.optional(NotesParam)
     }),
     success: TaskId,
     failure: Failure,
@@ -73,6 +77,12 @@ export const Tools = Toolkit.make(
   Tool.make("set_task_project", {
     description: "Make a task a step of a project, replacing its current project, or take it out of its project with null.",
     parameters: Schema.Struct({ id: TaskId, project: Schema.NullOr(ProjectParam) }),
+    failure: Failure,
+    failureMode: "return"
+  }),
+  Tool.make("set_task_notes", {
+    description: "Replace a task's notes, or clear them with null. To add to existing notes, read them with list_tasks and pass the whole text.",
+    parameters: Schema.Struct({ id: TaskId, notes: Schema.NullOr(NotesParam) }),
     failure: Failure,
     failureMode: "return"
   }),
@@ -126,12 +136,13 @@ export const ToolsLive = Tools.toLayer(Effect.gen(function*() {
         const projects = [...book.projects.values()].filter((p) => includeClosed || !p.closed)
         return { today: yield* LocalDate.today, tasks, projects }
       }),
-    add_task: Effect.fnUntraced(function*({ title, placement, context: rawContext, project }) {
-      const tags = {
+    add_task: Effect.fnUntraced(function*({ title, placement, context: rawContext, project, notes }) {
+      const extras = {
         context: rawContext === undefined ? undefined : yield* context(rawContext),
-        project: project === undefined ? undefined : yield* openProject(project)
+        project: project === undefined ? undefined : yield* openProject(project),
+        notes
       }
-      return yield* store.add(title, placement ?? (tags.project === undefined ? inbox : backlog), tags)
+      return yield* store.add(title, placement ?? (extras.project === undefined ? inbox : backlog), extras)
     }),
     rename_task: ({ id, title }) => store.rename(id, title),
     move_task: ({ id, to }) => store.move(id, to),
@@ -141,6 +152,7 @@ export const ToolsLive = Tools.toLayer(Effect.gen(function*() {
     set_task_project: Effect.fnUntraced(function*({ id, project }) {
       yield* store.setProject(id, project === null ? undefined : yield* openProject(project))
     }),
+    set_task_notes: ({ id, notes }) => store.setNotes(id, notes ?? ""),
     create_project: ({ name }) => store.createProject(name),
     close_project: Effect.fnUntraced(function*({ id }) {
       if (!(yield* currentBook).projects.has(id)) return yield* new Rejected({ message: `No project has id ${id}.` })

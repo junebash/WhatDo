@@ -4,7 +4,7 @@ import * as EventGroup from "effect/eventlog/EventGroup"
 import { Context } from "./Context.ts"
 import { LocalDate } from "./LocalDate.ts"
 import { ProjectId } from "./Project.ts"
-import { Placement, TaskId, TaskNotFound, Title } from "./Task.ts"
+import { Notes, Placement, TaskId, TaskNotFound, Title } from "./Task.ts"
 
 /**
  * Every change to a task is one of these events. Payloads are persisted
@@ -20,7 +20,8 @@ export const TaskEvents = EventGroup.empty
       title: Title,
       placement: Placement,
       context: Schema.optionalKey(Context),
-      project: Schema.optionalKey(ProjectId)
+      project: Schema.optionalKey(ProjectId),
+      notes: Schema.optionalKey(Notes)
     })
   })
   .add({
@@ -66,6 +67,13 @@ export const TaskEvents = EventGroup.empty
     primaryKey: (p) => p.id,
     // No `project` takes the task out of its project.
     payload: Schema.Struct({ id: TaskId, project: Schema.optionalKey(ProjectId) }),
+    error: TaskNotFound
+  })
+  .add({
+    tag: "TaskNotesSet",
+    primaryKey: (p) => p.id,
+    // No `notes` clears them.
+    payload: Schema.Struct({ id: TaskId, notes: Schema.optionalKey(Notes) }),
     error: TaskNotFound
   })
   .add({

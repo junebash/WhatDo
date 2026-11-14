@@ -259,6 +259,15 @@ h2 {
   overflow-wrap: anywhere;
 }
 
+/* The first line of a task's notes, so a number or first step shows without opening it. */
+.notes-line {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .task.done .title {
   color: var(--text-muted);
   text-decoration: line-through;
@@ -909,6 +918,23 @@ a.chip {
 }
 
 .sheet-title:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.sheet-notes {
+  display: block;
+  width: 100%;
+  max-height: 14em;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  line-height: 1.4;
+  resize: none;
+}
+
+.sheet-notes:focus {
   border-color: var(--accent);
   outline: none;
 }

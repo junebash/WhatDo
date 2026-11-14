@@ -33,9 +33,11 @@ describe("MCP planning tools", () => {
       const first = (yield* call("add_task", { title: "Buy paint", placement: scheduled, project, context: "@Errands" }))
         .result as string
       const second = (yield* call("add_task", { title: "Sand fence", placement: scheduled, project })).result as string
-      const loose = (yield* call("add_task", { title: "Call Sam", placement: scheduled })).result as string
+      const loose = (yield* call("add_task", { title: "Call Sam", placement: scheduled, notes: "555-0134" }))
+        .result as string
 
       const added = yield* tasks()
+      assert.strictEqual(added.find((t) => t.id === loose)?.notes, "555-0134")
       assert.strictEqual(added.find((t) => t.id === first)?.context, "errands")
       assert.strictEqual(added.find((t) => t.id === second)?.project, project)
 
@@ -49,11 +51,15 @@ describe("MCP planning tools", () => {
       yield* call("set_task_context", { id: first, context: null })
       yield* call("set_task_project", { id: loose, project })
       yield* call("set_task_project", { id: second, project: null })
+      yield* call("set_task_notes", { id: first, notes: "Satin, two cans" })
+      yield* call("set_task_notes", { id: loose, notes: null })
       const now = yield* tasks()
       assert.strictEqual(now.find((t) => t.id === loose)?.context, "phone-calls")
       assert.strictEqual(now.find((t) => t.id === first)?.context, undefined)
       assert.strictEqual(now.find((t) => t.id === loose)?.project, project)
       assert.strictEqual(now.find((t) => t.id === second)?.project, undefined)
+      assert.strictEqual(now.find((t) => t.id === first)?.notes, "Satin, two cans")
+      assert.strictEqual(now.find((t) => t.id === loose)?.notes, undefined)
 
       yield* call("close_project", { id: project })
       const listed = (yield* call("list_tasks", {})).result

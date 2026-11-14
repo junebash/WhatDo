@@ -3,11 +3,15 @@ import * as EventJournal from "effect/eventlog/EventJournal"
 import * as EventLog from "effect/eventlog/EventLog"
 import type { Context as TaskContext } from "../domain/Context.ts"
 import { ProjectId } from "../domain/Project.ts"
-import { type Placement, type Task, TaskId, TaskNotFound, Title } from "../domain/Task.ts"
+import { Notes, type Placement, type Task, TaskId, TaskNotFound, Title } from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
 import { type TaskEvent, TaskEvents } from "../domain/TaskEvents.ts"
 
 export class InvalidTitle extends Schema.TaggedError<InvalidTitle>()("InvalidTitle", {
+  message: Schema.String
+}) {}
+
+export class InvalidNotes extends Schema.TaggedError<InvalidNotes>()("InvalidNotes", {
   message: Schema.String
 }) {}
 
@@ -96,6 +100,8 @@ const Handlers = EventLog.group(TaskEvents, (handlers) =>
       recordFor([payload.id], { event: { _tag: "TaskContextSet", payload }, at: entry.createdAtMillis }, conflicts))
     .handle("TaskProjectSet", ({ payload, entry, conflicts }) =>
       recordFor([payload.id], { event: { _tag: "TaskProjectSet", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("TaskNotesSet", ({ payload, entry, conflicts }) =>
+      recordFor([payload.id], { event: { _tag: "TaskNotesSet", payload }, at: entry.createdAtMillis }, conflicts))
     .handle("TaskSkipped", ({ payload, entry, conflicts }) =>
       recordFor([payload.id], { event: { _tag: "TaskSkipped", payload }, at: entry.createdAtMillis }, conflicts))
     .handle("TaskSkipUndone", ({ payload, entry, conflicts }) =>
@@ -124,8 +130,12 @@ export class TaskStore extends Context.Service<TaskStore, {
   readonly add: (
     title: string,
     placement: Placement,
-    tags?: { readonly context?: TaskContext | undefined; readonly project?: ProjectId | undefined }
-  ) => Effect.Effect<TaskId, InvalidTitle | StorageError>
+    extras?: {
+      readonly context?: TaskContext | undefined
+      readonly project?: ProjectId | undefined
+      readonly notes?: string | undefined
+    }
+  ) => Effect.Effect<TaskId, InvalidTitle | InvalidNotes | StorageError>
   readonly rename: (id: TaskId, title: string) => Effect.Effect<void, InvalidTitle | TaskNotFound | StorageError>
   readonly move: (id: TaskId, to: Placement) => Effect.Effect<void, TaskNotFound | StorageError>
   /** Takes back a move: the task returns to where `before` has it, with the deferrals and first planned day it had. */
@@ -140,6 +150,8 @@ export class TaskStore extends Context.Service<TaskStore, {
   readonly setContext: (id: TaskId, context: TaskContext | undefined) => Effect.Effect<void, TaskNotFound | StorageError>
   /** Makes a task a step of a project, or with `undefined` takes it out of its project. */
   readonly setProject: (id: TaskId, project: ProjectId | undefined) => Effect.Effect<void, TaskNotFound | StorageError>
+  /** Replaces a task's notes. Blank text clears them. */
+  readonly setNotes: (id: TaskId, notes: string) => Effect.Effect<void, InvalidNotes | TaskNotFound | StorageError>
   /** Counts the task as passed over while sorting. It stays where it is. */
   readonly skip: (id: TaskId) => Effect.Effect<void, TaskNotFound | StorageError>
   /** Takes back one `skip`. */
@@ -190,13 +202,28 @@ export class TaskStore extends Context.Service<TaskStore, {
         Schema.decodeUnknownEffect(Title)(raw.trim()).pipe(
           Effect.mapError((error) => new InvalidTitle({ message: error.message }))
         )
+      // Blank notes are no notes.
+      const parseNotes = (raw: string | undefined) =>
+        raw === undefined || raw.trim() === ""
+          ? Effect.succeed(undefined)
+          : Schema.decodeUnknownEffect(Notes)(raw.trim()).pipe(
+            Effect.mapError((error) => new InvalidNotes({ message: error.message }))
+          )
 
       return TaskStore.of({
         changes: SubscriptionRef.changes(book),
-        add: Effect.fn("TaskStore.add")(function*(raw: string, placement: Placement, tags) {
+        add: Effect.fn("TaskStore.add")(function*(raw: string, placement: Placement, extras) {
           const title = yield* parseTitle(raw)
+          const notes = yield* parseNotes(extras?.notes)
           const id = TaskId.make(crypto.randomUUID())
-          const payload = { id, title, placement, ...given("context", tags?.context), ...given("project", tags?.project) }
+          const payload = {
+            id,
+            title,
+            placement,
+            ...given("context", extras?.context),
+            ...given("project", extras?.project),
+            ...given("notes", notes)
+          }
           yield* commit(write({ event: "TaskCreated", payload }))
           return id
         }),
@@ -219,6 +246,10 @@ export class TaskStore extends Context.Service<TaskStore, {
         }),
         setProject: Effect.fn("TaskStore.setProject")(function*(id: TaskId, project: ProjectId | undefined) {
           yield* commit(write({ event: "TaskProjectSet", payload: { id, ...given("project", project) } }))
+        }),
+        setNotes: Effect.fn("TaskStore.setNotes")(function*(id: TaskId, raw: string) {
+          const notes = yield* parseNotes(raw)
+          yield* commit(write({ event: "TaskNotesSet", payload: { id, ...given("notes", notes) } }))
         }),
         skip: Effect.fn("TaskStore.skip")(function*(id: TaskId) {
           yield* commit(write({ event: "TaskSkipped", payload: { id } }))

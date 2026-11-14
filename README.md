@@ -20,9 +20,11 @@ Under the capture bar are the app's three places:
 - **Later** is what comes after: the days ahead and the backlog, listed by day
   or by project. Each row has a "Today" button that pulls its task into today.
 
-Tapping a task opens its sheet, where it is renamed, moved (Today, Tomorrow,
-Pick day, Backlog), given a context or a project, made its project's next
-action, or dropped. Finishing, moving and dropping a task can each be undone
+Tapping a task opens its sheet, where it is renamed, given notes, moved (Today,
+Tomorrow, Pick day, Backlog), given a context or a project, made its project's
+next action, or dropped. Notes hold what the title can't, such as a phone number
+or the first step; they save when you leave the field, and their first line
+shows under the task's title in lists and on its Inbox card. Finishing, moving and dropping a task can each be undone
 from the line that confirms it.
 
 - **Contexts** say where a task gets done, and are optional. End a captured
@@ -101,13 +103,13 @@ secret are Fly secrets (`OAUTH2_PROXY_*`).
 The server can expose a remote MCP endpoint at `/mcp`, protected by OAuth, with
 these tools:
 
-- `list_tasks` reads tasks (with their contexts and project ids) and open projects.
+- `list_tasks` reads tasks (with their contexts, project ids and notes) and open projects.
 - `add_task`, `rename_task` and `move_task` create, retitle and reschedule tasks.
   `add_task` files to the Inbox unless given a `placement` (or a `project`,
   which files it to the backlog like the app's project boxes), and also takes
-  an optional `context` and `project`.
-- `set_task_context` and `set_task_project` set a task's context or project, or
-  clear it with `null`. Contexts are never created separately; typed text is
+  an optional `context`, `project` and `notes`.
+- `set_task_context`, `set_task_project` and `set_task_notes` set a task's
+  context, project or notes, or clear them with `null`. Contexts are never created separately; typed text is
   normalized like in the app (`@Phone calls` becomes `phone-calls`).
 - `create_project` and `close_project` start and finish a project.
 - `make_next_action` moves a task ahead of its project's other open tasks, like
@@ -180,7 +182,7 @@ src/ui       Solid components + atoms that bridge Effect into Solid
 
 - **Every change is an event** (`TaskCreated`, `TaskRenamed`, `TaskMoved`,
   `TaskSkipped`, `TaskSkipUndone`, `TaskRestarted`, `TaskReordered`,
-  `TaskContextSet`, `TaskProjectSet`, `ProjectCreated`, `ProjectClosed`) in a
+  `TaskContextSet`, `TaskProjectSet`, `TaskNotesSet`, `ProjectCreated`, `ProjectClosed`) in a
   local journal (IndexedDB, via Effect's `eventlog`). The task list you see is
   a projection of that journal, rebuilt on startup.
 - **A task's state is its placement**: `Inbox`, `Scheduled(date)`, `Backlog`,

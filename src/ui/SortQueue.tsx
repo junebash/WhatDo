@@ -19,7 +19,7 @@ import { DayPicker } from "./DayPicker.tsx"
 import { sortViewAtom, welcomeBackAtom } from "./device.ts"
 import { ProjectSteps } from "./Projects.tsx"
 import { ContextChips } from "./TagChips.tsx"
-import { EachTask, putOffLabel, skippedLabel, TaskRow } from "./TaskRow.tsx"
+import { EachTask, firstLine, putOffLabel, skippedLabel, TaskRow } from "./TaskRow.tsx"
 
 /** A card skipped this often asks what's in the way instead of offering the same buttons again. */
 const stuckAfterSkips = 3
@@ -406,6 +406,7 @@ function Card(props: {
         <span>{from}</span>
       </div>
       <h3 class="card-title">{props.task.title}</h3>
+      <Show when={firstLine(props.task)}>{(line) => <p class="card-meta notes-line">{line()}</p>}</Show>
       <p class="card-meta">{meta()}</p>
       <div ref={body}>
         <Switch>

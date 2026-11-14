@@ -36,10 +36,26 @@ const earliestPlanned = (known: LocalDate | undefined, placement: Placement): Lo
 const applyInPlace = ({ tasks, projects }: Draft, { event, at }: Recorded): void => {
   switch (event._tag) {
     case "TaskCreated": {
-      const { id, title, placement, context, project } = event.payload
+      const { id, title, placement, context, project, notes } = event.payload
       if (tasks.has(id)) return
       const firstPlanned = earliestPlanned(undefined, placement)
-      tasks.set(id, { id, title, placement, context, project, createdAt: at, deferrals: 0, skips: 0, firstPlanned })
+      tasks.set(id, {
+        id,
+        title,
+        placement,
+        context,
+        project,
+        notes,
+        createdAt: at,
+        deferrals: 0,
+        skips: 0,
+        firstPlanned
+      })
+      return
+    }
+    case "TaskNotesSet": {
+      const task = tasks.get(event.payload.id)
+      if (task) tasks.set(task.id, { ...task, notes: event.payload.notes })
       return
     }
     case "TaskRenamed": {
