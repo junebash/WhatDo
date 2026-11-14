@@ -29,6 +29,8 @@ const reveal = (el: HTMLElement) => {
  */
 export function DayPicker(props: {
   readonly label: string
+  /** The button's class, where a chip doesn't fit. */
+  readonly class?: string | undefined
   readonly today: LocalDate.LocalDate
   /** The first day that can be picked. */
   readonly min: LocalDate.LocalDate
@@ -72,7 +74,7 @@ export function DayPicker(props: {
 
   return (
     <>
-      <button type="button" class="chip" ref={chip} aria-expanded={month() !== undefined} onClick={toggle}>
+      <button type="button" class={props.class ?? "chip"} ref={chip} aria-expanded={month() !== undefined} onClick={toggle}>
         {props.label}
       </button>
       <Show when={month()}>

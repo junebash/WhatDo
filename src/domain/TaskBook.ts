@@ -1,7 +1,7 @@
 import type { Context } from "./Context.ts"
 import type { LocalDate } from "./LocalDate.ts"
 import type { Project, ProjectId } from "./Project.ts"
-import { isOpen, type Task, type TaskId } from "./Task.ts"
+import { isOpen, type Placement, type Task, type TaskId } from "./Task.ts"
 import type { TaskEvent } from "./TaskEvents.ts"
 
 /**
@@ -29,12 +29,17 @@ interface Draft {
   readonly projects: Map<ProjectId, Project>
 }
 
+const earliestPlanned = (known: LocalDate | undefined, placement: Placement): LocalDate | undefined =>
+  placement._tag !== "Scheduled" || (known !== undefined && known <= placement.date) ? known : placement.date
+
 // Total: events that can't apply (e.g. replicas arriving out of order) are skipped, never thrown.
 const applyInPlace = ({ tasks, projects }: Draft, { event, at }: Recorded): void => {
   switch (event._tag) {
     case "TaskCreated": {
       const { id, title, placement, context, project } = event.payload
-      if (!tasks.has(id)) tasks.set(id, { id, title, placement, context, project, createdAt: at, deferrals: 0 })
+      if (tasks.has(id)) return
+      const firstPlanned = earliestPlanned(undefined, placement)
+      tasks.set(id, { id, title, placement, context, project, createdAt: at, deferrals: 0, skips: 0, firstPlanned })
       return
     }
     case "TaskRenamed": {
@@ -46,9 +51,33 @@ const applyInPlace = ({ tasks, projects }: Draft, { event, at }: Recorded): void
       const task = tasks.get(event.payload.id)
       if (!task) return
       const from = task.placement
-      const to = event.payload.to
+      const { to, restore } = event.payload
+      if (restore !== undefined) {
+        tasks.set(task.id, { ...task, placement: to, deferrals: restore.deferrals, firstPlanned: restore.firstPlanned })
+        return
+      }
       const deferred = from._tag === "Scheduled" && to._tag === "Scheduled" && to.date > from.date
-      tasks.set(task.id, { ...task, placement: to, deferrals: task.deferrals + (deferred ? 1 : 0) })
+      tasks.set(task.id, {
+        ...task,
+        placement: to,
+        deferrals: task.deferrals + (deferred ? 1 : 0),
+        firstPlanned: earliestPlanned(task.firstPlanned, to)
+      })
+      return
+    }
+    case "TaskSkipped": {
+      const task = tasks.get(event.payload.id)
+      if (task) tasks.set(task.id, { ...task, skips: task.skips + 1 })
+      return
+    }
+    case "TaskSkipUndone": {
+      const task = tasks.get(event.payload.id)
+      if (task) tasks.set(task.id, { ...task, skips: Math.max(0, task.skips - 1) })
+      return
+    }
+    case "TaskRestarted": {
+      const task = tasks.get(event.payload.id)
+      if (task) tasks.set(task.id, { ...task, skips: 0, firstPlanned: undefined })
       return
     }
     case "TaskReordered": {

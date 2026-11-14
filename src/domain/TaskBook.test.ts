@@ -44,6 +44,29 @@ const moved = (taskId: string, to: Task.Placement): TaskBook.Recorded => ({
   at: 0
 })
 
+const putBack = (taskId: string, before: Task.Task): TaskBook.Recorded => ({
+  event: {
+    _tag: "TaskMoved",
+    payload: {
+      id: id(taskId),
+      to: before.placement,
+      restore: {
+        deferrals: before.deferrals,
+        ...(before.firstPlanned === undefined ? {} : { firstPlanned: before.firstPlanned })
+      }
+    }
+  },
+  at: 0
+})
+
+const noted = (tag: "TaskSkipped" | "TaskSkipUndone" | "TaskRestarted") => (taskId: string): TaskBook.Recorded => ({
+  event: { _tag: tag, payload: { id: id(taskId) } },
+  at: 0
+})
+const skipped = noted("TaskSkipped")
+const unskipped = noted("TaskSkipUndone")
+const restarted = noted("TaskRestarted")
+
 const today = day("2026-10-21")
 const yesterday = day("2026-10-20")
 const tomorrow = day("2026-10-22")
@@ -59,6 +82,94 @@ describe("TaskBook", () => {
       moved("a", Task.scheduled(tomorrow))
     ])
     expect(book.tasks.get(id("a"))?.deferrals).toBe(2)
+  })
+
+  it("counts skips without moving the task, and takes them back one at a time", () => {
+    const book = TaskBook.replay([
+      created("a", Task.scheduled(yesterday)),
+      created("b", Task.inbox),
+      skipped("a"),
+      skipped("a"),
+      skipped("a"),
+      unskipped("a"),
+      unskipped("b"),
+      skipped("ghost")
+    ])
+    expect(book.tasks.get(id("a"))?.skips).toBe(2)
+    expect(book.tasks.get(id("b"))?.skips).toBe(0)
+    expect(TaskBook.leftovers(book, today).map((t) => t.id)).toEqual(["a"])
+    expect(TaskBook.inbox(book).map((t) => t.id)).toEqual(["b"])
+  })
+
+  it("counts put-off days from the earliest day a task was planned for", () => {
+    const book = TaskBook.replay([
+      created("carried", Task.scheduled(day("2026-10-10"))),
+      moved("carried", Task.scheduled(day("2026-10-15"))),
+      moved("carried", Task.scheduled(today)),
+      created("pulled in", Task.scheduled(day("2026-10-30"))),
+      moved("pulled in", Task.scheduled(day("2026-10-12"))),
+      created("captured", Task.inbox),
+      moved("captured", Task.scheduled(day("2026-10-18"))),
+      created("ahead", Task.scheduled(tomorrow)),
+      created("unplanned", Task.inbox),
+      created("unplanned again", Task.inbox),
+      moved("unplanned again", Task.scheduled(day("2026-10-01"))),
+      moved("unplanned again", Task.inbox),
+      created("parked", Task.scheduled(day("2026-10-01"))),
+      moved("parked", Task.backlog),
+      created("finished", Task.scheduled(day("2026-10-01"))),
+      moved("finished", Task.done(today))
+    ])
+    const putOff = (taskId: string) => Task.daysPutOff(book.tasks.get(id(taskId))!, today)
+    expect(putOff("carried")).toBe(11)
+    expect(putOff("pulled in")).toBe(9)
+    expect(putOff("captured")).toBe(3)
+    expect(putOff("ahead")).toBe(0)
+    expect(putOff("unplanned")).toBe(0)
+    expect(putOff("unplanned again")).toBe(0)
+    expect(putOff("parked")).toBe(0)
+    expect(putOff("finished")).toBe(0)
+  })
+
+  it("leaves a task as it was once a move is undone", () => {
+    const history = [
+      created("carried", Task.scheduled(day("2026-10-10"))),
+      moved("carried", Task.scheduled(yesterday)),
+      created("rewritten", Task.scheduled(day("2026-10-10"))),
+      restarted("rewritten"),
+      created("captured", Task.inbox)
+    ]
+    const before = TaskBook.replay(history).tasks
+    const names = ["carried", "rewritten", "captured"]
+    for (const decision of [Task.backlog, Task.done(today), Task.canceled, Task.scheduled(tomorrow)]) {
+      const undone = TaskBook.replay([
+        ...history,
+        ...names.flatMap((name) => [moved(name, decision), putBack(name, before.get(id(name))!)])
+      ]).tasks
+      expect(names.map((name) => undone.get(id(name)))).toEqual(names.map((name) => before.get(id(name))))
+      expect(Task.daysPutOff(undone.get(id("carried"))!, today)).toBe(11)
+      expect(undone.get(id("carried"))?.deferrals).toBe(1)
+      // Planned for a day only by the move that was taken back.
+      expect(Task.daysPutOff(undone.get(id("rewritten"))!, today)).toBe(0)
+      expect(undone.get(id("captured"))?.firstPlanned).toBeUndefined()
+    }
+  })
+
+  it("starts a task over once it's rewritten as a first step", () => {
+    const history = [
+      created("a", Task.scheduled(day("2026-10-10"))),
+      skipped("a"),
+      skipped("a"),
+      skipped("a"),
+      restarted("a")
+    ]
+    const rewritten = TaskBook.replay(history).tasks.get(id("a"))!
+    expect(rewritten.skips).toBe(0)
+    expect(Task.daysPutOff(rewritten, today)).toBe(0)
+
+    const replanned = TaskBook.replay([...history, moved("a", Task.scheduled(yesterday)), skipped("a")])
+    expect(replanned.tasks.get(id("a"))?.skips).toBe(1)
+    expect(Task.daysPutOff(replanned.tasks.get(id("a"))!, today)).toBe(1)
   })
 
   it("sorts each task into exactly one view", () => {

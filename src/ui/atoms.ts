@@ -4,10 +4,11 @@ import * as Atom from "effect/reactivity/Atom"
 import type { Context } from "../domain/Context.ts"
 import * as LocalDate from "../domain/LocalDate.ts"
 import type { ProjectId } from "../domain/Project.ts"
-import type { Placement, TaskId } from "../domain/Task.ts"
+import type { Placement, Task, TaskId } from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
 import * as Storage from "../store/Storage.ts"
 import { TaskStore } from "../store/TaskStore.ts"
+import * as Sorting from "./sorting.ts"
 
 const runtime = Atom.runtime(Storage.sync.pipe(Layer.provideMerge(TaskStore.layer), Layer.provide(Storage.browser)))
 
@@ -127,5 +128,49 @@ export const reorderTask = runtime.fn(
 export const renameTask = runtime.fn(
   (input: { readonly id: TaskId; readonly title: string }, get) =>
     TaskStore.use((store) => store.rename(input.id, input.title)).pipe(Effect.tapError(reportFailure(get))),
+  { concurrent: true }
+)
+
+/** The decision just made, which the capture bar shows for a few seconds with a way to take it back. */
+export const decisionAtom = Atom.make<Sorting.Decision | undefined>(undefined).pipe(Atom.keepAlive)
+
+const offerUndo = (get: Atom.FnContext) =>
+<E extends { readonly _tag: string; readonly message?: string }>(
+  made: Effect.Effect<Sorting.Decision, E, TaskStore>
+) =>
+  made.pipe(
+    Effect.tap((decision) => Effect.sync(() => get.set(decisionAtom, decision))),
+    Effect.tapError(reportFailure(get))
+  )
+
+// The three below are kept alive: the card or row that asks goes away as soon as its task changes, and an atom
+// nothing listens to is dropped along with whatever it still had to do.
+
+export const decideTask = runtime.fn(
+  (input: { readonly task: Task; readonly to: Placement; readonly today: LocalDate.LocalDate }, get) =>
+    offerUndo(get)(Sorting.decide(input.task, input.to, input.today)),
+  { concurrent: true }
+).pipe(Atom.keepAlive)
+
+export const sendAllToBacklog = runtime.fn(
+  (tasks: ReadonlyArray<Task>, get) => offerUndo(get)(Sorting.allToBacklog(tasks)),
+  { concurrent: true }
+).pipe(Atom.keepAlive)
+
+export const skipTask = runtime.fn(
+  (task: Task, get) => offerUndo(get)(Sorting.skip(task)),
+  { concurrent: true }
+).pipe(Atom.keepAlive)
+
+export const undoDecision = runtime.fn(
+  (decision: Sorting.Decision, get) => decision.undo.pipe(Effect.tapError(reportFailure(get))),
+  { concurrent: true }
+)
+
+export const rewriteAsFirstStep = runtime.fn(
+  (input: { readonly task: Task; readonly title: string; readonly keepAsProject: boolean }, get) =>
+    Sorting.rewriteAsFirstStep(input.task, input.title, input.keepAsProject).pipe(
+      Effect.tapError(reportFailure(get))
+    ),
   { concurrent: true }
 )

@@ -13,14 +13,23 @@ field focused. iOS has no manifest shortcuts.
 
 The header switches between **Do** (Today, Upcoming, Backlog) and **Plan**:
 
-- **Inbox** lists captured tasks. Each row shows Today, Tomorrow, Pick day,
-  Backlog and Cancel; a task leaves the inbox once it has a placement.
+- **Inbox** holds captured tasks until each has a placement. It is sorted the
+  same way as leftovers (see Sorting below).
 - **Contexts** say where a task gets done, and are optional. End a captured
   task with `@errands` to tag it, or pick a chip under the task's ⋯; a new name
   makes a new context. The day views can be narrowed to one context.
 - **Projects** group tasks. A project's next action is its first open task, and
   Plan → Projects shows that one, folds the later steps away, and flags a
   project that has none.
+
+**Sorting.** Leftovers ("From earlier" on Today) and the Inbox are sorted one
+card at a time: Today, Tomorrow, Pick day, Backlog, Did it or Drop, with Undo
+for every decision. "Skip for now" leaves the task where it is and asks again
+after the others; "Think it through" walks one card through whether it's still
+wanted, its first physical step, and when. A switch shows the pile as a list
+instead, and each device remembers which. After 7 days away
+(`welcomeBackAfterDays` in `src/ui/device.ts`), Today first offers to send
+everything to the Backlog.
 
 ```sh
 npm install
@@ -157,14 +166,14 @@ src/ui       Solid components + atoms that bridge Effect into Solid
 ```
 
 - **Every change is an event** (`TaskCreated`, `TaskRenamed`, `TaskMoved`,
-  `TaskReordered`, `TaskContextSet`, `TaskProjectSet`, `ProjectCreated`,
-  `ProjectClosed`) in a
+  `TaskSkipped`, `TaskSkipUndone`, `TaskRestarted`, `TaskReordered`,
+  `TaskContextSet`, `TaskProjectSet`, `ProjectCreated`, `ProjectClosed`) in a
   local journal (IndexedDB, via Effect's `eventlog`). The task list you see is
   a projection of that journal, rebuilt on startup.
 - **A task's state is its placement**: `Inbox`, `Scheduled(date)`, `Backlog`,
   `Done(date)`, or `Canceled`. The inbox is stored as `Backlog` with
   `inbox: true`, so a build from before the inbox reads it as backlog instead of
-  failing to decode it, which would stop that device's sync. Defer, carry over, backlog, cancel, complete and
+  failing to decode it, which would stop that device's sync. Defer, carry over, backlog, drop, complete and
   reopen are all one `move`. Any placement can move to any other, so there are
   no illegal transitions to guard against.
 - **Order is one list across every view.** Dragging a task's handle (or arrow
@@ -177,6 +186,14 @@ src/ui       Solid components + atoms that bridge Effect into Solid
 - **Rollover is a query, not a job.** Open tasks scheduled before today show up
   under "From earlier" until you decide. Nothing runs at midnight except the
   date changing.
+- **Skipping is counted, not moved.** "Skip for now" leaves a task where it is
+  and adds one to its `skips`. A task also remembers the earliest day it was
+  scheduled for (`firstPlanned`), which is where "put off N days" comes from.
+  Rewriting a task as its first step (`TaskRestarted`) clears both.
+- **Undo is a move that restores.** Taking back a decision writes a
+  `TaskMoved` with `restore`, which puts the task back with the deferrals and
+  first planned day it had, so a decision that was undone leaves no trace in
+  "put off N days". A build from before `restore` reads it as a plain move.
 - **Sync** works like Linear's: writes apply locally first, then upload; the
   server gives each entry a sequence number and pushes new entries to every
   connected device, and a device that was away resumes from the last sequence

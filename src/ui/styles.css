@@ -202,6 +202,14 @@ h2 {
   border-bottom: 0;
 }
 
+.review .list {
+  margin-top: 4px;
+}
+
+.section-head .hint {
+  margin: 0;
+}
+
 .task-main {
   display: flex;
   align-items: center;
@@ -460,6 +468,291 @@ a.chip {
   cursor: default;
 }
 
+/* A pile being sorted: what's left over from earlier days, and the inbox. */
+.pile-head {
+  margin-bottom: 8px;
+}
+
+.h2-count {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.seg {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.seg button {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.seg button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+
+.card {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.card.welcome {
+  border-color: var(--review-border);
+  background: var(--review);
+}
+
+.card-top,
+.question-row,
+.card-foot,
+.strip,
+.note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.card-top {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.card-title {
+  margin: 6px 0 2px;
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.card.welcome .card-title {
+  margin-top: 0;
+  font-size: 1.15rem;
+}
+
+.card-meta {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+}
+
+.card .hint {
+  margin-bottom: 0;
+}
+
+.question-row {
+  margin-top: 14px;
+}
+
+.question {
+  margin: 0;
+  font-weight: 600;
+}
+
+.steps {
+  flex: none;
+  display: flex;
+  gap: 4px;
+}
+
+.steps i {
+  width: 16px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.steps i.on {
+  background: var(--accent);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.grid.two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.grid .calendar {
+  grid-column: 1 / -1;
+}
+
+.big {
+  min-height: 48px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.big:hover {
+  border-color: var(--accent);
+}
+
+.big[aria-expanded="true"] {
+  background: var(--surface-muted);
+}
+
+.big.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.big.danger {
+  color: var(--danger);
+}
+
+.field {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.option input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.option span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin-top: 14px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.note .chip {
+  flex: none;
+  color: var(--text);
+}
+
+.prompt,
+.strip {
+  border: 1px solid var(--review-border);
+  border-radius: var(--radius);
+  background: var(--review);
+}
+
+.prompt {
+  margin-top: 14px;
+  padding: 12px;
+}
+
+.prompt .hint {
+  margin: 2px 0 0;
+}
+
+.prompt + .link {
+  margin-top: 8px;
+}
+
+.strip {
+  padding: 6px 6px 6px 14px;
+}
+
+.strip .chip {
+  flex: none;
+}
+
+.card-foot {
+  margin-top: 12px;
+}
+
+.card-foot .link {
+  flex: none;
+}
+
+.card .link {
+  padding: 4px 0;
+  font-size: 0.85rem;
+}
+
+.skip-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.skip {
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.skip:hover {
+  border-color: var(--accent);
+}
+
+.skip-note {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  text-align: right;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .card,
+  .captured-decision {
+    animation: arrive 160ms ease-out;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+
 .add {
   display: flex;
   flex-direction: column;
@@ -489,7 +782,8 @@ a.chip {
 }
 
 .add-input:focus,
-.chip-input:focus {
+.chip-input:focus,
+.field:focus {
   outline: 2px solid var(--accent);
   outline-offset: -1px;
 }
@@ -621,6 +915,14 @@ a.chip {
   white-space: nowrap;
   color: var(--text);
   font-weight: 500;
+}
+
+/* What a decision did reads as one sentence, and wraps instead of losing its end: "It stays here." is the point. */
+.captured-decision {
+  min-width: 0;
+  color: var(--text);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .captured .chip {

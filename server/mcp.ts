@@ -32,10 +32,10 @@ const ProjectParam = ProjectId.annotate({ description: "The id of an open projec
 
 export const Tools = Toolkit.make(
   Tool.make("list_tasks", {
-    description: "List tasks with their ids, placements, contexts and project ids, plus the projects and today's date. Open tasks scheduled before today are leftovers awaiting a decision. Open tasks in the Inbox were captured without a decision; they leave it when moved to a day, the backlog, done or canceled. Contexts are optional tags. A project's next action is its first open task in the list.",
+    description: "List tasks with their ids, placements, contexts and project ids, plus the projects and today's date. Open tasks scheduled before today are leftovers awaiting a decision. Open tasks in the Inbox were captured without a decision; they leave it when moved to a day, the backlog, done or dropped. A task's skips is how often the user passed it over while sorting leftovers or the inbox, and firstPlanned is the earliest day it was scheduled for: a task still scheduled long after that is being put off. Contexts are optional tags. A project's next action is its first open task in the list.",
     parameters: Schema.Struct({
       includeClosed: Schema.optional(Schema.Boolean).annotate({
-        description: "Also include done and canceled tasks, and closed projects"
+        description: "Also include done and dropped tasks, and closed projects"
       })
     }),
     success: Schema.Unknown
@@ -59,7 +59,7 @@ export const Tools = Toolkit.make(
     failureMode: "return"
   }),
   Tool.make("move_task", {
-    description: "Move a task anywhere: reschedule, defer, backlog, complete (Done on a date), cancel, or reopen.",
+    description: "Move a task anywhere: reschedule, defer, backlog, complete (Done on a date), drop (Canceled), or reopen.",
     parameters: Schema.Struct({ id: TaskId, to: PlacementParam }),
     failure: Failure,
     failureMode: "return"

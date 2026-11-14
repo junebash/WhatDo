@@ -106,6 +106,37 @@ describe("TaskStore", () => {
       assert.deepStrictEqual(restored.tasks.get(id)?.placement, Task.backlog)
     }))
 
+  it.effect("keeps skips, undone skips and moves, and a fresh start across a restart", () =>
+    Effect.gen(function*() {
+      const journal = yield* EventJournal.makeMemory
+      const session = TaskStore.layer.pipe(
+        Layer.provide(Layer.merge(Layer.succeed(EventJournal.EventJournal, journal), Storage.ephemeralIdentity)),
+        Layer.fresh
+      )
+
+      const { taxes, garage } = yield* Effect.gen(function*() {
+        const store = yield* TaskStore
+        const taxes = yield* store.add("Taxes", Task.scheduled(today))
+        const garage = yield* store.add("Clean out garage", Task.inbox)
+        for (let i = 0; i < 3; i++) yield* store.skip(taxes)
+        yield* store.undoSkip(taxes)
+        const before = (yield* current).tasks.get(taxes) ?? assert.fail("no task")
+        yield* store.move(taxes, Task.scheduled(tomorrow))
+        yield* store.undoMove(before)
+        yield* store.skip(garage)
+        yield* store.restart(garage)
+        assert.strictEqual((yield* Effect.flip(store.skip(Task.TaskId.make("nope"))))._tag, "TaskNotFound")
+        return { taxes, garage }
+      }).pipe(Effect.provide(session))
+
+      const restored = yield* current.pipe(Effect.provide(session))
+      assert.strictEqual(restored.tasks.get(taxes)?.skips, 2)
+      assert.deepStrictEqual(restored.tasks.get(taxes)?.placement, Task.scheduled(today))
+      assert.strictEqual(restored.tasks.get(taxes)?.deferrals, 0)
+      assert.strictEqual(restored.tasks.get(garage)?.skips, 0)
+      assert.deepStrictEqual(restored.tasks.get(garage)?.placement, Task.inbox)
+    }))
+
   it.effect("keeps contexts and projects across a restart", () =>
     Effect.gen(function*() {
       const journal = yield* EventJournal.makeMemory

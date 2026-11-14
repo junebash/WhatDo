@@ -1,4 +1,4 @@
-import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-solid"
+import { useAtom, useAtomValue } from "@effect/atom-solid"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from "solid-js"
 import type { Context } from "../domain/Context.ts"
@@ -7,10 +7,11 @@ import * as Task from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
 import { CaptureBar } from "./AddTask.tsx"
 import { ConnectedApps } from "./ConnectedApps.tsx"
-import { bookAtom, contextFilterAtom, moveTask, noticeAtom, planAtom, signedOutAtom, todayAtom } from "./atoms.ts"
+import { bookAtom, contextFilterAtom, noticeAtom, planAtom, signedOutAtom, todayAtom } from "./atoms.ts"
 import { InboxView, ProjectsView } from "./PlanViews.tsx"
+import { SortPile } from "./SortPile.tsx"
 import { TaskList } from "./TaskList.tsx"
-import { EachTask, TaskRow, whenLabel } from "./TaskRow.tsx"
+import { EachTask, TaskRow } from "./TaskRow.tsx"
 
 /** Doing works through days; planning decides when captured tasks happen and what each project needs next. */
 const views = {
@@ -189,7 +190,6 @@ const inContext = (tasks: ReadonlyArray<Task.Task>, context: Context | undefined
   context === undefined ? tasks : tasks.filter((task) => task.context === context)
 
 function TodayView(props: ViewProps & { readonly go: (mode: Mode, view: View) => void }) {
-  const move = useAtomSet(() => moveTask)
   const leftovers = createMemo(() => TaskBook.leftovers(props.book, props.today))
   const filter = useAtomValue(() => contextFilterAtom)
   const planned = createMemo(() => inContext(TaskBook.scheduledOn(props.book, props.today), filter()))
@@ -197,29 +197,7 @@ function TodayView(props: ViewProps & { readonly go: (mode: Mode, view: View) =>
 
   return (
     <>
-      <Show when={leftovers().length > 0}>
-        <section class="review" aria-labelledby="review-heading">
-          <div class="section-head">
-            <h2 id="review-heading">From earlier</h2>
-            <button
-              class="chip"
-              onClick={() => {
-                for (const task of leftovers()) move({ id: task.id, to: Task.scheduled(props.today) })
-              }}
-            >
-              All to today
-            </button>
-          </div>
-          <p class="hint">Not finished. Decide what happens to each one.</p>
-          <ul class="list">
-            <EachTask tasks={leftovers()}>
-              {(task) => (
-                <TaskRow task={task()} today={props.today} meta={whenLabel(task(), props.today)} pinned="when" />
-              )}
-            </EachTask>
-          </ul>
-        </section>
-      </Show>
+      <SortPile pile="earlier" tasks={leftovers()} today={props.today} />
 
       <section aria-label="Today">
         <ContextFilter />

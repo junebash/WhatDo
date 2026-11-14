@@ -70,3 +70,12 @@ export const label = (date: LocalDate, today: LocalDate): string => {
   if (offset > 1 && offset < 7) return display(date, { weekday: "long" })
   return display(date, { weekday: "short", month: "short", day: "numeric" })
 }
+
+/** A day that isn't ahead, to end a phrase such as "Planned …": "today", "yesterday", the weekday within a week, else a short date. */
+export const ago = (date: LocalDate, today: LocalDate): string => {
+  const days = daysBetween(date, today)
+  if (days <= 0) return "today"
+  if (days === 1) return "yesterday"
+  if (days < 7) return display(date, { weekday: "long" })
+  return display(date, { month: "short", day: "numeric" })
+}

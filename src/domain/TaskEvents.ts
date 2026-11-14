@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import * as Event from "effect/eventlog/Event"
 import * as EventGroup from "effect/eventlog/EventGroup"
 import { Context } from "./Context.ts"
+import { LocalDate } from "./LocalDate.ts"
 import { ProjectId } from "./Project.ts"
 import { Placement, TaskId, TaskNotFound, Title } from "./Task.ts"
 
@@ -31,7 +32,16 @@ export const TaskEvents = EventGroup.empty
   .add({
     tag: "TaskMoved",
     primaryKey: (p) => p.id,
-    payload: Schema.Struct({ id: TaskId, to: Placement }),
+    // `restore` marks a move that takes an earlier one back: the task returns to `to` with the counts it had
+    // before it left, as if it had never moved. A build that doesn't know the field reads a plain move.
+    payload: Schema.Struct({
+      id: TaskId,
+      to: Placement,
+      restore: Schema.optionalKey(Schema.Struct({
+        deferrals: Schema.Number,
+        firstPlanned: Schema.optionalKey(LocalDate)
+      }))
+    }),
     error: TaskNotFound
   })
   .add({
@@ -56,6 +66,27 @@ export const TaskEvents = EventGroup.empty
     primaryKey: (p) => p.id,
     // No `project` takes the task out of its project.
     payload: Schema.Struct({ id: TaskId, project: Schema.optionalKey(ProjectId) }),
+    error: TaskNotFound
+  })
+  .add({
+    tag: "TaskSkipped",
+    primaryKey: (p) => p.id,
+    // Passed over while sorting. The task stays where it is; only its skip count goes up.
+    payload: Schema.Struct({ id: TaskId }),
+    error: TaskNotFound
+  })
+  .add({
+    tag: "TaskSkipUndone",
+    primaryKey: (p) => p.id,
+    payload: Schema.Struct({ id: TaskId }),
+    error: TaskNotFound
+  })
+  .add({
+    tag: "TaskRestarted",
+    primaryKey: (p) => p.id,
+    // Rewritten as a first step, so how long the old task was put off and how often it was skipped no longer
+    // describe it.
+    payload: Schema.Struct({ id: TaskId }),
     error: TaskNotFound
   })
   .add({

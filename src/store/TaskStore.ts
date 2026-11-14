@@ -3,7 +3,7 @@ import * as EventJournal from "effect/eventlog/EventJournal"
 import * as EventLog from "effect/eventlog/EventLog"
 import type { Context as TaskContext } from "../domain/Context.ts"
 import { ProjectId } from "../domain/Project.ts"
-import { type Placement, TaskId, TaskNotFound, Title } from "../domain/Task.ts"
+import { type Placement, type Task, TaskId, TaskNotFound, Title } from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
 import { type TaskEvent, TaskEvents } from "../domain/TaskEvents.ts"
 
@@ -96,6 +96,12 @@ const Handlers = EventLog.group(TaskEvents, (handlers) =>
       recordFor([payload.id], { event: { _tag: "TaskContextSet", payload }, at: entry.createdAtMillis }, conflicts))
     .handle("TaskProjectSet", ({ payload, entry, conflicts }) =>
       recordFor([payload.id], { event: { _tag: "TaskProjectSet", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("TaskSkipped", ({ payload, entry, conflicts }) =>
+      recordFor([payload.id], { event: { _tag: "TaskSkipped", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("TaskSkipUndone", ({ payload, entry, conflicts }) =>
+      recordFor([payload.id], { event: { _tag: "TaskSkipUndone", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("TaskRestarted", ({ payload, entry, conflicts }) =>
+      recordFor([payload.id], { event: { _tag: "TaskRestarted", payload }, at: entry.createdAtMillis }, conflicts))
     .handle("ProjectCreated", ({ payload, entry, conflicts }) =>
       record({ event: { _tag: "ProjectCreated", payload }, at: entry.createdAtMillis }, conflicts))
     .handle("ProjectClosed", ({ payload, entry, conflicts }) =>
@@ -122,6 +128,8 @@ export class TaskStore extends Context.Service<TaskStore, {
   ) => Effect.Effect<TaskId, InvalidTitle | StorageError>
   readonly rename: (id: TaskId, title: string) => Effect.Effect<void, InvalidTitle | TaskNotFound | StorageError>
   readonly move: (id: TaskId, to: Placement) => Effect.Effect<void, TaskNotFound | StorageError>
+  /** Takes back a move: the task returns to where `before` has it, with the deferrals and first planned day it had. */
+  readonly undoMove: (before: Task) => Effect.Effect<void, TaskNotFound | StorageError>
   /** Puts a task right before or after another one, in every list they share. */
   readonly reorder: (
     id: TaskId,
@@ -132,6 +140,12 @@ export class TaskStore extends Context.Service<TaskStore, {
   readonly setContext: (id: TaskId, context: TaskContext | undefined) => Effect.Effect<void, TaskNotFound | StorageError>
   /** Makes a task a step of a project, or with `undefined` takes it out of its project. */
   readonly setProject: (id: TaskId, project: ProjectId | undefined) => Effect.Effect<void, TaskNotFound | StorageError>
+  /** Counts the task as passed over while sorting. It stays where it is. */
+  readonly skip: (id: TaskId) => Effect.Effect<void, TaskNotFound | StorageError>
+  /** Takes back one `skip`. */
+  readonly undoSkip: (id: TaskId) => Effect.Effect<void, TaskNotFound | StorageError>
+  /** Forgets how often the task was skipped and how long it was put off, for a task rewritten as a first step. */
+  readonly restart: (id: TaskId) => Effect.Effect<void, TaskNotFound | StorageError>
   readonly createProject: (name: string) => Effect.Effect<ProjectId, InvalidTitle | StorageError>
   /** Finishes or drops a project. Its tasks stay where they are. */
   readonly closeProject: (id: ProjectId) => Effect.Effect<void, StorageError>
@@ -193,6 +207,10 @@ export class TaskStore extends Context.Service<TaskStore, {
         move: Effect.fn("TaskStore.move")(function*(id: TaskId, to: Placement) {
           yield* commit(write({ event: "TaskMoved", payload: { id, to } }))
         }),
+        undoMove: Effect.fn("TaskStore.undoMove")(function*(before: Task) {
+          const restore = { deferrals: before.deferrals, ...given("firstPlanned", before.firstPlanned) }
+          yield* commit(write({ event: "TaskMoved", payload: { id: before.id, to: before.placement, restore } }))
+        }),
         reorder: Effect.fn("TaskStore.reorder")(function*(id: TaskId, anchor: TaskId, side: "before" | "after") {
           yield* commit(write({ event: "TaskReordered", payload: { id, anchor, side } }))
         }),
@@ -201,6 +219,15 @@ export class TaskStore extends Context.Service<TaskStore, {
         }),
         setProject: Effect.fn("TaskStore.setProject")(function*(id: TaskId, project: ProjectId | undefined) {
           yield* commit(write({ event: "TaskProjectSet", payload: { id, ...given("project", project) } }))
+        }),
+        skip: Effect.fn("TaskStore.skip")(function*(id: TaskId) {
+          yield* commit(write({ event: "TaskSkipped", payload: { id } }))
+        }),
+        undoSkip: Effect.fn("TaskStore.undoSkip")(function*(id: TaskId) {
+          yield* commit(write({ event: "TaskSkipUndone", payload: { id } }))
+        }),
+        restart: Effect.fn("TaskStore.restart")(function*(id: TaskId) {
+          yield* commit(write({ event: "TaskRestarted", payload: { id } }))
         }),
         createProject: Effect.fn("TaskStore.createProject")(function*(raw: string) {
           const name = yield* parseTitle(raw)

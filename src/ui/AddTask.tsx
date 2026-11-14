@@ -1,11 +1,11 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-solid"
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-solid"
 import { Exit, Option } from "effect"
-import { type Accessor, createEffect, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js"
+import { type Accessor, createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js"
 import * as Context from "../domain/Context.ts"
 import type * as LocalDate from "../domain/LocalDate.ts"
 import type { ProjectId } from "../domain/Project.ts"
 import * as Task from "../domain/Task.ts"
-import { addTask, failureMessage, moveTask, planAtom, startProject } from "./atoms.ts"
+import { addTask, decisionAtom, failureMessage, moveTask, planAtom, startProject, undoDecision } from "./atoms.ts"
 
 /**
  * A one-line box with a + button. It empties the moment something is sent, so what's typed next is a new entry and
@@ -239,10 +239,14 @@ const keyboardInset = () => {
 /**
  * The one place to add a task, kept at the bottom of every screen. It files to the Inbox without asking anything,
  * says where the task went, and offers to put it on today. The field keeps focus, so the next thought goes straight in.
+ *
+ * The line that confirms a capture also says what a decision made while sorting did, and offers to undo it.
  */
 export function CaptureBar(props: { readonly today: LocalDate.LocalDate }) {
   const move = useAtomSet(() => moveTask, { mode: "promiseExit" })
   const [captured, setCaptured] = createSignal<{ id: Task.TaskId; title: string; onToday: boolean }>()
+  const [decision, setDecision] = useAtom(() => decisionAtom)
+  const undo = useAtomSet(() => undoDecision)
   const inset = keyboardInset()
   // On the root, so the page also leaves room under its last row for the keyboard, not just the bar.
   createEffect(() => document.documentElement.style.setProperty("--keyboard", `${inset()}px`))
@@ -258,11 +262,24 @@ export function CaptureBar(props: { readonly today: LocalDate.LocalDate }) {
   let field!: HTMLTextAreaElement
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  const show = (next: { id: Task.TaskId; title: string; onToday: boolean }) => {
-    setCaptured(next)
+  // One line at a time, whichever of a capture and a decision came last, and it leaves by itself.
+  const linger = () => {
     clearTimeout(timer)
-    timer = setTimeout(() => setCaptured(undefined), 8000)
+    timer = setTimeout(() => {
+      setCaptured(undefined)
+      setDecision(undefined)
+    }, 8000)
   }
+  const show = (next: { id: Task.TaskId; title: string; onToday: boolean }) => {
+    setDecision(undefined)
+    setCaptured(next)
+    linger()
+  }
+  createEffect(on(decision, (made) => {
+    if (made === undefined) return
+    setCaptured(undefined)
+    linger()
+  }))
   onCleanup(() => clearTimeout(timer))
 
   // Opened from the "Capture" shortcut. Browsers open the keyboard for this only after a tap, so on a phone it
@@ -279,27 +296,50 @@ export function CaptureBar(props: { readonly today: LocalDate.LocalDate }) {
     <div class="capture" ref={bar} classList={{ keyboard: inset() > 0 }}>
       <div class="capture-inner">
         <div class="captured" role="status">
-          <Show when={captured()}>
-            {(task) => (
+          <Show
+            when={decision()}
+            fallback={
+              <Show when={captured()}>
+                {(task) => (
+                  <>
+                    <span class="captured-text">
+                      <span class="captured-where">{task().onToday ? "On Today" : "Added to Inbox"}</span>
+                      <span class="captured-title">{task().title}</span>
+                    </span>
+                    <Show when={!task().onToday}>
+                      <button
+                        class="chip"
+                        // Keeps the field focused, so the keyboard stays up for the next thought.
+                        onPointerDown={(e) => e.preventDefault()}
+                        onClick={async () => {
+                          const { id, title } = task()
+                          const exit = await move({ id, to: Task.scheduled(props.today) })
+                          if (exit._tag === "Success") show({ id, title, onToday: true })
+                        }}
+                      >
+                        Do today
+                      </button>
+                    </Show>
+                  </>
+                )}
+              </Show>
+            }
+          >
+            {(made) => (
               <>
-                <span class="captured-text">
-                  <span class="captured-where">{task().onToday ? "On Today" : "Added to Inbox"}</span>
-                  <span class="captured-title">{task().title}</span>
-                </span>
-                <Show when={!task().onToday}>
-                  <button
-                    class="chip"
-                    // Keeps the field focused, so the keyboard stays up for the next thought.
-                    onPointerDown={(e) => e.preventDefault()}
-                    onClick={async () => {
-                      const { id, title } = task()
-                      const exit = await move({ id, to: Task.scheduled(props.today) })
-                      if (exit._tag === "Success") show({ id, title, onToday: true })
-                    }}
-                  >
-                    Do today
-                  </button>
-                </Show>
+                <span class="captured-decision">{made().text}</span>
+                <button
+                  class="chip"
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={(e) => {
+                    // The chip goes with the line. Focus it had from the keyboard moves to the field next to it.
+                    if (document.activeElement === e.currentTarget) field.focus()
+                    undo(made())
+                    setDecision(undefined)
+                  }}
+                >
+                  Undo
+                </button>
               </>
             )}
           </Show>

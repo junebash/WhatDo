@@ -1,52 +1,26 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-solid"
-import { createComputed, createEffect, createSignal, For, on, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import type * as LocalDate from "../domain/LocalDate.ts"
 import type { ProjectId } from "../domain/Project.ts"
 import * as Task from "../domain/Task.ts"
 import { AddProject, AddTask } from "./AddTask.tsx"
 import { closeProject, planAtom } from "./atoms.ts"
+import { SortPile } from "./SortPile.tsx"
 import { TaskList } from "./TaskList.tsx"
-import { EachTask, TaskRow, whenLabel } from "./TaskRow.tsx"
+import { whenLabel } from "./TaskRow.tsx"
 
 /**
- * Captured tasks waiting for a decision. A task leaves by getting a placement: a day, the backlog, done or canceled.
- * Each row shows those choices without being opened, so deciding walks down the list.
+ * Captured tasks waiting for a decision. A task leaves by getting a placement: a day, the backlog, done or dropped.
  */
 export function InboxView(props: { readonly today: LocalDate.LocalDate }) {
   const plan = useAtomValue(() => planAtom)
-  let section!: HTMLElement
-
-  // Deciding a task takes its row away, and keyboard focus with it. The row that moves up into its place gets the
-  // focus, so the keyboard keeps walking down the list.
-  let focused = -1
-  createComputed(on(() => plan().inbox, () => {
-    // Runs before the rows are redrawn, while the one about to leave still has the focus.
-    const rows = Array.from(section.querySelectorAll(".task"))
-    focused = rows.findIndex((row) => row.contains(document.activeElement))
-  }, { defer: true }))
-  createEffect(on(() => plan().inbox, () => {
-    if (focused < 0 || section.contains(document.activeElement)) return
-    const rows = section.querySelectorAll(".task")
-    const row = rows[Math.min(focused, rows.length - 1)]
-    const next = row === undefined ? section.querySelector(".empty") : row.querySelector(".actions .chip")
-    if (next instanceof HTMLElement) next.focus()
-  }, { defer: true }))
-
   return (
-    <section aria-label="Inbox" ref={section}>
-      <Show
-        when={plan().inbox.length > 0}
-        // Focusable only from code, as somewhere for focus to land after the last task.
-        fallback={<p class="empty" tabindex="-1">Inbox is empty. Anything you capture lands here.</p>}
-      >
-        <p class="hint">Captured, not decided. Give each one a day, or send it to the backlog.</p>
-        <ul class="list">
-          <EachTask tasks={plan().inbox}>
-            {(task) => <TaskRow task={task()} today={props.today} pinned="when" />}
-          </EachTask>
-        </ul>
-      </Show>
-    </section>
+    <SortPile
+      pile="inbox"
+      tasks={plan().inbox}
+      today={props.today}
+      empty="Inbox is empty. Anything you capture lands here."
+    />
   )
 }
 

@@ -1,6 +1,6 @@
 import { Schema, SchemaGetter } from "effect"
 import type { Context } from "./Context.ts"
-import { LocalDate } from "./LocalDate.ts"
+import { daysBetween, LocalDate } from "./LocalDate.ts"
 import type { ProjectId } from "./Project.ts"
 
 export const TaskId = Schema.String.pipe(Schema.brand("TaskId"))
@@ -31,7 +31,7 @@ const StoredPlacement = Schema.Union([
 /**
  * Where a task lives. Open tasks are in the inbox, on a day, or in the backlog.
  * Moving between any two placements is always allowed, which is what makes
- * capture / defer / carry over / backlog / cancel / reopen all one operation.
+ * capture / defer / carry over / backlog / drop / reopen all one operation.
  */
 export const Placement = StoredPlacement.pipe(
   Schema.decodeTo(Schema.Union([Schema.TaggedStruct("Inbox", {}), Scheduled, Backlog, Done, Canceled]), {
@@ -68,7 +68,20 @@ export interface Task {
   readonly createdAt: number
   /** Times the task was pushed to a later day while still open. */
   readonly deferrals: number
+  /** Times the task was passed over while sorting leftovers or the inbox. */
+  readonly skips: number
+  /** The earliest day the task has been scheduled for. Undefined until it's given a day. */
+  readonly firstPlanned: LocalDate | undefined
 }
+
+/**
+ * Whole days since the task was first planned, which is how long it has been put off. 0 unless the task is on a day:
+ * one that was never planned, is back in the inbox, parked in the backlog, done or dropped isn't being put off.
+ */
+export const daysPutOff = (task: Task, today: LocalDate): number =>
+  task.firstPlanned === undefined || task.placement._tag !== "Scheduled"
+    ? 0
+    : Math.max(0, daysBetween(task.firstPlanned, today))
 
 export class TaskNotFound extends Schema.TaggedError<TaskNotFound>()("TaskNotFound", {
   id: TaskId
