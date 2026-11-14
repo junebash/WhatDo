@@ -23,7 +23,7 @@ export const putOffLabel = (task: Task.Task, today: LocalDate.LocalDate): string
 }
 
 /** The first line of a task's notes, or undefined without any. */
-export const firstLine = (task: Task.Task): string | undefined => task.notes?.split("\n", 1)[0]
+const firstLine = (task: Task.Task): string | undefined => task.notes?.split("\n", 1)[0]
 
 export const skippedLabel = (task: Task.Task): string | undefined =>
   task.skips > 0 ? `skipped ${task.skips}×` : undefined

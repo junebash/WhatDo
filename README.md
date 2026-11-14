@@ -26,8 +26,9 @@ Under the capture bar are the app's three places:
 Tapping a task opens its sheet, where it is renamed, given notes, moved (Today,
 Tomorrow, Pick day, Backlog), given a context or a project, made its project's
 next action, or dropped. Notes hold what the title can't, such as a phone number
-or the first step; they save when you leave the field, and their first line
-shows under the task's title in lists and on its Inbox card. Finishing, moving and dropping a task can each be undone
+or the first step; they save when you leave the field. Their first line shows
+under the task's title in lists, and its Inbox card shows them in full, where
+they can be written or edited too. Finishing, moving and dropping a task can each be undone
 from the line that confirms it.
 
 - **Contexts** say where a task gets done, and are optional. End a captured

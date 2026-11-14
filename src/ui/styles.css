@@ -572,6 +572,31 @@ a.chip {
   font-size: 1.15rem;
 }
 
+/* Reads as a line of text under the title until it's tapped, like the sheet's title. */
+.card-notes {
+  display: block;
+  width: calc(100% + 18px);
+  max-height: 10em;
+  margin: 2px -9px 4px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  line-height: 1.4;
+  resize: none;
+}
+
+.card-notes:hover {
+  border-color: var(--border);
+}
+
+.card-notes:focus {
+  border-color: var(--accent);
+  color: var(--text);
+  outline: none;
+}
+
 .card-meta {
   margin: 0;
   color: var(--text-muted);
@@ -925,6 +950,8 @@ a.chip {
 .sheet-notes {
   display: block;
   width: 100%;
+  /* Two lines when empty, so it reads as a place to write. */
+  min-height: calc(2.8em + 18px);
   max-height: 14em;
   padding: 8px 10px;
   border: 1px solid var(--border);
