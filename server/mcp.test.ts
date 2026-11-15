@@ -1,10 +1,11 @@
-import { assert, describe, it } from "@effect/vitest"
-import { Effect, Layer, Stream } from "effect"
+import { afterAll, assert, describe, it } from "@effect/vitest"
+import { Clock, Duration, Effect, Layer, Stream } from "effect"
+import { HttpRouter } from "effect/http"
 import { LocalDate } from "../src/domain/LocalDate.ts"
 import * as Task from "../src/domain/Task.ts"
 import * as Storage from "../src/store/Storage.ts"
 import { TaskStore } from "../src/store/TaskStore.ts"
-import { Tools, ToolsLive } from "./mcp.ts"
+import { McpHttp, Tools, ToolsLive } from "./mcp.ts"
 
 const day = LocalDate.make("2026-10-21")
 const scheduled = { _tag: "Scheduled", date: day } as const
@@ -161,4 +162,101 @@ describe("MCP planning tools", () => {
       const all = (yield* call("list_tasks", { includeClosed: true })).result.tasks as Array<Task.Task>
       assert.deepStrictEqual(all.map((t) => t.id), [task])
     }).pipe(Effect.provide(Live)))
+})
+
+// The clock reads noon on `day` so `today` is fixed; sleeping still takes real time.
+const noon = new Date(`${day}T12:00:00`).getTime()
+const fixedClock: Clock.Clock = {
+  currentTimeMillisUnsafe: () => noon,
+  currentTimeMillis: Effect.succeed(noon),
+  currentTimeNanosUnsafe: () => BigInt(noon) * 1_000_000n,
+  currentTimeNanos: Effect.succeed(BigInt(noon) * 1_000_000n),
+  monotonicTimeNanosUnsafe: () => process.hrtime.bigint(),
+  monotonicTimeNanos: Effect.sync(() => process.hrtime.bigint()),
+  sleep: (duration) =>
+    Effect.callback<void>((resume) => {
+      const timer = setTimeout(() => resume(Effect.void), Duration.toMillis(duration))
+      return Effect.sync(() => clearTimeout(timer))
+    })
+}
+
+describe("MCP over HTTP", () => {
+  const server = HttpRouter.toWebHandler(
+    McpHttp.pipe(
+      Layer.provide(TaskStore.layer),
+      Layer.provide(Storage.memory),
+      Layer.provideMerge(Layer.succeed(Clock.Clock, fixedClock))
+    ),
+    { disableLogger: true }
+  )
+  afterAll(() => server.dispose())
+
+  let session = ""
+  let id = 0
+  const called = new Set<string>()
+  const rpc = async (method: string, params: object = {}) => {
+    const response = await server.handler(new Request("http://localhost/mcp", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2025-06-18",
+        ...(session ? { "mcp-session-id": session } : {})
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params })
+    }))
+    session = response.headers.get("mcp-session-id") ?? session
+    return (await response.json()) as { result?: any; error?: any }
+  }
+  // What a client such as Claude gets back, after the server has encoded the result as JSON.
+  const call = async (name: keyof typeof Tools["tools"], args: object) => {
+    called.add(name)
+    const { result, error } = await rpc("tools/call", { name, arguments: args })
+    assert.isUndefined(error)
+    assert.isFalse(result.isError, `${name} failed: ${JSON.stringify(result.content)}`)
+    // Objects come back as structured content; an id comes back as plain text.
+    return result.structuredContent ?? result.content[0]?.text
+  }
+
+  it("answers every tool, including tasks with fields left unset", async () => {
+    const init = await rpc("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "test", version: "0" }
+    })
+    assert.strictEqual(init.result.serverInfo.name, "whatdo")
+
+    const project = await call("create_project", { name: "Trip" })
+    // A bare capture has no context, project, notes or first planned day.
+    const captured = await call("add_task", { title: "Renew passport" })
+    const step = await call("add_task", { title: "Book flights", project, context: "errands", notes: "Window seat" })
+    await call("rename_task", { id: step, title: "Book the flights" })
+    await call("move_task", { id: captured, to: scheduled })
+    await call("set_task_context", { id: captured, context: "calls" })
+    await call("set_task_notes", { id: captured, notes: null })
+    await call("set_task_project", { id: captured, project })
+    await call("make_next_action", { id: captured })
+    await call("reorder_task", { id: step, anchor: captured, side: "before" })
+    await call("set_task_project", { id: captured, project: null })
+
+    const listed = await call("list_tasks", {})
+    assert.deepStrictEqual(listed.today, day)
+    assert.deepStrictEqual(listed.projects.map((p: any) => p.id), [project])
+    assert.deepStrictEqual(listed.tasks.map((t: any) => t.id), [step, captured])
+    const byId = Object.fromEntries(listed.tasks.map((t: any) => [t.id, t]))
+    assert.deepStrictEqual(byId[captured].placement, scheduled)
+    assert.strictEqual(byId[captured].context, "calls")
+    assert.strictEqual(byId[captured].firstPlanned, day)
+    assert.notProperty(byId[captured], "project")
+    assert.notProperty(byId[captured], "notes")
+    assert.strictEqual(byId[step].title, "Book the flights")
+    assert.strictEqual(byId[step].notes, "Window seat")
+    assert.notProperty(byId[step], "firstPlanned")
+
+    await call("close_project", { id: project })
+    assert.lengthOf((await call("list_tasks", { includeClosed: true })).projects, 1)
+
+    // A new tool joins this test, so its result goes through the same encoding a client sees.
+    assert.sameMembers([...called], Object.keys(Tools.tools))
+  })
 })

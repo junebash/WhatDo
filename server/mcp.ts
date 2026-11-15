@@ -173,7 +173,8 @@ export const ToolsLive = Tools.toLayer(Effect.gen(function*() {
         (!search || t.title.toLowerCase().includes(search) || t.notes?.toLowerCase().includes(search) === true)
       )
       const projects = [...book.projects.values()].filter((p) => includeClosed || !p.closed)
-      return { today: yield* LocalDate.today, tasks, projects }
+      // MCP sends results as JSON, which has no undefined, and fails the call on any: unset fields are left out.
+      return JSON.parse(JSON.stringify({ today: yield* LocalDate.today, tasks, projects }))
     }),
     add_task: Effect.fnUntraced(function*({ title, placement, context: rawContext, project, notes }) {
       const extras = {
@@ -218,19 +219,22 @@ export const ToolsLive = Tools.toLayer(Effect.gen(function*() {
   })
 }))
 
+/** The MCP endpoint at /mcp over whichever task store it's given, without sign-in. */
+export const McpHttp = McpServer.layerHttp({
+  name: "whatdo",
+  version: "0.0.0",
+  path: "/mcp",
+  protocols: [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26],
+  registrations: McpServer.toolkit(Tools).pipe(Layer.provideMerge(ToolsLive))
+})
+
 /** Acts as the account's device; connecting a client takes the account's GitHub sign-in. */
 export const Mcp = Layer.unwrap(Effect.gen(function*() {
   const { key, user } = yield* Account
   const identity = EventLog.decodeIdentityString(key)
   const port = yield* Config.Port("PORT").pipe(Config.withDefault(3000))
   const oauth = yield* OAuth.make(key, user)
-  const mcp = McpServer.layerHttp({
-    name: "whatdo",
-    version: "0.0.0",
-    path: "/mcp",
-    protocols: [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18, McpProtocol.v2025_03_26],
-    registrations: McpServer.toolkit(Tools).pipe(Layer.provideMerge(ToolsLive))
-  }).pipe(
+  const mcp = McpHttp.pipe(
     Layer.provide(Storage.syncTo(Effect.succeed(`ws://localhost:${port}/sync`)).pipe(Layer.provideMerge(TaskStore.layer))),
     Layer.provide(Layer.merge(EventJournal.layerMemory, Layer.succeed(EventLog.Identity, identity))),
     Layer.provide(oauth.requireToken)
