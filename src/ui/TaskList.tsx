@@ -5,6 +5,18 @@ import type * as Task from "../domain/Task.ts"
 import { reorderTask } from "./atoms.ts"
 import { EachTask, TaskRow } from "./TaskRow.tsx"
 
+/** The dots on a drag handle. */
+export const grip = () => (
+  <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">
+    <circle cx="2" cy="2" r="1.5" />
+    <circle cx="8" cy="2" r="1.5" />
+    <circle cx="2" cy="8" r="1.5" />
+    <circle cx="8" cy="8" r="1.5" />
+    <circle cx="2" cy="14" r="1.5" />
+    <circle cx="8" cy="14" r="1.5" />
+  </svg>
+)
+
 /** Tasks the user can rearrange by dragging a row's handle, or with the arrow keys on a focused handle. */
 export function TaskList(props: {
   readonly tasks: ReadonlyArray<Task.Task>
@@ -130,14 +142,7 @@ export function TaskList(props: {
                       step(index(), by)
                     }}
                   >
-                    <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">
-                      <circle cx="2" cy="2" r="1.5" />
-                      <circle cx="8" cy="2" r="1.5" />
-                      <circle cx="2" cy="8" r="1.5" />
-                      <circle cx="8" cy="8" r="1.5" />
-                      <circle cx="2" cy="14" r="1.5" />
-                      <circle cx="8" cy="14" r="1.5" />
-                    </svg>
+                    {grip()}
                   </button>
                 </Show>
               }

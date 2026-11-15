@@ -18,13 +18,14 @@ import {
   todayAtom
 } from "./atoms.ts"
 import { ConnectedApps, ConnectedAppsItem } from "./ConnectedApps.tsx"
-import { sortViewAtom, todayLineAtom } from "./device.ts"
+import { sortViewAtom } from "./device.ts"
 import { Menu } from "./Menu.tsx"
 import { ProjectsView } from "./Projects.tsx"
 import { SortQueue, WelcomeBack } from "./SortQueue.tsx"
 import { TaskList } from "./TaskList.tsx"
 import { EachTask, TaskRow, whenLabel } from "./TaskRow.tsx"
 import { TaskSheet } from "./TaskSheet.tsx"
+import { useTodayLine } from "./TodayLine.tsx"
 
 /** The day in three places: decide what happens to what's waiting, do today's tasks, look at what comes after. */
 const places = { sort: "Inbox", today: "Today", later: "Later" } as const
@@ -260,41 +261,20 @@ interface ViewProps {
 const inContext = (tasks: ReadonlyArray<Task.Task>, context: Context | undefined) =>
   context === undefined ? tasks : tasks.filter((task) => task.context === context)
 
-/** Past this many tasks on Today, counting what's done, Today asks which three matter and folds the rest away. */
-const lineAfter = 5
 const counted = ["", "one", "two", "three"]
 const matter = (count: number) => `${counted[count]} ${count === 1 ? "matters" : "matter"}`
 
 function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
   const plan = useAtomValue(() => planAtom)
   const filter = useAtomValue(() => contextFilterAtom)
-  const [line, setLine] = useAtom(() => todayLineAtom)
   const put = useAtomSet(() => putFirst)
   const offer = useAtomSet(() => decisionAtom)
   const planned = createMemo(() => inContext(TaskBook.scheduledOn(props.book, props.today), filter()))
   const finished = createMemo(() => TaskBook.doneOn(props.book, props.today))
+  const { line, setLine, places, split, folded, shown, lineAt, toggle } = useTodayLine(planned, finished)
   const [picking, setPicking] = createSignal(false)
-  let section!: HTMLElement
 
-  // The three are the first three on Today, so dragging changes them. Each task done today has taken one of them.
-  const places = () => Math.max(0, 3 - finished().length)
-  // Not while narrowed to a context: the first three of those aren't the day's three.
-  const split = () => filter() === undefined && planned().length + finished().length > lineAfter
   const asking = () => split() && places() > 0 && !line().answered
-  const folded = () => split() && line().folded
-  const shown = () => (folded() ? planned().slice(0, places()) : planned())
-
-  // Folding moves the toggle in or out of the list, and the toggle takes the focus with it.
-  const fold = (to: boolean) => {
-    const follows = document.activeElement?.matches(".fold") === true
-    setLine({ folded: to })
-    if (follows) section.querySelector<HTMLElement>(".fold")?.focus()
-  }
-  const toggle = () => (
-    <button class="link fold" aria-expanded={!folded()} onClick={() => fold(!folded())}>
-      If there's time · {planned().length - places()}
-    </button>
-  )
 
   const picked = (picks: ReadonlyArray<Task.Task>) => {
     setPicking(false)
@@ -311,7 +291,7 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
     <>
       <WelcomeBack tasks={plan().leftovers} onGoThrough={() => props.go("sort")} />
 
-      <section aria-label="Today" ref={section}>
+      <section aria-label="Today">
         <Show
           when={picking() && asking()}
           fallback={
@@ -335,7 +315,7 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
               <TaskList
                 tasks={shown()}
                 today={props.today}
-                lineAt={split() && !folded() ? places() : undefined}
+                lineAt={lineAt()}
                 lineLabel={toggle()}
               />
               <Show when={folded()}>{toggle()}</Show>
