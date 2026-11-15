@@ -24,6 +24,9 @@ const Failure = Schema.Union([InvalidTitle, InvalidNotes, TaskNotFound, StorageE
 // Clients write the inbox and waiting as their own tags; how the journal stores them is the store's business.
 const placements = `{"_tag":"Inbox"} | {"_tag":"Scheduled","date":"YYYY-MM-DD"} | {"_tag":"Backlog"} | {"_tag":"Waiting","date":"YYYY-MM-DD"} | {"_tag":"Done","date":"YYYY-MM-DD"} | {"_tag":"Canceled"}`
 const PlacementParam = Schema.toType(Placement).annotate({ description: placements })
+const PlacementTags = ["Inbox", "Scheduled", "Backlog", "Waiting", "Done", "Canceled"] as const satisfies ReadonlyArray<
+  Placement["_tag"]
+>
 
 const ContextParam = Schema.String.annotate({
   description: `A context such as "errands" or "calls": where or with what the task gets done. Reuse names already on tasks in list_tasks. A leading @ is optional; it is lowercased, spaces become hyphens, and it is at most 20 characters.`
@@ -35,13 +38,29 @@ const ProjectParam = ProjectId.annotate({ description: "The id of an open projec
 
 export const Tools = Toolkit.make(
   Tool.make("list_tasks", {
-    description: "List tasks with their ids, placements, contexts, project ids and notes, plus the projects and today's date. Open tasks scheduled before today are leftovers awaiting a decision. Open tasks in the Inbox were captured without a decision; they leave it when moved to a day, the backlog, done or dropped. Waiting tasks can't be done yet: they stay off every day until their date, the day to check back, when they return to the Inbox for the user to decide again. A task's skips is how often the user passed it over while sorting leftovers or the inbox, and firstPlanned is the earliest day it was scheduled for: a task still scheduled long after that is being put off. Contexts are optional tags. A project's next action is its first open task in the list.",
+    description: "List tasks with their ids, placements, contexts, project ids and notes, plus the projects and today's date. Filters are optional and combine: a task is listed only if it matches every one given. Tasks come back in list order, the order the app shows them in every list; reorder_task changes it. Open tasks scheduled before today are leftovers awaiting a decision. Open tasks in the Inbox were captured without a decision; they leave it when moved to a day, the backlog, waiting, done or dropped. Waiting tasks can't be done yet: they stay off every day until their date, the day to check back. From that day the app asks the user about them again alongside the Inbox, but they stay Waiting with that date until moved. The first three open tasks on today, in list order, are the day's three: the ones that matter most. Each task done today has taken one of the three, so with one done the first two are, and so on. A task's deferrals is how often it was moved to a later day, skips is how often the user passed it over while sorting leftovers or the inbox, and firstPlanned is the earliest day it was scheduled for: a task still scheduled long after that is being put off. Contexts are optional tags. A project's next action is its first open task in the list.",
     parameters: Schema.Struct({
       includeClosed: Schema.optional(Schema.Boolean).annotate({
         description: "Also include done and dropped tasks, and closed projects"
+      }),
+      placements: Schema.optional(Schema.Array(Schema.Literals(PlacementTags))).annotate({
+        description: `Only tasks with one of these placement tags. Given, it decides on its own whether closed tasks are included, so ["Done"] lists done tasks without includeClosed.`
+      }),
+      from: Schema.optional(LocalDate.LocalDate).annotate({
+        description: `Only tasks whose placement date (Scheduled, Waiting or Done) is on or after this YYYY-MM-DD day; tasks without a date are left out. Today is placements ["Scheduled"] with from and to both today; leftovers are ["Scheduled"] to yesterday; what got done last week is ["Done"] from and to that week's days.`
+      }),
+      to: Schema.optional(LocalDate.LocalDate).annotate({
+        description: "Only tasks whose placement date is on or before this YYYY-MM-DD day; tasks without a date are left out."
+      }),
+      context: Schema.optional(ContextParam),
+      project: Schema.optional(ProjectId.annotate({ description: "Only this project's tasks" })),
+      search: Schema.optional(Schema.String).annotate({
+        description: "Only tasks whose title or notes contain this text, ignoring case"
       })
     }),
-    success: Schema.Unknown
+    success: Schema.Unknown,
+    failure: Failure,
+    failureMode: "return"
   }).annotate(Tool.Readonly, true),
   Tool.make("add_task", {
     description: "Create a task. Without a placement it goes to the Inbox, which is right for capturing anything the user hasn't committed to a day; give a placement only when the user said when (or said backlog). A task given a project and no placement goes to the backlog instead, since being a step of a project is already a decision. Optionally with its context and project. Returns its id. Don't write @context in the title; pass it as context. Keep the title short and put details such as a phone number in notes.",
@@ -63,8 +82,18 @@ export const Tools = Toolkit.make(
     failureMode: "return"
   }),
   Tool.make("move_task", {
-    description: "Move a task anywhere: reschedule, defer, backlog, put on hold until a day to check back (Waiting, for something the user can't do yet; put what it waits on in its notes), complete (Done on a date), drop (Canceled), or reopen.",
+    description: "Move a task anywhere: reschedule, defer, backlog, put on hold until a day to check back (Waiting, for something the user can't do yet; put what it waits on in its notes), complete (Done on a date), drop (Canceled), or reopen. The app reopens a task done today onto today, and one done on an earlier day into the Backlog rather than back onto that day as a leftover.",
     parameters: Schema.Struct({ id: TaskId, to: PlacementParam }),
+    failure: Failure,
+    failureMode: "return"
+  }),
+  Tool.make("reorder_task", {
+    description: "Put a task right before or after another one in list order, which every list in the app shares, so it changes the task's place on its day, in the backlog and in its project. To make a task one of today's three, put it before the first open task on today.",
+    parameters: Schema.Struct({
+      id: TaskId,
+      anchor: TaskId.annotate({ description: "The task to put it next to" }),
+      side: Schema.Literals(["before", "after"])
+    }),
     failure: Failure,
     failureMode: "return"
   }),
@@ -129,13 +158,23 @@ export const ToolsLive = Tools.toLayer(Effect.gen(function*() {
       : Effect.succeed(normalized)
   }
   return Tools.of({
-    list_tasks: ({ includeClosed }) =>
-      Effect.gen(function*() {
-        const book = yield* currentBook
-        const tasks = [...book.tasks.values()].filter((t) => includeClosed || isOpen(t.placement))
-        const projects = [...book.projects.values()].filter((p) => includeClosed || !p.closed)
-        return { today: yield* LocalDate.today, tasks, projects }
-      }),
+    list_tasks: Effect.fnUntraced(function*(filters) {
+      const { includeClosed, placements, from, to, project } = filters
+      const book = yield* currentBook
+      const wanted = filters.context === undefined ? undefined : yield* context(filters.context)
+      const search = filters.search?.trim().toLowerCase()
+      const tasks = [...book.tasks.values()].filter((t) =>
+        (placements === undefined ? includeClosed || isOpen(t.placement) : placements.includes(t.placement._tag)) &&
+        ((from === undefined && to === undefined) ||
+          ("date" in t.placement && (from === undefined || t.placement.date >= from) &&
+            (to === undefined || t.placement.date <= to))) &&
+        (wanted === undefined || t.context === wanted) &&
+        (project === undefined || t.project === project) &&
+        (!search || t.title.toLowerCase().includes(search) || t.notes?.toLowerCase().includes(search) === true)
+      )
+      const projects = [...book.projects.values()].filter((p) => includeClosed || !p.closed)
+      return { today: yield* LocalDate.today, tasks, projects }
+    }),
     add_task: Effect.fnUntraced(function*({ title, placement, context: rawContext, project, notes }) {
       const extras = {
         context: rawContext === undefined ? undefined : yield* context(rawContext),
@@ -146,6 +185,10 @@ export const ToolsLive = Tools.toLayer(Effect.gen(function*() {
     }),
     rename_task: ({ id, title }) => store.rename(id, title),
     move_task: ({ id, to }) => store.move(id, to),
+    reorder_task: ({ id, anchor, side }) =>
+      id === anchor
+        ? Effect.fail(new Rejected({ message: "A task can't be put next to itself: pick another task as the anchor." }))
+        : store.reorder(id, anchor, side),
     set_task_context: Effect.fnUntraced(function*({ id, context: raw }) {
       yield* store.setContext(id, raw === null ? undefined : yield* context(raw))
     }),

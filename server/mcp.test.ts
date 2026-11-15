@@ -46,6 +46,10 @@ describe("MCP planning tools", () => {
       assert.deepStrictEqual((yield* tasks()).map((t) => t.id), [second, first, loose])
       yield* call("make_next_action", { id: second })
       assert.deepStrictEqual((yield* tasks()).map((t) => t.id), [second, first, loose])
+      yield* call("reorder_task", { id: loose, anchor: first, side: "before" })
+      assert.deepStrictEqual((yield* tasks()).map((t) => t.id), [second, loose, first])
+      yield* call("reorder_task", { id: second, anchor: first, side: "after" })
+      assert.deepStrictEqual((yield* tasks()).map((t) => t.id), [loose, first, second])
 
       yield* call("set_task_context", { id: loose, context: "phone calls" })
       yield* call("set_task_context", { id: first, context: null })
@@ -87,6 +91,42 @@ describe("MCP planning tools", () => {
       })
     }).pipe(Effect.provide(Live)))
 
+  it.effect("narrows list_tasks by placement, dates, context, project and text", () =>
+    Effect.gen(function*() {
+      const on = (date: string) => LocalDate.make(date)
+      const add = (title: string, placement: object, extras: object = {}) =>
+        call("add_task", { title, placement, ...extras }).pipe(Effect.map((r) => r.result as string))
+      const project = (yield* call("create_project", { name: "Move house" })).result as string
+      const captured = yield* add("Call the dentist", { _tag: "Inbox" })
+      const yesterday = yield* add("Buy boxes", { _tag: "Scheduled", date: on("2026-10-20") }, { context: "errands" })
+      const today = yield* add("Pack books", scheduled, { project, notes: "Ask the DENTIST's office for boxes" })
+      const tomorrow = yield* add("Book van", { _tag: "Scheduled", date: on("2026-10-22") }, { project })
+      const filed = yield* add("Sort photos", { _tag: "Backlog" }, { context: "errands" })
+      const held = yield* add("Deposit back", { _tag: "Waiting", date: on("2026-10-25") })
+      const finished = yield* add("Measure rooms", { _tag: "Done", date: on("2026-10-20") }, { project })
+      yield* add("Old plan", { _tag: "Canceled" })
+
+      const ids = (filters: object) =>
+        call("list_tasks", filters).pipe(Effect.map((r) => (r.result.tasks as Array<Task.Task>).map((t) => t.id)))
+
+      assert.deepStrictEqual(yield* ids({}), [captured, yesterday, today, tomorrow, filed, held])
+      // Placements decide closed tasks themselves.
+      assert.deepStrictEqual(yield* ids({ placements: ["Done"] }), [finished])
+      assert.deepStrictEqual(yield* ids({ placements: ["Scheduled"], from: day, to: day }), [today])
+      assert.deepStrictEqual(yield* ids({ placements: ["Scheduled", "Done"], to: on("2026-10-20") }), [
+        yesterday,
+        finished
+      ])
+      // A date range leaves out undated tasks, and closed ones unless asked.
+      assert.deepStrictEqual(yield* ids({ from: day }), [today, tomorrow, held])
+      assert.deepStrictEqual(yield* ids({ to: on("2026-10-20"), includeClosed: true }), [yesterday, finished])
+      assert.deepStrictEqual(yield* ids({ context: "@Errands" }), [yesterday, filed])
+      assert.deepStrictEqual(yield* ids({ project }), [today, tomorrow])
+      assert.deepStrictEqual(yield* ids({ project, includeClosed: true, to: day }), [today, finished])
+      assert.deepStrictEqual(yield* ids({ search: "Dentist" }), [captured, today])
+      assert.strictEqual((yield* call("list_tasks", { context: "!!!" })).result._tag, "Rejected")
+    }).pipe(Effect.provide(Live)))
+
   it.effect("rejects bad requests without writing anything", () =>
     Effect.gen(function*() {
       const project = (yield* call("create_project", { name: "Trip" })).result as string
@@ -101,11 +141,14 @@ describe("MCP planning tools", () => {
         yield* call("set_task_context", { id: task, context: "" }),
         yield* call("close_project", { id: "made-up" }),
         yield* call("make_next_action", { id: task }), // no project
-        yield* call("make_next_action", { id: "made-up" })
+        yield* call("make_next_action", { id: "made-up" }),
+        yield* call("reorder_task", { id: task, anchor: task, side: "before" }),
+        yield* call("reorder_task", { id: task, anchor: "made-up", side: "before" })
       ]
       assert.deepStrictEqual(rejections.map((r) => r.failed), rejections.map(() => true))
       assert.deepStrictEqual(rejections.map((r) => r.result._tag), [
-        "Rejected", "Rejected", "Rejected", "Rejected", "Rejected", "Rejected", "Rejected", "TaskNotFound"
+        "Rejected", "Rejected", "Rejected", "Rejected", "Rejected", "Rejected", "Rejected", "TaskNotFound",
+        "Rejected", "TaskNotFound"
       ])
 
       const open = (yield* call("create_project", { name: "Garden" })).result as string
