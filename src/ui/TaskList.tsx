@@ -15,6 +15,10 @@ export function TaskList(props: {
   /** These come after today, so each row offers to pull its task into today. */
   readonly pull?: boolean
   readonly fallback?: JSX.Element
+  /** Where a line goes in the list: before the task at this index. A task is dragged across it like any row. */
+  readonly lineAt?: number | undefined
+  /** What the line says. */
+  readonly lineLabel?: JSX.Element
 }) {
   const reorder = useAtomSet(() => reorderTask, { mode: "promiseExit" })
   // The order just dropped, shown right away until the store's update replaces `tasks` (or the write fails).
@@ -48,7 +52,9 @@ export function TaskList(props: {
     if (e.button !== 0) return
     e.preventDefault()
     const handle = e.currentTarget
-    const rows = Array.from(list.children) as Array<HTMLElement>
+    const rows = Array.from(list.querySelectorAll<HTMLElement>(":scope > .task"))
+    const line = list.querySelector<HTMLElement>(":scope > .line")
+    const lineAt = props.lineAt ?? 0
     const row = rows[index]!
     const rects = rows.map((r) => r.getBoundingClientRect())
     const home = rects[index]!
@@ -76,6 +82,11 @@ export function TaskList(props: {
         const shift = i > index && i <= to ? -home.height : i < index && i >= to ? home.height : 0
         other.style.transform = shift === 0 ? "" : `translateY(${shift}px)`
       })
+      // The line moves out of the way like a row, when the dragged row crosses it.
+      if (line !== null) {
+        const shift = index >= lineAt && to < lineAt ? home.height : index < lineAt && to >= lineAt ? -home.height : 0
+        line.style.transform = shift === 0 ? "" : `translateY(${shift}px)`
+      }
     }, { signal: listening.signal })
     const finish = (drop: boolean) => () => {
       listening.abort()
@@ -83,6 +94,7 @@ export function TaskList(props: {
       list.classList.remove("sorting")
       row.classList.remove("dragging")
       for (const r of rows) r.style.transform = ""
+      if (line !== null) line.style.transform = ""
       if (drop && to !== index) place(index, to)
     }
     handle.addEventListener("pointerup", finish(true), { signal: listening.signal })
@@ -93,39 +105,44 @@ export function TaskList(props: {
     <ul class="list" ref={list}>
       <EachTask tasks={shown()} fallback={props.fallback}>
         {(task, index) => (
-          <TaskRow
-            task={task()}
-            today={props.today}
-            meta={props.meta?.(task())}
-            inProject={props.inProject}
-            pull={props.pull}
-            handle={
-              <Show when={shown().length > 1}>
-                <button
-                  class="handle"
-                  data-task={task().id}
-                  aria-label={`Reorder "${task().title}"`}
-                  title="Drag to reorder, or use the arrow keys"
-                  onPointerDown={(e) => drag(index(), e)}
-                  onKeyDown={(e) => {
-                    const by = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0
-                    if (by === 0) return
-                    e.preventDefault()
-                    step(index(), by)
-                  }}
-                >
-                  <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">
-                    <circle cx="2" cy="2" r="1.5" />
-                    <circle cx="8" cy="2" r="1.5" />
-                    <circle cx="2" cy="8" r="1.5" />
-                    <circle cx="8" cy="8" r="1.5" />
-                    <circle cx="2" cy="14" r="1.5" />
-                    <circle cx="8" cy="14" r="1.5" />
-                  </svg>
-                </button>
-              </Show>
-            }
-          />
+          <>
+            <Show when={props.lineAt === index()}>
+              <li class="line">{props.lineLabel}</li>
+            </Show>
+            <TaskRow
+              task={task()}
+              today={props.today}
+              meta={props.meta?.(task())}
+              inProject={props.inProject}
+              pull={props.pull}
+              handle={
+                <Show when={shown().length > 1}>
+                  <button
+                    class="handle"
+                    data-task={task().id}
+                    aria-label={`Reorder "${task().title}"`}
+                    title="Drag to reorder, or use the arrow keys"
+                    onPointerDown={(e) => drag(index(), e)}
+                    onKeyDown={(e) => {
+                      const by = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0
+                      if (by === 0) return
+                      e.preventDefault()
+                      step(index(), by)
+                    }}
+                  >
+                    <svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">
+                      <circle cx="2" cy="2" r="1.5" />
+                      <circle cx="8" cy="2" r="1.5" />
+                      <circle cx="2" cy="8" r="1.5" />
+                      <circle cx="8" cy="8" r="1.5" />
+                      <circle cx="2" cy="14" r="1.5" />
+                      <circle cx="8" cy="14" r="1.5" />
+                    </svg>
+                  </button>
+                </Show>
+              }
+            />
+          </>
         )}
       </EachTask>
     </ul>

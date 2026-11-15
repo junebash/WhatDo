@@ -1274,3 +1274,72 @@ a.chip {
   text-underline-offset: 2px;
   cursor: pointer;
 }
+
+/* Today's question, above the list it asks about. */
+.prompt.ask {
+  margin: 0 0 8px;
+}
+
+.prompt .chips {
+  margin-top: 10px;
+}
+
+.prompt .question-row {
+  margin-top: 0;
+}
+
+/* Where the three end on Today. It holds the toggle that folds the rest away, and moves like a row while one is
+   dragged across it. */
+.line {
+  padding: 14px 0 6px;
+}
+
+.sorting .line {
+  transition: transform 150ms ease;
+}
+
+.link.fold {
+  padding: 6px 0;
+  font-size: 0.85rem;
+}
+
+/* Folded, the toggle sits under the three instead. */
+.list + .link.fold {
+  margin-top: 10px;
+}
+
+/* While picking the three, a whole row is one button, with where it was picked at its end. */
+.pick-row {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pick-row .title {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick-row .chip {
+  flex: none;
+  min-width: 44px;
+  text-align: center;
+}
+
+.pick-row[aria-pressed="true"] .title {
+  font-weight: 600;
+}
+
+.pick-row[aria-pressed="true"] .chip {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}

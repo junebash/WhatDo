@@ -66,6 +66,26 @@ export const skip = (task: Task): Effect.Effect<Decision, Failure, TaskStore> =>
     }
   })
 
+const counted = ["None", "One", "Two", "Three"]
+
+/** Puts the tasks picked as the ones that matter at the top of `list`, in the order picked. Undo puts back the old order. */
+export const putFirst = (
+  picks: ReadonlyArray<Task>,
+  list: ReadonlyArray<Task>
+): Effect.Effect<Decision, Failure, TaskStore> =>
+  Effect.gen(function*() {
+    const store = yield* TaskStore
+    // Each task right after the one before it, so they follow each other from where the first one is.
+    const arrange = (order: ReadonlyArray<Task>) =>
+      Effect.forEach(order.slice(1), (task, i) => store.reorder(task.id, order[i]!.id, "after"), { discard: true })
+    const picked = new Set(picks.map((task) => task.id))
+    yield* arrange([...picks, ...list.filter((task) => !picked.has(task.id))])
+    return {
+      text: `${counted[picks.length] ?? picks.length} picked. The rest wait under “If there's time”.`,
+      undo: arrange(list)
+    }
+  })
+
 /**
  * Rewrites a task as the first thing to physically do. The task starts over: how long the old title was put off
  * and how often it was skipped don't describe the new one. With `keepAsProject`, the old title becomes a project

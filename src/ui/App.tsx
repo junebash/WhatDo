@@ -1,4 +1,5 @@
-import { useAtom, useAtomValue } from "@effect/atom-solid"
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-solid"
+import { Effect } from "effect"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from "solid-js"
 import type { Context } from "../domain/Context.ts"
@@ -6,9 +7,18 @@ import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
 import { CaptureBar } from "./AddTask.tsx"
-import { bookAtom, contextFilterAtom, noticeAtom, planAtom, signedOutAtom, todayAtom } from "./atoms.ts"
+import {
+  bookAtom,
+  contextFilterAtom,
+  decisionAtom,
+  noticeAtom,
+  planAtom,
+  putFirst,
+  signedOutAtom,
+  todayAtom
+} from "./atoms.ts"
 import { ConnectedApps, ConnectedAppsItem } from "./ConnectedApps.tsx"
-import { sortViewAtom } from "./device.ts"
+import { sortViewAtom, todayLineAtom } from "./device.ts"
 import { Menu } from "./Menu.tsx"
 import { ProjectsView } from "./Projects.tsx"
 import { SortQueue, WelcomeBack } from "./SortQueue.tsx"
@@ -250,18 +260,90 @@ interface ViewProps {
 const inContext = (tasks: ReadonlyArray<Task.Task>, context: Context | undefined) =>
   context === undefined ? tasks : tasks.filter((task) => task.context === context)
 
+/** Past this many tasks on Today, counting what's done, Today asks which three matter and folds the rest away. */
+const lineAfter = 5
+const counted = ["", "one", "two", "three"]
+const matter = (count: number) => `${counted[count]} ${count === 1 ? "matters" : "matter"}`
+
 function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
   const plan = useAtomValue(() => planAtom)
   const filter = useAtomValue(() => contextFilterAtom)
+  const [line, setLine] = useAtom(() => todayLineAtom)
+  const put = useAtomSet(() => putFirst)
+  const offer = useAtomSet(() => decisionAtom)
   const planned = createMemo(() => inContext(TaskBook.scheduledOn(props.book, props.today), filter()))
   const finished = createMemo(() => TaskBook.doneOn(props.book, props.today))
+  const [picking, setPicking] = createSignal(false)
+  let section!: HTMLElement
+
+  // The three are the first three on Today, so dragging changes them. Each task done today has taken one of them.
+  const places = () => Math.max(0, 3 - finished().length)
+  // Not while narrowed to a context: the first three of those aren't the day's three.
+  const split = () => filter() === undefined && planned().length + finished().length > lineAfter
+  const asking = () => split() && places() > 0 && !line().answered
+  const folded = () => split() && line().folded
+  const shown = () => (folded() ? planned().slice(0, places()) : planned())
+
+  // Folding moves the toggle in or out of the list, and the toggle takes the focus with it.
+  const fold = (to: boolean) => {
+    const follows = document.activeElement?.matches(".fold") === true
+    setLine({ folded: to })
+    if (follows) section.querySelector<HTMLElement>(".fold")?.focus()
+  }
+  const toggle = () => (
+    <button class="link fold" aria-expanded={!folded()} onClick={() => fold(!folded())}>
+      If there's time · {planned().length - places()}
+    </button>
+  )
+
+  const picked = (picks: ReadonlyArray<Task.Task>) => {
+    setPicking(false)
+    setLine({ answered: true, folded: true })
+    // Taking the picks back asks again.
+    put({ picks, list: planned(), onUndo: () => setLine({ answered: false, folded: false }) })
+  }
+  const notNow = () => {
+    setLine({ answered: true })
+    offer({ text: "Asks again tomorrow.", undo: Effect.sync(() => setLine({ answered: false })) })
+  }
 
   return (
     <>
       <WelcomeBack tasks={plan().leftovers} onGoThrough={() => props.go("sort")} />
 
-      <section aria-label="Today">
-        <TaskList tasks={planned()} today={props.today} />
+      <section aria-label="Today" ref={section}>
+        <Show
+          when={picking() && asking()}
+          fallback={
+            <>
+              <Show when={asking()}>
+                <div class="prompt ask">
+                  <p class="question">{planned().length} on Today. Which {matter(places())}?</p>
+                  <p class="hint">
+                    {places() === 3 ? "Three is a day you can finish." : "What's done today counts toward the three."}
+                    {" "}The rest stay on Today, below them.
+                  </p>
+                  <div class="chips">
+                    <button class="chip" onClick={() => setPicking(true)}>Pick {counted[places()]}</button>
+                    <button class="chip" onClick={notNow}>Not now</button>
+                  </div>
+                </div>
+              </Show>
+              <Show when={split() && places() === 0 && planned().length > 0}>
+                <p class="empty">Your three are done.</p>
+              </Show>
+              <TaskList
+                tasks={shown()}
+                today={props.today}
+                lineAt={split() && !folded() ? places() : undefined}
+                lineLabel={toggle()}
+              />
+              <Show when={folded()}>{toggle()}</Show>
+            </>
+          }
+        >
+          <PickList tasks={planned()} count={places()} onPicked={picked} onCancel={() => setPicking(false)} />
+        </Show>
         <Show when={planned().length === 0}>
           <p class="empty">
             {filter() !== undefined
@@ -289,6 +371,53 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
       </Show>
 
       <DoneLog book={props.book} today={props.today} />
+    </>
+  )
+}
+
+/** Today's tasks, each one tap to pick or unpick. Picking the last of `count` hands over the picks, in order. */
+function PickList(props: {
+  readonly tasks: ReadonlyArray<Task.Task>
+  readonly count: number
+  readonly onPicked: (picks: ReadonlyArray<Task.Task>) => void
+  readonly onCancel: () => void
+}) {
+  const [picks, setPicks] = createSignal<ReadonlyArray<Task.TaskId>>([])
+  const pick = (id: Task.TaskId) => {
+    const next = picks().includes(id) ? picks().filter((p) => p !== id) : [...picks(), id]
+    if (next.length < props.count) return setPicks(next)
+    props.onPicked(next.flatMap((p) => props.tasks.filter((task) => task.id === p)))
+  }
+  return (
+    <>
+      <div class="prompt ask">
+        <div class="question-row">
+          <p class="question">Tap the {counted[props.count]} that {props.count === 1 ? "matters" : "matter"}</p>
+          <span class="steps" role="img" aria-label={`${picks().length} of ${props.count} picked`}>
+            <For each={Array.from({ length: props.count }, (_, i) => i)}>
+              {(i) => <i classList={{ on: i < picks().length }} />}
+            </For>
+          </span>
+        </div>
+        <div class="chips">
+          <button class="chip" onClick={props.onCancel}>Cancel</button>
+        </div>
+      </div>
+      <ul class="list">
+        <EachTask tasks={props.tasks}>
+          {(task) => {
+            const at = () => picks().indexOf(task().id)
+            return (
+              <li class="task">
+                <button class="pick-row" aria-pressed={at() >= 0} onClick={() => pick(task().id)}>
+                  <span class="title">{task().title}</span>
+                  <span class="chip" aria-hidden="true">{at() >= 0 ? at() + 1 : "Pick"}</span>
+                </button>
+              </li>
+            )
+          }}
+        </EachTask>
+      </ul>
     </>
   )
 }

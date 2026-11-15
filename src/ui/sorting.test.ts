@@ -107,6 +107,31 @@ describe("sorting", () => {
       assert.deepStrictEqual(TaskBook.inbox(yield* book).map((task) => task.skips), [1])
     }).pipe(Effect.provide(TestStore)))
 
+  it.effect("puts the picked tasks first in the order picked, and undo puts back the old order", () =>
+    Effect.gen(function*() {
+      const store = yield* TaskStore
+      const titles = ["Pharmacy", "Electric bill", "Lease scan", "Laundry", "Cover letter", "Library", "Passport"]
+      const ids = yield* Effect.forEach(titles, (title) => store.add(title, Task.scheduled(today)))
+      const onToday = () => Effect.map(book, (book) => TaskBook.scheduledOn(book, today).map((task) => task.title))
+      const list = yield* Effect.forEach(ids, taskNow)
+
+      // Picked from the bottom and out of order, so neither the old order nor list order passes.
+      const decision = yield* Sorting.putFirst([list[6]!, list[1]!, list[4]!], list)
+      assert.strictEqual(decision.text, "Three picked. The rest wait under “If there's time”.")
+      assert.deepStrictEqual(yield* onToday(), [
+        "Passport",
+        "Electric bill",
+        "Cover letter",
+        "Pharmacy",
+        "Lease scan",
+        "Laundry",
+        "Library"
+      ])
+
+      yield* decision.undo
+      assert.deepStrictEqual(yield* onToday(), titles)
+    }).pipe(Effect.provide(TestStore)))
+
   it.effect("rewrites a task as its first step, keeping the old title as its project when asked", () =>
     Effect.gen(function*() {
       const store = yield* TaskStore

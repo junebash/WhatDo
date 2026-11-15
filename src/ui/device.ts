@@ -35,6 +35,41 @@ export const sortViewAtom = Atom.writable(
   }
 )
 
+/** What Today's "which three matter" has been told on this device today. Each day starts with neither. */
+export interface TodayLine {
+  /** Picked three or said not now, so it isn't asked again today. */
+  readonly answered: boolean
+  /** What comes after the three is folded away. */
+  readonly folded: boolean
+}
+
+const todayLineKey = "whatdo.todayLine"
+const StoredTodayLine = Schema.Struct({ day: LocalDate.LocalDate, answered: Schema.Boolean, folded: Schema.Boolean })
+const isStoredTodayLine = Schema.is(StoredTodayLine)
+
+const readTodayLine = (): typeof StoredTodayLine.Type | undefined => {
+  try {
+    const stored: unknown = JSON.parse(read(todayLineKey) ?? "null")
+    return isStoredTodayLine(stored) ? stored : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const storedTodayLine = Atom.make(readTodayLine()).pipe(Atom.keepAlive)
+
+export const todayLineAtom = Atom.writable(
+  (get): TodayLine => {
+    const stored = get(storedTodayLine)
+    return stored?.day === get(todayAtom) ? stored : { answered: false, folded: false }
+  },
+  (ctx, change: Partial<TodayLine>) => {
+    const next = { ...ctx.get(todayLineAtom), ...change, day: ctx.get(todayAtom) }
+    write(todayLineKey, JSON.stringify(next))
+    ctx.set(storedTodayLine, next)
+  }
+)
+
 /** Days without opening the app on this device before "Welcome back" offers to clear what piled up. */
 export const welcomeBackAfterDays = 7
 

@@ -20,7 +20,12 @@ Above its field, the bar has tabs for the app's three places:
 - **Today** is what's planned for today, and what got done. "Show earlier days"
   under it lists what got done on the days before, latest first, seven days
   at a time (skipping days with nothing done). Unchecking a task finished on
-  an earlier day sends it to the Backlog, with Undo.
+  an earlier day sends it to the Backlog, with Undo. Past five tasks, counting
+  what's done, its first three are the ones that matter: a line follows them,
+  with the rest under "If there's time", which folds away. Dragging a task
+  across the line swaps it in, and each task done today takes one of the three.
+  Today also asks once a day which three matter; picking them puts them first,
+  and "Not now" asks again tomorrow. Narrowed to a context, it's one list.
 - **Later** is what comes after: the days ahead, the backlog and what's
   waiting, listed by day or by project. Each row has a "Today" button that
   pulls its task into today ("Ready" on a waiting task).

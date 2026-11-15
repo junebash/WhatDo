@@ -187,6 +187,21 @@ export const skipTask = runtime.fn(
   { concurrent: true }
 ).pipe(Atom.keepAlive)
 
+/** Puts the tasks picked as the ones that matter first. Undo puts back the old order, then calls `onUndo`. */
+export const putFirst = runtime.fn(
+  (
+    input: { readonly picks: ReadonlyArray<Task>; readonly list: ReadonlyArray<Task>; readonly onUndo: () => void },
+    get
+  ) =>
+    offerUndo(get)(
+      Effect.map(Sorting.putFirst(input.picks, input.list), (made) => ({
+        ...made,
+        undo: Effect.andThen(made.undo, Effect.sync(input.onUndo))
+      }))
+    ),
+  { concurrent: true }
+).pipe(Atom.keepAlive)
+
 export const undoDecision = runtime.fn(
   (decision: Sorting.Decision, get) => decision.undo.pipe(Effect.tapError(reportFailure(get))),
   { concurrent: true }
