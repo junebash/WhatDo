@@ -168,7 +168,7 @@ const offerUndo = (get: Atom.FnContext) =>
     Effect.tapError(reportFailure(get))
   )
 
-// The three below are kept alive: the card or row that asks goes away as soon as its task changes, and an atom
+// Those below are kept alive: the card or row that asks goes away as soon as its task changes, and an atom
 // nothing listens to is dropped along with whatever it still had to do.
 
 export const decideTask = runtime.fn(
@@ -199,6 +199,26 @@ export const putFirst = runtime.fn(
         undo: Effect.andThen(made.undo, Effect.sync(input.onUndo))
       }))
     ),
+  { concurrent: true }
+).pipe(Atom.keepAlive)
+
+/** Puts a task of Today first, where the Now card takes it from. */
+export const putUpNow = runtime.fn(
+  (input: { readonly task: Task; readonly list: ReadonlyArray<Task> }, get) =>
+    offerUndo(get)(Sorting.putUpNow(input.task, input.list)),
+  { concurrent: true }
+).pipe(Atom.keepAlive)
+
+/** Moves the Now card's task down Today's list, to index `at`. */
+export const putLaterToday = runtime.fn(
+  (input: { readonly list: ReadonlyArray<Task>; readonly at: number }, get) =>
+    offerUndo(get)(Sorting.putLaterToday(input.list, input.at)),
+  { concurrent: true }
+).pipe(Atom.keepAlive)
+
+export const addFirstStep = runtime.fn(
+  (input: { readonly task: Task; readonly step: string }, get) =>
+    offerUndo(get)(Sorting.addFirstStep(input.task, input.step)),
   { concurrent: true }
 ).pipe(Atom.keepAlive)
 

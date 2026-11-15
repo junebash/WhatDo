@@ -26,6 +26,14 @@ Above its field, the bar has tabs for the app's three places:
   across the line swaps it in, and each task done today takes one of the three.
   Today also asks once a day which three matter; picking them puts them first,
   and "Not now" asks again tomorrow. Narrowed to a context, it's one list.
+  Today's first task is the **Now** card. Start runs a 10-minute timer, kept
+  on the device; while it runs the rest of Today folds away, and the other
+  places show it above their tabs. Too big asks for the first physical step and
+  puts it at the top of the task's notes. Not now offers Later today (down the
+  three), Tomorrow, or Waiting; a task put off a week or more asks what's in
+  the way instead. Dragging a task onto the card, or arrow up from the first
+  one, makes it Now. Narrowed to a context with nothing of it on Today, Now
+  offers one of its tasks from Later.
 - **Later** is what comes after: the days ahead, the backlog and what's
   waiting, listed by day or by project. Each row has a "Today" button that
   pulls its task into today ("Ready" on a waiting task). In a window 960px

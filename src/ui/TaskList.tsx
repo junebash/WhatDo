@@ -31,6 +31,8 @@ export function TaskList(props: {
   readonly lineAt?: number | undefined
   /** What the line says. */
   readonly lineLabel?: JSX.Element
+  /** Somewhere above the list a task can be dropped, such as Today's Now card. Arrow up on the first handle goes there. */
+  readonly dropOn?: { readonly target: () => HTMLElement | undefined; readonly onDrop: (task: Task.Task) => void }
 }) {
   const reorder = useAtomSet(() => reorderTask, { mode: "promiseExit" })
   // The order just dropped, shown right away until the store's update replaces `tasks` (or the write fails).
@@ -70,10 +72,13 @@ export function TaskList(props: {
     const row = rows[index]!
     const rects = rows.map((r) => r.getBoundingClientRect())
     const home = rects[index]!
-    const min = rects[0]!.top - home.top
+    const target = props.dropOn?.target()
+    const area = target?.getBoundingClientRect()
+    const min = (area?.top ?? rects[0]!.top) - home.top
     const max = rects[rects.length - 1]!.bottom - home.bottom
     const startY = e.clientY
     let to = index
+    let over = false
 
     handle.setPointerCapture(e.pointerId)
     list.classList.add("sorting")
@@ -88,7 +93,10 @@ export function TaskList(props: {
       const middle = (r: DOMRect) => r.top + r.height / 2
       const below = rects.filter((r, i) => i > index && home.bottom + dy > middle(r)).length
       const above = rects.filter((r, i) => i < index && home.top + dy < middle(r)).length
-      to = index + below - above
+      // Over the drop target, the rows stay where they are: the task leaves the list.
+      over = area !== undefined && home.top + dy < area.bottom - 12
+      target?.classList.toggle("over", over)
+      to = over ? index : index + below - above
       rows.forEach((other, i) => {
         if (i === index) return
         const shift = i > index && i <= to ? -home.height : i < index && i >= to ? home.height : 0
@@ -105,9 +113,11 @@ export function TaskList(props: {
       // Without the transition first, clearing the offsets would animate rows back before they reorder.
       list.classList.remove("sorting")
       row.classList.remove("dragging")
+      target?.classList.remove("over")
       for (const r of rows) r.style.transform = ""
       if (line !== null) line.style.transform = ""
-      if (drop && to !== index) place(index, to)
+      if (drop && over) props.dropOn!.onDrop(shown()[index]!)
+      else if (drop && to !== index) place(index, to)
     }
     handle.addEventListener("pointerup", finish(true), { signal: listening.signal })
     handle.addEventListener("pointercancel", finish(false), { signal: listening.signal })
@@ -128,7 +138,7 @@ export function TaskList(props: {
               inProject={props.inProject}
               pull={props.pull}
               handle={
-                <Show when={shown().length > 1}>
+                <Show when={shown().length > 1 || props.dropOn !== undefined}>
                   <button
                     class="handle"
                     data-task={task().id}
@@ -139,7 +149,8 @@ export function TaskList(props: {
                       const by = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0
                       if (by === 0) return
                       e.preventDefault()
-                      step(index(), by)
+                      if (by < 0 && index() === 0 && props.dropOn !== undefined) props.dropOn.onDrop(task())
+                      else step(index(), by)
                     }}
                   >
                     {grip()}

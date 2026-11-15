@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import * as LocalDate from "../domain/LocalDate.ts"
 import type { Placement, Task, TaskNotFound } from "../domain/Task.ts"
-import { type InvalidTitle, type StorageError, TaskStore } from "../store/TaskStore.ts"
+import { type InvalidNotes, type InvalidTitle, type StorageError, TaskStore } from "../store/TaskStore.ts"
 
 /** A change just made while sorting: what to say about it, and what takes it back. */
 export interface Decision {
@@ -68,21 +68,57 @@ export const skip = (task: Task): Effect.Effect<Decision, Failure, TaskStore> =>
 
 const counted = ["None", "One", "Two", "Three"]
 
-/** Puts the tasks picked as the ones that matter at the top of `list`, in the order picked. Undo puts back the old order. */
-export const putFirst = (
-  picks: ReadonlyArray<Task>,
-  list: ReadonlyArray<Task>
+/** Puts the tasks of `list` in the order `next`. Undo puts back the old order. */
+const rearrange = (
+  list: ReadonlyArray<Task>,
+  next: ReadonlyArray<Task>,
+  text: string
 ): Effect.Effect<Decision, Failure, TaskStore> =>
   Effect.gen(function*() {
     const store = yield* TaskStore
     // Each task right after the one before it, so they follow each other from where the first one is.
     const arrange = (order: ReadonlyArray<Task>) =>
       Effect.forEach(order.slice(1), (task, i) => store.reorder(task.id, order[i]!.id, "after"), { discard: true })
-    const picked = new Set(picks.map((task) => task.id))
-    yield* arrange([...picks, ...list.filter((task) => !picked.has(task.id))])
+    yield* arrange(next)
+    return { text, undo: arrange(list) }
+  })
+
+const without = (list: ReadonlyArray<Task>, task: Task) => list.filter((other) => other.id !== task.id)
+
+/** Puts the tasks picked as the ones that matter at the top of `list`, in the order picked. Undo puts back the old order. */
+export const putFirst = (picks: ReadonlyArray<Task>, list: ReadonlyArray<Task>) => {
+  const picked = new Set(picks.map((task) => task.id))
+  return rearrange(
+    list,
+    [...picks, ...list.filter((task) => !picked.has(task.id))],
+    `${counted[picks.length] ?? picks.length} picked. The rest wait under “If there's time”.`
+  )
+}
+
+/** Puts a task first in `list`, where Today's Now card takes it from. Undo puts back the old order. */
+export const putUpNow = (task: Task, list: ReadonlyArray<Task>) =>
+  rearrange(list, [task, ...without(list, task)], `Up now: ${brief(task.title)}`)
+
+/** Moves the task first in `list` down to index `at`, so another is up now. Undo puts back the old order. */
+export const putLaterToday = (list: ReadonlyArray<Task>, at: number) => {
+  const [task, ...rest] = list
+  const next = [...rest.slice(0, at), task!, ...rest.slice(at)]
+  return rearrange(list, next, `${brief(task!.title)} moved down. Up now: ${brief(next[0]!.title)}`)
+}
+
+/** Writes a first step at the top of a task's notes, where its row and the Now card show it. Undo puts back its notes. */
+export const addFirstStep = (
+  task: Task,
+  step: string
+): Effect.Effect<Decision, Failure | InvalidNotes, TaskStore> =>
+  Effect.gen(function*() {
+    const store = yield* TaskStore
+    const first = step.trim()
+    yield* store.setNotes(task.id, task.notes === undefined ? first : `${first}\n${task.notes}`)
     return {
-      text: `${counted[picks.length] ?? picks.length} picked. The rest wait under “If there's time”.`,
-      undo: arrange(list)
+      text: `First step: ${brief(first)}`,
+      // The notes it had were valid, so writing them back can't fail on their account.
+      undo: store.setNotes(task.id, task.notes ?? "").pipe(Effect.catchTag("InvalidNotes", Effect.die))
     }
   })
 

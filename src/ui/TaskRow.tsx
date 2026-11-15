@@ -18,7 +18,7 @@ export const whenLabel = (task: Task.Task, today: LocalDate.LocalDate): string |
     : undefined
 
 /** Being put off gets a mention once it has lasted this many days. */
-const putOffFromDays = 7
+export const putOffFromDays = 7
 
 export const putOffLabel = (task: Task.Task, today: LocalDate.LocalDate): string | undefined => {
   const days = Task.daysPutOff(task, today)

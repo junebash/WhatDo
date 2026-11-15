@@ -1,6 +1,7 @@
 import { Schema } from "effect"
 import * as Atom from "effect/reactivity/Atom"
 import * as LocalDate from "../domain/LocalDate.ts"
+import * as Task from "../domain/Task.ts"
 import { todayAtom } from "./atoms.ts"
 
 // What this device remembers between visits. None of it syncs: each device keeps its own.
@@ -67,6 +68,35 @@ export const todayLineAtom = Atom.writable(
     const next = { ...ctx.get(todayLineAtom), ...change, day: ctx.get(todayAtom) }
     write(todayLineKey, JSON.stringify(next))
     ctx.set(storedTodayLine, next)
+  }
+)
+
+/** The timer started from Today's Now card: which task, and when its time is up (epoch milliseconds). */
+export interface NowTimer {
+  readonly id: Task.TaskId
+  readonly endsAt: number
+}
+
+const nowTimerKey = "whatdo.nowTimer"
+const isNowTimer = Schema.is(Schema.Struct({ id: Task.TaskId, endsAt: Schema.Number }))
+
+const readNowTimer = (): NowTimer | undefined => {
+  try {
+    const stored: unknown = JSON.parse(read(nowTimerKey) ?? "null")
+    return isNowTimer(stored) ? stored : undefined
+  } catch {
+    return undefined
+  }
+}
+
+const storedNowTimer = Atom.make(readNowTimer()).pipe(Atom.keepAlive)
+
+/** Kept on this device, so a reload keeps the clock running. Undefined while no timer is running. */
+export const nowTimerAtom = Atom.writable(
+  (get) => get(storedNowTimer),
+  (ctx, timer: NowTimer | undefined) => {
+    write(nowTimerKey, timer === undefined ? undefined : JSON.stringify(timer))
+    ctx.set(storedNowTimer, timer)
   }
 )
 

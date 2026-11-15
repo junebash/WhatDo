@@ -132,6 +132,41 @@ describe("sorting", () => {
       assert.deepStrictEqual(yield* onToday(), titles)
     }).pipe(Effect.provide(TestStore)))
 
+  it.effect("puts a task up now or later today, and writes a first step above its notes, each with undo", () =>
+    Effect.gen(function*() {
+      const store = yield* TaskStore
+      const titles = ["Pharmacy", "Electric bill", "Lease scan", "Laundry", "Cover letter"]
+      const ids = yield* Effect.forEach(titles, (title) => store.add(title, Task.scheduled(today)))
+      const onToday = () => Effect.map(book, (book) => TaskBook.scheduledOn(book, today).map((task) => task.title))
+      const list = () => Effect.forEach(ids, taskNow)
+
+      // From the middle, so the tasks around it keep their order on both sides.
+      const up = yield* Sorting.putUpNow((yield* list())[3]!, yield* list())
+      assert.strictEqual(up.text, "Up now: Laundry")
+      assert.deepStrictEqual(yield* onToday(), ["Laundry", "Pharmacy", "Electric bill", "Lease scan", "Cover letter"])
+      yield* up.undo
+      assert.deepStrictEqual(yield* onToday(), titles)
+
+      // Down to after the third, so it stays among the three and the second comes up.
+      const down = yield* Sorting.putLaterToday(yield* list(), 2)
+      assert.strictEqual(down.text, "Pharmacy moved down. Up now: Electric bill")
+      assert.deepStrictEqual(yield* onToday(), ["Electric bill", "Lease scan", "Pharmacy", "Laundry", "Cover letter"])
+      yield* down.undo
+      assert.deepStrictEqual(yield* onToday(), titles)
+
+      yield* store.setNotes(ids[1]!, "Account 4471\nDue the 20th")
+      const step = yield* Sorting.addFirstStep(yield* taskNow(ids[1]!), "  Find the login  ")
+      assert.strictEqual(step.text, "First step: Find the login")
+      assert.strictEqual((yield* taskNow(ids[1]!)).notes, "Find the login\nAccount 4471\nDue the 20th")
+      yield* step.undo
+      assert.strictEqual((yield* taskNow(ids[1]!)).notes, "Account 4471\nDue the 20th")
+
+      const bare = yield* Sorting.addFirstStep(yield* taskNow(ids[2]!), "Open the scanner app")
+      assert.strictEqual((yield* taskNow(ids[2]!)).notes, "Open the scanner app")
+      yield* bare.undo
+      assert.strictEqual((yield* taskNow(ids[2]!)).notes, undefined)
+    }).pipe(Effect.provide(TestStore)))
+
   it.effect("rewrites a task as its first step, keeping the old title as its project when asked", () =>
     Effect.gen(function*() {
       const store = yield* TaskStore

@@ -14,6 +14,7 @@ import {
   noticeAtom,
   planAtom,
   putFirst,
+  putUpNow,
   signedOutAtom,
   todayAtom
 } from "./atoms.ts"
@@ -21,6 +22,7 @@ import { Board, useRoomForBoard } from "./Board.tsx"
 import { ConnectedApps, ConnectedAppsItem } from "./ConnectedApps.tsx"
 import { sortViewAtom } from "./device.ts"
 import { Menu } from "./Menu.tsx"
+import { fromLater, NowCard, NowStrip, useNowTimer } from "./Now.tsx"
 import { ProjectsView } from "./Projects.tsx"
 import { SortQueue, WelcomeBack } from "./SortQueue.tsx"
 import { TaskList } from "./TaskList.tsx"
@@ -132,6 +134,9 @@ export function App() {
       <TaskSheet today={today()} />
       <ConnectedApps />
       <CaptureBar today={today()}>
+        <Show when={place() !== "today"}>
+          <NowStrip onOpen={() => go("today")} />
+        </Show>
         <nav class="places" aria-label="Places">
           <For each={Object.keys(places) as Array<Place>}>
             {(id) => (
@@ -278,8 +283,23 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
   const finished = createMemo(() => TaskBook.doneOn(props.book, props.today))
   const { line, setLine, places, split, folded, shown, lineAt, toggle } = useTodayLine(planned, finished)
   const [picking, setPicking] = createSignal(false)
+  const timer = useNowTimer()
+  const swap = useAtomSet(() => putUpNow)
+  const [restShown, setRestShown] = createSignal(false)
+  let card: HTMLElement | undefined
 
-  const asking = () => split() && places() > 0 && !line().answered
+  const asking = () => split() && places() > 0 && !line().answered && timer.task() === undefined
+  // The first of the day's three. Once all three are done, Today is back to a list.
+  const now = () => (split() && places() === 0 ? undefined : planned()[0])
+  const later = createMemo(() => {
+    const context = filter()
+    return context === undefined || planned().length > 0 ? undefined : fromLater(props.book, props.today, context)
+  })
+  // While its timer runs, the rest of Today folds away under the card.
+  const rest = createMemo(() => planned().filter((task) => task.id !== timer.task()?.id))
+  // After the third of the three, so it stays among them; with fewer tasks, last.
+  const laterAt = () => (planned().length < 2 ? undefined : Math.min(Math.max(places(), 2), planned().length) - 1)
+  const listed = createMemo(() => shown().slice(1))
 
   const picked = (picks: ReadonlyArray<Task.Task>) => {
     setPicking(false)
@@ -317,19 +337,66 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
               <Show when={split() && places() === 0 && planned().length > 0}>
                 <p class="empty">Your three are done.</p>
               </Show>
-              <TaskList
-                tasks={shown()}
-                today={props.today}
-                lineAt={lineAt()}
-                lineLabel={toggle()}
-              />
-              <Show when={folded()}>{toggle()}</Show>
+              <Switch
+                fallback={
+                  <>
+                    <TaskList tasks={shown()} today={props.today} lineAt={lineAt()} lineLabel={toggle()} />
+                    <Show when={folded()}>{toggle()}</Show>
+                  </>
+                }
+              >
+                <Match when={timer.task()}>
+                  {(running) => (
+                    <>
+                      <NowCard task={running()} today={props.today} timer={timer} position="" list={planned()} />
+                      <Show when={rest().length > 0}>
+                        <button class="link fold" aria-expanded={restShown()} onClick={() => setRestShown(!restShown())}>
+                          {restShown() ? "Hide the rest of Today" : `Rest of Today · ${rest().length}`}
+                        </button>
+                        <Show when={restShown()}>
+                          <TaskList tasks={rest()} today={props.today} />
+                        </Show>
+                      </Show>
+                    </>
+                  )}
+                </Match>
+                <Match when={now()}>
+                  {(task) => (
+                    <>
+                      <NowCard
+                        task={task()}
+                        today={props.today}
+                        timer={timer}
+                        position={`1 of ${split() ? places() : planned().length}`}
+                        list={planned()}
+                        laterAt={laterAt()}
+                        swappable={planned().length > 1}
+                        ref={(el) => (card = el)}
+                      />
+                      <TaskList
+                        tasks={listed()}
+                        today={props.today}
+                        lineAt={lineAt() === undefined ? undefined : lineAt()! - 1}
+                        lineLabel={toggle()}
+                        dropOn={{ target: () => card, onDrop: (task) => swap({ task, list: planned() }) }}
+                      />
+                      <Show when={folded()}>{toggle()}</Show>
+                    </>
+                  )}
+                </Match>
+                <Match when={later()}>
+                  {(task) => (
+                    <NowCard task={task()} today={props.today} timer={timer} position="From Later" list={[]} fromLater />
+                  )}
+                </Match>
+              </Switch>
             </>
           }
         >
           <PickList tasks={planned()} count={places()} onPicked={picked} onCancel={() => setPicking(false)} />
         </Show>
-        <Show when={planned().length === 0}>
+        {/* Unless Now offers one of the context's tasks from Later, which says so itself. */}
+        <Show when={planned().length === 0 && later() === undefined}>
           <p class="empty">
             {filter() !== undefined
               ? `Nothing for @${filter()} today.`
