@@ -220,17 +220,29 @@ export function AddProject() {
 
 // How far the on-screen keyboard covers the bottom of the layout viewport. Browsers that only shrink the visual
 // viewport for the keyboard (iOS Safari, Chrome on Android by default) leave fixed elements under it.
+//
+// Counted only while a text field has the focus, since only then can a keyboard be up. The visual viewport also
+// falls short of the window without one, which would lift the bar off the bottom: while a browser's toolbar slides
+// away as the page scrolls, and on iOS 26 after a keyboard goes down (WebKit bug 297779).
 const keyboardInset = () => {
   const [inset, setInset] = createSignal(0)
   onMount(() => {
     const viewport = window.visualViewport
     if (!viewport) return
-    const update = () => setInset(Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop)))
+    const update = () => {
+      const typing = document.activeElement?.matches("textarea, input:not([type=checkbox])") ?? false
+      setInset(typing ? Math.max(0, Math.round(window.innerHeight - viewport.height - viewport.offsetTop)) : 0)
+    }
     viewport.addEventListener("resize", update)
     viewport.addEventListener("scroll", update)
+    // Leaving a field doesn't always resize the visual viewport (the iOS 26 bug above), so it's counted again then.
+    document.addEventListener("focusin", update)
+    document.addEventListener("focusout", update)
     onCleanup(() => {
       viewport.removeEventListener("resize", update)
       viewport.removeEventListener("scroll", update)
+      document.removeEventListener("focusin", update)
+      document.removeEventListener("focusout", update)
     })
   })
   return inset
