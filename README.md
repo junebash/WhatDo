@@ -28,7 +28,12 @@ Above its field, the bar has tabs for the app's three places:
   and "Not now" asks again tomorrow. Narrowed to a context, it's one list.
 - **Later** is what comes after: the days ahead, the backlog and what's
   waiting, listed by day or by project. Each row has a "Today" button that
-  pulls its task into today ("Ready" on a waiting task).
+  pulls its task into today ("Ready" on a waiting task). In a window 960px
+  wide or more, by day is a board instead: a column for each day starting with
+  today (with its line and fold), then the backlog and what's waiting. A task
+  is dragged by its handle to any day, the backlog, or waiting (which asks when
+  to check back), or moved with the arrow keys on its handle. Today and the
+  Inbox stay one column at any width.
 
 Tapping a task opens its sheet, where it is renamed, given notes, moved (Today,
 Tomorrow, Pick day, Backlog, Waiting), given a context or a project, made its project's

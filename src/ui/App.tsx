@@ -17,6 +17,7 @@ import {
   signedOutAtom,
   todayAtom
 } from "./atoms.ts"
+import { Board, useRoomForBoard } from "./Board.tsx"
 import { ConnectedApps, ConnectedAppsItem } from "./ConnectedApps.tsx"
 import { sortViewAtom } from "./device.ts"
 import { Menu } from "./Menu.tsx"
@@ -40,6 +41,9 @@ export function App() {
   const plan = useAtomValue(() => planAtom)
   const [place, setPlace] = createSignal<Place>("today")
   const [grouping, setGrouping] = createSignal<Grouping>("day")
+  // Later's days side by side, when the window has room. Today and the Inbox stay one column whatever the width.
+  const room = useRoomForBoard()
+  const board = () => place() === "later" && grouping() === "day" && room()
   let main!: HTMLElement
 
   const go = (to: Place) => {
@@ -64,7 +68,7 @@ export function App() {
   }
 
   return (
-    <div class="app">
+    <div class="app" classList={{ wide: board() }}>
       <header class="header">
         <h1>{places[place()]}</h1>
         <Show when={place() === "today"}>
@@ -117,6 +121,7 @@ export function App() {
                   today={today()}
                   grouping={grouping()}
                   onGroup={setGrouping}
+                  board={board()}
                   stalled={stalled().length}
                 />
               </Match>
@@ -453,6 +458,8 @@ function LaterView(
   props: ViewProps & {
     readonly grouping: Grouping
     readonly onGroup: (grouping: Grouping) => void
+    /** Lay the days out side by side. */
+    readonly board: boolean
     /** How many projects have no next action. */
     readonly stalled: number
   }
@@ -469,7 +476,9 @@ function LaterView(
         </button>
       </div>
       <Show when={props.grouping === "day"} fallback={<ProjectsView today={props.today} />}>
-        <ByDay book={props.book} today={props.today} />
+        <Show when={props.board} fallback={<ByDay book={props.book} today={props.today} />}>
+          <Board book={props.book} today={props.today} />
+        </Show>
       </Show>
     </>
   )

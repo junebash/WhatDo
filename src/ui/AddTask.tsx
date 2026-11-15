@@ -266,6 +266,8 @@ export function CaptureBar(props: {
       // A line that isn't shown has no box.
       const covered = bottom - (line.getClientRects()[0]?.top ?? top)
       document.documentElement.style.setProperty("--capture-height", `${Math.ceil(covered)}px`)
+      // Without the line, for what fills the window down to the bar and shouldn't move as the line comes and goes.
+      document.documentElement.style.setProperty("--capture-bar", `${Math.ceil(bottom - top)}px`)
     })
     observer.observe(bar)
     observer.observe(line)

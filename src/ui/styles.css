@@ -1343,3 +1343,167 @@ a.chip {
   background: var(--accent);
   color: var(--accent-text);
 }
+
+/*
+ * Later's days side by side, when the window has room (Board.tsx). The page stops scrolling: the board reaches down to
+ * the capture bar, and each column scrolls on its own.
+ */
+.app.wide {
+  max-width: none;
+  padding-bottom: 0;
+}
+
+.app.wide .seg {
+  max-width: 360px;
+}
+
+.board {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  height: calc(100dvh - var(--board-top, 160px) - var(--capture-bar, 112px) - 16px);
+  min-height: 320px;
+  margin-top: 4px;
+}
+
+.board-days {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 12px;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+
+.col {
+  flex: none;
+  width: 236px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.col.today {
+  width: 260px;
+}
+
+.col.rail {
+  width: 252px;
+  margin-bottom: var(--days-scrollbar, 0px);
+}
+
+/* Where a dragged task would land. */
+.col.over,
+.rail-section.over {
+  border-color: var(--accent);
+}
+
+.rail-section.over {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.col-head {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 10px 14px 2px;
+  font-size: 0.95rem;
+}
+
+.col.today .col-head > :first-child {
+  color: var(--accent);
+}
+
+.col-head .date,
+.col-head .n {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.col-head .n {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.col-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 6px 10px 14px;
+  scrollbar-width: thin;
+}
+
+/* Room to drop onto a day with nothing on it yet. */
+.col .list {
+  min-height: 48px;
+}
+
+.col .title {
+  font-size: 0.95rem;
+}
+
+.slot-empty {
+  padding: 12px 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+/* Its outline, while a task is over it, sits clear of the rows. */
+.rail-section {
+  margin: 0 -6px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+
+.rail-section .day-heading {
+  margin: 10px 0 2px;
+}
+
+.rail-section .prompt {
+  margin: 6px 0;
+}
+
+.board .done-heading {
+  margin: 16px 0 0;
+}
+
+.task.lifted {
+  opacity: 0.4;
+}
+
+/* The copy of a dragged row that follows the pointer. */
+.ghost {
+  position: absolute;
+  z-index: 4;
+  margin: 0;
+  padding: 0 4px 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
+  list-style: none;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ghost {
+    rotate: 1deg;
+  }
+}
+
+.drop-marker {
+  position: absolute;
+  z-index: 3;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
