@@ -9,6 +9,7 @@ import { AddTask } from "./AddTask.tsx"
 import {
   bookAtom,
   closeProject,
+  contextFilterAtom,
   decideTask,
   planAtom,
   rewriteAsFirstStep,
@@ -58,6 +59,7 @@ export function SortQueue(props: {
 }) {
   const view = useAtomValue(() => sortViewAtom)
   const book = useAtomValue(() => bookAtom)
+  const filter = useAtomValue(() => contextFilterAtom)
   const allToBacklog = useAtomSet(() => sendAllToBacklog)
   const skip = useAtomSet(() => skipTask)
   let root!: HTMLElement
@@ -150,7 +152,9 @@ export function SortQueue(props: {
       <Switch>
         <Match when={total() === 0}>
           {/* Focusable only from code, as somewhere for focus to land after the last decision. */}
-          <p class="empty" tabindex="-1">All clear. Anything you capture lands here.</p>
+          <p class="empty" tabindex="-1">
+            {filter() !== undefined ? `Nothing for @${filter()} to sort.` : "All clear. Anything you capture lands here."}
+          </p>
         </Match>
         <Match when={view() === "list"}>
           <ul class="list">

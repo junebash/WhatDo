@@ -65,7 +65,7 @@ export const openTaskAtom = Atom.writable(
 
 const chosenContextAtom = Atom.make<Context | undefined>(undefined)
 
-/** The context the day views are narrowed to. Falls back to none once nothing open has it. */
+/** The context every place is narrowed to. Falls back to none once nothing open has it. */
 export const contextFilterAtom = Atom.writable(
   (get) => {
     const chosen = get(chosenContextAtom)

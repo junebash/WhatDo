@@ -42,7 +42,8 @@ from the line that confirms it.
 - **Contexts** say where a task gets done, and are optional. End a captured
   task with `@errands` to tag it, or pick one under "Where" in the task's
   sheet or on its Inbox card; a new name makes a new context. The header's "@ All" chip narrows
-  Today and Later's days to one context.
+  every place to one context: the Inbox goes through only that context's tasks (its tab still
+  counts everything), and Later → By project shows only the projects with steps there, and those steps.
 - **Projects** group tasks. A project's next action is its first open task;
   Later → By project shows that one, folds the later steps away, and flags a
   project that has none.

@@ -44,8 +44,8 @@ export function App() {
     plan().projects.filter((entry) => entry.steps.length === 0).map((entry) => entry.project)
   )
   const waiting = (place: Place) => (place === "sort" ? toSort().length + stalled().length : 0)
-  // A context narrows the lists of days. Sorting goes through everything, and a project shows all its steps.
-  const narrows = () => place() === "today" || (place() === "later" && grouping() === "day")
+  // A context narrows every place, the Inbox included. Its tab still counts everything that wants a decision.
+  const filter = useAtomValue(() => contextFilterAtom)
 
   const book = () => {
     const r = result()
@@ -60,9 +60,7 @@ export function App() {
           <span class="date">{LocalDate.display(today(), { weekday: "short", month: "short", day: "numeric" })}</span>
         </Show>
         <span class="header-tools">
-          <Show when={narrows()}>
-            <ContextFilter />
-          </Show>
+          <ContextFilter />
           <Menu class="icon" label="More" button="⋯">
             {(close) => (
               <>
@@ -87,7 +85,17 @@ export function App() {
           {(book) => (
             <Switch>
               <Match when={place() === "sort"}>
-                <SortQueue tasks={toSort()} projects={stalled()} today={today()} />
+                {/* Afresh for each context, so its round counts only what's in it. A project with no next action
+                    has no context to be in. */}
+                <For each={[filter()]}>
+                  {(context) => (
+                    <SortQueue
+                      tasks={inContext(toSort(), context)}
+                      projects={context === undefined ? stalled() : []}
+                      today={today()}
+                    />
+                  )}
+                </For>
               </Match>
               <Match when={place() === "today"}>
                 <TodayView book={book()} today={today()} go={go} />
@@ -164,7 +172,7 @@ function Notice() {
 }
 
 /**
- * Narrows the day lists to one context. With none chosen it's a chip that opens the choices; with one chosen, the
+ * Narrows every place to one context. With none chosen it's a chip that opens the choices; with one chosen, the
  * chip names it and takes it off again. Only shown once some open task has a context.
  */
 function ContextFilter() {
