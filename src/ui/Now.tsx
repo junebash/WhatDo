@@ -265,6 +265,14 @@ export function NowCard(props: {
             <div class="grid two">
               {laterToday()}
               <button class="big" onClick={() => moveTo(Task.scheduled(tomorrow()))}>Tomorrow</button>
+              {/* Next to Tomorrow when Later today isn't there, or else a row of its own. */}
+              <DayPicker
+                label="Pick day"
+                class={props.laterAt === undefined ? "big" : "big wide"}
+                today={props.today}
+                min={tomorrow()}
+                onPick={(day) => moveTo(Task.scheduled(day))}
+              />
               <button class="big wide" onClick={() => show("wait")}>Waiting on someone</button>
             </div>
             {back()}

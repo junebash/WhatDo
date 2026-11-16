@@ -30,7 +30,7 @@ Above its field, the bar has tabs for the app's three places:
   on the device; while it runs the rest of Today folds away, and the other
   places show it above their tabs. Too big asks for the first physical step and
   puts it at the top of the task's notes. Not now offers Later today (down the
-  three), Tomorrow, or Waiting; a task put off a week or more asks what's in
+  three), Tomorrow, Pick day, or Waiting; a task put off a week or more asks what's in
   the way instead. Dragging a task onto the card, or arrow up from the first
   one, makes it Now. Narrowed to a context with nothing of it on Today, Now
   offers one of its tasks from Later.
