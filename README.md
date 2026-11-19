@@ -99,18 +99,17 @@ behind HTTPS (e.g. Tailscale Serve or Caddy) so the PWA can install.
 - Entries are encrypted with a sync key before they leave a device; the sync
   store can't be read without it. It does accept a new store from anyone who can
   reach it, so keep it on a private network or behind auth.
-- `WHATDO_ACCOUNT_USER`: the GitHub login of the one account (see Fly.io). Unset,
+- `WHATDO_ACCOUNT_USER`: the GitHub login of the one account (see Production). Unset,
   each device keeps its own key and store.
 
-## Fly.io
+## Production
 
-Production is **https://junebash-whatdo.fly.dev**, running this app (deployed
-Nov 2026; the old Swift/Postgres version is gone, and `junebash-whatdo-db` is
-its leftover database, unused). A GitHub "Sign In" page there is the auth gate,
-not the old app.
+Production is **https://whatdo--junebash.onamp.dev**, the public deployment
+`whatdo` on the Amp box `junebash/workbench` (since Nov 19, 2026). A GitHub
+"Sign In" page there is the auth gate.
 
 Sign in with GitHub on any device and you see the same tasks. The server makes
-one sync key for `WHATDO_ACCOUNT_USER` (set in `fly.toml`) on first start and
+one sync key for `WHATDO_ACCOUNT_USER` (set in `.amp/box.yaml`) on first start and
 keeps it in SQLite. oauth2-proxy passes the signed-in login as
 `X-Forwarded-User`, and `GET /sync-key` returns the key only to that login. On
 launch the app fetches it. If it differs from the device's key, the app copies
@@ -120,25 +119,23 @@ banner. Never set `WHATDO_ACCOUNT_USER` on a server reachable without the proxy:
 anyone could send that header. The key now sits in the same database as the
 encrypted entries, so treat the `DB` file (and its backups) as readable tasks.
 
-CI deploys each push to `main` that passes its checks, using the repo's
-`FLY_API_TOKEN` secret (a deploy token for this app);
-`fly deploy --remote-only` ships `junebash-whatdo.fly.dev` by hand. oauth2-proxy is the
-only public listener and admits only GitHub user `junebash`
-(`deploy/oauth2-proxy.yaml`); the app server listens on loopback. SQLite lives
-on the `whatdo_data` volume at `/data`. The machine stops when idle and wakes on
-the next request. The GitHub OAuth app's client ID and secret and the cookie
-secret are Fly secrets (`OAUTH2_PROXY_*`).
-
-## Amp box (not live yet)
-
-`.amp/box.yaml` deploys the same app to the Amp box `junebash/workbench` as the
-public deployment `whatdo` (`https://whatdo--junebash.onamp.dev`), with
-`amp boxes deploy --on junebash/workbench --name whatdo`. `deploy/box-build.sh`
+Deploys are by hand: push, then `amp boxes deploy` from a checkout (the target
+is saved in `.amp/box-deploy.json`); CI only runs checks. `deploy/box-build.sh`
 puts bun and oauth2-proxy in the release's `bin/`, and `deploy/box-start.sh`
 runs `deploy/start.sh` with the box's port, its data directory for `DB`, and a
-GitHub callback on the deployment URL. That callback needs its own GitHub OAuth
-app; its client ID and secret and the cookie secret are deployment secrets
-(`OAUTH2_PROXY_*`). The box runs 04:30–22:30 Pacific.
+GitHub callback on the deployment URL. oauth2-proxy is the only public listener
+and admits only GitHub user `junebash` (`deploy/oauth2-proxy.yaml`); the app
+server listens on loopback. The GitHub OAuth app's client ID and secret and the
+cookie secret are deployment secrets (`OAUTH2_PROXY_*`). The box runs
+04:30–22:30 Pacific and is off overnight.
+
+## Fly.io (retired)
+
+Production ran on **junebash-whatdo.fly.dev** until Nov 19, 2026. Its app is
+scaled to zero machines; the `whatdo_data` volume still holds the database as of
+the cutover, and `fly scale count 1` would bring it back. `fly.toml` and the
+`Dockerfile` still build it. `junebash-whatdo-db` is the old Swift/Postgres
+version's leftover database, unused.
 
 ## MCP (Claude and other LLMs)
 
@@ -161,7 +158,7 @@ these tools:
 
 Projects must exist and be open to take a task; asking otherwise is refused
 with a message rather than leaving a task pointing at nothing. It's on whenever
-`WHATDO_ACCOUNT_USER` is set (so only behind oauth2-proxy, see Fly.io). Also set
+`WHATDO_ACCOUNT_USER` is set (so only behind oauth2-proxy, see Production). Also set
 `TZ` to your time zone (e.g. `America/Los_Angeles`), so "today" is your today.
 
 Then add `https://<your-server>/mcp` as a custom connector in claude.ai
@@ -177,8 +174,8 @@ old refresh token or a used code disconnects that client (only a copy gets
 replayed). Clients can also revoke themselves at `/revoke` (RFC 7009).
 Connections live in the `whatdo_mcp_grants` table in the `DB` file.
 
-Production's connector URL is **https://junebash-whatdo.fly.dev/mcp**.
-`WHATDO_ACCOUNT_USER` and `TZ` are in `fly.toml`. oauth2-proxy lets `/mcp` and
+Production's connector URL is **https://whatdo--junebash.onamp.dev/mcp**.
+`WHATDO_ACCOUNT_USER` and `TZ` are in `.amp/box.yaml`. oauth2-proxy lets `/mcp` and
 the OAuth endpoints clients call directly through without GitHub sign-in
 (`skip_auth_routes` in `deploy/oauth2-proxy.cfg`); `/authorize` and
 `/connected-apps` keep it, and the app allows only `WHATDO_ACCOUNT_USER` there.
