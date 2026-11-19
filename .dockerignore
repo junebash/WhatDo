@@ -5,3 +5,4 @@ dev-dist
 .amp
 *.db
 *.db-*
+bin

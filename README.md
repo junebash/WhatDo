@@ -129,6 +129,17 @@ on the `whatdo_data` volume at `/data`. The machine stops when idle and wakes on
 the next request. The GitHub OAuth app's client ID and secret and the cookie
 secret are Fly secrets (`OAUTH2_PROXY_*`).
 
+## Amp box (not live yet)
+
+`.amp/box.yaml` deploys the same app to the Amp box `junebash/workbench` as the
+public deployment `whatdo` (`https://whatdo--junebash.onamp.dev`), with
+`amp boxes deploy --on junebash/workbench --name whatdo`. `deploy/box-build.sh`
+puts bun and oauth2-proxy in the release's `bin/`, and `deploy/box-start.sh`
+runs `deploy/start.sh` with the box's port, its data directory for `DB`, and a
+GitHub callback on the deployment URL. That callback needs its own GitHub OAuth
+app; its client ID and secret and the cookie secret are deployment secrets
+(`OAUTH2_PROXY_*`). The box runs 04:30–22:30 Pacific.
+
 ## MCP (Claude and other LLMs)
 
 The server can expose a remote MCP endpoint at `/mcp`, protected by OAuth, with

@@ -1,0 +1,8 @@
+#!/bin/bash
+# Amp box entry (.amp/box.yaml): maps the box's environment onto deploy/start.sh.
+export PATH="$PWD/bin:$PATH"
+export DB="$AMP_DEPLOYMENT_DATA_DIRECTORY/whatdo.db"
+# The box hands other deployments ports counting up from 3001, so the app's loopback port sits well above them.
+export APP_PORT=$((PORT + 10000))
+export OAUTH2_PROXY_REDIRECT_URL="$AMP_DEPLOYMENT_URL/oauth2/callback"
+exec bash deploy/start.sh
