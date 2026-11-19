@@ -1,0 +1,9 @@
+{
+  "targets": {
+    "default": {
+      "on": "junebash/workbench",
+      "name": "whatdo",
+      "branch": "box"
+    }
+  }
+}
