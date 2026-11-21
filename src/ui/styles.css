@@ -823,6 +823,23 @@ a.chip {
   font-variant-numeric: tabular-nums;
 }
 
+.card-top-end {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The title opens the task's sheet, as a row does, and still reads as the title. */
+.card-title-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .card.now .card-foot .card-meta {
   text-align: right;
 }

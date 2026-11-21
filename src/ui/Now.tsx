@@ -5,7 +5,7 @@ import { createComputed, createEffect, createMemo, createSignal, Match, on, onCl
 import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
-import { addFirstStep, bookAtom, decideTask, decisionAtom, putLaterToday, todayAtom } from "./atoms.ts"
+import { addFirstStep, bookAtom, decideTask, decisionAtom, openTaskAtom, putLaterToday, todayAtom } from "./atoms.ts"
 import { CheckBack } from "./CheckBack.tsx"
 import { DayPicker } from "./DayPicker.tsx"
 import { nowTimerAtom } from "./device.ts"
@@ -107,6 +107,8 @@ export function NowCard(props: {
   const later = useAtomSet(() => putLaterToday)
   const saveStep = useAtomSet(() => addFirstStep)
   const offer = useAtomSet(() => decisionAtom)
+  const open = useAtomSet(() => openTaskAtom)
+  const openSheet = () => open(props.task.id)
   const [mode, setMode] = createSignal<Mode>("quick")
   let card!: HTMLElement
   let body!: HTMLDivElement
@@ -182,9 +184,15 @@ export function NowCard(props: {
     >
       <div class="card-top">
         <span class="now-label">Now</span>
-        <span>{running() ? (ended() ? "Time's up" : "10 minute start") : props.position}</span>
+        <span class="card-top-end">
+          <span>{running() ? (ended() ? "Time's up" : "10 minute start") : props.position}</span>
+          {/* Everything else about the task, Drop included, is in its usual sheet, as from a row. */}
+          <button class="chip sm" aria-haspopup="dialog" onClick={openSheet}>Details</button>
+        </span>
       </div>
-      <h3 class="card-title">{props.task.title}</h3>
+      <h3 class="card-title">
+        <button class="card-title-open" aria-haspopup="dialog" onClick={openSheet}>{props.task.title}</button>
+      </h3>
       <NotesField task={props.task} class="card-notes" placeholder="Add notes" />
       <Show when={!running() && meta()}>
         <p class="card-meta">{meta()}</p>

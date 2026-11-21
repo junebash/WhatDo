@@ -33,7 +33,8 @@ Above its field, the bar has tabs for the app's three places:
   three), Tomorrow, Pick day, or Waiting; a task put off a week or more asks what's in
   the way instead. Dragging a task onto the card, or arrow up from the first
   one, makes it Now. Narrowed to a context with nothing of it on Today, Now
-  offers one of its tasks from Later.
+  offers one of its tasks from Later. Its title, or Details, opens the task's
+  sheet, as a row does, for everything else, Drop included.
 - **Later** is what comes after: the days ahead, the backlog and what's
   waiting, listed by day or by project. Each row has a "Today" button that
   pulls its task into today ("Ready" on a waiting task). In a window 960px
