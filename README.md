@@ -44,7 +44,8 @@ Above its field, the bar has tabs for the app's three places:
   to check back), or moved with the arrow keys on its handle. Today and the
   Inbox stay one column at any width. "+ Add task" under a day, the backlog
   or waiting (in either layout) adds a task right there, `@context` included;
-  one added to waiting asks when to check back first.
+  one added to waiting asks when to check back first. Narrower, the list
+  shows the coming week's days even when nothing is planned on them.
 
 Tapping a task opens its sheet, where it is renamed, given notes, moved (Today,
 Tomorrow, Pick day, Backlog, Waiting), given a context or a project, made its project's

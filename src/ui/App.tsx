@@ -551,6 +551,9 @@ function LaterView(
   )
 }
 
+/** Days after today that Later's day list shows even when nothing is planned for them. */
+const emptyDaysListed = 7
+
 /** What's on a day after today, day by day, then what has no day yet, then what can't be done yet. */
 function ByDay(props: ViewProps) {
   const filter = useAtomValue(() => contextFilterAtom)
@@ -564,34 +567,33 @@ function ByDay(props: ViewProps) {
     }
     return days
   })
+  // The coming week's days are listed even with nothing on them, so any of them can be added to; later days once
+  // something is planned for them.
+  const listed = createMemo(() => {
+    const week = Array.from({ length: emptyDaysListed }, (_, i) => LocalDate.addDays(props.today, i + 1))
+    return [...new Set([...week, ...days().keys()])].sort()
+  })
   const backlog = createMemo(() => inContext(TaskBook.backlog(props.book), filter()))
   const waiting = createMemo(() => inContext(TaskBook.waiting(props.book, props.today), filter()))
 
   return (
     <>
-      <Show
-        when={days().size > 0}
-        fallback={
-          <p class="empty">{filter() !== undefined ? `Nothing for @${filter()} after today.` : "Nothing after today."}</p>
-        }
-      >
-        <section aria-label="Upcoming">
-          {/* By the day and not by its list, which is new on every change: a day keeps its rows, and their focus. */}
-          <For each={[...days().keys()]}>
-            {(day) => (
-              <>
-                <h2 class="day-heading">{LocalDate.label(day, props.today)}</h2>
-                <TaskList tasks={days().get(day) ?? []} today={props.today} pull />
-                <AddHere
-                  placeholder={`Add to ${LocalDate.label(day, props.today)}`}
-                  placement={Task.scheduled(day)}
-                  context={filter()}
-                />
-              </>
-            )}
-          </For>
-        </section>
-      </Show>
+      <section aria-label="Upcoming">
+        {/* By the day and not by its list, which is new on every change: a day keeps its rows, and their focus. */}
+        <For each={listed()}>
+          {(day) => (
+            <>
+              <h2 class="day-heading">{LocalDate.label(day, props.today)}</h2>
+              <TaskList tasks={days().get(day) ?? []} today={props.today} pull />
+              <AddHere
+                placeholder={`Add to ${LocalDate.label(day, props.today)}`}
+                placement={Task.scheduled(day)}
+                context={filter()}
+              />
+            </>
+          )}
+        </For>
+      </section>
       {/* Always shown, even empty, so there's somewhere to add to them. */}
       <section aria-labelledby="backlog-heading">
         <h2 class="day-heading" id="backlog-heading">Backlog</h2>
