@@ -42,7 +42,9 @@ Above its field, the bar has tabs for the app's three places:
   today (with its line and fold), then the backlog and what's waiting. A task
   is dragged by its handle to any day, the backlog, or waiting (which asks when
   to check back), or moved with the arrow keys on its handle. Today and the
-  Inbox stay one column at any width.
+  Inbox stay one column at any width. "+ Add task" under a day, the backlog
+  or waiting (in either layout) adds a task right there, `@context` included;
+  one added to waiting asks when to check back first.
 
 Tapping a task opens its sheet, where it is renamed, given notes, moved (Today,
 Tomorrow, Pick day, Backlog, Waiting), given a context or a project, made its project's

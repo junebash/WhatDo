@@ -1596,3 +1596,29 @@ a.chip {
   background: var(--accent);
   pointer-events: none;
 }
+
+/* Adding a task right where it goes, such as under a day on Later. */
+.add-link {
+  padding: 6px 0;
+  font-size: 0.85rem;
+}
+
+.add-here {
+  margin: 2px 0 8px;
+}
+
+.add-here .add {
+  margin: 6px 0 0;
+}
+
+.col .add-input {
+  min-height: 36px;
+  padding: 7px 10px;
+  font-size: 0.95rem;
+}
+
+.col .add-button {
+  width: 36px;
+  height: 36px;
+  font-size: 1.25rem;
+}

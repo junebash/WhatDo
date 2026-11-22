@@ -6,7 +6,7 @@ import type { Context } from "../domain/Context.ts"
 import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
-import { CaptureBar } from "./AddTask.tsx"
+import { AddHere, AddWaiting, CaptureBar } from "./AddTask.tsx"
 import {
   bookAtom,
   contextFilterAtom,
@@ -569,10 +569,12 @@ function ByDay(props: ViewProps) {
 
   return (
     <>
-      <Show when={days().size === 0 && backlog().length === 0 && waiting().length === 0}>
-        <p class="empty">{filter() !== undefined ? `Nothing for @${filter()} after today.` : "Nothing after today."}</p>
-      </Show>
-      <Show when={days().size > 0}>
+      <Show
+        when={days().size > 0}
+        fallback={
+          <p class="empty">{filter() !== undefined ? `Nothing for @${filter()} after today.` : "Nothing after today."}</p>
+        }
+      >
         <section aria-label="Upcoming">
           {/* By the day and not by its list, which is new on every change: a day keeps its rows, and their focus. */}
           <For each={[...days().keys()]}>
@@ -580,23 +582,27 @@ function ByDay(props: ViewProps) {
               <>
                 <h2 class="day-heading">{LocalDate.label(day, props.today)}</h2>
                 <TaskList tasks={days().get(day) ?? []} today={props.today} pull />
+                <AddHere
+                  placeholder={`Add to ${LocalDate.label(day, props.today)}`}
+                  placement={Task.scheduled(day)}
+                  context={filter()}
+                />
               </>
             )}
           </For>
         </section>
       </Show>
-      <Show when={backlog().length > 0}>
-        <section aria-labelledby="backlog-heading">
-          <h2 class="day-heading" id="backlog-heading">Backlog</h2>
-          <TaskList tasks={backlog()} today={props.today} pull />
-        </section>
-      </Show>
-      <Show when={waiting().length > 0}>
-        <section aria-labelledby="waiting-heading">
-          <h2 class="day-heading" id="waiting-heading">Waiting</h2>
-          <TaskList tasks={waiting()} today={props.today} meta={(task) => whenLabel(task, props.today)} pull />
-        </section>
-      </Show>
+      {/* Always shown, even empty, so there's somewhere to add to them. */}
+      <section aria-labelledby="backlog-heading">
+        <h2 class="day-heading" id="backlog-heading">Backlog</h2>
+        <TaskList tasks={backlog()} today={props.today} pull />
+        <AddHere placeholder="Add to Backlog" placement={Task.backlog} context={filter()} />
+      </section>
+      <section aria-labelledby="waiting-heading">
+        <h2 class="day-heading" id="waiting-heading">Waiting</h2>
+        <TaskList tasks={waiting()} today={props.today} meta={(task) => whenLabel(task, props.today)} pull />
+        <AddWaiting today={props.today} context={filter()} />
+      </section>
     </>
   )
 }

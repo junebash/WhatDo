@@ -3,6 +3,7 @@ import { type Accessor, createMemo, createSignal, For, onCleanup, onMount, Show 
 import * as LocalDate from "../domain/LocalDate.ts"
 import * as Task from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
+import { AddHere, AddWaiting } from "./AddTask.tsx"
 import { contextFilterAtom, decideTask, reorderTask } from "./atoms.ts"
 import { CheckBack } from "./CheckBack.tsx"
 import { grip } from "./TaskList.tsx"
@@ -328,6 +329,12 @@ export function Board(props: { readonly book: TaskBook.TaskBook; readonly today:
             </EachTask>
           </ul>
           <Show when={isToday && line.folded()}>{line.toggle()}</Show>
+          {/* Narrowed to a context, what's added here gets it, so it stays in view. */}
+          <AddHere
+            placeholder={`Add to ${LocalDate.label(day, props.today)}`}
+            placement={Task.scheduled(day)}
+            context={filter()}
+          />
           <Show when={isToday && finished().length > 0}>
             <h3 class="subtle done-heading">Done today · {finished().length}</h3>
             <ul class="list">
@@ -353,6 +360,7 @@ export function Board(props: { readonly book: TaskBook.TaskBook; readonly today:
                 {(task) => row(task, "backlog")}
               </EachTask>
             </ul>
+            <AddHere placeholder="Add to Backlog" placement={Task.backlog} context={filter()} />
           </section>
           <section class="rail-section" data-zone aria-labelledby="board-waiting">
             <h2 class="day-heading" id="board-waiting">Waiting · {waiting().length}</h2>
@@ -383,6 +391,7 @@ export function Board(props: { readonly book: TaskBook.TaskBook; readonly today:
                 {(task) => row(task, "waiting")}
               </EachTask>
             </ul>
+            <AddWaiting today={props.today} context={filter()} />
           </section>
         </div>
       </div>

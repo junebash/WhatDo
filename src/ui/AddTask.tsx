@@ -5,6 +5,7 @@ import * as Context from "../domain/Context.ts"
 import type * as LocalDate from "../domain/LocalDate.ts"
 import type { ProjectId } from "../domain/Project.ts"
 import * as Task from "../domain/Task.ts"
+import { CheckBack } from "./CheckBack.tsx"
 import { addTask, decisionAtom, failureMessage, moveTask, planAtom, startProject, undoDecision } from "./atoms.ts"
 
 /**
@@ -17,6 +18,10 @@ function AddBox(props: {
   /** Resolves with what went wrong, or undefined once it's saved. */
   readonly onAdd: (text: string) => Promise<string | undefined>
   readonly fieldRef?: ((field: HTMLTextAreaElement) => void) | undefined
+  /** Takes the focus as it appears. */
+  readonly autofocus?: boolean | undefined
+  /** Escape, or the focus going elsewhere while the box is empty and has nothing left to save. */
+  readonly onLeave?: (() => void) | undefined
   /** Shown under the box. `replace` swaps what's typed and puts the caret back in the box. */
   readonly children?: (text: Accessor<string>, replace: (text: string) => void) => JSX.Element
 }) {
@@ -25,7 +30,10 @@ function AddBox(props: {
   // must not lose it. They don't go back in the box, which may be getting the next entry by then; even an empty box
   // can be one keystroke into it, and the two would merge.
   const [failed, setFailed] = createSignal<ReadonlyArray<{ readonly text: string; readonly message: string }>>([])
+  // Sends not saved yet. One can wait on a question asked outside the box, such as when a waiting task checks back.
+  let pending = 0
   let field!: HTMLTextAreaElement
+  onMount(() => props.autofocus && field.focus())
 
   const fitHeight = () => {
     field.style.height = "auto"
@@ -38,7 +46,8 @@ function AddBox(props: {
   }
 
   const send = async (sent: string) => {
-    const error = await props.onAdd(sent)
+    pending++
+    const error = await props.onAdd(sent).finally(() => pending--)
     if (error !== undefined) setFailed((all) => [...all, { text: sent, message: error }])
   }
   const submit = () => {
@@ -53,6 +62,11 @@ function AddBox(props: {
   return (
     <form
       class="add"
+      onFocusOut={(e) => {
+        const to = e.relatedTarget
+        if (to instanceof Node && e.currentTarget.contains(to)) return
+        if (text().trim() === "" && failed().length === 0 && pending === 0) props.onLeave?.()
+      }}
       onSubmit={(e) => {
         e.preventDefault()
         submit()
@@ -77,6 +91,9 @@ function AddBox(props: {
             if (e.key === "Enter" && !e.isComposing) {
               e.preventDefault()
               submit()
+            } else if (e.key === "Escape" && props.onLeave !== undefined && failed().length === 0) {
+              e.preventDefault()
+              props.onLeave()
             }
           }}
           placeholder={props.placeholder}
@@ -142,10 +159,15 @@ const problem = (exit: Exit.Exit<unknown, { readonly _tag: string; readonly mess
 /** Adds a task. Ending what's typed with "@errands" gives it that context, creating the context if it's new. */
 export function AddTask(props: {
   readonly placeholder: string
-  readonly placement: Task.Placement
+  /** Where it goes, or a question to ask once it's typed, such as when to check back; undefined drops it. */
+  readonly placement: Task.Placement | ((title: string) => Promise<Task.Placement | undefined>)
+  /** Its context when what's typed names none. */
+  readonly context?: Context.Context | undefined
   readonly project?: ProjectId | undefined
   readonly onAdded?: (id: Task.TaskId, title: string) => void
   readonly fieldRef?: ((field: HTMLTextAreaElement) => void) | undefined
+  readonly autofocus?: boolean | undefined
+  readonly onLeave?: (() => void) | undefined
 }) {
   const add = useAtomSet(() => addTask, { mode: "promiseExit" })
   const plan = useAtomValue(() => planAtom)
@@ -166,9 +188,13 @@ export function AddTask(props: {
       placeholder={props.placeholder}
       label="Add task"
       fieldRef={props.fieldRef}
+      autofocus={props.autofocus}
+      onLeave={props.onLeave}
       onAdd={async (text) => {
         const { title, context } = Context.extract(text)
-        const exit = await add({ title, placement: props.placement, context, project: props.project })
+        const placement = typeof props.placement === "function" ? await props.placement(title) : props.placement
+        if (placement === undefined) return undefined
+        const exit = await add({ title, placement, context: context ?? props.context, project: props.project })
         if (exit._tag === "Failure") return problem(exit)
         props.onAdded?.(exit.value, title)
         return undefined
@@ -201,6 +227,96 @@ export function AddTask(props: {
         </>
       )}
     </AddBox>
+  )
+}
+
+/**
+ * Adds tasks right where they'll be, such as a day on Later: a link that opens an add box. The box stays open for
+ * the next one, and closes on Escape or once the focus leaves it empty.
+ */
+export function AddHere(props: {
+  readonly placeholder: string
+  readonly placement: Task.Placement | ((title: string) => Promise<Task.Placement | undefined>)
+  readonly context?: Context.Context | undefined
+}) {
+  const [open, setOpen] = createSignal(false)
+  let link!: HTMLButtonElement
+  return (
+    <div class="add-here">
+      <Show
+        when={open()}
+        fallback={
+          <button ref={link} class="link add-link" onClick={() => setOpen(true)}>
+            + Add task
+          </button>
+        }
+      >
+        <AddTask
+          placeholder={props.placeholder}
+          placement={props.placement}
+          context={props.context}
+          autofocus
+          onLeave={() => {
+            // Escape hands the focus back to the link; a click elsewhere keeps it there.
+            const within = document.activeElement?.closest(".add-here") != null
+            setOpen(false)
+            if (within) link.focus()
+          }}
+        />
+      </Show>
+    </div>
+  )
+}
+
+/** Adds tasks straight to Waiting. Each asks when to check back before it's saved; Cancel drops it. */
+export function AddWaiting(props: {
+  readonly today: LocalDate.LocalDate
+  readonly context?: Context.Context | undefined
+}) {
+  const [asking, setAsking] = createSignal<{
+    readonly title: string
+    readonly answer: (placement: Task.Placement | undefined) => void
+  }>()
+  let here!: HTMLDivElement
+  const answer = (placement: Task.Placement | undefined) => {
+    asking()?.answer(placement)
+    setAsking(undefined)
+    // The chips go with the question; the box, if still open, takes the next one.
+    here.querySelector<HTMLElement>(".add-input")?.focus()
+  }
+  return (
+    <div ref={here}>
+      <Show when={asking()}>
+        {(asked) => (
+          <div class="prompt" ref={(el) => requestAnimationFrame(() => el.scrollIntoView({ block: "nearest" }))}>
+            <p class="question">Check back when?</p>
+            <p class="hint">“{asked().title}” stays off every day until then.</p>
+            <div class="chips">
+              <CheckBack today={props.today} class="chip" onPick={(day) => answer(Task.waiting(day))} />
+              <button class="chip" onClick={() => answer(undefined)}>Cancel</button>
+            </div>
+          </div>
+        )}
+      </Show>
+      <AddHere
+        placeholder="Waiting on…"
+        context={props.context}
+        placement={(title) =>
+          new Promise((resolve) => {
+            // A second one typed before the first is answered waits its turn behind it.
+            const ask = () => setAsking({ title, answer: resolve })
+            const before = asking()
+            if (before === undefined) return ask()
+            setAsking({
+              ...before,
+              answer: (placement) => {
+                before.answer(placement)
+                queueMicrotask(ask)
+              }
+            })
+          })}
+      />
+    </div>
   )
 }
 

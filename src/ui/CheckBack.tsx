@@ -10,13 +10,14 @@ const soon = [["In 3 days", 3], ["Next week", 7]] as const
  * marked, and a picked day names itself.
  */
 export function CheckBack(props: {
-  readonly task: Task.Task
+  /** The task asked about, if it's saved yet: one already waiting has its day marked. */
+  readonly task?: Task.Task | undefined
   readonly today: LocalDate.LocalDate
   /** The buttons' class, such as "chip" or "big". */
   readonly class: string
   readonly onPick: (day: LocalDate.LocalDate) => void
 }) {
-  const at = () => (props.task.placement._tag === "Waiting" ? props.task.placement.date : undefined)
+  const at = () => (props.task?.placement._tag === "Waiting" ? props.task.placement.date : undefined)
   const picked = () => {
     const on = at()
     return on !== undefined && soon.every(([, days]) => LocalDate.addDays(props.today, days) !== on) ? on : undefined
