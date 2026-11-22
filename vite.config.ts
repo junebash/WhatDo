@@ -41,8 +41,6 @@ export default defineConfig({
   experimental: { bundledDev: true },
   // `npm run server` serves sync on :3000; the dev server forwards to it.
   server: { proxy: { "/sync": { target: "ws://localhost:3000", ws: true } } },
-  // Exact names, not a WHATFEATURE_ prefix: that would bundle the admin WHATFEATURE_TOKEN into the app.
-  envPrefix: ["VITE_", "WHATFEATURE_URL", "WHATFEATURE_EVAL_TOKEN"],
   test: {
     include: ["src/**/*.test.ts", "server/**/*.test.ts"],
     environment: "node"

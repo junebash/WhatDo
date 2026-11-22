@@ -187,36 +187,6 @@ the OAuth endpoints clients call directly through without GitHub sign-in
 The endpoint works like another device: it holds the account's sync key, keeps
 its journal in memory, and syncs with the server over `/sync`.
 
-## Feature flags
-
-Flags live in [WhatFeature](https://github.com/junebash/WhatFeature). The
-`whatfeature` CLI reads these env vars (set them as Amp secrets/env vars for
-orbs; `.agents/setup` builds the CLI):
-
-- `WHATFEATURE_URL`: the server, e.g. `https://whatfeature.fly.dev`
-- `WHATFEATURE_TOKEN`: an admin token (`wf_admin_…`); never ship it in the app
-- `WHATFEATURE_PROJECT`: the project, e.g. `whatdo`
-
-```sh
-whatfeature flags create dark-mode --description "Dark mode"
-whatfeature config rollout dark-mode on=10 off=90 -e dev
-whatfeature evaluate --all -e dev --targeting-key user-123
-whatfeature config disable dark-mode -e dev   # kill switch
-```
-
-In the app, `flag("dark-mode", false)` from `src/ui/flags.ts` returns the
-flag's value (reactively), or the default until flags load, offline, or when
-the flag is off or missing. The browser fetches them once at launch straight
-from WhatFeature's OFREP endpoint, using values baked in at build time:
-
-- `WHATFEATURE_EVAL_TOKEN`: an evaluation token (`wf_eval_…`, public,
-  read-only, one environment): `whatfeature tokens create --name web -e prod`.
-  The orb's token is for `dev`. Without it, every flag reads its default.
-- `WHATFEATURE_URL`: optional, defaults to `https://whatfeature.fly.dev`.
-
-Only those two are exposed to the app (`envPrefix` in `vite.config.ts`); the
-admin `WHATFEATURE_TOKEN` never is.
-
 ## How it fits together
 
 ```
