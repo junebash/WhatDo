@@ -3,7 +3,8 @@
     "default": {
       "on": "junebash/workbench",
       "name": "whatdo",
-      "branch": "main"
+      "branch": "main",
+      "widget": true
     }
   }
 }
