@@ -7,8 +7,21 @@ export default defineConfig({
     solid(),
     VitePWA({
       registerType: "autoUpdate",
-      // Served by the server or auth proxy, not the cached app shell.
-      workbox: { navigateFallbackDenylist: [/^\/authorize/, /^\/oauth2\//] },
+      workbox: {
+        // Online, pages come from the browser's own preload request, which the Amp box treats as a page load and
+        // adds its feedback widget to; the precached index.html never has it. Offline or slow, the cached shell.
+        navigationPreload: true,
+        navigateFallback: null,
+        // Or the precache would answer "/" (the installed app's start_url) with index.html first.
+        directoryIndex: null,
+        runtimeCaching: [{
+          // /authorize and /oauth2/ are served by the server or auth proxy, never the app shell.
+          urlPattern: ({ request, url }) =>
+            request.mode === "navigate" && !/^\/(authorize|oauth2\/)/.test(url.pathname),
+          handler: "NetworkFirst",
+          options: { cacheName: "pages", networkTimeoutSeconds: 3, precacheFallback: { fallbackURL: "index.html" } }
+        }]
+      },
       includeAssets: ["favicon.svg", "apple-touch-icon-180x180.png"],
       manifest: {
         name: "WhatDo",
