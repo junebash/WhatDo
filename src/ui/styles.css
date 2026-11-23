@@ -713,6 +713,29 @@ a.chip {
   color: var(--danger);
 }
 
+/* The Inbox card's Done: a whole row, taller and bolder than the choices under it. */
+.big.done {
+  width: 100%;
+  min-height: 64px;
+  margin-top: 12px;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.big.done span {
+  margin-right: 4px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .big.done {
+    transition: transform 80ms ease-out;
+  }
+
+  .big.done:active {
+    transform: scale(0.97);
+  }
+}
+
 .field {
   width: 100%;
   min-height: 44px;

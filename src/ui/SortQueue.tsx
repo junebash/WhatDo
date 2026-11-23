@@ -403,8 +403,8 @@ function Card(props: {
     </>
   )
   // Under the day buttons, as the answer for a task that can't be done yet.
-  const waitButton = () => (
-    <button class="big wide" data-act="wait" onClick={() => show(() => setMode("wait"))}>
+  const waitButton = (wide = true) => (
+    <button class="big" classList={{ wide }} data-act="wait" onClick={() => show(() => setMode("wait"))}>
       {wasWaiting ? "Still waiting" : "Waiting"}
     </button>
   )
@@ -464,11 +464,14 @@ function Card(props: {
                 <p class="question">Can you do it now?</p>
               </div>
             </Show>
+            {/* First and biggest: finishing is the best way a card can go. */}
+            <button class="big primary done" data-act="done" onClick={() => moveTo(Task.done(props.today))}>
+              <span aria-hidden="true">✓</span> Done
+            </button>
             <div class="grid">
               {when()}
-              <button class="big" data-act="done" onClick={() => moveTo(Task.done(props.today))}>Did it</button>
+              {waitButton(false)}
               <button class="big danger" data-act="drop" onClick={() => moveTo(Task.canceled)}>Drop</button>
-              {waitButton()}
             </div>
             {where()}
           </Match>
