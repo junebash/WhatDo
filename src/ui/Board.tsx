@@ -334,6 +334,8 @@ export function Board(props: { readonly book: TaskBook.TaskBook; readonly today:
             placeholder={`Add to ${LocalDate.label(day, props.today)}`}
             placement={Task.scheduled(day)}
             context={filter()}
+            before={isToday ? line.landing : undefined}
+            onAdded={isToday ? line.reveal : undefined}
           />
           <Show when={isToday && finished().length > 0}>
             <h3 class="subtle done-heading">Done today · {finished().length}</h3>

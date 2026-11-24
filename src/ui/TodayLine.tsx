@@ -48,6 +48,17 @@ export function useTodayLine(
     /** Where the line goes in the list, before the task at this index; undefined without one. */
     lineAt: () => (split() && !folded() ? places() : undefined),
     /** The fold's toggle, on the line or under the three. */
-    toggle
+    toggle,
+    /**
+     * Where a task added to Today goes, as the task it goes before: first under the line, so it neither bumps one of
+     * the three nor ends up hidden at the bottom of the fold. Undefined, for last, while there's no line.
+     */
+    landing: () => {
+      // Counting the one being added, which can be what draws the line.
+      const lined = filter() === undefined && planned().length + finished().length + 1 > lineAfter
+      return lined ? planned()[places()]?.id : undefined
+    },
+    /** Unfolds what's under the line, where an added task lands. */
+    reveal: () => setLine({ folded: false })
   }
 }

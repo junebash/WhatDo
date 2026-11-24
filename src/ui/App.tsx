@@ -281,7 +281,10 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
   const offer = useAtomSet(() => decisionAtom)
   const planned = createMemo(() => inContext(TaskBook.scheduledOn(props.book, props.today), filter()))
   const finished = createMemo(() => TaskBook.doneOn(props.book, props.today))
-  const { line, setLine, places, split, folded, shown, lineAt, toggle } = useTodayLine(planned, finished)
+  const { line, setLine, places, split, folded, shown, lineAt, toggle, landing, reveal } = useTodayLine(
+    planned,
+    finished
+  )
   const [picking, setPicking] = createSignal(false)
   const timer = useNowTimer()
   const swap = useAtomSet(() => putUpNow)
@@ -410,6 +413,19 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
                 </>
               )}
           </p>
+        </Show>
+        {/* Straight onto Today, skipping the Inbox. Narrowed to a context, what's added gets it, so it stays in view. */}
+        <Show when={!(picking() && asking())}>
+          <AddHere
+            placeholder="Add to Today"
+            placement={Task.scheduled(props.today)}
+            context={filter()}
+            before={landing}
+            onAdded={() => {
+              reveal()
+              setRestShown(true)
+            }}
+          />
         </Show>
       </section>
 

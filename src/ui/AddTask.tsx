@@ -164,6 +164,8 @@ export function AddTask(props: {
   /** Its context when what's typed names none. */
   readonly context?: Context.Context | undefined
   readonly project?: ProjectId | undefined
+  /** The task to put it right before, asked as it's sent; undefined puts it last. */
+  readonly before?: (() => Task.TaskId | undefined) | undefined
   readonly onAdded?: (id: Task.TaskId, title: string) => void
   readonly fieldRef?: ((field: HTMLTextAreaElement) => void) | undefined
   readonly autofocus?: boolean | undefined
@@ -194,7 +196,13 @@ export function AddTask(props: {
         const { title, context } = Context.extract(text)
         const placement = typeof props.placement === "function" ? await props.placement(title) : props.placement
         if (placement === undefined) return undefined
-        const exit = await add({ title, placement, context: context ?? props.context, project: props.project })
+        const exit = await add({
+          title,
+          placement,
+          context: context ?? props.context,
+          project: props.project,
+          before: props.before?.()
+        })
         if (exit._tag === "Failure") return problem(exit)
         props.onAdded?.(exit.value, title)
         return undefined
@@ -238,6 +246,8 @@ export function AddHere(props: {
   readonly placeholder: string
   readonly placement: Task.Placement | ((title: string) => Promise<Task.Placement | undefined>)
   readonly context?: Context.Context | undefined
+  readonly before?: (() => Task.TaskId | undefined) | undefined
+  readonly onAdded?: (() => void) | undefined
 }) {
   const [open, setOpen] = createSignal(false)
   let link!: HTMLButtonElement
@@ -255,6 +265,8 @@ export function AddHere(props: {
           placeholder={props.placeholder}
           placement={props.placement}
           context={props.context}
+          before={props.before}
+          onAdded={() => props.onAdded?.()}
           autofocus
           onLeave={() => {
             // Escape hands the focus back to the link; a click elsewhere keeps it there.

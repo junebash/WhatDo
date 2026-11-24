@@ -95,7 +95,17 @@ export const addTask = runtime.fn(
     readonly placement: Placement
     readonly context?: Context | undefined
     readonly project?: ProjectId | undefined
-  }) => TaskStore.use((store) => store.add(input.title, input.placement, input)),
+    /** A task to put it right before, instead of last. */
+    readonly before?: TaskId | undefined
+  }) =>
+    TaskStore.use((store) =>
+      store.add(input.title, input.placement, input).pipe(
+        // Once it's saved, a failed reorder only leaves it last: saying it wasn't saved would invite a duplicate.
+        Effect.tap((id) =>
+          input.before === undefined ? Effect.void : Effect.ignore(store.reorder(id, input.before, "before"))
+        )
+      )
+    ),
   { concurrent: true }
 )
 
