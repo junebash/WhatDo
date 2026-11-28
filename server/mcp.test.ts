@@ -256,7 +256,35 @@ describe("MCP over HTTP", () => {
     await call("close_project", { id: project })
     assert.lengthOf((await call("list_tasks", { includeClosed: true })).projects, 1)
 
+    const habit = await call("log_habit", { habit: "Water plants", create: true })
+    const habits = (await call("list_habits", {})).habits
+    assert.deepStrictEqual(habits.map((h: any) => [h.id, h.lastDone, h.status]), [[habit, day, { _tag: "Whenever" }]])
+    assert.notProperty(habits[0], "rhythm")
+
     // A new tool joins this test, so its result goes through the same encoding a client sees.
     assert.sameMembers([...called], Object.keys(Tools.tools))
+  })
+
+  it("logs habits by name or id, and refuses names, days and undos that don't fit", async () => {
+    const refused = async (args: object) => {
+      const { result } = await rpc("tools/call", { name: "log_habit", arguments: args })
+      // A failure comes back as its JSON in text.
+      return result.isError === true ? JSON.parse(result.content[0].text)._tag : "ok"
+    }
+    const yesterday = "2026-10-20"
+    const run = await call("log_habit", { habit: "Run", create: true, date: "2026-10-19" })
+    // By name, ignoring case and spaces around it, and by id.
+    assert.strictEqual(await call("log_habit", { habit: "  rUN ", date: yesterday }), run)
+    assert.strictEqual(await call("log_habit", { habit: run, date: "2026-10-18" }), run)
+    await call("log_habit", { habit: "Run", date: "2026-10-18", undone: true })
+
+    assert.strictEqual(await refused({ habit: "Jog" }), "Rejected") // no such habit, no create
+    assert.strictEqual(await refused({ habit: "Jog", create: true, undone: true }), "Rejected")
+    assert.strictEqual(await refused({ habit: "Run", date: "2026-10-22" }), "Rejected") // after today
+
+    const [listed] = (await call("list_habits", { search: "ru" })).habits
+    assert.deepStrictEqual(listed.days, [yesterday, "2026-10-19"])
+    assert.strictEqual(listed.lastDone, yesterday)
+    assert.lengthOf((await call("list_habits", { search: "jog" })).habits, 0)
   })
 })

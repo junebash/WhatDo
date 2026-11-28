@@ -3,6 +3,7 @@ import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
 import * as EventJournal from "effect/eventlog/EventJournal"
 import * as EventLog from "effect/eventlog/EventLog"
 import * as Context from "../src/domain/Context.ts"
+import * as Habit from "../src/domain/Habit.ts"
 import * as LocalDate from "../src/domain/LocalDate.ts"
 import { ProjectId } from "../src/domain/Project.ts"
 import { backlog, inbox, isOpen, Placement, TaskId, TaskNotFound } from "../src/domain/Task.ts"
@@ -128,6 +129,28 @@ export const Tools = Toolkit.make(
     failure: Failure,
     failureMode: "return"
   }),
+  Tool.make("list_habits", {
+    description: "List habits: things done now and then, kept to answer \"when did I last do that?\". Each has its id, name, the days it was done (latest first), and lastDone. Its rhythm, if any, says how often it's meant to happen: done again no sooner than min days after the last time, and no later than max days (no max means never late). With times, the window counts from the times-th last time instead, so {min:7,max:7,times:3} is three times in any 7 days. status says where it stands today: Whenever (no rhythm, never due), Resting (too soon, until a day), Ready (worth doing, due by a day or never late), Due (today is the last day), Late (by days), or PutOff (the user said not yet, asks again on a day). Habits are never on a day or in the Inbox, and they have no streaks.",
+    parameters: Schema.Struct({
+      search: Schema.optional(Schema.String).annotate({ description: "Only habits whose name contains this text, ignoring case" }),
+      includeArchived: Schema.optional(Schema.Boolean).annotate({ description: "Also include habits the user stopped tracking" })
+    }),
+    success: Schema.Unknown,
+    failure: Failure,
+    failureMode: "return"
+  }).annotate(Tool.Readonly, true),
+  Tool.make("log_habit", {
+    description: "Record that the user did a habit, today unless a date is given, or take a day back off with undone. Logging the same day twice changes nothing. Logging clears a not-yet put-off. Name the habit by id or by its name from list_habits; a name that matches no habit is refused unless create is true, which starts tracking a new habit with that name (with no rhythm; the user sets one in the app). Returns the habit's id.",
+    parameters: Schema.Struct({
+      habit: Schema.String.annotate({ description: "The habit's id or name, from list_habits. Names match ignoring case." }),
+      date: Schema.optional(LocalDate.LocalDate).annotate({ description: "The YYYY-MM-DD day it was done. Defaults to today; can't be after today." }),
+      undone: Schema.optional(Schema.Boolean).annotate({ description: "Take this day back off instead" }),
+      create: Schema.optional(Schema.Boolean).annotate({ description: "Start tracking a new habit when no habit has this name. Only when the user wants it tracked." })
+    }),
+    success: Habit.HabitId,
+    failure: Failure,
+    failureMode: "return"
+  }),
   Tool.make("make_next_action", {
     description: "Make an open task its project's next action, by moving it ahead of the project's other open tasks in the list. Does nothing if it already is.",
     parameters: Schema.Struct({ id: TaskId }),
@@ -201,6 +224,45 @@ export const ToolsLive = Tools.toLayer(Effect.gen(function*() {
     close_project: Effect.fnUntraced(function*({ id }) {
       if (!(yield* currentBook).projects.has(id)) return yield* new Rejected({ message: `No project has id ${id}.` })
       yield* store.closeProject(id)
+    }),
+    list_habits: Effect.fnUntraced(function*({ search, includeArchived }) {
+      const book = yield* currentBook
+      const today = yield* LocalDate.today
+      const wanted = search?.trim().toLowerCase()
+      const habits = [...book.habits.values()]
+        .filter((h) => (includeArchived || !h.archived) && (!wanted || h.name.toLowerCase().includes(wanted)))
+        .map((h) => ({
+          id: h.id,
+          name: h.name,
+          rhythm: h.rhythm,
+          lastDone: h.days.find((d) => d <= today),
+          days: h.days,
+          status: Habit.status(h, today),
+          putOff: h.putOff,
+          ...(h.archived ? { archived: true } : {})
+        }))
+      return JSON.parse(JSON.stringify({ today, habits }))
+    }),
+    log_habit: Effect.fnUntraced(function*({ habit: named, date, undone, create }) {
+      const today = yield* LocalDate.today
+      const day = date ?? today
+      if (day > today) return yield* new Rejected({ message: `${day} is after today (${today}): log a day that has come.` })
+      const habits = [...(yield* currentBook).habits.values()].filter((h) => !h.archived)
+      const key = named.trim().toLowerCase()
+      const found = habits.find((h) => h.id === named) ?? habits.find((h) => h.name.toLowerCase() === key)
+      if (found !== undefined) {
+        yield* store.logHabit(found.id, day, undone !== true)
+        return found.id
+      }
+      if (create !== true || undone === true) {
+        const names = habits.map((h) => `"${h.name}"`).join(", ") || "none yet"
+        return yield* new Rejected({
+          message: `No habit is called "${named}". Habits: ${names}. Pass create: true to start tracking it as a new one.`
+        })
+      }
+      const id = yield* store.addHabit(named)
+      yield* store.logHabit(id, day)
+      return id
     }),
     make_next_action: Effect.fnUntraced(function*({ id }) {
       const book = yield* currentBook

@@ -21,6 +21,7 @@ import { Sheet } from "./Sheet.tsx"
 type Entry = { readonly habit: Habit.Habit; readonly status: Habit.Status }
 
 const presets: ReadonlyArray<readonly [string, Habit.Rhythm]> = [
+  ["Daily", { min: 1, max: 1 }],
   ["Every other day", { min: 2, max: 2 }],
   ["Every 3 days", { min: 3, max: 3 }],
   ["2× a week", { min: 7, max: 7, times: 2 }],

@@ -49,7 +49,7 @@ Above its field, the bar has tabs for the app's three places, and Habits:
 
 - **Habits** is for things done now and then, kept for "when did I last do that?".
   Each row says how long ago it was last done, with **Did it** to log it today.
-  A habit can have a rhythm: Every other day, Every 3 days, 2× or 3× a week
+  A habit can have a rhythm: Daily, Every other day, Every 3 days, 2× or 3× a week
   (counted over any 7 days in a row), Weekly, Every 2 weeks, Monthly, or a
   window ("at least a month, at most three", or no limit). It is then grouped
   as Due, Ready, Coming up, or Whenever (no rhythm). A due habit offers **Not
@@ -173,6 +173,11 @@ these tools:
 - `create_project` and `close_project` start and finish a project.
 - `make_next_action` moves a task ahead of its project's other open tasks, like
   "Make next action" in the app.
+- `list_habits` reads habits: the days each was done, its rhythm, and where it
+  stands today (Due, Late, Ready, Resting, put off, or Whenever).
+- `log_habit` records a habit as done today or on a past day (or takes a day
+  back off with `undone`), naming it by id or name. A name no habit has is
+  refused unless `create` is true, which starts tracking it.
 
 Projects must exist and be open to take a task; asking otherwise is refused
 with a message rather than leaving a task pointing at nothing. It's on whenever
