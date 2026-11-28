@@ -154,7 +154,7 @@ export function Board(props: { readonly book: TaskBook.TaskBook; readonly today:
     const start = row.getBoundingClientRect()
     const grab = { x: e.clientX - start.left, y: e.clientY - start.top }
     const ghost = row.cloneNode(true) as HTMLElement
-    ghost.classList.add("ghost")
+    ghost.classList.add("drag-copy")
     ghost.style.width = `${start.width}px`
     ghost.querySelector("[data-task]")?.removeAttribute("data-task")
     const marker = document.createElement("div")

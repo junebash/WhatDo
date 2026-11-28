@@ -1591,7 +1591,7 @@ a.chip {
 }
 
 /* The copy of a dragged row that follows the pointer. */
-.ghost {
+.drag-copy {
   position: absolute;
   z-index: 4;
   margin: 0;
@@ -1605,7 +1605,7 @@ a.chip {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ghost {
+  .drag-copy {
     rotate: 1deg;
   }
 }
