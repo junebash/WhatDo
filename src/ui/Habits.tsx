@@ -1,6 +1,6 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-solid"
 import { Exit } from "effect"
-import { createEffect, createSignal, For, type JSX, on, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, type JSX, on, Show } from "solid-js"
 import * as Habit from "../domain/Habit.ts"
 import * as LocalDate from "../domain/LocalDate.ts"
 import { AddBox } from "./AddTask.tsx"
@@ -324,7 +324,9 @@ function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: Loca
   const rhythm = () => props.habit.rhythm
   // A window that isn't one of the presets, or one being set up.
   const [windowOpen, setWindowOpen] = createSignal(rhythm() !== undefined && preset(rhythm()) === undefined)
-  createEffect(on(() => props.habit.id, () => setWindowOpen(rhythm() !== undefined && preset(rhythm()) === undefined)))
+  // A memo, so only another habit resets it: `on` reruns whenever the habit itself changes, as choosing a window does.
+  const id = createMemo(() => props.habit.id)
+  createEffect(on(id, () => setWindowOpen(rhythm() !== undefined && preset(rhythm()) === undefined)))
   const last = () => lastDay(props.habit, props.today)
   const choose = (next: Habit.Rhythm | undefined) => set({ id: props.habit.id, rhythm: next })
   const when = (day: LocalDate.LocalDate) => dayAhead(day, props.today)
