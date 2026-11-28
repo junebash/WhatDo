@@ -19,6 +19,7 @@ import {
   todayAtom
 } from "./atoms.ts"
 import { Board, useRoomForBoard } from "./Board.tsx"
+import { HabitDoneRow, HabitSheet, HabitsDue, HabitsView } from "./Habits.tsx"
 import { ConnectedApps, ConnectedAppsItem } from "./ConnectedApps.tsx"
 import { sortViewAtom } from "./device.ts"
 import { Menu } from "./Menu.tsx"
@@ -30,8 +31,11 @@ import { EachTask, TaskRow, whenLabel } from "./TaskRow.tsx"
 import { TaskSheet } from "./TaskSheet.tsx"
 import { useTodayLine } from "./TodayLine.tsx"
 
-/** The day in three places: decide what happens to what's waiting, do today's tasks, look at what comes after. */
-const places = { sort: "Inbox", today: "Today", later: "Later" } as const
+/**
+ * The day in three places: decide what happens to what's waiting, do today's tasks, look at what comes after. And
+ * Habits, for what's done now and then: when it was done last, and when it's due again.
+ */
+const places = { sort: "Inbox", today: "Today", later: "Later", habits: "Habits" } as const
 type Place = keyof typeof places
 
 /** Later lists the same tasks under the day they're on, or under the project they belong to. */
@@ -127,11 +131,15 @@ export function App() {
                   stalled={stalled().length}
                 />
               </Match>
+              <Match when={place() === "habits"}>
+                <HabitsView today={today()} />
+              </Match>
             </Switch>
           )}
         </Show>
       </main>
       <TaskSheet today={today()} />
+      <HabitSheet today={today()} />
       <ConnectedApps />
       <CaptureBar today={today()}>
         <Show when={place() !== "today"}>
@@ -281,6 +289,7 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
   const offer = useAtomSet(() => decisionAtom)
   const planned = createMemo(() => inContext(TaskBook.scheduledOn(props.book, props.today), filter()))
   const finished = createMemo(() => TaskBook.doneOn(props.book, props.today))
+  const habitsDone = createMemo(() => TaskBook.habitsDoneOn(props.book, props.today))
   const { line, setLine, places, split, folded, shown, lineAt, toggle, landing, reveal } = useTodayLine(
     planned,
     finished
@@ -429,11 +438,16 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
         </Show>
       </section>
 
-      <Show when={finished().length > 0}>
+      <HabitsDue onOpen={() => props.go("habits")} />
+
+      <Show when={finished().length + habitsDone().length > 0}>
         <section aria-labelledby="done-heading">
-          <h2 id="done-heading" class="subtle">Done today · {finished().length}</h2>
+          <h2 id="done-heading" class="subtle">Done today · {finished().length + habitsDone().length}</h2>
           <ul class="list">
             <EachTask tasks={finished()}>{(task) => <TaskRow task={task()} today={props.today} />}</EachTask>
+            <For each={habitsDone()}>
+              {(habit) => <HabitDoneRow habit={habit} date={props.today} today={props.today} />}
+            </For>
           </ul>
         </section>
       </Show>
@@ -519,11 +533,15 @@ function DoneLog(props: ViewProps) {
         <For each={days().slice(0, shown()).map((day) => day.date)}>
           {(date) => {
             const tasks = () => days().find((day) => day.date === date)?.tasks ?? []
+            const habits = () => days().find((day) => day.date === date)?.habits ?? []
             return (
               <>
-                <h2 class="day-heading">{pastDay(date, props.today)} · {tasks().length}</h2>
+                <h2 class="day-heading">{pastDay(date, props.today)} · {tasks().length + habits().length}</h2>
                 <ul class="list">
                   <EachTask tasks={tasks()}>{(task) => <TaskRow task={task()} today={props.today} />}</EachTask>
+                  <For each={habits()}>
+                    {(habit) => <HabitDoneRow habit={habit} date={date} today={props.today} />}
+                  </For>
                 </ul>
               </>
             )

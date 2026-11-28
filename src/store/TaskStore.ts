@@ -2,6 +2,8 @@ import { Context, Effect, Layer, Schema, Semaphore, Stream, SubscriptionRef } fr
 import * as EventJournal from "effect/eventlog/EventJournal"
 import * as EventLog from "effect/eventlog/EventLog"
 import type { Context as TaskContext } from "../domain/Context.ts"
+import { HabitId, type PutOff, type Rhythm } from "../domain/Habit.ts"
+import type { LocalDate } from "../domain/LocalDate.ts"
 import { ProjectId } from "../domain/Project.ts"
 import { Notes, type Placement, type Task, TaskId, TaskNotFound, Title } from "../domain/Task.ts"
 import * as TaskBook from "../domain/TaskBook.ts"
@@ -111,7 +113,20 @@ const Handlers = EventLog.group(TaskEvents, (handlers) =>
     .handle("ProjectCreated", ({ payload, entry, conflicts }) =>
       record({ event: { _tag: "ProjectCreated", payload }, at: entry.createdAtMillis }, conflicts))
     .handle("ProjectClosed", ({ payload, entry, conflicts }) =>
-      record({ event: { _tag: "ProjectClosed", payload }, at: entry.createdAtMillis }, conflicts)))
+      record({ event: { _tag: "ProjectClosed", payload }, at: entry.createdAtMillis }, conflicts))
+    // A habit event for a habit not seen yet is kept and skipped by the book, so these never fail.
+    .handle("HabitCreated", ({ payload, entry, conflicts }) =>
+      record({ event: { _tag: "HabitCreated", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("HabitRenamed", ({ payload, entry, conflicts }) =>
+      record({ event: { _tag: "HabitRenamed", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("HabitRhythmSet", ({ payload, entry, conflicts }) =>
+      record({ event: { _tag: "HabitRhythmSet", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("HabitLogged", ({ payload, entry, conflicts }) =>
+      record({ event: { _tag: "HabitLogged", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("HabitPutOff", ({ payload, entry, conflicts }) =>
+      record({ event: { _tag: "HabitPutOff", payload }, at: entry.createdAtMillis }, conflicts))
+    .handle("HabitArchived", ({ payload, entry, conflicts }) =>
+      record({ event: { _tag: "HabitArchived", payload }, at: entry.createdAtMillis }, conflicts)))
 
 // For payload keys that are left out rather than set to undefined.
 const given = <K extends string, V>(key: K, value: V | undefined): { readonly [P in K]?: V } =>
@@ -161,6 +176,16 @@ export class TaskStore extends Context.Service<TaskStore, {
   readonly createProject: (name: string) => Effect.Effect<ProjectId, InvalidTitle | StorageError>
   /** Finishes or drops a project. Its tasks stay where they are. */
   readonly closeProject: (id: ProjectId) => Effect.Effect<void, StorageError>
+  readonly addHabit: (name: string, rhythm?: Rhythm) => Effect.Effect<HabitId, InvalidTitle | StorageError>
+  readonly renameHabit: (id: HabitId, name: string) => Effect.Effect<void, InvalidTitle | StorageError>
+  /** Sets how often a habit is meant to happen, or with `undefined` makes it never come due. */
+  readonly setRhythm: (id: HabitId, rhythm: Rhythm | undefined) => Effect.Effect<void, StorageError>
+  /** Records a habit as done on `date`, or with `done` false takes that day back off. */
+  readonly logHabit: (id: HabitId, date: LocalDate, done?: boolean) => Effect.Effect<void, StorageError>
+  /** "Not yet": asks about the habit again on `putOff.until`. `undefined` asks again now. */
+  readonly putOffHabit: (id: HabitId, putOff: PutOff | undefined) => Effect.Effect<void, StorageError>
+  /** Stops keeping track of a habit, or with `archived` false takes it back. */
+  readonly archiveHabit: (id: HabitId, archived?: boolean) => Effect.Effect<void, StorageError>
 }>()("whatdo/store/TaskStore") {
   /** Also exposes the event log's `Registry`, which a sync remote registers with. */
   static readonly layer: Layer.Layer<
@@ -268,6 +293,28 @@ export class TaskStore extends Context.Service<TaskStore, {
         }),
         closeProject: Effect.fn("TaskStore.closeProject")(function*(id: ProjectId) {
           yield* commit(write({ event: "ProjectClosed", payload: { id } }))
+        }),
+        addHabit: Effect.fn("TaskStore.addHabit")(function*(raw: string, rhythm?: Rhythm) {
+          const name = yield* parseTitle(raw)
+          const id = HabitId.make(crypto.randomUUID())
+          yield* commit(write({ event: "HabitCreated", payload: { id, name, ...given("rhythm", rhythm) } }))
+          return id
+        }),
+        renameHabit: Effect.fn("TaskStore.renameHabit")(function*(id: HabitId, raw: string) {
+          const name = yield* parseTitle(raw)
+          yield* commit(write({ event: "HabitRenamed", payload: { id, name } }))
+        }),
+        setRhythm: Effect.fn("TaskStore.setRhythm")(function*(id: HabitId, rhythm: Rhythm | undefined) {
+          yield* commit(write({ event: "HabitRhythmSet", payload: { id, ...given("rhythm", rhythm) } }))
+        }),
+        logHabit: Effect.fn("TaskStore.logHabit")(function*(id: HabitId, date: LocalDate, done = true) {
+          yield* commit(write({ event: "HabitLogged", payload: { id, date, ...(done ? {} : { undone: true }) } }))
+        }),
+        putOffHabit: Effect.fn("TaskStore.putOffHabit")(function*(id: HabitId, putOff: PutOff | undefined) {
+          yield* commit(write({ event: "HabitPutOff", payload: { id, ...given("putOff", putOff) } }))
+        }),
+        archiveHabit: Effect.fn("TaskStore.archiveHabit")(function*(id: HabitId, archived = true) {
+          yield* commit(write({ event: "HabitArchived", payload: { id, archived } }))
         })
       })
     })

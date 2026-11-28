@@ -75,6 +75,30 @@ describe("TaskStore", () => {
       assert.deepStrictEqual(restored.tasks.get(id)?.placement, Task.scheduled(tomorrow))
     }))
 
+  it.effect("keeps habits, their days and rhythm across a restart", () =>
+    Effect.gen(function*() {
+      const journal = yield* EventJournal.makeMemory
+      const session = TaskStore.layer.pipe(
+        Layer.provide(Layer.merge(Layer.succeed(EventJournal.EventJournal, journal), Storage.ephemeralIdentity)),
+        Layer.fresh
+      )
+      const id = yield* Effect.gen(function*() {
+        const store = yield* TaskStore
+        const id = yield* store.addHabit(" Water plants ", { min: 3, max: 3 })
+        yield* store.logHabit(id, today)
+        yield* store.logHabit(id, tomorrow)
+        yield* store.logHabit(id, tomorrow, false)
+        yield* store.putOffHabit(id, { until: tomorrow, on: today })
+        return id
+      }).pipe(Effect.provide(session))
+
+      const habit = (yield* current.pipe(Effect.provide(session))).habits.get(id)
+      assert.strictEqual(habit?.name, "Water plants")
+      assert.deepStrictEqual(habit?.rhythm, { min: 3, max: 3 })
+      assert.deepStrictEqual(habit?.days, [today])
+      assert.deepStrictEqual(habit?.putOff, { until: tomorrow, on: today })
+    }))
+
   it.effect("keeps writing when the wall clock stalls", () =>
     Effect.gen(function*() {
       const store = yield* TaskStore

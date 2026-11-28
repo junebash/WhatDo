@@ -2,6 +2,7 @@ import { Schema } from "effect"
 import * as Event from "effect/eventlog/Event"
 import * as EventGroup from "effect/eventlog/EventGroup"
 import { Context } from "./Context.ts"
+import { HabitId, Rhythm } from "./Habit.ts"
 import { LocalDate } from "./LocalDate.ts"
 import { ProjectId } from "./Project.ts"
 import { Notes, Placement, TaskId, TaskNotFound, Title } from "./Task.ts"
@@ -106,6 +107,44 @@ export const TaskEvents = EventGroup.empty
     tag: "ProjectClosed",
     primaryKey: (p) => p.id,
     payload: Schema.Struct({ id: ProjectId })
+  })
+  // Habits. Builds from before them have no handler for these, and skip them both in the journal and from sync.
+  .add({
+    tag: "HabitCreated",
+    primaryKey: (p) => p.id,
+    payload: Schema.Struct({ id: HabitId, name: Title, rhythm: Schema.optionalKey(Rhythm) })
+  })
+  .add({
+    tag: "HabitRenamed",
+    primaryKey: (p) => p.id,
+    payload: Schema.Struct({ id: HabitId, name: Title })
+  })
+  .add({
+    tag: "HabitRhythmSet",
+    primaryKey: (p) => p.id,
+    // No `rhythm` makes it a habit that never comes due.
+    payload: Schema.Struct({ id: HabitId, rhythm: Schema.optionalKey(Rhythm) })
+  })
+  .add({
+    tag: "HabitLogged",
+    // Per day, so logging and unlogging the same day on two devices replay in order.
+    primaryKey: (p) => `${p.id}/${p.date}`,
+    // `undone` takes the day back off.
+    payload: Schema.Struct({ id: HabitId, date: LocalDate, undone: Schema.optionalKey(Schema.Boolean) })
+  })
+  .add({
+    tag: "HabitPutOff",
+    primaryKey: (p) => p.id,
+    // No `putOff` asks again now.
+    payload: Schema.Struct({
+      id: HabitId,
+      putOff: Schema.optionalKey(Schema.Struct({ until: LocalDate, on: LocalDate }))
+    })
+  })
+  .add({
+    tag: "HabitArchived",
+    primaryKey: (p) => p.id,
+    payload: Schema.Struct({ id: HabitId, archived: Schema.Boolean })
   })
 
 export type TaskEvent = Event.TaggedPayload<EventGroup.Events<typeof TaskEvents>>

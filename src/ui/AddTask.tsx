@@ -12,7 +12,7 @@ import { addTask, decisionAtom, failureMessage, moveTask, planAtom, startProject
  * A one-line box with a + button. It empties the moment something is sent, so what's typed next is a new entry and
  * a second Enter can't send the same text twice. A send that fails is listed under the box to try again.
  */
-function AddBox(props: {
+export function AddBox(props: {
   readonly placeholder: string
   readonly label: string
   /** Resolves with what went wrong, or undefined once it's saved. */

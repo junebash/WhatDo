@@ -11,7 +11,7 @@ type, Enter, type, Enter. On Android and desktop Chrome, the installed app's
 icon menu has a "Capture" shortcut (`/?capture`) that opens the app with the
 field focused. iOS has no manifest shortcuts.
 
-Above its field, the bar has tabs for the app's three places:
+Above its field, the bar has tabs for the app's three places, and Habits:
 
 - **Inbox** is everything that wants a decision, as one queue: tasks left over
   from earlier days, then waiting tasks whose day to check back has come, then
@@ -46,6 +46,20 @@ Above its field, the bar has tabs for the app's three places:
   or waiting (in either layout) adds a task right there, `@context` included;
   one added to waiting asks when to check back first. Narrower, the list
   shows the coming week's days even when nothing is planned on them.
+
+- **Habits** is for things done now and then, kept for "when did I last do that?".
+  Each row says how long ago it was last done, with **Did it** to log it today.
+  A habit can have a rhythm: Every other day, Every 3 days, 2× or 3× a week
+  (counted over any 7 days in a row), Weekly, Every 2 weeks, Monthly, or a
+  window ("at least a month, at most three", or no limit). It is then grouped
+  as Due, Ready, Coming up, or Whenever (no rhythm). A due habit offers **Not
+  yet**, which asks again in 2 days to 2 weeks without logging it. Tapping a
+  habit opens its sheet: log any of the last seven days or an earlier day, set
+  its rhythm, see and remove past times, or stop tracking it. Habits are never
+  planned, never in the Inbox and have no streaks; while any is due, Today shows
+  one line ("2 habits due") that opens Habits. Done today and "Show earlier
+  days" list habits done that day with a ↺ instead of a checkbox, and the ↺
+  takes the day back off, with Undo.
 
 Tapping a task opens its sheet, where it is renamed, given notes, moved (Today,
 Tomorrow, Pick day, Backlog, Waiting), given a context or a project, made its project's
@@ -197,7 +211,8 @@ src/ui       Solid components + atoms that bridge Effect into Solid
 
 - **Every change is an event** (`TaskCreated`, `TaskRenamed`, `TaskMoved`,
   `TaskSkipped`, `TaskSkipUndone`, `TaskRestarted`, `TaskReordered`,
-  `TaskContextSet`, `TaskProjectSet`, `TaskNotesSet`, `ProjectCreated`, `ProjectClosed`) in a
+  `TaskContextSet`, `TaskProjectSet`, `TaskNotesSet`, `ProjectCreated`, `ProjectClosed`, and for habits
+  `HabitCreated`, `HabitRenamed`, `HabitRhythmSet`, `HabitLogged`, `HabitPutOff`, `HabitArchived`) in a
   local journal (IndexedDB, via Effect's `eventlog`). The task list you see is
   a projection of that journal, rebuilt on startup.
 - **A task's state is its placement**: `Inbox`, `Scheduled(date)`, `Backlog`,
@@ -216,6 +231,9 @@ src/ui       Solid components + atoms that bridge Effect into Solid
   carry it (and for 30 days after the last one is done), so there is nothing to
   create or delete. A project's next action is whichever of its open tasks
   comes first in the list, so reordering is how you choose it.
+- **A habit's status is a query too** (`Habit.status` in `src/domain/Habit.ts`): resting, ready, due, late
+  or put off, worked out from the days it was done and its rhythm. A build from before habits has no handler for
+  their events and skips them, so its sync keeps going.
 - **Rollover is a query, not a job.** Open tasks scheduled before today show up
   in the Inbox, marked "From earlier", until you decide. Nothing runs at midnight
   except the date changing.

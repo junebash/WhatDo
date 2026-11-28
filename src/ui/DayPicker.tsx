@@ -39,6 +39,8 @@ export function DayPicker(props: {
   readonly today: LocalDate.LocalDate
   /** The first day that can be picked. */
   readonly min: LocalDate.LocalDate
+  /** The last day that can be picked, if any. */
+  readonly max?: LocalDate.LocalDate | undefined
   readonly selected?: LocalDate.LocalDate | undefined
   /** The button stands for where things are now, among others that do: its label names the day picked earlier. */
   readonly current?: boolean | undefined
@@ -56,7 +58,7 @@ export function DayPicker(props: {
   }
 
   const toggle = () => {
-    const from = props.selected !== undefined && props.selected >= props.min ? props.selected : props.min
+    const from = props.selected !== undefined && props.selected >= props.min ? props.selected : props.max ?? props.min
     setMonth(month() === undefined ? LocalDate.startOfMonth(from) : undefined)
   }
   // Focus goes back to the chip instead of being dropped along with the day that had it.
@@ -81,7 +83,7 @@ export function DayPicker(props: {
     if (by === undefined) return
     e.preventDefault()
     const to = LocalDate.addDays(day, by)
-    if (to < props.min) return
+    if (to < props.min || (props.max !== undefined && to > props.max)) return
     setMonth(LocalDate.startOfMonth(to))
     queueMicrotask(() => grid.querySelector<HTMLElement>(`[data-day="${to}"]`)?.focus())
   }
@@ -124,6 +126,7 @@ export function DayPicker(props: {
                 type="button"
                 class="calendar-nav"
                 aria-label="Next month"
+                disabled={props.max !== undefined && LocalDate.startOfMonth(month(), 1) > props.max}
                 onClick={() => setMonth(LocalDate.startOfMonth(month(), 1))}
               >
                 ›
@@ -139,7 +142,7 @@ export function DayPicker(props: {
                     classList={{ today: day === props.today }}
                     style={{ "grid-column-start": i() === 0 ? (LocalDate.weekday(day) - first + 7) % 7 + 1 : undefined }}
                     data-day={day}
-                    disabled={day < props.min}
+                    disabled={day < props.min || (props.max !== undefined && day > props.max)}
                     aria-pressed={day === props.selected}
                     aria-label={LocalDate.display(day, { weekday: "long", month: "long", day: "numeric" })}
                     onClick={() => pick(day)}

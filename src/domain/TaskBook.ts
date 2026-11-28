@@ -1,4 +1,5 @@
 import type { Context } from "./Context.ts"
+import type { Habit, HabitId } from "./Habit.ts"
 import type { LocalDate } from "./LocalDate.ts"
 import type { Project, ProjectId } from "./Project.ts"
 import { isOpen, type Placement, type Task, type TaskId } from "./Task.ts"
@@ -15,6 +16,8 @@ export interface TaskBook {
   readonly tasks: ReadonlyMap<TaskId, Task>
   /** In creation order. */
   readonly projects: ReadonlyMap<ProjectId, Project>
+  /** In creation order, archived ones included. */
+  readonly habits: ReadonlyMap<HabitId, Habit>
 }
 
 export interface Recorded {
@@ -22,18 +25,19 @@ export interface Recorded {
   readonly at: number
 }
 
-export const empty: TaskBook = { tasks: new Map(), projects: new Map() }
+export const empty: TaskBook = { tasks: new Map(), projects: new Map(), habits: new Map() }
 
 interface Draft {
   readonly tasks: Map<TaskId, Task>
   readonly projects: Map<ProjectId, Project>
+  readonly habits: Map<HabitId, Habit>
 }
 
 const earliestPlanned = (known: LocalDate | undefined, placement: Placement): LocalDate | undefined =>
   placement._tag !== "Scheduled" || (known !== undefined && known <= placement.date) ? known : placement.date
 
 // Total: events that can't apply (e.g. replicas arriving out of order) are skipped, never thrown.
-const applyInPlace = ({ tasks, projects }: Draft, { event, at }: Recorded): void => {
+const applyInPlace = ({ tasks, projects, habits }: Draft, { event, at }: Recorded): void => {
   switch (event._tag) {
     case "TaskCreated": {
       const { id, title, placement, context, project, notes } = event.payload
@@ -128,17 +132,51 @@ const applyInPlace = ({ tasks, projects }: Draft, { event, at }: Recorded): void
       if (project) projects.set(project.id, { ...project, closed: true })
       return
     }
+    case "HabitCreated": {
+      const { id, name, rhythm } = event.payload
+      if (!habits.has(id)) habits.set(id, { id, name, rhythm, days: [], putOff: undefined, archived: false, createdAt: at })
+      return
+    }
+    case "HabitRenamed": {
+      const habit = habits.get(event.payload.id)
+      if (habit) habits.set(habit.id, { ...habit, name: event.payload.name })
+      return
+    }
+    case "HabitRhythmSet": {
+      const habit = habits.get(event.payload.id)
+      if (habit) habits.set(habit.id, { ...habit, rhythm: event.payload.rhythm })
+      return
+    }
+    case "HabitLogged": {
+      const { id, date, undone } = event.payload
+      const habit = habits.get(id)
+      if (!habit) return
+      const others = habit.days.filter((day) => day !== date)
+      const days = undone === true ? others : [...others, date].sort().reverse()
+      habits.set(id, { ...habit, days })
+      return
+    }
+    case "HabitPutOff": {
+      const habit = habits.get(event.payload.id)
+      if (habit) habits.set(habit.id, { ...habit, putOff: event.payload.putOff })
+      return
+    }
+    case "HabitArchived": {
+      const habit = habits.get(event.payload.id)
+      if (habit) habits.set(habit.id, { ...habit, archived: event.payload.archived })
+      return
+    }
   }
 }
 
 export const apply = (book: TaskBook, recorded: Recorded): TaskBook => {
-  const next = { tasks: new Map(book.tasks), projects: new Map(book.projects) }
+  const next = { tasks: new Map(book.tasks), projects: new Map(book.projects), habits: new Map(book.habits) }
   applyInPlace(next, recorded)
   return next
 }
 
 export const replay = (history: Iterable<Recorded>): TaskBook => {
-  const book: Draft = { tasks: new Map(), projects: new Map() }
+  const book: Draft = { tasks: new Map(), projects: new Map(), habits: new Map() }
   for (const recorded of history) applyInPlace(book, recorded)
   return book
 }
@@ -162,19 +200,36 @@ export interface DoneDay {
   readonly date: LocalDate
   /** In list order. */
   readonly tasks: ReadonlyArray<Task>
+  /** Habits done that day, by name. */
+  readonly habits: ReadonlyArray<Habit>
 }
 
-/** What got done before `date`, one entry per day that has any, the latest day first. */
+/** What got done before `date`, tasks and habits, one entry per day that has any, the latest day first. */
 export const doneBefore = (book: TaskBook, date: LocalDate): Array<DoneDay> => {
-  const days = new Map<LocalDate, Array<Task>>()
-  for (const task of book.tasks.values()) {
-    if (task.placement._tag !== "Done" || task.placement.date >= date) continue
-    const day = days.get(task.placement.date) ?? []
-    day.push(task)
-    days.set(task.placement.date, day)
+  const days = new Map<LocalDate, { tasks: Array<Task>; habits: Array<Habit> }>()
+  const on = (day: LocalDate) => {
+    const found = days.get(day) ?? { tasks: [], habits: [] }
+    days.set(day, found)
+    return found
   }
-  return Array.from(days, ([date, tasks]) => ({ date, tasks })).sort((a, b) => (a.date < b.date ? 1 : -1))
+  for (const task of book.tasks.values()) {
+    if (task.placement._tag === "Done" && task.placement.date < date) on(task.placement.date).tasks.push(task)
+  }
+  for (const habit of habits(book)) {
+    for (const day of habit.days) if (day < date) on(day).habits.push(habit)
+  }
+  return Array.from(days, ([date, { tasks, habits }]) => ({ date, tasks, habits: habits.sort(byName) }))
+    .sort((a, b) => (a.date < b.date ? 1 : -1))
 }
+
+const byName = (a: Habit, b: Habit) => a.name.localeCompare(b.name)
+
+/** Habits still kept track of, in creation order. */
+export const habits = (book: TaskBook): Array<Habit> => Array.from(book.habits.values()).filter((h) => !h.archived)
+
+/** Habits done on `date`, by name. */
+export const habitsDoneOn = (book: TaskBook, date: LocalDate): Array<Habit> =>
+  habits(book).filter((habit) => habit.days.includes(date)).sort(byName)
 
 /** Open tasks from days already past. These wait for the user to decide their fate. */
 export const leftovers = (book: TaskBook, today: LocalDate) =>

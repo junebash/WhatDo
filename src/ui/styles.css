@@ -1645,3 +1645,121 @@ a.chip {
   height: 36px;
   font-size: 1.25rem;
 }
+
+/* Habits (Habits.tsx). A habit's mark is a hollow ↺ where a task has its checkbox, so the two read apart in what got
+   done. */
+.habit-mark {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  color: var(--accent);
+  font-size: 0.85rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+span.habit-mark {
+  flex: none;
+  cursor: inherit;
+}
+
+.habit-acts {
+  flex: none;
+  display: flex;
+  gap: 6px;
+  margin-left: 8px;
+}
+
+.chip.ghost-chip {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.habit-notyet {
+  align-items: center;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.habit .task:has(+ .habit-notyet) {
+  border-bottom: 0;
+}
+
+/* Today's one line while habits are due. */
+.habits-due {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin: -8px 0 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.habits-due-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.habits-due-text .meta {
+  display: inline;
+  font-size: 0.85rem;
+}
+
+@media (hover: hover) {
+  .habits-due:hover .habits-due-text {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.habit-last {
+  margin: -4px 0 0;
+}
+
+.window {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 10px;
+  align-items: center;
+  margin-top: 10px;
+}
+
+.window-end {
+  display: contents;
+  font-size: 0.9rem;
+}
+
+.window-end select {
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.habit-times .task {
+  justify-content: space-between;
+  min-height: 40px;
+}
+
+.habit-times .ago {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
