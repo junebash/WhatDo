@@ -442,7 +442,7 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
 
       <Show when={finished().length + habitsDone().length > 0}>
         <section aria-labelledby="done-heading">
-          <h2 id="done-heading" class="subtle">Done today · {finished().length + habitsDone().length}</h2>
+          <h2 id="done-heading" class="subtle">Done today <span class="n">{finished().length + habitsDone().length}</span></h2>
           <ul class="list">
             <EachTask tasks={finished()}>{(task) => <TaskRow task={task()} today={props.today} />}</EachTask>
             <For each={habitsDone()}>
@@ -536,7 +536,7 @@ function DoneLog(props: ViewProps) {
             const habits = () => days().find((day) => day.date === date)?.habits ?? []
             return (
               <>
-                <h2 class="day-heading">{pastDay(date, props.today)} · {tasks().length + habits().length}</h2>
+                <h2 class="day-heading">{pastDay(date, props.today)} <span class="n">{tasks().length + habits().length}</span></h2>
                 <ul class="list">
                   <EachTask tasks={tasks()}>{(task) => <TaskRow task={task()} today={props.today} />}</EachTask>
                   <For each={habits()}>
@@ -617,7 +617,7 @@ function ByDay(props: ViewProps) {
         <For each={listed()}>
           {(day) => (
             <>
-              <h2 class="day-heading">{LocalDate.label(day, props.today)}</h2>
+              <h2 class="day-heading">{LocalDate.label(day, props.today)} <span class="n">{days().get(day)?.length || ""}</span></h2>
               <TaskList tasks={days().get(day) ?? []} today={props.today} pull />
               <AddHere
                 placeholder={`Add to ${LocalDate.label(day, props.today)}`}
@@ -630,12 +630,12 @@ function ByDay(props: ViewProps) {
       </section>
       {/* Always shown, even empty, so there's somewhere to add to them. */}
       <section aria-labelledby="backlog-heading">
-        <h2 class="day-heading" id="backlog-heading">Backlog</h2>
+        <h2 class="day-heading" id="backlog-heading">Backlog <span class="n">{backlog().length || ""}</span></h2>
         <TaskList tasks={backlog()} today={props.today} pull />
         <AddHere placeholder="Add to Backlog" placement={Task.backlog} context={filter()} />
       </section>
       <section aria-labelledby="waiting-heading">
-        <h2 class="day-heading" id="waiting-heading">Waiting</h2>
+        <h2 class="day-heading" id="waiting-heading">Waiting <span class="n">{waiting().length || ""}</span></h2>
         <TaskList tasks={waiting()} today={props.today} meta={(task) => whenLabel(task, props.today)} pull />
         <AddWaiting today={props.today} context={filter()} />
       </section>

@@ -66,7 +66,7 @@ export function ProjectSteps(props: {
 
   return (
     <div class="project">
-      <h2 class="day-heading project-head">
+      <h2 class="day-heading">
         <span>{entry()?.project.name}</span>
         <Show when={!stalled()} fallback={<span class="badge warn">No next action</span>}>
           <Show when={props.context === undefined}>

@@ -338,7 +338,7 @@ export function Board(props: { readonly book: TaskBook.TaskBook; readonly today:
             onAdded={isToday ? line.reveal : undefined}
           />
           <Show when={isToday && finished().length > 0}>
-            <h3 class="subtle done-heading">Done today · {finished().length}</h3>
+            <h3 class="subtle done-heading">Done today <span class="n">{finished().length}</span></h3>
             <ul class="list">
               <EachTask tasks={finished()}>{(task) => <TaskRow task={task()} today={props.today} />}</EachTask>
             </ul>
@@ -356,7 +356,7 @@ export function Board(props: { readonly book: TaskBook.TaskBook; readonly today:
       <div class="col rail">
         <div class="col-body">
           <section class="rail-section" data-zone aria-labelledby="board-backlog">
-            <h2 class="day-heading" id="board-backlog">Backlog · {backlog().length}</h2>
+            <h2 class="day-heading" id="board-backlog">Backlog <span class="n">{backlog().length}</span></h2>
             <ul class="list" data-list="backlog">
               <EachTask tasks={backlog()} fallback={<li class="slot-empty">Nothing in the backlog</li>}>
                 {(task) => row(task, "backlog")}
@@ -365,7 +365,7 @@ export function Board(props: { readonly book: TaskBook.TaskBook; readonly today:
             <AddHere placeholder="Add to Backlog" placement={Task.backlog} context={filter()} />
           </section>
           <section class="rail-section" data-zone aria-labelledby="board-waiting">
-            <h2 class="day-heading" id="board-waiting">Waiting · {waiting().length}</h2>
+            <h2 class="day-heading" id="board-waiting">Waiting <span class="n">{waiting().length}</span></h2>
             <Show when={asking()}>
               {(task) => (
                 <div class="prompt" ref={(el) => requestAnimationFrame(() => el.scrollIntoView({ block: "nearest" }))}>

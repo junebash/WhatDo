@@ -73,7 +73,24 @@ export const dayAhead = (day: LocalDate.LocalDate, today: LocalDate.LocalDate) =
 
 const lastDay = (habit: Habit.Habit, today: LocalDate.LocalDate) => habit.days.find((day) => day <= today)
 
-/** Where a habit stands, for the end of its row. */
+/** Each of a row's facts has its own line icon: when it's due, when it was done, and its rhythm. */
+const factIcons = {
+  due: "M3.4 2.8h7.2a1.6 1.6 0 0 1 1.6 1.6v6.2a1.6 1.6 0 0 1-1.6 1.6H3.4a1.6 1.6 0 0 1-1.6-1.6V4.4a1.6 1.6 0 0 1 1.6-1.6zM1.8 5.9h10.4M4.8 1.4v2.6M9.2 1.4v2.6",
+  done: "M12.6 7A5.6 5.6 0 1 1 1.4 7A5.6 5.6 0 1 1 12.6 7zM4.5 7.2l1.7 1.7 3.3-3.5",
+  rhythm: "M2.5 6.2A4.6 4.6 0 0 1 10.6 3.6M11 1.6v2.6H8.4M11.5 7.8A4.6 4.6 0 0 1 3.4 10.4M3 12.4V9.8h2.6"
+}
+
+/** One line of a habit's row: an icon, then what it says. */
+function Fact(props: { readonly icon: keyof typeof factIcons; readonly badge?: boolean; readonly children: JSX.Element }) {
+  return (
+    <span class={props.badge ? "fact badge" : "fact"}>
+      <svg viewBox="0 0 14 14" aria-hidden="true"><path d={factIcons[props.icon]} /></svg>
+      {props.children}
+    </span>
+  )
+}
+
+/** Where a habit stands, the first line under its name. */
 function StatusText(props: { readonly status: Habit.Status; readonly today: LocalDate.LocalDate }) {
   const s = () => props.status
   const when = (day: LocalDate.LocalDate) => dayAhead(day, props.today)
@@ -83,15 +100,15 @@ function StatusText(props: { readonly status: Habit.Status; readonly today: Loca
         const status = s()
         switch (status._tag) {
           case "Late":
-            return <span class="badge">{status.days} {status.days === 1 ? "day" : "days"} late</span>
+            return <Fact icon="due" badge>{status.days} {status.days === 1 ? "day" : "days"} late</Fact>
           case "Due":
-            return <span class="badge">Due today</span>
+            return <Fact icon="due" badge>Due today</Fact>
           case "Ready":
-            return <span>{status.dueBy === undefined ? "ready" : `due by ${when(status.dueBy)}`}</span>
+            return <Fact icon="due">{status.dueBy === undefined ? "Ready any time" : `Due by ${when(status.dueBy)}`}</Fact>
           case "Resting":
-            return <span>ready {when(status.until)}</span>
+            return <Fact icon="due">Ready {when(status.until)}</Fact>
           case "PutOff":
-            return <span>not yet, asks {when(status.until)}</span>
+            return <Fact icon="due">Asks again {when(status.until)}</Fact>
           case "Whenever":
             return null
         }
@@ -134,10 +151,10 @@ function HabitRow(props: { readonly entry: Entry; readonly today: LocalDate.Loca
       <div class="task">
         <button class="task-body" aria-haspopup="dialog" onClick={() => open(habit().id)}>
           <span class="title">{habit().name}</span>
-          <span class="meta">
-            <Show when={rhythmLabel(habit().rhythm)}>{(label) => <span>{label()}</span>}</Show>
-            <span>{last() === undefined ? "never done" : `${habit().rhythm ? "" : "last "}${since(last()!, props.today)}`}</span>
+          <span class="meta habit-facts">
             <StatusText status={props.entry.status} today={props.today} />
+            <Fact icon="done">{last() === undefined ? "Not done yet" : `Done ${since(last()!, props.today)}`}</Fact>
+            <Show when={rhythmLabel(habit().rhythm)}>{(label) => <Fact icon="rhythm">{label()}</Fact>}</Show>
           </span>
         </button>
         <span class="habit-acts">
@@ -209,7 +226,7 @@ export function HabitsView(props: { readonly today: LocalDate.LocalDate }) {
           return (
             <Show when={ids().length > 0}>
               <section aria-label={name}>
-                <h2 class="day-heading">{name}</h2>
+                <h2 class="day-heading">{name} <span class="n">{ids().length}</span></h2>
                 <ul class="list">
                   <For each={ids()}>
                     {(id) => (
