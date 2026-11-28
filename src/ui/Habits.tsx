@@ -83,9 +83,9 @@ function StatusText(props: { readonly status: Habit.Status; readonly today: Loca
         const status = s()
         switch (status._tag) {
           case "Late":
-            return <span class="badge warn">{status.days} {status.days === 1 ? "day" : "days"} late</span>
+            return <span class="badge">{status.days} {status.days === 1 ? "day" : "days"} late</span>
           case "Due":
-            return <span class="badge warn">Due today</span>
+            return <span class="badge">Due today</span>
           case "Ready":
             return <span>{status.dueBy === undefined ? "ready" : `due by ${when(status.dueBy)}`}</span>
           case "Resting":
