@@ -76,3 +76,33 @@ export const status = (habit: Habit, today: LocalDate): Status => {
 }
 
 export const isDue = (status: Status): boolean => status._tag === "Due" || status._tag === "Late"
+
+/**
+ * How far past its last day a habit is, counted in its own gaps rather than in days: 9 days late every other day is
+ * 4.5, two weeks late every two months is about 0.23. Ready habits count down to 0 the same way, so a week left of a
+ * month is -0.25. Undefined when it can't be late, or isn't waiting to be done.
+ */
+export const lateness = (habit: Habit, today: LocalDate): number | undefined => {
+  const { rhythm } = habit
+  if (rhythm === undefined) return undefined
+  // The usual gap between two times: "3× a week" is a time every 7/3 days.
+  const gap = Math.max(rhythm.max ?? rhythm.min, rhythm.min) / (rhythm.times ?? 1)
+  const s = status(habit, today)
+  switch (s._tag) {
+    case "Late":
+      return s.days / gap
+    case "Due":
+      return 0
+    case "Ready":
+      return s.dueBy === undefined ? undefined : -daysBetween(today, s.dueBy) / gap
+    default:
+      return undefined
+  }
+}
+
+/** Sorts habits latest first by `lateness`, those that can't be late last. */
+export const byLateness = (today: LocalDate) => (a: Habit, b: Habit): number => {
+  const x = lateness(a, today) ?? -Infinity
+  const y = lateness(b, today) ?? -Infinity
+  return x === y ? 0 : x > y ? -1 : 1
+}

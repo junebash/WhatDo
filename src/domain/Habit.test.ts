@@ -65,3 +65,31 @@ describe("Habit.status", () => {
     expect(Habit.status(habit(undefined, [500]), today)).toEqual({ _tag: "Whenever" })
   })
 })
+
+describe("Habit.byLateness", () => {
+  const named = (name: string, rhythm: Habit.Rhythm | undefined, daysAgo: ReadonlyArray<number>) => ({
+    ...habit(rhythm, daysAgo),
+    name: Title.make(name)
+  })
+  const order = (habits: ReadonlyArray<Habit.Habit>) => [...habits].sort(Habit.byLateness(today)).map((h) => h.name)
+
+  it("ranks lateness against each habit's rhythm, not in days", () => {
+    // 9 days late on every other day is 4.5 gaps; 14 days late on every other month is under a quarter of one.
+    const dishes = named("Dishes", { min: 2, max: 2 }, [11])
+    const filter = named("HVAC filter", { min: 60, max: 60 }, [74])
+    expect(Habit.status(dishes, today)).toEqual({ _tag: "Late", days: 9 })
+    expect(Habit.status(filter, today)).toEqual({ _tag: "Late", days: 14 })
+    // 3× a week is a time every 7/3 days, so 2 days late is most of a gap.
+    const gym = named("Gym", { min: 7, max: 7, times: 3 }, [1, 2, 9])
+    const dueToday = named("Due today", { min: 7, max: 7 }, [7])
+    expect(order([dueToday, filter, gym, dishes])).toEqual(["Dishes", "Gym", "HVAC filter", "Due today"])
+  })
+
+  it("puts ready habits nearest the end of their window first, and never-late ones last", () => {
+    // 3 of 7 days left is further from late than 10 of 90.
+    const weekly = named("Weekly", { min: 1, max: 7 }, [4])
+    const quarterly = named("Quarterly", { min: 30, max: 90 }, [80])
+    const open = named("No limit", { min: 30 }, [400])
+    expect(order([open, weekly, quarterly])).toEqual(["Quarterly", "Weekly", "No limit"])
+  })
+})

@@ -52,7 +52,10 @@ Above its field, the bar has tabs for the app's three places, and Habits:
   A habit can have a rhythm: Daily, Every other day, Every 3 days, 2× or 3× a week
   (counted over any 7 days in a row), Weekly, Every 2 weeks, Monthly, or a
   window ("at least a month, at most three", or no limit). It is then grouped
-  as Due, Ready, Coming up, or Whenever (no rhythm). A due habit offers **Not
+  as Due, Ready, Coming up, or Whenever (no rhythm). Due and Ready put the
+  latest first, measured against each habit's rhythm rather than in days: dishes
+  every other day 9 days late come before a filter every other month two weeks
+  late, and a Ready habit nearer the end of its window comes first. A due habit offers **Not
   yet**, which asks again in 2 days to 2 weeks without logging it. Tapping a
   habit opens its sheet: log any of the last seven days or an earlier day, set
   its rhythm, see and remove past times, or stop tracking it. Habits are never

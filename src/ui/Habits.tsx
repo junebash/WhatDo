@@ -179,14 +179,14 @@ function HabitRow(props: { readonly entry: Entry; readonly today: LocalDate.Loca
   )
 }
 
-const groups: ReadonlyArray<readonly [string, (entry: Entry) => boolean, (a: Entry, b: Entry) => number]> = [
-  ["Due", (e) => Habit.isDue(e.status), (a, b) => lateBy(b) - lateBy(a)],
-  ["Ready", (e) => e.status._tag === "Ready", (a, b) => order(dueBy(a), dueBy(b))],
+type Sort = (a: Entry, b: Entry, today: LocalDate.LocalDate) => number
+const byLateness: Sort = (a, b, today) => Habit.byLateness(today)(a.habit, b.habit)
+const groups: ReadonlyArray<readonly [string, (entry: Entry) => boolean, Sort]> = [
+  ["Due", (e) => Habit.isDue(e.status), byLateness],
+  ["Ready", (e) => e.status._tag === "Ready", byLateness],
   ["Coming up", (e) => e.status._tag === "Resting" || e.status._tag === "PutOff", (a, b) => order(until(a), until(b))],
   ["Whenever", (e) => e.status._tag === "Whenever", (a, b) => order(a.habit.days[0] ?? "", b.habit.days[0] ?? "")]
 ]
-const lateBy = (e: Entry) => (e.status._tag === "Late" ? e.status.days : 0)
-const dueBy = (e: Entry) => (e.status._tag === "Ready" ? e.status.dueBy ?? "9999" : "")
 const until = (e: Entry) => (e.status._tag === "Resting" || e.status._tag === "PutOff" ? e.status.until : "")
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
@@ -205,7 +205,7 @@ export function HabitsView(props: { readonly today: LocalDate.LocalDate }) {
       <For each={groups}>
         {([name, keep, sort]) => {
           // By id, so a row keeps its place, and its focus, as its habit changes.
-          const ids = () => plan().habits.filter(keep).sort(sort).map((e) => e.habit.id)
+          const ids = () => plan().habits.filter(keep).sort((a, b) => sort(a, b, props.today)).map((e) => e.habit.id)
           return (
             <Show when={ids().length > 0}>
               <section aria-label={name}>
