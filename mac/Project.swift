@@ -47,7 +47,7 @@ let project = Project(
       ],
       settings: .settings(base: [
         // The release tag must be mac-v<MARKETING_VERSION>; Xcode Cloud sets the build number itself.
-        "MARKETING_VERSION": "0.1.0",
+        "MARKETING_VERSION": "0.1.1",
         "CURRENT_PROJECT_VERSION": "1",
         // Notarization requires it.
         "ENABLE_HARDENED_RUNTIME": "YES",
