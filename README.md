@@ -212,6 +212,10 @@ in with GitHub if you aren't already, click Allow, and the client keeps a token.
 claude.ai has to reach the server, so it needs a public HTTPS address (e.g.
 Tailscale Funnel, Caddy, Fly).
 
+Clients may redirect to `https`, loopback `http`, or a native app's
+reverse-domain scheme (RFC 8252), as the Mac app does with
+`com.junebash.whatdo:/oauth`.
+
 Each connection shows up under **Connected apps** in the header's ⋯ menu, with
 Disconnect, which cuts the client off immediately. Access tokens last an hour;
 refresh tokens rotate on every use and lapse after 90 days unused. Replaying an

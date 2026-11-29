@@ -39,14 +39,23 @@ const query = (request: HttpServerRequest.HttpServerRequest) => new URL(request.
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
 
-// Loopback http is allowed for local clients such as Claude Code.
+// Loopback http is allowed for local clients such as Claude Code, and a reverse-domain private-use scheme
+// (RFC 8252 §7.1) for native apps such as the Mac app (com.junebash.whatdo:/oauth). PKCE keeps a code
+// intercepted by another app claiming the scheme useless to it.
 const isRedirectUri = (uri: string) => {
   try {
     const url = new URL(uri)
-    return url.protocol === "https:" || (url.protocol === "http:" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname))
+    return url.protocol === "https:" || (url.protocol === "http:" && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname)) ||
+      /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+:$/.test(url.protocol)
   } catch {
     return false
   }
+}
+
+/** Where a redirect goes, as the consent page and Connected apps show it: its host, or a native app's scheme. */
+const redirectTarget = (uri: string) => {
+  const url = new URL(uri)
+  return url.host || url.protocol.slice(0, -1)
 }
 
 const Registration = Schema.Struct({
@@ -140,7 +149,7 @@ export const make = Effect.fnUntraced(function*(secret: string, user: string) {
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect to WhatDo</title>
 <form method="post" style="font:16px system-ui;max-width:22rem;margin:15vh auto;padding:0 1rem;display:grid;gap:.75rem">
 <h1 style="font-size:1.25rem;margin:0">Connect to WhatDo</h1>
-<p style="margin:0"><b>${esc(client.name ?? "An app")}</b> at <b>${esc(new URL(redirectUri).host)}</b> wants to read and change your tasks.</p>
+<p style="margin:0"><b>${esc(client.name ?? "An app")}</b> at <b>${esc(redirectTarget(redirectUri))}</b> wants to read and change your tasks.</p>
 ${fields}<button autofocus style="font:inherit;padding:.5rem">Allow</button></form>`, {
       contentType: "text/html",
       // No framing, so another page can't overlay it and trick a click on Allow.
@@ -204,7 +213,7 @@ ${fields}<button autofocus style="font:inherit;padding:.5rem">Allow</button></fo
       // Drops grants nobody has refreshed in 90 days (their refresh tokens have expired) and codes never redeemed.
       yield* sql`DELETE FROM whatdo_mcp_grants WHERE used_at < ${now - 90 * days} OR (generation = 0 AND created_at < ${now - 5 * minutes})`
       yield* sql`INSERT INTO whatdo_mcp_grants (id, client_name, redirect_host, generation, created_at, used_at)
-        VALUES (${grant}, ${auth.client.name ?? null}, ${new URL(auth.redirectUri).host}, 0, ${now}, ${now})`
+        VALUES (${grant}, ${auth.client.name ?? null}, ${redirectTarget(auth.redirectUri)}, 0, ${now}, ${now})`
       const location = new URL(auth.redirectUri)
       location.searchParams.set("code", sign({
         kind: "code",

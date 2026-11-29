@@ -141,3 +141,27 @@ it("revokes a grant through /revoke (RFC 7009)", async () => {
   expect((await post("/revoke", { token: tokens.refresh_token }, {})).status).toBe(200)
   expect(await mcp(tokens.access_token)).toBe(401)
 })
+
+it("lets a native app redirect to its reverse-domain scheme, and no other kind", async () => {
+  const native = "com.junebash.whatdo:/oauth"
+  for (const uri of ["javascript:alert(1)", "whatdo:/oauth", "http://evil.example/cb"]) {
+    expect((await register([uri])).status).toBe(400)
+  }
+  const registered = await call("/register", {
+    method: "POST",
+    body: JSON.stringify({ redirect_uris: [native], client_name: "WhatDo for Mac" })
+  })
+  expect(registered.status).toBe(201)
+  const { client_id } = await registered.json()
+  const request = { ...authorization(client_id), redirect_uri: native }
+  expect(await (await call(`/authorize?${new URLSearchParams(request)}`, { headers: june })).text())
+    .toContain("<b>com.junebash.whatdo</b>")
+  const approved = await post("/authorize", request)
+  const location = approved.headers.get("location")!
+  expect(location.startsWith(`${native}?`)).toBe(true)
+  const code = new URL(location).searchParams.get("code")!
+  const token = { grant_type: "authorization_code", code, client_id, redirect_uri: native, code_verifier: verifier }
+  expect((await post("/token", token)).status).toBe(200)
+  const apps: Array<{ name: string; host: string }> = await (await call("/connected-apps", { headers: june })).json()
+  expect(apps.find((app) => app.name === "WhatDo for Mac")?.host).toBe("com.junebash.whatdo")
+})
