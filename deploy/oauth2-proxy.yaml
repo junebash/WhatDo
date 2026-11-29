@@ -9,8 +9,9 @@ providers:
     # GitHub session enrichment fetches orgs/teams even for a username allowlist.
     scope: "user:email read:org"
     code_challenge_method: S256
+    # The one GitHub login allowed in (deploy/start.sh refuses to start without it).
     githubConfig:
-      users: [junebash]
+      users: ["${WHATDO_ACCOUNT_USER}"]
 
 upstreamConfig:
   upstreams:

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Builds the release for an Amp box (.amp/box.yaml). Apps can't install software on a box, so bun and
-# oauth2-proxy ship in the release's bin/, pinned like the Dockerfile's.
+# Builds the release for an Amp box (see "Deploying to an Amp box" in the README). Apps can't install software
+# on a box, so bun and oauth2-proxy ship in the release's bin/, pinned like the Dockerfile's.
 set -euo pipefail
 BUN_VERSION=1.4.4
 OAUTH2_PROXY_VERSION=7.15.4

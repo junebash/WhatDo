@@ -5,3 +5,6 @@ dev-dist
 *.db
 *.db-*
 bin
+# Deployment config lives in a private wrapper repo (README: "Deploying to an Amp box").
+.amp/box.yaml
+.amp/box-deploy.json
