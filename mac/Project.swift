@@ -44,7 +44,13 @@ let project = Project(
         .target(name: "WhatDoFeatures"),
         .external(name: "SwiftUINavigation"),
       ],
-      settings: .settings(base: ["MARKETING_VERSION": "0.1.0", "CURRENT_PROJECT_VERSION": "1"])
+      settings: .settings(base: [
+        // The release tag must be mac-v<MARKETING_VERSION>; Xcode Cloud sets the build number itself.
+        "MARKETING_VERSION": "0.1.0",
+        "CURRENT_PROJECT_VERSION": "1",
+        // Notarization requires it.
+        "ENABLE_HARDENED_RUNTIME": "YES",
+      ])
     ),
     // Observable models: every decision the app makes, with no SwiftUI.
     module("WhatDoFeatures", dependencies: [
@@ -79,6 +85,16 @@ let project = Project(
         .external(name: "CustomDump"),
         .external(name: "Dependencies"),
       ]
+    ),
+  ],
+  schemes: [
+    // The one scheme Xcode Cloud's Test and Archive actions use.
+    .scheme(
+      name: "WhatDo",
+      buildAction: .buildAction(targets: ["WhatDo"]),
+      testAction: .targets(["WhatDoTests"]),
+      runAction: .runAction(executable: "WhatDo"),
+      archiveAction: .archiveAction(configuration: .release)
     ),
   ]
 )
