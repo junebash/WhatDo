@@ -70,8 +70,9 @@ xcodebuild -workspace WhatDo.xcworkspace -scheme WhatDo -destination 'platform=m
 CI runs on Xcode Cloud, with the `WhatDo` scheme. `ci_scripts/ci_post_clone.sh`
 generates the project with Tuist (the version in `mise.toml`), since the repo
 has none. `ci_scripts/ci_post_xcodebuild.sh` publishes a release: after the
-Archive action of a build started by a `mac-v<version>` tag, it packs the
-Developer ID–signed app into a `.dmg`, notarizes and staples it, and uploads it
+Archive action of a build started by a `mac-v<version>` tag, it exports the
+archive signed with Developer ID (Xcode Cloud's own exports are for development
+and the App Store), packs it into a `.dmg`, notarizes and staples it, and uploads it
 with a `.zip` to that tag's GitHub release. The tag has to match
 `MARKETING_VERSION` in `Project.swift`; rebuilding a tag replaces its files.
 
@@ -81,11 +82,13 @@ Setting it up, once:
    Apps → New App.
 2. In Xcode, Product → Xcode Cloud → Create Workflow, and grant it the GitHub
    repository. A workflow with a Test action (macOS) on pushes to `main`, and
-   one with an Archive action (Developer ID distribution) on tags matching
+   one with an Archive action (macOS, Deployment Preparation: None, no Notarize
+   post-action) started by Tag Changes matching
    `mac-v*`.
 3. In the release workflow's Environment, add as secrets: `GITHUB_TOKEN` (a
    fine-grained token with Contents: read and write on the repository), and an
-   App Store Connect API key for notarization (Developer role or higher) as
+   App Store Connect API key with the Admin role, for Developer ID signing and
+   notarization, as
    `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` and `NOTARY_KEY_BASE64`
    (`base64 -i AuthKey_XXXX.p8`).
 

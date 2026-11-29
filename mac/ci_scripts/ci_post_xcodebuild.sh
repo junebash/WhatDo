@@ -1,12 +1,14 @@
 #!/bin/bash
 # Xcode Cloud runs this after each xcodebuild action. After the archive action of a build started by a mac-v* tag, it
-# notarizes the Developer ID–signed app and publishes it as that tag's GitHub release: a .dmg and a .zip.
+# exports the archive signed with Developer ID, notarizes it, and publishes it as that tag's GitHub release: a .dmg and
+# a .zip.
 #
-# It notarizes here rather than with Xcode Cloud's Notarize post-action, which runs only after this script.
+# It signs and notarizes here because Xcode Cloud makes a Developer ID copy only in its Notarize post-action, which runs
+# after this script; the Archive action's own exports are for development and the App Store.
 #
 # Set in the workflow's Environment, the keys marked secret:
 #   GITHUB_TOKEN          a fine-grained token with Contents: read and write on the repository
-#   NOTARY_KEY_ID         an App Store Connect API key with the Developer role or higher: its key ID,
+#   NOTARY_KEY_ID         an App Store Connect API key with the Admin role, which Developer ID signing needs: its key ID,
 #   NOTARY_ISSUER_ID      its issuer ID,
 #   NOTARY_KEY_BASE64     and its .p8 file, base64-encoded (base64 -i AuthKey_XXXX.p8)
 # Optional: GITHUB_REPOSITORY (default junebash/WhatDo), GITHUB_API_URL (default https://api.github.com).
@@ -19,22 +21,39 @@ case "${CI_TAG:-}" in
 esac
 
 fail() { echo "error: $*" >&2; exit 1; }
-[ -n "${CI_DEVELOPER_ID_SIGNED_APP_PATH:-}" ] || fail "no Developer ID export: set the Archive action's distribution to Developer ID"
 for name in GITHUB_TOKEN NOTARY_KEY_ID NOTARY_ISSUER_ID NOTARY_KEY_BASE64; do
   [ -n "${!name:-}" ] || fail "set $name in the workflow's Environment"
 done
+[ -d "${CI_ARCHIVE_PATH:-}" ] || fail "no archive at '${CI_ARCHIVE_PATH:-}'"
 repo=${GITHUB_REPOSITORY:-junebash/WhatDo}
 api=${GITHUB_API_URL:-https://api.github.com}
 
-app=$(find "$CI_DEVELOPER_ID_SIGNED_APP_PATH" -maxdepth 1 -name '*.app' | head -1)
-[ -d "$app" ] || fail "no .app in $CI_DEVELOPER_ID_SIGNED_APP_PATH"
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+echo "$NOTARY_KEY_BASE64" | base64 --decode > "$out/key.p8"
+auth=(-authenticationKeyPath "$out/key.p8" -authenticationKeyID "$NOTARY_KEY_ID" -authenticationKeyIssuerID "$NOTARY_ISSUER_ID")
+
+# Xcode fetches (or creates) the team's cloud-managed Developer ID certificate with the API key.
+cat > "$out/ExportOptions.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>method</key><string>developer-id</string>
+  <key>signingStyle</key><string>automatic</string>
+  <key>teamID</key><string>${CI_TEAM_ID:-22X3GA956P}</string>
+  <key>destination</key><string>export</string>
+</dict></plist>
+PLIST
+xcodebuild -exportArchive -archivePath "$CI_ARCHIVE_PATH" -exportOptionsPlist "$out/ExportOptions.plist" \
+  -exportPath "$out/export" -allowProvisioningUpdates "${auth[@]}"
+
+app=$(find "$out/export" -maxdepth 1 -name '*.app' | head -1)
+[ -d "$app" ] || fail "the Developer ID export has no .app"
 plist="$app/Contents/Info.plist"
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
 build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
 [ "$CI_TAG" = "mac-v$version" ] || fail "tag $CI_TAG doesn't match the app's version $version (MARKETING_VERSION in mac/Project.swift)"
 
-out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
 staging="$out/WhatDo"
 mkdir "$staging"
 ditto "$app" "$staging/WhatDo.app"
@@ -44,7 +63,6 @@ zip="$out/WhatDo-$version.zip"
 hdiutil create -volname "WhatDo $version" -srcfolder "$staging" -fs HFS+ -format UDZO "$dmg"
 
 # Notarizing the disk image covers the app in it too, so both get stapled.
-echo "$NOTARY_KEY_BASE64" | base64 --decode > "$out/key.p8"
 result=$(xcrun notarytool submit "$dmg" --key "$out/key.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
   --wait --output-format json)
 if [ "$(jq -r .status <<<"$result")" != Accepted ]; then
