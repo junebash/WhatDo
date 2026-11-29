@@ -1,0 +1,84 @@
+import ProjectDescription
+
+let deploymentTargets: DeploymentTargets = .macOS("15.0")
+
+/// A layer of the app below its views. Static, so the app and the tests each link one copy.
+func module(_ name: String, dependencies: [TargetDependency]) -> Target {
+  .target(
+    name: name,
+    destinations: .macOS,
+    product: .staticFramework,
+    bundleId: "com.junebash.whatdo.\(name)",
+    deploymentTargets: deploymentTargets,
+    sources: ["Sources/\(name)/**"],
+    dependencies: dependencies
+  )
+}
+
+let project = Project(
+  name: "WhatDo",
+  settings: .settings(base: ["SWIFT_VERSION": "6.0"]),
+  targets: [
+    // Views only: each one renders a model from WhatDoFeatures and forwards what the user did to it.
+    .target(
+      name: "WhatDo",
+      destinations: .macOS,
+      product: .app,
+      bundleId: "com.junebash.whatdo",
+      deploymentTargets: deploymentTargets,
+      infoPlist: .extendingDefault(with: [
+        "CFBundleDisplayName": "WhatDo",
+        "CFBundleShortVersionString": "$(MARKETING_VERSION)",
+        "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
+        "LSApplicationCategoryType": "public.app-category.productivity",
+        // For a server on this Mac during development (http://localhost:3000).
+        "NSAppTransportSecurity": ["NSAllowsLocalNetworking": true],
+      ]),
+      sources: ["Sources/WhatDo/**"],
+      entitlements: .dictionary([
+        "com.apple.security.app-sandbox": true,
+        "com.apple.security.network.client": true,
+      ]),
+      dependencies: [
+        .target(name: "WhatDoCore"),
+        .target(name: "WhatDoFeatures"),
+        .external(name: "SwiftUINavigation"),
+      ],
+      settings: .settings(base: ["MARKETING_VERSION": "0.1.0", "CURRENT_PROJECT_VERSION": "1"])
+    ),
+    // Observable models: every decision the app makes, with no SwiftUI.
+    module("WhatDoFeatures", dependencies: [
+      .target(name: "WhatDoClient"),
+      .target(name: "WhatDoCore"),
+      .external(name: "CasePaths"),
+      .external(name: "Dependencies"),
+      .external(name: "Sharing"),
+      .external(name: "SwiftNavigation"),
+    ]),
+    // The server as a dependency: OAuth sign-in and MCP tool calls.
+    module("WhatDoClient", dependencies: [
+      .target(name: "WhatDoCore"),
+      .external(name: "Dependencies"),
+      .external(name: "DependenciesMacros"),
+    ]),
+    // Tasks, habits and the queries over them. Pure values.
+    module("WhatDoCore", dependencies: [
+      .external(name: "CasePaths"),
+    ]),
+    .target(
+      name: "WhatDoTests",
+      destinations: .macOS,
+      product: .unitTests,
+      bundleId: "com.junebash.whatdo.tests",
+      deploymentTargets: deploymentTargets,
+      sources: ["Tests/WhatDoTests/**"],
+      dependencies: [
+        .target(name: "WhatDoClient"),
+        .target(name: "WhatDoCore"),
+        .target(name: "WhatDoFeatures"),
+        .external(name: "CustomDump"),
+        .external(name: "Dependencies"),
+      ]
+    ),
+  ]
+)

@@ -237,6 +237,7 @@ its journal in memory, and syncs with the server over `/sync`.
 src/domain   pure: dates, tasks, events, and the reducer that folds events into a TaskBook
 src/store    TaskStore — the only module that touches persistence
 src/ui       Solid components + atoms that bridge Effect into Solid
+mac/         the native Mac app (Tuist, SwiftUI), an MCP client of the server (mac/README.md)
 ```
 
 - **Every change is an event** (`TaskCreated`, `TaskRenamed`, `TaskMoved`,

@@ -1,0 +1,41 @@
+import SwiftUI
+import WhatDoFeatures
+
+@main
+struct WhatDoApp: App {
+  @State private var model = AppModel()
+
+  var body: some Scene {
+    WindowGroup {
+      RootView(model: model)
+        .frame(minWidth: 680, minHeight: 440)
+    }
+    .commands {
+      CommandGroup(replacing: .newItem) {
+        Button("Capture") { model.main?.captureCommandTapped() }
+          .keyboardShortcut("n")
+          .disabled(model.main == nil)
+      }
+      CommandGroup(after: .sidebar) {
+        Button("Refresh") { Task { await model.main?.refresh() } }
+          .keyboardShortcut("r")
+          .disabled(model.main == nil)
+      }
+      CommandGroup(after: .appSettings) {
+        Button("Sign Out…") { model.main?.signOutButtonTapped() }
+          .disabled(model.main == nil)
+      }
+    }
+  }
+}
+
+struct RootView: View {
+  let model: AppModel
+
+  var body: some View {
+    switch model.root {
+    case .signIn(let model): SignInView(model: model)
+    case .main(let model): MainView(model: model)
+    }
+  }
+}
