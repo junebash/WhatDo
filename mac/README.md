@@ -86,9 +86,11 @@ Setting it up, once:
    post-action) with a **Tag Changes** start condition (not Manual Start, which
    only allows starting builds by hand) for tags beginning with `mac-v`.
 3. In the release workflow's Environment, add as secrets: `GITHUB_TOKEN` (a
-   fine-grained token with Contents: read and write on the repository), and an
-   App Store Connect API key with the Admin role, for Developer ID signing and
-   notarization, as
+   fine-grained token with Contents: read and write on the repository); a
+   Developer ID Application certificate exported with its private key from
+   Keychain Access as `DEVELOPER_ID_P12_BASE64` (`base64 -i DeveloperID.p12`)
+   and `DEVELOPER_ID_P12_PASSWORD` (API keys can't use the cloud-managed one);
+   and an App Store Connect API key for notarization as
    `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` and `NOTARY_KEY_BASE64`
    (`base64 -i AuthKey_XXXX.p8`).
 

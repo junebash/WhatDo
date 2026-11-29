@@ -4,13 +4,17 @@
 # a .zip.
 #
 # It signs and notarizes here because Xcode Cloud makes a Developer ID copy only in its Notarize post-action, which runs
-# after this script; the Archive action's own exports are for development and the App Store.
+# after this script; the Archive action's own exports are for development and the App Store. It signs with an exported
+# Developer ID certificate because API keys can't use cloud-managed Developer ID certificates, whatever their role.
 #
 # Set in the workflow's Environment, the keys marked secret:
-#   GITHUB_TOKEN          a fine-grained token with Contents: read and write on the repository
-#   NOTARY_KEY_ID         an App Store Connect API key with the Admin role, which Developer ID signing needs: its key ID,
-#   NOTARY_ISSUER_ID      its issuer ID,
-#   NOTARY_KEY_BASE64     and its .p8 file, base64-encoded (base64 -i AuthKey_XXXX.p8)
+#   GITHUB_TOKEN                a fine-grained token with Contents: read and write on the repository
+#   DEVELOPER_ID_P12_BASE64     a Developer ID Application certificate with its private key, base64-encoded
+#                               (base64 -i DeveloperID.p12)
+#   DEVELOPER_ID_P12_PASSWORD   the password it was exported with
+#   NOTARY_KEY_ID               an App Store Connect API key for notarization: its key ID,
+#   NOTARY_ISSUER_ID            its issuer ID,
+#   NOTARY_KEY_BASE64           and its .p8 file, base64-encoded (base64 -i AuthKey_XXXX.p8)
 # Optional: GITHUB_REPOSITORY (default junebash/WhatDo), GITHUB_API_URL (default https://api.github.com).
 set -euo pipefail
 
@@ -21,7 +25,7 @@ case "${CI_TAG:-}" in
 esac
 
 fail() { echo "error: $*" >&2; exit 1; }
-for name in GITHUB_TOKEN NOTARY_KEY_ID NOTARY_ISSUER_ID NOTARY_KEY_BASE64; do
+for name in GITHUB_TOKEN DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD NOTARY_KEY_ID NOTARY_ISSUER_ID NOTARY_KEY_BASE64; do
   [ -n "${!name:-}" ] || fail "set $name in the workflow's Environment"
 done
 [ -d "${CI_ARCHIVE_PATH:-}" ] || fail "no archive at '${CI_ARCHIVE_PATH:-}'"
@@ -29,9 +33,19 @@ repo=${GITHUB_REPOSITORY:-junebash/WhatDo}
 api=${GITHUB_API_URL:-https://api.github.com}
 
 out=$(mktemp -d)
-trap 'rm -rf "$out"' EXIT
+keychain="$out/signing.keychain-db"
+trap 'security delete-keychain "$keychain" 2>/dev/null; rm -rf "$out"' EXIT
 echo "$NOTARY_KEY_BASE64" | base64 --decode > "$out/key.p8"
-auth=(-authenticationKeyPath "$out/key.p8" -authenticationKeyID "$NOTARY_KEY_ID" -authenticationKeyIssuerID "$NOTARY_ISSUER_ID")
+
+# A keychain of its own for the certificate, unlocked and searched by codesign.
+echo "$DEVELOPER_ID_P12_BASE64" | base64 --decode > "$out/developer-id.p12"
+keychain_password=$(uuidgen)
+security create-keychain -p "$keychain_password" "$keychain"
+security set-keychain-settings -lut 3600 "$keychain"
+security unlock-keychain -p "$keychain_password" "$keychain"
+security import "$out/developer-id.p12" -k "$keychain" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" >/dev/null
+security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
 
 # DEVELOPMENT_TEAM from mac/Project.swift, through the generated project. Not CI_TEAM_ID, which is Xcode Cloud's own id
 # for the team (a UUID), and Xcode Cloud's archive leaves its Team field empty.
@@ -39,19 +53,20 @@ team=$(xcodebuild -showBuildSettings -json -project "$(dirname "$0")/../WhatDo.x
   jq -r '.[0].buildSettings.DEVELOPMENT_TEAM // empty')
 [ -n "$team" ] || fail "no DEVELOPMENT_TEAM in mac/Project.swift"
 
-# Xcode fetches (or creates) the team's cloud-managed Developer ID certificate with the API key.
+# Manual signing with no provisioning profile: the app's entitlements (sandbox, outgoing network) don't need one.
 cat > "$out/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>method</key><string>developer-id</string>
-  <key>signingStyle</key><string>automatic</string>
+  <key>signingStyle</key><string>manual</string>
+  <key>signingCertificate</key><string>Developer ID Application</string>
   <key>teamID</key><string>$team</string>
   <key>destination</key><string>export</string>
 </dict></plist>
 PLIST
 xcodebuild -exportArchive -archivePath "$CI_ARCHIVE_PATH" -exportOptionsPlist "$out/ExportOptions.plist" \
-  -exportPath "$out/export" -allowProvisioningUpdates "${auth[@]}"
+  -exportPath "$out/export"
 
 app=$(find "$out/export" -maxdepth 1 -name '*.app' | head -1)
 [ -d "$app" ] || fail "the Developer ID export has no .app"
