@@ -4,6 +4,22 @@ A daily to-do PWA. Capture anything without deciding, plan today on purpose,
 push things to another day or the backlog, and each morning decide what happens
 to whatever didn't get done.
 
+<table>
+  <tr>
+    <td align="center"><a href="docs/screenshots/today.png"><img src="docs/screenshots/today.png" width="120" alt="Today, with the Now card"></a><br><sub>Today</sub></td>
+    <td align="center"><a href="docs/screenshots/inbox.png"><img src="docs/screenshots/inbox.png" width="120" alt="Sorting the Inbox one card at a time"></a><br><sub>Inbox</sub></td>
+    <td align="center"><a href="docs/screenshots/later.png"><img src="docs/screenshots/later.png" width="120" alt="Later, by day"></a><br><sub>Later</sub></td>
+    <td align="center"><a href="docs/screenshots/projects.png"><img src="docs/screenshots/projects.png" width="120" alt="Later, by project"></a><br><sub>Projects</sub></td>
+    <td align="center"><a href="docs/screenshots/habits.png"><img src="docs/screenshots/habits.png" width="120" alt="Habits grouped by Due and Coming up"></a><br><sub>Habits</sub></td>
+    <td align="center"><a href="docs/screenshots/task.png"><img src="docs/screenshots/task.png" width="120" alt="A task's sheet"></a><br><sub>Task</sub></td>
+  </tr>
+  <tr>
+    <td align="center" colspan="6"><a href="docs/screenshots/board.png"><img src="docs/screenshots/board.png" width="480" alt="Later as a board on a wide window"></a><br><sub>Later as a board, 960px and wider</sub></td>
+  </tr>
+</table>
+
+Click a screenshot for the full size.
+
 The **capture bar** at the bottom of every screen is the one place to add a
 task. It asks nothing and files the task to the **Inbox**, says so, and offers
 "Do today" for the one just captured. The field keeps focus, so a brain dump is
