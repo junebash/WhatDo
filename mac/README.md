@@ -83,8 +83,8 @@ Setting it up, once:
 2. In Xcode, Product → Xcode Cloud → Create Workflow, and grant it the GitHub
    repository. A workflow with a Test action (macOS) on pushes to `main`, and
    one with an Archive action (macOS, Deployment Preparation: None, no Notarize
-   post-action) started by Tag Changes matching
-   `mac-v*`.
+   post-action) with a **Tag Changes** start condition (not Manual Start, which
+   only allows starting builds by hand) for tags beginning with `mac-v`.
 3. In the release workflow's Environment, add as secrets: `GITHUB_TOKEN` (a
    fine-grained token with Contents: read and write on the repository), and an
    App Store Connect API key with the Admin role, for Developer ID signing and

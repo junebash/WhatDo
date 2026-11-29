@@ -33,6 +33,9 @@ trap 'rm -rf "$out"' EXIT
 echo "$NOTARY_KEY_BASE64" | base64 --decode > "$out/key.p8"
 auth=(-authenticationKeyPath "$out/key.p8" -authenticationKeyID "$NOTARY_KEY_ID" -authenticationKeyIssuerID "$NOTARY_ISSUER_ID")
 
+# The Apple team the archive was signed for. Not CI_TEAM_ID, which is Xcode Cloud's own id for the team (a UUID).
+team=$(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:Team' "$CI_ARCHIVE_PATH/Info.plist" 2>/dev/null || echo 22X3GA956P)
+
 # Xcode fetches (or creates) the team's cloud-managed Developer ID certificate with the API key.
 cat > "$out/ExportOptions.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -40,7 +43,7 @@ cat > "$out/ExportOptions.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>method</key><string>developer-id</string>
   <key>signingStyle</key><string>automatic</string>
-  <key>teamID</key><string>${CI_TEAM_ID:-22X3GA956P}</string>
+  <key>teamID</key><string>$team</string>
   <key>destination</key><string>export</string>
 </dict></plist>
 PLIST
