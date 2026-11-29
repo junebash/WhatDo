@@ -36,6 +36,8 @@ let project = Project(
         "NSAppTransportSecurity": ["NSAllowsLocalNetworking": true],
       ]),
       sources: ["Sources/WhatDo/**"],
+      // The AppIcon set is rendered from AppIcon.svg.
+      resources: ["Resources/**"],
       entitlements: .dictionary([
         "com.apple.security.app-sandbox": true,
         "com.apple.security.network.client": true,
@@ -51,6 +53,8 @@ let project = Project(
         "CURRENT_PROJECT_VERSION": "1",
         // Notarization requires it.
         "ENABLE_HARDENED_RUNTIME": "YES",
+        // App Store Connect wants the 512pt @2x icon in the ICNS too, not only in Assets.car.
+        "ASSETCATALOG_OTHER_FLAGS": "--standalone-icon-behavior all",
       ])
     ),
     // Observable models: every decision the app makes, with no SwiftUI.
