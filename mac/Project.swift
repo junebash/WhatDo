@@ -17,7 +17,8 @@ func module(_ name: String, dependencies: [TargetDependency]) -> Target {
 
 let project = Project(
   name: "WhatDo",
-  settings: .settings(base: ["SWIFT_VERSION": "6.0"]),
+  // The team, so every generate signs with the same identity and the keychain keeps trusting the app.
+  settings: .settings(base: ["SWIFT_VERSION": "6.0", "DEVELOPMENT_TEAM": "22X3GA956P"]),
   targets: [
     // Views only: each one renders a model from WhatDoFeatures and forwards what the user did to it.
     .target(
