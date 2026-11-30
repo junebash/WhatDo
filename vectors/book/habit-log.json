@@ -1,0 +1,480 @@
+{
+  "description": "A habit keeps each day it was done once, the latest first, whatever order they were logged in. `undone` takes a day back off. Renames, rhythms, put-offs and archiving replace what it had; archived habits leave every view.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-20"
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "run",
+          "name": "Run",
+          "rhythm": {
+            "min": 2,
+            "max": 3
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-18"
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-20"
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-19"
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-20"
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-19",
+          "undone": true
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-01",
+          "undone": true
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "run",
+          "date": "2026-09-30"
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "run",
+          "date": "2025-12-31"
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "read",
+          "name": "Read"
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "read",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "HabitRenamed",
+        "payload": {
+          "id": "read",
+          "name": "Read a book"
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "HabitRhythmSet",
+        "payload": {
+          "id": "read",
+          "rhythm": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "floss",
+          "name": "Floss",
+          "rhythm": {
+            "min": 1,
+            "max": 2
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "HabitRhythmSet",
+        "payload": {
+          "id": "floss"
+        }
+      }
+    },
+    {
+      "at": 1790871360000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "gone",
+          "name": "Gone",
+          "rhythm": {
+            "min": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871420000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "gone",
+          "date": "2026-10-20"
+        }
+      }
+    },
+    {
+      "at": 1790871480000,
+      "event": {
+        "_tag": "HabitArchived",
+        "payload": {
+          "id": "gone",
+          "archived": true
+        }
+      }
+    },
+    {
+      "at": 1790871540000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "back",
+          "name": "Back",
+          "rhythm": {
+            "min": 7,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871600000,
+      "event": {
+        "_tag": "HabitArchived",
+        "payload": {
+          "id": "back",
+          "archived": true
+        }
+      }
+    },
+    {
+      "at": 1790871660000,
+      "event": {
+        "_tag": "HabitArchived",
+        "payload": {
+          "id": "back",
+          "archived": false
+        }
+      }
+    },
+    {
+      "at": 1790871720000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "asked",
+          "name": "Asked",
+          "rhythm": {
+            "min": 7,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871780000,
+      "event": {
+        "_tag": "HabitPutOff",
+        "payload": {
+          "id": "asked",
+          "putOff": {
+            "until": "2026-10-25",
+            "on": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871840000,
+      "event": {
+        "_tag": "HabitPutOff",
+        "payload": {
+          "id": "asked"
+        }
+      }
+    },
+    {
+      "at": 1790871900000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "a task",
+          "title": "a task",
+          "placement": {
+            "_tag": "Done",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "a task",
+        "title": "a task",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-20"
+        },
+        "createdAt": 1790871900000,
+        "deferrals": 0,
+        "skips": 0
+      }
+    ],
+    "projects": [],
+    "habits": [
+      {
+        "id": "run",
+        "name": "Run",
+        "rhythm": {
+          "min": 2,
+          "max": 3
+        },
+        "days": [
+          "2026-10-20",
+          "2026-10-18",
+          "2026-09-30",
+          "2025-12-31"
+        ],
+        "archived": false,
+        "createdAt": 1790870460000
+      },
+      {
+        "id": "read",
+        "name": "Read a book",
+        "rhythm": {
+          "min": 1,
+          "max": 1
+        },
+        "days": [
+          "2026-10-21"
+        ],
+        "archived": false,
+        "createdAt": 1790871000000
+      },
+      {
+        "id": "floss",
+        "name": "Floss",
+        "days": [],
+        "archived": false,
+        "createdAt": 1790871240000
+      },
+      {
+        "id": "gone",
+        "name": "Gone",
+        "rhythm": {
+          "min": 7
+        },
+        "days": [
+          "2026-10-20"
+        ],
+        "archived": true,
+        "createdAt": 1790871360000
+      },
+      {
+        "id": "back",
+        "name": "Back",
+        "rhythm": {
+          "min": 7,
+          "max": 7
+        },
+        "days": [],
+        "archived": false,
+        "createdAt": 1790871540000
+      },
+      {
+        "id": "asked",
+        "name": "Asked",
+        "rhythm": {
+          "min": 7,
+          "max": 7
+        },
+        "days": [],
+        "archived": false,
+        "createdAt": 1790871720000
+      }
+    ]
+  },
+  "views": [
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [
+        {
+          "id": "run",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-22"
+          }
+        },
+        {
+          "id": "read",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-22"
+          }
+        },
+        {
+          "id": "floss",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "back",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "asked",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        }
+      ],
+      "habitsByLateness": [
+        "back",
+        "asked",
+        "run",
+        "read",
+        "floss"
+      ],
+      "habitsDoneOn": [
+        "read"
+      ],
+      "doneBefore": [
+        {
+          "date": "2026-10-20",
+          "tasks": [
+            "a task"
+          ],
+          "habits": [
+            "run"
+          ]
+        },
+        {
+          "date": "2026-10-18",
+          "tasks": [],
+          "habits": [
+            "run"
+          ]
+        },
+        {
+          "date": "2026-09-30",
+          "tasks": [],
+          "habits": [
+            "run"
+          ]
+        },
+        {
+          "date": "2025-12-31",
+          "tasks": [],
+          "habits": [
+            "run"
+          ]
+        }
+      ],
+      "daysPutOff": {
+        "a task": 0
+      }
+    }
+  ]
+}

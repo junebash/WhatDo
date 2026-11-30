@@ -1,0 +1,769 @@
+{
+  "description": "Every open or finished task is in exactly one task view on a given day, and which one moves as the day does: a day's tasks become leftovers, and waiting tasks come back to check on, the longest waiting first.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "old",
+          "title": "old",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-18"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "late",
+          "title": "late",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "now",
+          "title": "now",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "next",
+          "title": "next",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "next week",
+          "title": "next week",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-28"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "someday",
+          "title": "someday",
+          "placement": {
+            "_tag": "Backlog"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "finished",
+          "title": "finished",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "finished",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "finished early",
+          "title": "finished early",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "finished early",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "dropped",
+          "title": "dropped",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "dropped",
+          "to": {
+            "_tag": "Canceled"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "check back today",
+          "title": "check back today",
+          "placement": {
+            "_tag": "Waiting",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "check back next week",
+          "title": "check back next week",
+          "placement": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "check back next week",
+          "to": {
+            "_tag": "Waiting",
+            "date": "2026-10-28"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "check back late",
+          "title": "check back late",
+          "placement": {
+            "_tag": "Waiting",
+            "date": "2026-10-19"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871360000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "check back tomorrow",
+          "title": "check back tomorrow",
+          "placement": {
+            "_tag": "Waiting",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871420000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "captured",
+          "title": "captured",
+          "placement": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871480000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "older still",
+          "title": "older still",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-17"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871540000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "also late",
+          "title": "also late",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871600000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "waited longest",
+          "title": "waited longest",
+          "placement": {
+            "_tag": "Waiting",
+            "date": "2026-10-02"
+          }
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "old",
+        "title": "old",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-18"
+        },
+        "createdAt": 1790870400000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-18"
+      },
+      {
+        "id": "late",
+        "title": "late",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-20"
+        },
+        "createdAt": 1790870460000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-20"
+      },
+      {
+        "id": "now",
+        "title": "now",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790870520000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-21"
+      },
+      {
+        "id": "next",
+        "title": "next",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-22"
+        },
+        "createdAt": 1790870580000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-22"
+      },
+      {
+        "id": "next week",
+        "title": "next week",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-28"
+        },
+        "createdAt": 1790870640000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-28"
+      },
+      {
+        "id": "someday",
+        "title": "someday",
+        "placement": {
+          "_tag": "Backlog"
+        },
+        "createdAt": 1790870700000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "finished",
+        "title": "finished",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790870760000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-21"
+      },
+      {
+        "id": "finished early",
+        "title": "finished early",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-20"
+        },
+        "createdAt": 1790870880000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-22"
+      },
+      {
+        "id": "dropped",
+        "title": "dropped",
+        "placement": {
+          "_tag": "Canceled"
+        },
+        "createdAt": 1790871000000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-20"
+      },
+      {
+        "id": "check back today",
+        "title": "check back today",
+        "placement": {
+          "_tag": "Waiting",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790871120000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "check back next week",
+        "title": "check back next week",
+        "placement": {
+          "_tag": "Waiting",
+          "date": "2026-10-28"
+        },
+        "createdAt": 1790871180000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "check back late",
+        "title": "check back late",
+        "placement": {
+          "_tag": "Waiting",
+          "date": "2026-10-19"
+        },
+        "createdAt": 1790871300000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "check back tomorrow",
+        "title": "check back tomorrow",
+        "placement": {
+          "_tag": "Waiting",
+          "date": "2026-10-22"
+        },
+        "createdAt": 1790871360000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "captured",
+        "title": "captured",
+        "placement": {
+          "_tag": "Inbox"
+        },
+        "createdAt": 1790871420000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "older still",
+        "title": "older still",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-17"
+        },
+        "createdAt": 1790871480000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-17"
+      },
+      {
+        "id": "also late",
+        "title": "also late",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-20"
+        },
+        "createdAt": 1790871540000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-20"
+      },
+      {
+        "id": "waited longest",
+        "title": "waited longest",
+        "placement": {
+          "_tag": "Waiting",
+          "date": "2026-10-02"
+        },
+        "createdAt": 1790871600000,
+        "deferrals": 0,
+        "skips": 0
+      }
+    ],
+    "projects": [],
+    "habits": []
+  },
+  "views": [
+    {
+      "today": "2026-10-20",
+      "since": "2026-09-20",
+      "scheduledOn": [
+        "late",
+        "also late"
+      ],
+      "doneOn": [
+        "finished early"
+      ],
+      "leftovers": [
+        "older still",
+        "old"
+      ],
+      "upcoming": [
+        "now",
+        "next",
+        "next week"
+      ],
+      "backlog": [
+        "someday"
+      ],
+      "waiting": [
+        "check back today",
+        "check back tomorrow",
+        "check back next week"
+      ],
+      "checkBack": [
+        "waited longest",
+        "check back late"
+      ],
+      "inbox": [
+        "captured"
+      ],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [],
+      "daysPutOff": {
+        "old": 2,
+        "late": 0,
+        "now": 0,
+        "next": 0,
+        "next week": 0,
+        "someday": 0,
+        "finished": 0,
+        "finished early": 0,
+        "dropped": 0,
+        "check back today": 0,
+        "check back next week": 0,
+        "check back late": 0,
+        "check back tomorrow": 0,
+        "captured": 0,
+        "older still": 3,
+        "also late": 0,
+        "waited longest": 0
+      }
+    },
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [
+        "now"
+      ],
+      "doneOn": [
+        "finished"
+      ],
+      "leftovers": [
+        "older still",
+        "old",
+        "late",
+        "also late"
+      ],
+      "upcoming": [
+        "next",
+        "next week"
+      ],
+      "backlog": [
+        "someday"
+      ],
+      "waiting": [
+        "check back tomorrow",
+        "check back next week"
+      ],
+      "checkBack": [
+        "waited longest",
+        "check back late",
+        "check back today"
+      ],
+      "inbox": [
+        "captured"
+      ],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [
+        {
+          "date": "2026-10-20",
+          "tasks": [
+            "finished early"
+          ],
+          "habits": []
+        }
+      ],
+      "daysPutOff": {
+        "old": 3,
+        "late": 1,
+        "now": 0,
+        "next": 0,
+        "next week": 0,
+        "someday": 0,
+        "finished": 0,
+        "finished early": 0,
+        "dropped": 0,
+        "check back today": 0,
+        "check back next week": 0,
+        "check back late": 0,
+        "check back tomorrow": 0,
+        "captured": 0,
+        "older still": 4,
+        "also late": 1,
+        "waited longest": 0
+      }
+    },
+    {
+      "today": "2026-10-22",
+      "since": "2026-09-22",
+      "scheduledOn": [
+        "next"
+      ],
+      "doneOn": [],
+      "leftovers": [
+        "older still",
+        "old",
+        "late",
+        "also late",
+        "now"
+      ],
+      "upcoming": [
+        "next week"
+      ],
+      "backlog": [
+        "someday"
+      ],
+      "waiting": [
+        "check back next week"
+      ],
+      "checkBack": [
+        "waited longest",
+        "check back late",
+        "check back today",
+        "check back tomorrow"
+      ],
+      "inbox": [
+        "captured"
+      ],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [
+        {
+          "date": "2026-10-21",
+          "tasks": [
+            "finished"
+          ],
+          "habits": []
+        },
+        {
+          "date": "2026-10-20",
+          "tasks": [
+            "finished early"
+          ],
+          "habits": []
+        }
+      ],
+      "daysPutOff": {
+        "old": 4,
+        "late": 2,
+        "now": 1,
+        "next": 0,
+        "next week": 0,
+        "someday": 0,
+        "finished": 0,
+        "finished early": 0,
+        "dropped": 0,
+        "check back today": 0,
+        "check back next week": 0,
+        "check back late": 0,
+        "check back tomorrow": 0,
+        "captured": 0,
+        "older still": 5,
+        "also late": 2,
+        "waited longest": 0
+      }
+    },
+    {
+      "today": "2026-10-28",
+      "since": "2026-09-28",
+      "scheduledOn": [
+        "next week"
+      ],
+      "doneOn": [],
+      "leftovers": [
+        "older still",
+        "old",
+        "late",
+        "also late",
+        "now",
+        "next"
+      ],
+      "upcoming": [],
+      "backlog": [
+        "someday"
+      ],
+      "waiting": [],
+      "checkBack": [
+        "waited longest",
+        "check back late",
+        "check back today",
+        "check back tomorrow",
+        "check back next week"
+      ],
+      "inbox": [
+        "captured"
+      ],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [
+        {
+          "date": "2026-10-21",
+          "tasks": [
+            "finished"
+          ],
+          "habits": []
+        },
+        {
+          "date": "2026-10-20",
+          "tasks": [
+            "finished early"
+          ],
+          "habits": []
+        }
+      ],
+      "daysPutOff": {
+        "old": 10,
+        "late": 8,
+        "now": 7,
+        "next": 6,
+        "next week": 0,
+        "someday": 0,
+        "finished": 0,
+        "finished early": 0,
+        "dropped": 0,
+        "check back today": 0,
+        "check back next week": 0,
+        "check back late": 0,
+        "check back tomorrow": 0,
+        "captured": 0,
+        "older still": 11,
+        "also late": 8,
+        "waited longest": 0
+      }
+    }
+  ]
+}

@@ -1,0 +1,301 @@
+{
+  "description": "A reorder puts a task right before or after its anchor in list order, which every view keeps. One that names a missing task or anchor, or anchors a task to itself, changes nothing.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "a",
+          "title": "a",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "b",
+          "title": "b",
+          "placement": {
+            "_tag": "Backlog"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "c",
+          "title": "c",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "d",
+          "title": "d",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "e",
+          "title": "e",
+          "placement": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "d",
+          "anchor": "a",
+          "side": "before"
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "a",
+          "anchor": "c",
+          "side": "after"
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "c",
+          "anchor": "ghost",
+          "side": "before"
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "ghost",
+          "anchor": "c",
+          "side": "before"
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "c",
+          "anchor": "c",
+          "side": "after"
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "e",
+          "anchor": "d",
+          "side": "before"
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "e",
+          "anchor": "a",
+          "side": "after"
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "b",
+          "anchor": "d",
+          "side": "after"
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "b",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "f",
+          "title": "f",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "d",
+        "title": "d",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790870580000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-21"
+      },
+      {
+        "id": "b",
+        "title": "b",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790870460000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-21"
+      },
+      {
+        "id": "c",
+        "title": "c",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790870520000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-21"
+      },
+      {
+        "id": "a",
+        "title": "a",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790870400000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-21"
+      },
+      {
+        "id": "e",
+        "title": "e",
+        "placement": {
+          "_tag": "Inbox"
+        },
+        "createdAt": 1790870640000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "f",
+        "title": "f",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790871240000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-21"
+      }
+    ],
+    "projects": [],
+    "habits": []
+  },
+  "views": [
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [
+        "d",
+        "b",
+        "c",
+        "a",
+        "f"
+      ],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [
+        "e"
+      ],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [],
+      "daysPutOff": {
+        "d": 0,
+        "b": 0,
+        "c": 0,
+        "a": 0,
+        "e": 0,
+        "f": 0
+      }
+    }
+  ]
+}

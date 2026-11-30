@@ -1,0 +1,516 @@
+{
+  "description": "What got done before a day, one entry per day with any, the latest first: tasks in list order, habits by name (compared as `localeCompare` does, so case doesn't come first). Archived habits and dropped tasks aren't in it.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "yesterday first",
+          "title": "yesterday first",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "last week",
+          "title": "last week",
+          "placement": {
+            "_tag": "Backlog"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "today",
+          "title": "today",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "dropped",
+          "title": "dropped",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "yesterday second",
+          "title": "yesterday second",
+          "placement": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "yesterday second",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "last week",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-14"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "today",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "dropped",
+          "to": {
+            "_tag": "Canceled"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "yesterday first",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "bike",
+          "name": "Bike"
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "apple",
+          "name": "apple"
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "cello",
+          "name": "Cello"
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "hidden",
+          "name": "Hidden"
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "bike",
+          "date": "2026-10-20"
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "apple",
+          "date": "2026-10-20"
+        }
+      }
+    },
+    {
+      "at": 1790871360000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "cello",
+          "date": "2026-10-20"
+        }
+      }
+    },
+    {
+      "at": 1790871420000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "hidden",
+          "date": "2026-10-20"
+        }
+      }
+    },
+    {
+      "at": 1790871480000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "apple",
+          "date": "2026-10-10"
+        }
+      }
+    },
+    {
+      "at": 1790871540000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "cello",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790871600000,
+      "event": {
+        "_tag": "HabitArchived",
+        "payload": {
+          "id": "hidden",
+          "archived": true
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "yesterday first",
+        "title": "yesterday first",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-20"
+        },
+        "createdAt": 1790870400000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-20"
+      },
+      {
+        "id": "last week",
+        "title": "last week",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-14"
+        },
+        "createdAt": 1790870460000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "today",
+        "title": "today",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790870520000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-21"
+      },
+      {
+        "id": "dropped",
+        "title": "dropped",
+        "placement": {
+          "_tag": "Canceled"
+        },
+        "createdAt": 1790870580000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-20"
+      },
+      {
+        "id": "yesterday second",
+        "title": "yesterday second",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-20"
+        },
+        "createdAt": 1790870640000,
+        "deferrals": 0,
+        "skips": 0
+      }
+    ],
+    "projects": [],
+    "habits": [
+      {
+        "id": "bike",
+        "name": "Bike",
+        "days": [
+          "2026-10-20"
+        ],
+        "archived": false,
+        "createdAt": 1790871000000
+      },
+      {
+        "id": "apple",
+        "name": "apple",
+        "days": [
+          "2026-10-20",
+          "2026-10-10"
+        ],
+        "archived": false,
+        "createdAt": 1790871060000
+      },
+      {
+        "id": "cello",
+        "name": "Cello",
+        "days": [
+          "2026-10-21",
+          "2026-10-20"
+        ],
+        "archived": false,
+        "createdAt": 1790871120000
+      },
+      {
+        "id": "hidden",
+        "name": "Hidden",
+        "days": [
+          "2026-10-20"
+        ],
+        "archived": true,
+        "createdAt": 1790871180000
+      }
+    ]
+  },
+  "views": [
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [],
+      "doneOn": [
+        "today"
+      ],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [
+        {
+          "id": "bike",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "apple",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "cello",
+          "status": {
+            "_tag": "Whenever"
+          }
+        }
+      ],
+      "habitsByLateness": [
+        "bike",
+        "apple",
+        "cello"
+      ],
+      "habitsDoneOn": [
+        "cello"
+      ],
+      "doneBefore": [
+        {
+          "date": "2026-10-20",
+          "tasks": [
+            "yesterday first",
+            "yesterday second"
+          ],
+          "habits": [
+            "apple",
+            "bike",
+            "cello"
+          ]
+        },
+        {
+          "date": "2026-10-14",
+          "tasks": [
+            "last week"
+          ],
+          "habits": []
+        },
+        {
+          "date": "2026-10-10",
+          "tasks": [],
+          "habits": [
+            "apple"
+          ]
+        }
+      ],
+      "daysPutOff": {
+        "yesterday first": 0,
+        "last week": 0,
+        "today": 0,
+        "dropped": 0,
+        "yesterday second": 0
+      }
+    },
+    {
+      "today": "2026-10-22",
+      "since": "2026-09-22",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [
+        {
+          "id": "bike",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "apple",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "cello",
+          "status": {
+            "_tag": "Whenever"
+          }
+        }
+      ],
+      "habitsByLateness": [
+        "bike",
+        "apple",
+        "cello"
+      ],
+      "habitsDoneOn": [],
+      "doneBefore": [
+        {
+          "date": "2026-10-21",
+          "tasks": [
+            "today"
+          ],
+          "habits": [
+            "cello"
+          ]
+        },
+        {
+          "date": "2026-10-20",
+          "tasks": [
+            "yesterday first",
+            "yesterday second"
+          ],
+          "habits": [
+            "apple",
+            "bike",
+            "cello"
+          ]
+        },
+        {
+          "date": "2026-10-14",
+          "tasks": [
+            "last week"
+          ],
+          "habits": []
+        },
+        {
+          "date": "2026-10-10",
+          "tasks": [],
+          "habits": [
+            "apple"
+          ]
+        }
+      ],
+      "daysPutOff": {
+        "yesterday first": 0,
+        "last week": 0,
+        "today": 0,
+        "dropped": 0,
+        "yesterday second": 0
+      }
+    }
+  ]
+}

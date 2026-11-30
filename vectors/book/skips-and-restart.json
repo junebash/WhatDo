@@ -1,0 +1,318 @@
+{
+  "description": "Skips count up and are taken back one at a time, never below zero, and only for a task that exists. Restarting forgets skips and the first planned day but keeps deferrals; planning it again starts counting from there.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "a",
+          "title": "a",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-10"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "a",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-12"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "TaskSkipped",
+        "payload": {
+          "id": "a"
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "TaskSkipped",
+        "payload": {
+          "id": "a"
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "TaskSkipped",
+        "payload": {
+          "id": "a"
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "TaskSkipUndone",
+        "payload": {
+          "id": "a"
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "b",
+          "title": "b",
+          "placement": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "TaskSkipUndone",
+        "payload": {
+          "id": "b"
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "TaskSkipped",
+        "payload": {
+          "id": "b"
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "TaskSkipped",
+        "payload": {
+          "id": "ghost"
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "TaskSkipUndone",
+        "payload": {
+          "id": "ghost"
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "TaskRestarted",
+        "payload": {
+          "id": "ghost"
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "c",
+          "title": "c",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-10"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "c",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-12"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "TaskSkipped",
+        "payload": {
+          "id": "c"
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "TaskRestarted",
+        "payload": {
+          "id": "c"
+        }
+      }
+    },
+    {
+      "at": 1790871360000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "d",
+          "title": "d",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-10"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871420000,
+      "event": {
+        "_tag": "TaskSkipped",
+        "payload": {
+          "id": "d"
+        }
+      }
+    },
+    {
+      "at": 1790871480000,
+      "event": {
+        "_tag": "TaskSkipped",
+        "payload": {
+          "id": "d"
+        }
+      }
+    },
+    {
+      "at": 1790871540000,
+      "event": {
+        "_tag": "TaskRestarted",
+        "payload": {
+          "id": "d"
+        }
+      }
+    },
+    {
+      "at": 1790871600000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "d",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871660000,
+      "event": {
+        "_tag": "TaskSkipped",
+        "payload": {
+          "id": "d"
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "a",
+        "title": "a",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-12"
+        },
+        "createdAt": 1790870400000,
+        "deferrals": 1,
+        "skips": 2,
+        "firstPlanned": "2026-10-10"
+      },
+      {
+        "id": "b",
+        "title": "b",
+        "placement": {
+          "_tag": "Inbox"
+        },
+        "createdAt": 1790870760000,
+        "deferrals": 0,
+        "skips": 1
+      },
+      {
+        "id": "c",
+        "title": "c",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-12"
+        },
+        "createdAt": 1790871120000,
+        "deferrals": 1,
+        "skips": 0
+      },
+      {
+        "id": "d",
+        "title": "d",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-20"
+        },
+        "createdAt": 1790871360000,
+        "deferrals": 1,
+        "skips": 1,
+        "firstPlanned": "2026-10-20"
+      }
+    ],
+    "projects": [],
+    "habits": []
+  },
+  "views": [
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [
+        "a",
+        "c",
+        "d"
+      ],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [
+        "b"
+      ],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [],
+      "daysPutOff": {
+        "a": 11,
+        "b": 0,
+        "c": 0,
+        "d": 1
+      }
+    }
+  ]
+}

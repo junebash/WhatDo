@@ -1,0 +1,1978 @@
+{
+  "description": "Where each habit stands, read on several days: whenever, resting, ready (with or without a last day), due on its last day, late, put off, N times in a window, never done, days logged ahead of today, max below min.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "whenever",
+          "name": "Whenever"
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "whenever",
+          "date": "2025-06-01"
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "window",
+          "name": "Window",
+          "rhythm": {
+            "min": 30,
+            "max": 90
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "window",
+          "date": "2026-09-01"
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "fixed",
+          "name": "Fixed",
+          "rhythm": {
+            "min": 7,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "fixed",
+          "date": "2026-10-14"
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "open",
+          "name": "Open",
+          "rhythm": {
+            "min": 30
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "open",
+          "date": "2025-01-01"
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "never",
+          "name": "Never",
+          "rhythm": {
+            "min": 7,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "thrice",
+          "name": "Thrice",
+          "rhythm": {
+            "min": 7,
+            "max": 7,
+            "times": 3
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "thrice",
+          "date": "2026-10-15"
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "thrice",
+          "date": "2026-10-19"
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "thrice",
+          "date": "2026-10-20"
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "twice so far",
+          "name": "Twice so far",
+          "rhythm": {
+            "min": 7,
+            "max": 7,
+            "times": 3
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "twice so far",
+          "date": "2026-10-19"
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "twice so far",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790871360000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "put off",
+          "name": "Put off",
+          "rhythm": {
+            "min": 7,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871420000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "put off",
+          "date": "2026-10-01"
+        }
+      }
+    },
+    {
+      "at": 1790871480000,
+      "event": {
+        "_tag": "HabitPutOff",
+        "payload": {
+          "id": "put off",
+          "putOff": {
+            "until": "2026-10-24",
+            "on": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871540000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "done since",
+          "name": "Done since",
+          "rhythm": {
+            "min": 7,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871600000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "done since",
+          "date": "2026-10-01"
+        }
+      }
+    },
+    {
+      "at": 1790871660000,
+      "event": {
+        "_tag": "HabitPutOff",
+        "payload": {
+          "id": "done since",
+          "putOff": {
+            "until": "2026-10-24",
+            "on": "2026-10-15"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871720000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "done since",
+          "date": "2026-10-18"
+        }
+      }
+    },
+    {
+      "at": 1790871780000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "same day",
+          "name": "Same day",
+          "rhythm": {
+            "min": 2,
+            "max": 4
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871840000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "same day",
+          "date": "2026-10-15"
+        }
+      }
+    },
+    {
+      "at": 1790871900000,
+      "event": {
+        "_tag": "HabitPutOff",
+        "payload": {
+          "id": "same day",
+          "putOff": {
+            "until": "2026-10-25",
+            "on": "2026-10-15"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871960000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "ahead",
+          "name": "Ahead",
+          "rhythm": {
+            "min": 7,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790872020000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "ahead",
+          "date": "2026-10-10"
+        }
+      }
+    },
+    {
+      "at": 1790872080000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "ahead",
+          "date": "2026-10-23"
+        }
+      }
+    },
+    {
+      "at": 1790872140000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "inverted",
+          "name": "Inverted",
+          "rhythm": {
+            "min": 10,
+            "max": 3
+          }
+        }
+      }
+    },
+    {
+      "at": 1790872200000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "inverted",
+          "date": "2026-10-05"
+        }
+      }
+    },
+    {
+      "at": 1790872260000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "daily",
+          "name": "Daily",
+          "rhythm": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "at": 1790872320000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "daily",
+          "date": "2026-10-12"
+        }
+      }
+    },
+    {
+      "at": 1790872380000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "loose",
+          "name": "Loose",
+          "rhythm": {
+            "min": 1,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790872440000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "loose",
+          "date": "2026-10-17"
+        }
+      }
+    },
+    {
+      "at": 1790872500000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "equal a",
+          "name": "Equal A",
+          "rhythm": {
+            "min": 7,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790872560000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "equal a",
+          "date": "2026-10-14"
+        }
+      }
+    },
+    {
+      "at": 1790872620000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "equal b",
+          "name": "Equal B",
+          "rhythm": {
+            "min": 14,
+            "max": 14
+          }
+        }
+      }
+    },
+    {
+      "at": 1790872680000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "equal b",
+          "date": "2026-10-07"
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [],
+    "projects": [],
+    "habits": [
+      {
+        "id": "whenever",
+        "name": "Whenever",
+        "days": [
+          "2025-06-01"
+        ],
+        "archived": false,
+        "createdAt": 1790870400000
+      },
+      {
+        "id": "window",
+        "name": "Window",
+        "rhythm": {
+          "min": 30,
+          "max": 90
+        },
+        "days": [
+          "2026-09-01"
+        ],
+        "archived": false,
+        "createdAt": 1790870520000
+      },
+      {
+        "id": "fixed",
+        "name": "Fixed",
+        "rhythm": {
+          "min": 7,
+          "max": 7
+        },
+        "days": [
+          "2026-10-14"
+        ],
+        "archived": false,
+        "createdAt": 1790870640000
+      },
+      {
+        "id": "open",
+        "name": "Open",
+        "rhythm": {
+          "min": 30
+        },
+        "days": [
+          "2025-01-01"
+        ],
+        "archived": false,
+        "createdAt": 1790870760000
+      },
+      {
+        "id": "never",
+        "name": "Never",
+        "rhythm": {
+          "min": 7,
+          "max": 7
+        },
+        "days": [],
+        "archived": false,
+        "createdAt": 1790870880000
+      },
+      {
+        "id": "thrice",
+        "name": "Thrice",
+        "rhythm": {
+          "min": 7,
+          "max": 7,
+          "times": 3
+        },
+        "days": [
+          "2026-10-20",
+          "2026-10-19",
+          "2026-10-15"
+        ],
+        "archived": false,
+        "createdAt": 1790870940000
+      },
+      {
+        "id": "twice so far",
+        "name": "Twice so far",
+        "rhythm": {
+          "min": 7,
+          "max": 7,
+          "times": 3
+        },
+        "days": [
+          "2026-10-21",
+          "2026-10-19"
+        ],
+        "archived": false,
+        "createdAt": 1790871180000
+      },
+      {
+        "id": "put off",
+        "name": "Put off",
+        "rhythm": {
+          "min": 7,
+          "max": 7
+        },
+        "days": [
+          "2026-10-01"
+        ],
+        "putOff": {
+          "until": "2026-10-24",
+          "on": "2026-10-20"
+        },
+        "archived": false,
+        "createdAt": 1790871360000
+      },
+      {
+        "id": "done since",
+        "name": "Done since",
+        "rhythm": {
+          "min": 7,
+          "max": 7
+        },
+        "days": [
+          "2026-10-18",
+          "2026-10-01"
+        ],
+        "putOff": {
+          "until": "2026-10-24",
+          "on": "2026-10-15"
+        },
+        "archived": false,
+        "createdAt": 1790871540000
+      },
+      {
+        "id": "same day",
+        "name": "Same day",
+        "rhythm": {
+          "min": 2,
+          "max": 4
+        },
+        "days": [
+          "2026-10-15"
+        ],
+        "putOff": {
+          "until": "2026-10-25",
+          "on": "2026-10-15"
+        },
+        "archived": false,
+        "createdAt": 1790871780000
+      },
+      {
+        "id": "ahead",
+        "name": "Ahead",
+        "rhythm": {
+          "min": 7,
+          "max": 7
+        },
+        "days": [
+          "2026-10-23",
+          "2026-10-10"
+        ],
+        "archived": false,
+        "createdAt": 1790871960000
+      },
+      {
+        "id": "inverted",
+        "name": "Inverted",
+        "rhythm": {
+          "min": 10,
+          "max": 3
+        },
+        "days": [
+          "2026-10-05"
+        ],
+        "archived": false,
+        "createdAt": 1790872140000
+      },
+      {
+        "id": "daily",
+        "name": "Daily",
+        "rhythm": {
+          "min": 1,
+          "max": 1
+        },
+        "days": [
+          "2026-10-12"
+        ],
+        "archived": false,
+        "createdAt": 1790872260000
+      },
+      {
+        "id": "loose",
+        "name": "Loose",
+        "rhythm": {
+          "min": 1,
+          "max": 7
+        },
+        "days": [
+          "2026-10-17"
+        ],
+        "archived": false,
+        "createdAt": 1790872380000
+      },
+      {
+        "id": "equal a",
+        "name": "Equal A",
+        "rhythm": {
+          "min": 7,
+          "max": 7
+        },
+        "days": [
+          "2026-10-14"
+        ],
+        "archived": false,
+        "createdAt": 1790872500000
+      },
+      {
+        "id": "equal b",
+        "name": "Equal B",
+        "rhythm": {
+          "min": 14,
+          "max": 14
+        },
+        "days": [
+          "2026-10-07"
+        ],
+        "archived": false,
+        "createdAt": 1790872620000
+      }
+    ]
+  },
+  "views": [
+    {
+      "today": "2026-10-15",
+      "since": "2026-09-15",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [
+        {
+          "id": "whenever",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "window",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-11-30"
+          },
+          "lateness": -0.5111111111111111
+        },
+        {
+          "id": "fixed",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-21"
+          }
+        },
+        {
+          "id": "open",
+          "status": {
+            "_tag": "Ready"
+          }
+        },
+        {
+          "id": "never",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "thrice",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-10-22"
+          },
+          "lateness": -3
+        },
+        {
+          "id": "twice so far",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "put off",
+          "status": {
+            "_tag": "PutOff",
+            "until": "2026-10-24"
+          }
+        },
+        {
+          "id": "done since",
+          "status": {
+            "_tag": "PutOff",
+            "until": "2026-10-24"
+          }
+        },
+        {
+          "id": "same day",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-17"
+          }
+        },
+        {
+          "id": "ahead",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-17"
+          }
+        },
+        {
+          "id": "inverted",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "daily",
+          "status": {
+            "_tag": "Late",
+            "days": 2
+          },
+          "lateness": 2
+        },
+        {
+          "id": "loose",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "equal a",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-21"
+          }
+        },
+        {
+          "id": "equal b",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-21"
+          }
+        }
+      ],
+      "habitsByLateness": [
+        "daily",
+        "never",
+        "twice so far",
+        "inverted",
+        "loose",
+        "window",
+        "thrice",
+        "whenever",
+        "fixed",
+        "open",
+        "put off",
+        "done since",
+        "same day",
+        "ahead",
+        "equal a",
+        "equal b"
+      ],
+      "habitsDoneOn": [
+        "same day",
+        "thrice"
+      ],
+      "doneBefore": [
+        {
+          "date": "2026-10-14",
+          "tasks": [],
+          "habits": [
+            "equal a",
+            "fixed"
+          ]
+        },
+        {
+          "date": "2026-10-12",
+          "tasks": [],
+          "habits": [
+            "daily"
+          ]
+        },
+        {
+          "date": "2026-10-10",
+          "tasks": [],
+          "habits": [
+            "ahead"
+          ]
+        },
+        {
+          "date": "2026-10-07",
+          "tasks": [],
+          "habits": [
+            "equal b"
+          ]
+        },
+        {
+          "date": "2026-10-05",
+          "tasks": [],
+          "habits": [
+            "inverted"
+          ]
+        },
+        {
+          "date": "2026-10-01",
+          "tasks": [],
+          "habits": [
+            "done since",
+            "put off"
+          ]
+        },
+        {
+          "date": "2026-09-01",
+          "tasks": [],
+          "habits": [
+            "window"
+          ]
+        },
+        {
+          "date": "2025-06-01",
+          "tasks": [],
+          "habits": [
+            "whenever"
+          ]
+        },
+        {
+          "date": "2025-01-01",
+          "tasks": [],
+          "habits": [
+            "open"
+          ]
+        }
+      ],
+      "daysPutOff": {}
+    },
+    {
+      "today": "2026-10-20",
+      "since": "2026-09-20",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [
+        {
+          "id": "whenever",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "window",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-11-30"
+          },
+          "lateness": -0.45555555555555555
+        },
+        {
+          "id": "fixed",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-21"
+          }
+        },
+        {
+          "id": "open",
+          "status": {
+            "_tag": "Ready"
+          }
+        },
+        {
+          "id": "never",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "thrice",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-22"
+          }
+        },
+        {
+          "id": "twice so far",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-10-26"
+          },
+          "lateness": -2.571428571428571
+        },
+        {
+          "id": "put off",
+          "status": {
+            "_tag": "PutOff",
+            "until": "2026-10-24"
+          }
+        },
+        {
+          "id": "done since",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-25"
+          }
+        },
+        {
+          "id": "same day",
+          "status": {
+            "_tag": "Late",
+            "days": 1
+          },
+          "lateness": 0.25
+        },
+        {
+          "id": "ahead",
+          "status": {
+            "_tag": "Late",
+            "days": 3
+          },
+          "lateness": 0.42857142857142855
+        },
+        {
+          "id": "inverted",
+          "status": {
+            "_tag": "Late",
+            "days": 5
+          },
+          "lateness": 0.5
+        },
+        {
+          "id": "daily",
+          "status": {
+            "_tag": "Late",
+            "days": 7
+          },
+          "lateness": 7
+        },
+        {
+          "id": "loose",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-10-24"
+          },
+          "lateness": -0.5714285714285714
+        },
+        {
+          "id": "equal a",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-21"
+          }
+        },
+        {
+          "id": "equal b",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-21"
+          }
+        }
+      ],
+      "habitsByLateness": [
+        "daily",
+        "inverted",
+        "ahead",
+        "same day",
+        "never",
+        "window",
+        "loose",
+        "twice so far",
+        "whenever",
+        "fixed",
+        "open",
+        "thrice",
+        "put off",
+        "done since",
+        "equal a",
+        "equal b"
+      ],
+      "habitsDoneOn": [
+        "thrice"
+      ],
+      "doneBefore": [
+        {
+          "date": "2026-10-19",
+          "tasks": [],
+          "habits": [
+            "thrice",
+            "twice so far"
+          ]
+        },
+        {
+          "date": "2026-10-18",
+          "tasks": [],
+          "habits": [
+            "done since"
+          ]
+        },
+        {
+          "date": "2026-10-17",
+          "tasks": [],
+          "habits": [
+            "loose"
+          ]
+        },
+        {
+          "date": "2026-10-15",
+          "tasks": [],
+          "habits": [
+            "same day",
+            "thrice"
+          ]
+        },
+        {
+          "date": "2026-10-14",
+          "tasks": [],
+          "habits": [
+            "equal a",
+            "fixed"
+          ]
+        },
+        {
+          "date": "2026-10-12",
+          "tasks": [],
+          "habits": [
+            "daily"
+          ]
+        },
+        {
+          "date": "2026-10-10",
+          "tasks": [],
+          "habits": [
+            "ahead"
+          ]
+        },
+        {
+          "date": "2026-10-07",
+          "tasks": [],
+          "habits": [
+            "equal b"
+          ]
+        },
+        {
+          "date": "2026-10-05",
+          "tasks": [],
+          "habits": [
+            "inverted"
+          ]
+        },
+        {
+          "date": "2026-10-01",
+          "tasks": [],
+          "habits": [
+            "done since",
+            "put off"
+          ]
+        },
+        {
+          "date": "2026-09-01",
+          "tasks": [],
+          "habits": [
+            "window"
+          ]
+        },
+        {
+          "date": "2025-06-01",
+          "tasks": [],
+          "habits": [
+            "whenever"
+          ]
+        },
+        {
+          "date": "2025-01-01",
+          "tasks": [],
+          "habits": [
+            "open"
+          ]
+        }
+      ],
+      "daysPutOff": {}
+    },
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [
+        {
+          "id": "whenever",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "window",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-11-30"
+          },
+          "lateness": -0.4444444444444444
+        },
+        {
+          "id": "fixed",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "open",
+          "status": {
+            "_tag": "Ready"
+          }
+        },
+        {
+          "id": "never",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "thrice",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-22"
+          }
+        },
+        {
+          "id": "twice so far",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-10-26"
+          },
+          "lateness": -2.142857142857143
+        },
+        {
+          "id": "put off",
+          "status": {
+            "_tag": "PutOff",
+            "until": "2026-10-24"
+          }
+        },
+        {
+          "id": "done since",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-25"
+          }
+        },
+        {
+          "id": "same day",
+          "status": {
+            "_tag": "Late",
+            "days": 2
+          },
+          "lateness": 0.5
+        },
+        {
+          "id": "ahead",
+          "status": {
+            "_tag": "Late",
+            "days": 4
+          },
+          "lateness": 0.5714285714285714
+        },
+        {
+          "id": "inverted",
+          "status": {
+            "_tag": "Late",
+            "days": 6
+          },
+          "lateness": 0.6
+        },
+        {
+          "id": "daily",
+          "status": {
+            "_tag": "Late",
+            "days": 8
+          },
+          "lateness": 8
+        },
+        {
+          "id": "loose",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-10-24"
+          },
+          "lateness": -0.42857142857142855
+        },
+        {
+          "id": "equal a",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "equal b",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        }
+      ],
+      "habitsByLateness": [
+        "daily",
+        "inverted",
+        "ahead",
+        "same day",
+        "fixed",
+        "never",
+        "equal a",
+        "equal b",
+        "loose",
+        "window",
+        "twice so far",
+        "whenever",
+        "open",
+        "thrice",
+        "put off",
+        "done since"
+      ],
+      "habitsDoneOn": [
+        "twice so far"
+      ],
+      "doneBefore": [
+        {
+          "date": "2026-10-20",
+          "tasks": [],
+          "habits": [
+            "thrice"
+          ]
+        },
+        {
+          "date": "2026-10-19",
+          "tasks": [],
+          "habits": [
+            "thrice",
+            "twice so far"
+          ]
+        },
+        {
+          "date": "2026-10-18",
+          "tasks": [],
+          "habits": [
+            "done since"
+          ]
+        },
+        {
+          "date": "2026-10-17",
+          "tasks": [],
+          "habits": [
+            "loose"
+          ]
+        },
+        {
+          "date": "2026-10-15",
+          "tasks": [],
+          "habits": [
+            "same day",
+            "thrice"
+          ]
+        },
+        {
+          "date": "2026-10-14",
+          "tasks": [],
+          "habits": [
+            "equal a",
+            "fixed"
+          ]
+        },
+        {
+          "date": "2026-10-12",
+          "tasks": [],
+          "habits": [
+            "daily"
+          ]
+        },
+        {
+          "date": "2026-10-10",
+          "tasks": [],
+          "habits": [
+            "ahead"
+          ]
+        },
+        {
+          "date": "2026-10-07",
+          "tasks": [],
+          "habits": [
+            "equal b"
+          ]
+        },
+        {
+          "date": "2026-10-05",
+          "tasks": [],
+          "habits": [
+            "inverted"
+          ]
+        },
+        {
+          "date": "2026-10-01",
+          "tasks": [],
+          "habits": [
+            "done since",
+            "put off"
+          ]
+        },
+        {
+          "date": "2026-09-01",
+          "tasks": [],
+          "habits": [
+            "window"
+          ]
+        },
+        {
+          "date": "2025-06-01",
+          "tasks": [],
+          "habits": [
+            "whenever"
+          ]
+        },
+        {
+          "date": "2025-01-01",
+          "tasks": [],
+          "habits": [
+            "open"
+          ]
+        }
+      ],
+      "daysPutOff": {}
+    },
+    {
+      "today": "2026-10-24",
+      "since": "2026-09-24",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [
+        {
+          "id": "whenever",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "window",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-11-30"
+          },
+          "lateness": -0.4111111111111111
+        },
+        {
+          "id": "fixed",
+          "status": {
+            "_tag": "Late",
+            "days": 3
+          },
+          "lateness": 0.42857142857142855
+        },
+        {
+          "id": "open",
+          "status": {
+            "_tag": "Ready"
+          }
+        },
+        {
+          "id": "never",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "thrice",
+          "status": {
+            "_tag": "Late",
+            "days": 2
+          },
+          "lateness": 0.8571428571428571
+        },
+        {
+          "id": "twice so far",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-10-26"
+          },
+          "lateness": -0.8571428571428571
+        },
+        {
+          "id": "put off",
+          "status": {
+            "_tag": "Late",
+            "days": 16
+          },
+          "lateness": 2.2857142857142856
+        },
+        {
+          "id": "done since",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-25"
+          }
+        },
+        {
+          "id": "same day",
+          "status": {
+            "_tag": "Late",
+            "days": 5
+          },
+          "lateness": 1.25
+        },
+        {
+          "id": "ahead",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-30"
+          }
+        },
+        {
+          "id": "inverted",
+          "status": {
+            "_tag": "Late",
+            "days": 9
+          },
+          "lateness": 0.9
+        },
+        {
+          "id": "daily",
+          "status": {
+            "_tag": "Late",
+            "days": 11
+          },
+          "lateness": 11
+        },
+        {
+          "id": "loose",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "equal a",
+          "status": {
+            "_tag": "Late",
+            "days": 3
+          },
+          "lateness": 0.42857142857142855
+        },
+        {
+          "id": "equal b",
+          "status": {
+            "_tag": "Late",
+            "days": 3
+          },
+          "lateness": 0.21428571428571427
+        }
+      ],
+      "habitsByLateness": [
+        "daily",
+        "put off",
+        "same day",
+        "inverted",
+        "thrice",
+        "fixed",
+        "equal a",
+        "equal b",
+        "never",
+        "loose",
+        "window",
+        "twice so far",
+        "whenever",
+        "open",
+        "done since",
+        "ahead"
+      ],
+      "habitsDoneOn": [],
+      "doneBefore": [
+        {
+          "date": "2026-10-23",
+          "tasks": [],
+          "habits": [
+            "ahead"
+          ]
+        },
+        {
+          "date": "2026-10-21",
+          "tasks": [],
+          "habits": [
+            "twice so far"
+          ]
+        },
+        {
+          "date": "2026-10-20",
+          "tasks": [],
+          "habits": [
+            "thrice"
+          ]
+        },
+        {
+          "date": "2026-10-19",
+          "tasks": [],
+          "habits": [
+            "thrice",
+            "twice so far"
+          ]
+        },
+        {
+          "date": "2026-10-18",
+          "tasks": [],
+          "habits": [
+            "done since"
+          ]
+        },
+        {
+          "date": "2026-10-17",
+          "tasks": [],
+          "habits": [
+            "loose"
+          ]
+        },
+        {
+          "date": "2026-10-15",
+          "tasks": [],
+          "habits": [
+            "same day",
+            "thrice"
+          ]
+        },
+        {
+          "date": "2026-10-14",
+          "tasks": [],
+          "habits": [
+            "equal a",
+            "fixed"
+          ]
+        },
+        {
+          "date": "2026-10-12",
+          "tasks": [],
+          "habits": [
+            "daily"
+          ]
+        },
+        {
+          "date": "2026-10-10",
+          "tasks": [],
+          "habits": [
+            "ahead"
+          ]
+        },
+        {
+          "date": "2026-10-07",
+          "tasks": [],
+          "habits": [
+            "equal b"
+          ]
+        },
+        {
+          "date": "2026-10-05",
+          "tasks": [],
+          "habits": [
+            "inverted"
+          ]
+        },
+        {
+          "date": "2026-10-01",
+          "tasks": [],
+          "habits": [
+            "done since",
+            "put off"
+          ]
+        },
+        {
+          "date": "2026-09-01",
+          "tasks": [],
+          "habits": [
+            "window"
+          ]
+        },
+        {
+          "date": "2025-06-01",
+          "tasks": [],
+          "habits": [
+            "whenever"
+          ]
+        },
+        {
+          "date": "2025-01-01",
+          "tasks": [],
+          "habits": [
+            "open"
+          ]
+        }
+      ],
+      "daysPutOff": {}
+    },
+    {
+      "today": "2026-11-30",
+      "since": "2026-10-31",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [
+        {
+          "id": "whenever",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "window",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "fixed",
+          "status": {
+            "_tag": "Late",
+            "days": 40
+          },
+          "lateness": 5.714285714285714
+        },
+        {
+          "id": "open",
+          "status": {
+            "_tag": "Ready"
+          }
+        },
+        {
+          "id": "never",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "thrice",
+          "status": {
+            "_tag": "Late",
+            "days": 39
+          },
+          "lateness": 16.71428571428571
+        },
+        {
+          "id": "twice so far",
+          "status": {
+            "_tag": "Late",
+            "days": 35
+          },
+          "lateness": 14.999999999999998
+        },
+        {
+          "id": "put off",
+          "status": {
+            "_tag": "Late",
+            "days": 53
+          },
+          "lateness": 7.571428571428571
+        },
+        {
+          "id": "done since",
+          "status": {
+            "_tag": "Late",
+            "days": 36
+          },
+          "lateness": 5.142857142857143
+        },
+        {
+          "id": "same day",
+          "status": {
+            "_tag": "Late",
+            "days": 42
+          },
+          "lateness": 10.5
+        },
+        {
+          "id": "ahead",
+          "status": {
+            "_tag": "Late",
+            "days": 31
+          },
+          "lateness": 4.428571428571429
+        },
+        {
+          "id": "inverted",
+          "status": {
+            "_tag": "Late",
+            "days": 46
+          },
+          "lateness": 4.6
+        },
+        {
+          "id": "daily",
+          "status": {
+            "_tag": "Late",
+            "days": 48
+          },
+          "lateness": 48
+        },
+        {
+          "id": "loose",
+          "status": {
+            "_tag": "Late",
+            "days": 37
+          },
+          "lateness": 5.285714285714286
+        },
+        {
+          "id": "equal a",
+          "status": {
+            "_tag": "Late",
+            "days": 40
+          },
+          "lateness": 5.714285714285714
+        },
+        {
+          "id": "equal b",
+          "status": {
+            "_tag": "Late",
+            "days": 40
+          },
+          "lateness": 2.857142857142857
+        }
+      ],
+      "habitsByLateness": [
+        "daily",
+        "thrice",
+        "twice so far",
+        "same day",
+        "put off",
+        "fixed",
+        "equal a",
+        "loose",
+        "done since",
+        "inverted",
+        "ahead",
+        "equal b",
+        "window",
+        "never",
+        "whenever",
+        "open"
+      ],
+      "habitsDoneOn": [],
+      "doneBefore": [
+        {
+          "date": "2026-10-23",
+          "tasks": [],
+          "habits": [
+            "ahead"
+          ]
+        },
+        {
+          "date": "2026-10-21",
+          "tasks": [],
+          "habits": [
+            "twice so far"
+          ]
+        },
+        {
+          "date": "2026-10-20",
+          "tasks": [],
+          "habits": [
+            "thrice"
+          ]
+        },
+        {
+          "date": "2026-10-19",
+          "tasks": [],
+          "habits": [
+            "thrice",
+            "twice so far"
+          ]
+        },
+        {
+          "date": "2026-10-18",
+          "tasks": [],
+          "habits": [
+            "done since"
+          ]
+        },
+        {
+          "date": "2026-10-17",
+          "tasks": [],
+          "habits": [
+            "loose"
+          ]
+        },
+        {
+          "date": "2026-10-15",
+          "tasks": [],
+          "habits": [
+            "same day",
+            "thrice"
+          ]
+        },
+        {
+          "date": "2026-10-14",
+          "tasks": [],
+          "habits": [
+            "equal a",
+            "fixed"
+          ]
+        },
+        {
+          "date": "2026-10-12",
+          "tasks": [],
+          "habits": [
+            "daily"
+          ]
+        },
+        {
+          "date": "2026-10-10",
+          "tasks": [],
+          "habits": [
+            "ahead"
+          ]
+        },
+        {
+          "date": "2026-10-07",
+          "tasks": [],
+          "habits": [
+            "equal b"
+          ]
+        },
+        {
+          "date": "2026-10-05",
+          "tasks": [],
+          "habits": [
+            "inverted"
+          ]
+        },
+        {
+          "date": "2026-10-01",
+          "tasks": [],
+          "habits": [
+            "done since",
+            "put off"
+          ]
+        },
+        {
+          "date": "2026-09-01",
+          "tasks": [],
+          "habits": [
+            "window"
+          ]
+        },
+        {
+          "date": "2025-06-01",
+          "tasks": [],
+          "habits": [
+            "whenever"
+          ]
+        },
+        {
+          "date": "2025-01-01",
+          "tasks": [],
+          "habits": [
+            "open"
+          ]
+        }
+      ],
+      "daysPutOff": {}
+    }
+  ]
+}

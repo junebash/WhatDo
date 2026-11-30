@@ -1,0 +1,283 @@
+{
+  "description": "A deferral counts only when a task on a day moves to a later day. Earlier days, other placements, and coming back to a day from anywhere else don't count, and done, dropped or waiting tasks keep the count they had.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "a",
+          "title": "a",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "a",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "a",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "a",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "a",
+          "to": {
+            "_tag": "Backlog"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "a",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "a",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "b",
+          "title": "b",
+          "placement": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "b",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "b",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "b",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-30"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "c",
+          "title": "c",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "c",
+          "to": {
+            "_tag": "Waiting",
+            "date": "2026-10-25"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "c",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-28"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "c",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-29"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "c",
+          "to": {
+            "_tag": "Canceled"
+          }
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "a",
+        "title": "a",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-22"
+        },
+        "createdAt": 1790870400000,
+        "deferrals": 2,
+        "skips": 0,
+        "firstPlanned": "2026-10-20"
+      },
+      {
+        "id": "b",
+        "title": "b",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-30"
+        },
+        "createdAt": 1790870820000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-22"
+      },
+      {
+        "id": "c",
+        "title": "c",
+        "placement": {
+          "_tag": "Canceled"
+        },
+        "createdAt": 1790871060000,
+        "deferrals": 1,
+        "skips": 0,
+        "firstPlanned": "2026-10-28"
+      }
+    ],
+    "projects": [],
+    "habits": []
+  },
+  "views": [
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [
+        "a",
+        "b"
+      ],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [],
+      "daysPutOff": {
+        "a": 1,
+        "b": 0,
+        "c": 0
+      }
+    }
+  ]
+}

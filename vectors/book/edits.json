@@ -1,0 +1,183 @@
+{
+  "description": "Renaming, notes and projects replace what a task had; an event without the field clears it.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "a",
+          "title": "a",
+          "placement": {
+            "_tag": "Inbox"
+          },
+          "project": "p",
+          "notes": "Call first\n555-0100"
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "TaskRenamed",
+        "payload": {
+          "id": "a",
+          "title": "Call the plumber"
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "TaskNotesSet",
+        "payload": {
+          "id": "a",
+          "notes": "Ask about Saturday"
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "b",
+          "title": "b",
+          "placement": {
+            "_tag": "Backlog"
+          },
+          "notes": "Old notes"
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "TaskNotesSet",
+        "payload": {
+          "id": "b"
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "TaskProjectSet",
+        "payload": {
+          "id": "a"
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "c",
+          "title": "c",
+          "placement": {
+            "_tag": "Inbox"
+          },
+          "context": "calls",
+          "project": "p",
+          "notes": "Keep"
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "TaskRenamed",
+        "payload": {
+          "id": "c",
+          "title": "Renamed twice"
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "TaskRenamed",
+        "payload": {
+          "id": "c",
+          "title": "Renamed three times"
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "a",
+        "title": "Call the plumber",
+        "placement": {
+          "_tag": "Inbox"
+        },
+        "notes": "Ask about Saturday",
+        "createdAt": 1790870400000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "b",
+        "title": "b",
+        "placement": {
+          "_tag": "Backlog"
+        },
+        "createdAt": 1790870580000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "c",
+        "title": "Renamed three times",
+        "placement": {
+          "_tag": "Inbox"
+        },
+        "context": "calls",
+        "project": "p",
+        "notes": "Keep",
+        "createdAt": 1790870760000,
+        "deferrals": 0,
+        "skips": 0
+      }
+    ],
+    "projects": [],
+    "habits": []
+  },
+  "views": [
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [
+        "b"
+      ],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [
+        "a",
+        "c"
+      ],
+      "contexts": [
+        "calls"
+      ],
+      "contextsSince": [
+        "calls"
+      ],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [],
+      "daysPutOff": {
+        "a": 0,
+        "b": 0,
+        "c": 0
+      }
+    }
+  ]
+}

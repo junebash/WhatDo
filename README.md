@@ -118,6 +118,7 @@ offers to send what piled up to the Backlog.
 npm install
 npm run dev        # http://localhost:5173
 npm test
+npm run vectors    # rewrite vectors/, the domain's shared test vectors (see vectors/README.md)
 npm run build      # typecheck + production build with service worker
 npm run server     # sync server on :3000 (bun); `npm run dev` proxies /sync to it
 npm start          # build, then serve the app and sync from one process

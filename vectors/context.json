@@ -1,0 +1,164 @@
+{
+  "normalize": [
+    {
+      "raw": "errands",
+      "result": "errands"
+    },
+    {
+      "raw": "@Errands",
+      "result": "errands"
+    },
+    {
+      "raw": "  Phone Calls  ",
+      "result": "phone-calls"
+    },
+    {
+      "raw": "phone   calls",
+      "result": "phone-calls"
+    },
+    {
+      "raw": "-_leading",
+      "result": "leading"
+    },
+    {
+      "raw": "__",
+      "result": null
+    },
+    {
+      "raw": "",
+      "result": null
+    },
+    {
+      "raw": "   ",
+      "result": null
+    },
+    {
+      "raw": "@",
+      "result": null
+    },
+    {
+      "raw": "trailing-",
+      "result": "trailing-"
+    },
+    {
+      "raw": "a_b-c",
+      "result": "a_b-c"
+    },
+    {
+      "raw": "Café",
+      "result": "café"
+    },
+    {
+      "raw": "ÜBER",
+      "result": "über"
+    },
+    {
+      "raw": "日本語",
+      "result": "日本語"
+    },
+    {
+      "raw": "emoji🎉party",
+      "result": "emojiparty"
+    },
+    {
+      "raw": "dots.and/slashes",
+      "result": "dotsandslashes"
+    },
+    {
+      "raw": "abcdefghijklmnopqrstuvwxyz",
+      "result": "abcdefghijklmnopqrst"
+    },
+    {
+      "raw": "éééééééééééééééééééééééé",
+      "result": "éééééééééééééééééééé"
+    },
+    {
+      "raw": "１２３",
+      "result": "１２３"
+    },
+    {
+      "raw": "tab\there",
+      "result": "tab-here"
+    },
+    {
+      "raw": "xxxxxxxxxxxxxxxxxxxx",
+      "result": "xxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "raw": "-x",
+      "result": "x"
+    }
+  ],
+  "extract": [
+    {
+      "text": "Buy milk @errands",
+      "title": "Buy milk",
+      "context": "errands"
+    },
+    {
+      "text": "Buy milk @Errands",
+      "title": "Buy milk",
+      "context": "errands"
+    },
+    {
+      "text": "@calls Mom",
+      "title": "Mom",
+      "context": "calls"
+    },
+    {
+      "text": "Call @home about @work",
+      "title": "Call @home about",
+      "context": "work"
+    },
+    {
+      "text": "Email bob@example.com",
+      "title": "Email bob@example.com",
+      "context": null
+    },
+    {
+      "text": "@errands",
+      "title": "@errands",
+      "context": "errands"
+    },
+    {
+      "text": "Trailing @",
+      "title": "Trailing @",
+      "context": null
+    },
+    {
+      "text": "Two  spaces @desk  here",
+      "title": "Two spaces here",
+      "context": "desk"
+    },
+    {
+      "text": "Not a tag @-dash",
+      "title": "Not a tag",
+      "context": "dash"
+    },
+    {
+      "text": "Café run @café",
+      "title": "Café run",
+      "context": "café"
+    },
+    {
+      "text": "No tag at all",
+      "title": "No tag at all",
+      "context": null
+    },
+    {
+      "text": "@_ underscore start",
+      "title": "@_ underscore start",
+      "context": null
+    },
+    {
+      "text": "Ends with tag @Phone-Calls",
+      "title": "Ends with tag",
+      "context": "phone-calls"
+    },
+    {
+      "text": "Mixed @ok@nope",
+      "title": "Mixed @nope",
+      "context": "ok"
+    }
+  ]
+}

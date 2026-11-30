@@ -1,0 +1,522 @@
+{
+  "description": "A context exists while open tasks carry it, waiting ones included. With `since`, tasks done on or after that day count too; dropped tasks and those done before it don't. Clearing or changing a task's context forgets it.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "a",
+          "title": "a",
+          "placement": {
+            "_tag": "Backlog"
+          },
+          "context": "home"
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "b",
+          "title": "b",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          },
+          "context": "errands"
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "c",
+          "title": "c",
+          "placement": {
+            "_tag": "Backlog"
+          },
+          "context": "errands"
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "typo",
+          "title": "typo",
+          "placement": {
+            "_tag": "Backlog"
+          },
+          "context": "erands"
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "TaskContextSet",
+        "payload": {
+          "id": "typo",
+          "context": "errands"
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "recent",
+          "title": "recent",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-20"
+          },
+          "context": "calls"
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "recent",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "on the edge",
+          "title": "on the edge",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-09-21"
+          },
+          "context": "desk"
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "on the edge",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-09-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "too old",
+          "title": "too old",
+          "placement": {
+            "_tag": "Backlog"
+          },
+          "context": "garage"
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "too old",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-09-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "dropped",
+          "title": "dropped",
+          "placement": {
+            "_tag": "Backlog"
+          },
+          "context": "someday"
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "dropped",
+          "to": {
+            "_tag": "Canceled"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "on hold",
+          "title": "on hold",
+          "placement": {
+            "_tag": "Waiting",
+            "date": "2026-11-02"
+          },
+          "context": "waiting-for"
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "cleared",
+          "title": "cleared",
+          "placement": {
+            "_tag": "Inbox"
+          },
+          "context": "zzz"
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "TaskContextSet",
+        "payload": {
+          "id": "cleared"
+        }
+      }
+    },
+    {
+      "at": 1790871360000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "unicode",
+          "title": "unicode",
+          "placement": {
+            "_tag": "Inbox"
+          },
+          "context": "café"
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "a",
+        "title": "a",
+        "placement": {
+          "_tag": "Backlog"
+        },
+        "context": "home",
+        "createdAt": 1790870400000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "b",
+        "title": "b",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "context": "errands",
+        "createdAt": 1790870460000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-21"
+      },
+      {
+        "id": "c",
+        "title": "c",
+        "placement": {
+          "_tag": "Backlog"
+        },
+        "context": "errands",
+        "createdAt": 1790870520000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "typo",
+        "title": "typo",
+        "placement": {
+          "_tag": "Backlog"
+        },
+        "context": "errands",
+        "createdAt": 1790870580000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "recent",
+        "title": "recent",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-20"
+        },
+        "context": "calls",
+        "createdAt": 1790870700000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-20"
+      },
+      {
+        "id": "on the edge",
+        "title": "on the edge",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-09-21"
+        },
+        "context": "desk",
+        "createdAt": 1790870820000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-09-21"
+      },
+      {
+        "id": "too old",
+        "title": "too old",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-09-20"
+        },
+        "context": "garage",
+        "createdAt": 1790870940000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "dropped",
+        "title": "dropped",
+        "placement": {
+          "_tag": "Canceled"
+        },
+        "context": "someday",
+        "createdAt": 1790871060000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "on hold",
+        "title": "on hold",
+        "placement": {
+          "_tag": "Waiting",
+          "date": "2026-11-02"
+        },
+        "context": "waiting-for",
+        "createdAt": 1790871180000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "cleared",
+        "title": "cleared",
+        "placement": {
+          "_tag": "Inbox"
+        },
+        "createdAt": 1790871240000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "unicode",
+        "title": "unicode",
+        "placement": {
+          "_tag": "Inbox"
+        },
+        "context": "café",
+        "createdAt": 1790871360000,
+        "deferrals": 0,
+        "skips": 0
+      }
+    ],
+    "projects": [],
+    "habits": []
+  },
+  "views": [
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [
+        "b"
+      ],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [
+        "a",
+        "c",
+        "typo"
+      ],
+      "waiting": [
+        "on hold"
+      ],
+      "checkBack": [],
+      "inbox": [
+        "cleared",
+        "unicode"
+      ],
+      "contexts": [
+        "café",
+        "errands",
+        "home",
+        "waiting-for"
+      ],
+      "contextsSince": [
+        "café",
+        "calls",
+        "desk",
+        "errands",
+        "home",
+        "waiting-for"
+      ],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [
+        {
+          "date": "2026-10-20",
+          "tasks": [
+            "recent"
+          ],
+          "habits": []
+        },
+        {
+          "date": "2026-09-21",
+          "tasks": [
+            "on the edge"
+          ],
+          "habits": []
+        },
+        {
+          "date": "2026-09-20",
+          "tasks": [
+            "too old"
+          ],
+          "habits": []
+        }
+      ],
+      "daysPutOff": {
+        "a": 0,
+        "b": 0,
+        "c": 0,
+        "typo": 0,
+        "recent": 0,
+        "on the edge": 0,
+        "too old": 0,
+        "dropped": 0,
+        "on hold": 0,
+        "cleared": 0,
+        "unicode": 0
+      }
+    },
+    {
+      "today": "2026-10-22",
+      "since": "2026-09-22",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [
+        "b"
+      ],
+      "upcoming": [],
+      "backlog": [
+        "a",
+        "c",
+        "typo"
+      ],
+      "waiting": [
+        "on hold"
+      ],
+      "checkBack": [],
+      "inbox": [
+        "cleared",
+        "unicode"
+      ],
+      "contexts": [
+        "café",
+        "errands",
+        "home",
+        "waiting-for"
+      ],
+      "contextsSince": [
+        "café",
+        "calls",
+        "errands",
+        "home",
+        "waiting-for"
+      ],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [
+        {
+          "date": "2026-10-20",
+          "tasks": [
+            "recent"
+          ],
+          "habits": []
+        },
+        {
+          "date": "2026-09-21",
+          "tasks": [
+            "on the edge"
+          ],
+          "habits": []
+        },
+        {
+          "date": "2026-09-20",
+          "tasks": [
+            "too old"
+          ],
+          "habits": []
+        }
+      ],
+      "daysPutOff": {
+        "a": 0,
+        "b": 1,
+        "c": 0,
+        "typo": 0,
+        "recent": 0,
+        "on the edge": 0,
+        "too old": 0,
+        "dropped": 0,
+        "on hold": 0,
+        "cleared": 0,
+        "unicode": 0
+      }
+    }
+  ]
+}

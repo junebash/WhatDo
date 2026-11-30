@@ -1,0 +1,590 @@
+{
+  "description": "How long a task has been put off counts from the earliest day it was planned for, only while it's on a day. The inbox and the backlog remember that day; waiting forgets it, so time on hold isn't time putting it off.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "carried",
+          "title": "carried",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-10"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "carried",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-15"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "carried",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "pulled in",
+          "title": "pulled in",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-30"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "pulled in",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-12"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "captured",
+          "title": "captured",
+          "placement": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "captured",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-18"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "ahead",
+          "title": "ahead",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "unplanned",
+          "title": "unplanned",
+          "placement": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "back from the inbox",
+          "title": "back from the inbox",
+          "placement": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "back from the inbox",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-01"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "back from the inbox",
+          "to": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "parked",
+          "title": "parked",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-01"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "parked",
+          "to": {
+            "_tag": "Backlog"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "unparked",
+          "title": "unparked",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-05"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "unparked",
+          "to": {
+            "_tag": "Backlog"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871360000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "unparked",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871420000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "finished",
+          "title": "finished",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-01"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871480000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "finished",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871540000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "waited",
+          "title": "waited",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-10"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871600000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "waited",
+          "to": {
+            "_tag": "Waiting",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871660000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "waited",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871720000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "waiting",
+          "title": "waiting",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-10"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871780000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "waiting",
+          "to": {
+            "_tag": "Waiting",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871840000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "created waiting",
+          "title": "created waiting",
+          "placement": {
+            "_tag": "Waiting",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "carried",
+        "title": "carried",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790870400000,
+        "deferrals": 2,
+        "skips": 0,
+        "firstPlanned": "2026-10-10"
+      },
+      {
+        "id": "pulled in",
+        "title": "pulled in",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-12"
+        },
+        "createdAt": 1790870580000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-12"
+      },
+      {
+        "id": "captured",
+        "title": "captured",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-18"
+        },
+        "createdAt": 1790870700000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-18"
+      },
+      {
+        "id": "ahead",
+        "title": "ahead",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-22"
+        },
+        "createdAt": 1790870820000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-22"
+      },
+      {
+        "id": "unplanned",
+        "title": "unplanned",
+        "placement": {
+          "_tag": "Inbox"
+        },
+        "createdAt": 1790870880000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "back from the inbox",
+        "title": "back from the inbox",
+        "placement": {
+          "_tag": "Inbox"
+        },
+        "createdAt": 1790870940000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-01"
+      },
+      {
+        "id": "parked",
+        "title": "parked",
+        "placement": {
+          "_tag": "Backlog"
+        },
+        "createdAt": 1790871120000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-01"
+      },
+      {
+        "id": "unparked",
+        "title": "unparked",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790871240000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-05"
+      },
+      {
+        "id": "finished",
+        "title": "finished",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790871420000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-01"
+      },
+      {
+        "id": "waited",
+        "title": "waited",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790871540000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-21"
+      },
+      {
+        "id": "waiting",
+        "title": "waiting",
+        "placement": {
+          "_tag": "Waiting",
+          "date": "2026-10-22"
+        },
+        "createdAt": 1790871720000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "created waiting",
+        "title": "created waiting",
+        "placement": {
+          "_tag": "Waiting",
+          "date": "2026-10-22"
+        },
+        "createdAt": 1790871840000,
+        "deferrals": 0,
+        "skips": 0
+      }
+    ],
+    "projects": [],
+    "habits": []
+  },
+  "views": [
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [
+        "carried",
+        "unparked",
+        "waited"
+      ],
+      "doneOn": [
+        "finished"
+      ],
+      "leftovers": [
+        "pulled in",
+        "captured"
+      ],
+      "upcoming": [
+        "ahead"
+      ],
+      "backlog": [
+        "parked"
+      ],
+      "waiting": [
+        "waiting",
+        "created waiting"
+      ],
+      "checkBack": [],
+      "inbox": [
+        "unplanned",
+        "back from the inbox"
+      ],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [],
+      "daysPutOff": {
+        "carried": 11,
+        "pulled in": 9,
+        "captured": 3,
+        "ahead": 0,
+        "unplanned": 0,
+        "back from the inbox": 0,
+        "parked": 0,
+        "unparked": 16,
+        "finished": 0,
+        "waited": 0,
+        "waiting": 0,
+        "created waiting": 0
+      }
+    },
+    {
+      "today": "2026-11-30",
+      "since": "2026-10-31",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [
+        "pulled in",
+        "captured",
+        "carried",
+        "unparked",
+        "waited",
+        "ahead"
+      ],
+      "upcoming": [],
+      "backlog": [
+        "parked"
+      ],
+      "waiting": [],
+      "checkBack": [
+        "waiting",
+        "created waiting"
+      ],
+      "inbox": [
+        "unplanned",
+        "back from the inbox"
+      ],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [
+        {
+          "date": "2026-10-21",
+          "tasks": [
+            "finished"
+          ],
+          "habits": []
+        }
+      ],
+      "daysPutOff": {
+        "carried": 51,
+        "pulled in": 49,
+        "captured": 43,
+        "ahead": 39,
+        "unplanned": 0,
+        "back from the inbox": 0,
+        "parked": 0,
+        "unparked": 56,
+        "finished": 0,
+        "waited": 40,
+        "waiting": 0,
+        "created waiting": 0
+      }
+    }
+  ]
+}

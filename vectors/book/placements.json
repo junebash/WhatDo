@@ -1,0 +1,344 @@
+{
+  "description": "Any placement can move to any other: reopening done or dropped tasks, waiting from anywhere, back to the inbox.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "reopened",
+          "title": "reopened",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "reopened",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-20"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "reopened",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "undropped",
+          "title": "undropped",
+          "placement": {
+            "_tag": "Backlog"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "undropped",
+          "to": {
+            "_tag": "Canceled"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "undropped",
+          "to": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "back and forth",
+          "title": "back and forth",
+          "placement": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "back and forth",
+          "to": {
+            "_tag": "Waiting",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "back and forth",
+          "to": {
+            "_tag": "Backlog"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "back and forth",
+          "to": {
+            "_tag": "Waiting",
+            "date": "2026-10-19"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "done in the inbox",
+          "title": "done in the inbox",
+          "placement": {
+            "_tag": "Inbox"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "done in the inbox",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "created done",
+          "title": "created done",
+          "placement": {
+            "_tag": "Done",
+            "date": "2026-10-01"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "created dropped",
+          "title": "created dropped",
+          "placement": {
+            "_tag": "Canceled"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "created on a day",
+          "title": "created on a day",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-05"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "created on a day",
+          "to": {
+            "_tag": "Scheduled",
+            "date": "2026-10-05"
+          }
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "reopened",
+        "title": "reopened",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790870400000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-20"
+      },
+      {
+        "id": "undropped",
+        "title": "undropped",
+        "placement": {
+          "_tag": "Inbox"
+        },
+        "createdAt": 1790870580000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "back and forth",
+        "title": "back and forth",
+        "placement": {
+          "_tag": "Waiting",
+          "date": "2026-10-19"
+        },
+        "createdAt": 1790870760000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "done in the inbox",
+        "title": "done in the inbox",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790871000000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "created done",
+        "title": "created done",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-01"
+        },
+        "createdAt": 1790871120000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "created dropped",
+        "title": "created dropped",
+        "placement": {
+          "_tag": "Canceled"
+        },
+        "createdAt": 1790871180000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "created on a day",
+        "title": "created on a day",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-05"
+        },
+        "createdAt": 1790871240000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-05"
+      }
+    ],
+    "projects": [],
+    "habits": []
+  },
+  "views": [
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [
+        "reopened"
+      ],
+      "doneOn": [
+        "done in the inbox"
+      ],
+      "leftovers": [
+        "created on a day"
+      ],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [
+        "back and forth"
+      ],
+      "inbox": [
+        "undropped"
+      ],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [
+        {
+          "date": "2026-10-01",
+          "tasks": [
+            "created done"
+          ],
+          "habits": []
+        }
+      ],
+      "daysPutOff": {
+        "reopened": 1,
+        "undropped": 0,
+        "back and forth": 0,
+        "done in the inbox": 0,
+        "created done": 0,
+        "created dropped": 0,
+        "created on a day": 16
+      }
+    }
+  ]
+}

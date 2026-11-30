@@ -1,0 +1,457 @@
+{
+  "description": "A project's steps are its open tasks in list order; the first is its next action. A task can be filed under a project not seen yet. A closed project is left out, and closing one that doesn't exist yet does nothing.",
+  "events": [
+    {
+      "at": 1790870400000,
+      "event": {
+        "_tag": "ProjectCreated",
+        "payload": {
+          "id": "trip",
+          "name": "Trip"
+        }
+      }
+    },
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "ProjectCreated",
+        "payload": {
+          "id": "garden",
+          "name": "Garden"
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "book flights",
+          "title": "book flights",
+          "placement": {
+            "_tag": "Backlog"
+          },
+          "project": "trip"
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "unrelated",
+          "title": "unrelated",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "renew passport",
+          "title": "renew passport",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "TaskProjectSet",
+        "payload": {
+          "id": "renew passport",
+          "project": "trip"
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "pack",
+          "title": "pack",
+          "placement": {
+            "_tag": "Backlog"
+          },
+          "project": "trip"
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "ask a neighbor",
+          "title": "ask a neighbor",
+          "placement": {
+            "_tag": "Waiting",
+            "date": "2026-10-30"
+          },
+          "project": "trip"
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "water plants",
+          "title": "water plants",
+          "placement": {
+            "_tag": "Inbox"
+          },
+          "project": "garden"
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "book flights",
+          "to": {
+            "_tag": "Done",
+            "date": "2026-10-21"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "pack",
+          "anchor": "renew passport",
+          "side": "before"
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "rake",
+          "title": "rake",
+          "placement": {
+            "_tag": "Backlog"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "TaskProjectSet",
+        "payload": {
+          "id": "rake",
+          "project": "elsewhere"
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "ProjectCreated",
+        "payload": {
+          "id": "elsewhere",
+          "name": "Elsewhere"
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "weed",
+          "title": "weed",
+          "placement": {
+            "_tag": "Backlog"
+          },
+          "project": "garden"
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "TaskMoved",
+        "payload": {
+          "id": "water plants",
+          "to": {
+            "_tag": "Canceled"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871360000,
+      "event": {
+        "_tag": "TaskProjectSet",
+        "payload": {
+          "id": "weed"
+        }
+      }
+    },
+    {
+      "at": 1790871420000,
+      "event": {
+        "_tag": "ProjectCreated",
+        "payload": {
+          "id": "move",
+          "name": "Move"
+        }
+      }
+    },
+    {
+      "at": 1790871480000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "hire van",
+          "title": "hire van",
+          "placement": {
+            "_tag": "Backlog"
+          },
+          "project": "move"
+        }
+      }
+    },
+    {
+      "at": 1790871540000,
+      "event": {
+        "_tag": "ProjectClosed",
+        "payload": {
+          "id": "move"
+        }
+      }
+    },
+    {
+      "at": 1790871600000,
+      "event": {
+        "_tag": "ProjectClosed",
+        "payload": {
+          "id": "move"
+        }
+      }
+    },
+    {
+      "at": 1790871660000,
+      "event": {
+        "_tag": "ProjectClosed",
+        "payload": {
+          "id": "ghost"
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "book flights",
+        "title": "book flights",
+        "placement": {
+          "_tag": "Done",
+          "date": "2026-10-21"
+        },
+        "project": "trip",
+        "createdAt": 1790870520000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "unrelated",
+        "title": "unrelated",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-21"
+        },
+        "createdAt": 1790870580000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-21"
+      },
+      {
+        "id": "pack",
+        "title": "pack",
+        "placement": {
+          "_tag": "Backlog"
+        },
+        "project": "trip",
+        "createdAt": 1790870760000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "renew passport",
+        "title": "renew passport",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-22"
+        },
+        "project": "trip",
+        "createdAt": 1790870640000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-22"
+      },
+      {
+        "id": "ask a neighbor",
+        "title": "ask a neighbor",
+        "placement": {
+          "_tag": "Waiting",
+          "date": "2026-10-30"
+        },
+        "project": "trip",
+        "createdAt": 1790870820000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "water plants",
+        "title": "water plants",
+        "placement": {
+          "_tag": "Canceled"
+        },
+        "project": "garden",
+        "createdAt": 1790870880000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "rake",
+        "title": "rake",
+        "placement": {
+          "_tag": "Backlog"
+        },
+        "project": "elsewhere",
+        "createdAt": 1790871060000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "weed",
+        "title": "weed",
+        "placement": {
+          "_tag": "Backlog"
+        },
+        "createdAt": 1790871240000,
+        "deferrals": 0,
+        "skips": 0
+      },
+      {
+        "id": "hire van",
+        "title": "hire van",
+        "placement": {
+          "_tag": "Backlog"
+        },
+        "project": "move",
+        "createdAt": 1790871480000,
+        "deferrals": 0,
+        "skips": 0
+      }
+    ],
+    "projects": [
+      {
+        "id": "trip",
+        "name": "Trip",
+        "closed": false
+      },
+      {
+        "id": "garden",
+        "name": "Garden",
+        "closed": false
+      },
+      {
+        "id": "elsewhere",
+        "name": "Elsewhere",
+        "closed": false
+      },
+      {
+        "id": "move",
+        "name": "Move",
+        "closed": true
+      }
+    ],
+    "habits": []
+  },
+  "views": [
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [
+        "unrelated"
+      ],
+      "doneOn": [
+        "book flights"
+      ],
+      "leftovers": [],
+      "upcoming": [
+        "renew passport"
+      ],
+      "backlog": [
+        "pack",
+        "rake",
+        "weed",
+        "hire van"
+      ],
+      "waiting": [
+        "ask a neighbor"
+      ],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [
+        {
+          "id": "trip",
+          "steps": [
+            "pack",
+            "renew passport",
+            "ask a neighbor"
+          ]
+        },
+        {
+          "id": "garden",
+          "steps": []
+        },
+        {
+          "id": "elsewhere",
+          "steps": [
+            "rake"
+          ]
+        }
+      ],
+      "habits": [],
+      "habitsByLateness": [],
+      "habitsDoneOn": [],
+      "doneBefore": [],
+      "daysPutOff": {
+        "book flights": 0,
+        "unrelated": 0,
+        "pack": 0,
+        "renew passport": 0,
+        "ask a neighbor": 0,
+        "water plants": 0,
+        "rake": 0,
+        "weed": 0,
+        "hire van": 0
+      }
+    }
+  ]
+}
