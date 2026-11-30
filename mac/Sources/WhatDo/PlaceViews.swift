@@ -57,7 +57,7 @@ struct InboxView: View {
       if !inbox.leftovers.isEmpty {
         Section("From earlier") {
           ForEach(inbox.leftovers) { task in
-            TaskRow(model: model, book: book, task: task, detail: task.placement[case: \.scheduled].map(book.dayTitle)) {
+            TaskRow(model: model, book: book, task: task, detail: task.placement.scheduledDay.map(book.dayTitle)) {
               TodayButton(model: model, task: task)
             }
           }
@@ -119,7 +119,7 @@ struct LaterView: View {
           ForEach(later.waiting) { task in
             TaskRow(
               model: model, book: book, task: task,
-              detail: task.placement[case: \.waiting].map { "Check back \(book.dayTitle($0))" }
+              detail: task.placement.waitingDay.map { "Check back \(book.dayTitle($0))" }
             ) {
               Button("Ready") { Task { await model.move(task, .today) } }
             }

@@ -1,5 +1,3 @@
-import CasePaths
-
 /// An id the server made, typed by what it names, so a task's id can't be passed where a habit's belongs.
 public struct Identifier<Owner>: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral,
   CustomStringConvertible
@@ -12,7 +10,6 @@ public struct Identifier<Owner>: RawRepresentable, Hashable, Sendable, Expressib
 
 /// Where a task lives. Every change of plan, from deciding on a captured task to finishing it, is a move from one
 /// placement to another, and any placement can move to any other.
-@CasePathable
 public enum Placement: Hashable, Sendable {
   /// Captured, waiting for a decision.
   case inbox
@@ -23,6 +20,10 @@ public enum Placement: Hashable, Sendable {
   case done(LocalDate)
   /// Dropped.
   case canceled
+
+  public var scheduledDay: LocalDate? { if case .scheduled(let day) = self { day } else { nil } }
+  public var waitingDay: LocalDate? { if case .waiting(let day) = self { day } else { nil } }
+  public var doneDay: LocalDate? { if case .done(let day) = self { day } else { nil } }
 
   public var isOpen: Bool {
     switch self {
@@ -129,7 +130,6 @@ public struct Habit: Identifiable, Hashable, Sendable {
   }
 
   /// Where it stands today. The server works it out from the days it was done and its rhythm.
-  @CasePathable
   public enum Status: Hashable, Sendable {
     /// No rhythm: it never comes due.
     case whenever
@@ -142,7 +142,22 @@ public struct Habit: Identifiable, Hashable, Sendable {
     case due
     case late(days: Int)
 
-    public var isDue: Bool { self == .due || self.is(\.late) }
+    public var isDue: Bool {
+      switch self {
+      case .due, .late: true
+      default: false
+      }
+    }
+
+    public var isReady: Bool { if case .ready = self { true } else { false } }
+
+    /// When a resting or put-off habit comes back.
+    public var backOn: LocalDate? {
+      switch self {
+      case .resting(let until), .putOff(let until): until
+      default: nil
+      }
+    }
   }
 
   public var id: ID

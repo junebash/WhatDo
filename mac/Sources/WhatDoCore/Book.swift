@@ -67,8 +67,8 @@ extension Book {
 
   public var inbox: Inbox {
     Inbox(
-      leftovers: tasks.filter { $0.placement[case: \.scheduled].map { $0 < today } ?? false }.sorted(by: date),
-      checkBack: tasks.filter { $0.placement[case: \.waiting].map { $0 <= today } ?? false }.sorted(by: date),
+      leftovers: tasks.filter { $0.placement.scheduledDay.map { $0 < today } ?? false }.sorted(by: date),
+      checkBack: tasks.filter { $0.placement.waitingDay.map { $0 <= today } ?? false }.sorted(by: date),
       captured: tasks.filter { $0.placement == .inbox }
     )
   }
@@ -95,13 +95,13 @@ extension Book {
   }
 
   public var later: Later {
-    let upcoming = Dictionary(grouping: tasks.filter { $0.placement[case: \.scheduled].map { $0 > today } ?? false }) {
-      $0.placement[case: \.scheduled]!
+    let upcoming = Dictionary(grouping: tasks.filter { $0.placement.scheduledDay.map { $0 > today } ?? false }) {
+      $0.placement.scheduledDay!
     }
     return Later(
       days: upcoming.keys.sorted().map { Later.Day(date: $0, tasks: upcoming[$0]!) },
       backlog: tasks.filter { $0.placement == .backlog },
-      waiting: tasks.filter { $0.placement[case: \.waiting].map { $0 > today } ?? false }.sorted(by: date)
+      waiting: tasks.filter { $0.placement.waitingDay.map { $0 > today } ?? false }.sorted(by: date)
     )
   }
 }
@@ -125,11 +125,10 @@ extension Book {
   public var habitGroups: Habits {
     // Stable, so habits that can't be compared keep the server's order.
     let latest = habits.sorted { ($0.lateness(today: today) ?? -.infinity) > ($1.lateness(today: today) ?? -.infinity) }
-    let back = { (habit: Habit) in habit.status[case: \.resting] ?? habit.status[case: \.putOff] }
     return Habits(
       due: latest.filter { $0.status.isDue },
-      ready: latest.filter { $0.status.is(\.ready) },
-      comingUp: habits.filter { back($0) != nil }.sorted { back($0)! < back($1)! },
+      ready: latest.filter { $0.status.isReady },
+      comingUp: habits.filter { $0.status.backOn != nil }.sorted { $0.status.backOn! < $1.status.backOn! },
       whenever: habits.filter { $0.status == .whenever }
     )
   }
@@ -138,7 +137,7 @@ extension Book {
 /// Orders tasks by their placement's day. Swift's sort is stable, so ties keep list order.
 private func date(_ a: Todo, _ b: Todo) -> Bool {
   func day(_ task: Todo) -> LocalDate? {
-    task.placement[case: \.scheduled] ?? task.placement[case: \.waiting] ?? task.placement[case: \.done]
+    task.placement.scheduledDay ?? task.placement.waitingDay ?? task.placement.doneDay
   }
   guard let x = day(a), let y = day(b) else { return false }
   return x < y

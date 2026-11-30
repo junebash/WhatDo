@@ -73,9 +73,7 @@ let project = Project(
       .external(name: "DependenciesMacros"),
     ]),
     // Tasks, habits and the queries over them. Pure values.
-    module("WhatDoCore", dependencies: [
-      .external(name: "CasePaths"),
-    ]),
+    module("WhatDoCore", dependencies: []),
     .target(
       name: "WhatDoTests",
       destinations: .macOS,

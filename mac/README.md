@@ -39,7 +39,12 @@ Sources/WhatDoFeatures  @Observable models: AppModel, SignInModel, MainModel,
                         TaskDetailModel. Every decision the app makes, no SwiftUI
 Sources/WhatDo          SwiftUI views that render a model and call its methods
 Tests/WhatDoTests       Swift Testing: queries, server JSON, token refresh, models
+Embedded                WhatDoCore built with Embedded Swift for Wasm (build.sh)
 ```
+
+- **WhatDoCore builds with Embedded Swift**, for the PWA to load as Wasm: no
+  Foundation, Codable (the server's JSON is in WhatDoClient) or key paths passed
+  as values, so no CasePaths. `Embedded/build.sh` checks it.
 
 - **Views stay dumb.** A view reads a model's state and calls a method named for
   what the user did (`captureSubmitted()`, `didItButtonTapped(_:)`). Logic
