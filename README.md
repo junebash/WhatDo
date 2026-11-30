@@ -193,6 +193,30 @@ services:
 Set the `OAUTH2_PROXY_*` values above (except the redirect URL) as deployment
 secrets, then run `amp boxes deploy`.
 
+### Switching to the Swift server
+
+`mac/Server` is the backend rewritten in Swift (Hummingbird): the same app, OAuth and MCP, with sync over its own
+protocol (`mac/Sources/WhatDoSync`) instead of Effect's encrypted event log, and its own database (`whatdo-swift.db`
+next to `DB`, or `DB_SWIFT`). `deploy/start.sh` runs it when `WHATDO_SERVER=swift`, and Bun otherwise. The app asks
+`GET /api/v1/hello` at startup and runs the store that matches the server it finds, so one build works with either,
+and switching the server switches every device on its next start. A device that switches copies in, once, the journal
+it kept before, which brings along anything it never synced.
+
+The cutover, each step on its own say-so:
+
+1. Deploy with Bun still running and `WHATDO_BUILD_SWIFT=1`, which builds the Swift server into the release. Open the
+   app once on each device.
+2. Back up, on the box: `DB=… WHATDO_ACCOUNT_USER=… APP_PORT=… bash deploy/backup.sh <dir>`. It copies both databases
+   and exports the journal from the running server, then proves the copy restores: a second Bun server started on it
+   exports the same journal.
+3. Import: `DB_SWIFT=<data dir>/whatdo-swift.db bin/whatdo-server import <dir>/live/journal.ndjson --from $DB --expect
+   <dir>/live/book.json`. It loads only into an empty database, copies the account key and OAuth grants (so Claude and
+   the Mac stay connected), and refuses unless the events make the same book here as on the Bun server.
+4. Set `WHATDO_SERVER=swift` and redeploy.
+
+To switch back, unset `WHATDO_SERVER` and redeploy: Bun finds its database as it was, and devices go back to their
+Effect journal. Changes made on the Swift server in between stay only in `whatdo-swift.db`.
+
 ## MCP (Claude and other LLMs)
 
 The server can expose a remote MCP endpoint at `/mcp`, protected by OAuth, with
