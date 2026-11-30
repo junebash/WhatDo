@@ -1,5 +1,6 @@
 import WhatDoCore
 import Vectors
+import WhatDoSync
 
 /// Runs every Book query and Context.extract on a small book and packs the counts into one number, one decimal digit
 /// each, for check.mjs to compare with the answer worked out from the PWA's rules.
@@ -67,4 +68,16 @@ func vectorReport() -> UnsafePointer<UInt8>? {
 @_cdecl("vectorReportSize")
 func vectorReportSize() -> Int32 {
   Int32(report.count)
+}
+
+// Compiles the store, so Embedded checks all of it until the web module exports it.
+@_expose(wasm, "storeProbe")
+@_cdecl("storeProbe")
+func storeProbe() -> Int32 {
+  var store = Store()
+  _ = store.handle(.loaded(entries: [], pending: [], cursor: 0))
+  _ = store.handle(.write(.taskCreated(id: "a", title: "A", placement: .inbox), id: "1", now: 5))
+  _ = store.handle(.connected)
+  _ = store.handle(.received(Message(Message.ack(["1"]).text)!))
+  return Int32(store.book.tasks.count * 10 + store.pending.count)
 }

@@ -9,6 +9,7 @@ const swift = (dir) =>
   readdirSync(new URL(dir, here)).filter((name) => name.endsWith(".swift")).sort().map((name) => `${dir}${name}`)
 const sources = [
   ...swift("../Sources/WhatDoCore/"),
+  ...swift("../Sources/WhatDoWire/"),
   ...swift("Sources/WhatDoWeb/"),
   "Package.swift",
   "build.sh"

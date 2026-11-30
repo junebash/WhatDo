@@ -1,4 +1,5 @@
 import WhatDoCore
+import WhatDoWire
 
 // The web app's calls into WhatDoCore (wrapped by src/core/wasm.ts). Books stay in here, one per handle, so a query
 // never ships a book across: the app keeps the handle of each book it holds and releases it once that book is gone.

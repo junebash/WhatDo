@@ -10,13 +10,17 @@ let package = Package(
   name: "WhatDoCoreEmbedded",
   targets: [
     .target(name: "WhatDoCore", swiftSettings: embedded),
+    // Events and records as JSON, shared by the web module, the Mac and the server.
+    .target(name: "WhatDoWire", dependencies: ["WhatDoCore"], swiftSettings: embedded),
+    // The device store and the sync protocol.
+    .target(name: "WhatDoSync", dependencies: ["WhatDoCore", "WhatDoWire"], swiftSettings: embedded),
     // The checks the Mac's tests run against the shared vectors (Tests/Vectors).
     .target(name: "Vectors", dependencies: ["WhatDoCore"], swiftSettings: embedded),
     // Calls every query, so Embedded compiles them all rather than only type-checking what's public, and exports
     // the vector checks for check.mjs.
     .executableTarget(
       name: "Probe",
-      dependencies: ["WhatDoCore", "Vectors"],
+      dependencies: ["WhatDoCore", "WhatDoSync", "Vectors"],
       swiftSettings: embedded,
       // A reactor module exports _initialize and no main. Context's Unicode properties need the stdlib's tables.
       linkerSettings: [
@@ -26,8 +30,10 @@ let package = Package(
     // The web app's calls into the core, and nothing else: src/core/wasm.ts wraps its exports.
     .executableTarget(
       name: "WhatDoWeb",
-      dependencies: ["WhatDoCore"],
-      swiftSettings: embedded,
+      dependencies: ["WhatDoCore", "WhatDoWire"],
+      // One file, which Swift would otherwise read as main.swift: its globals would be top-level code, which a reactor
+      // never runs.
+      swiftSettings: embedded + [.unsafeFlags(["-parse-as-library"])],
       linkerSettings: [
         .unsafeFlags(["-Xclang-linker", "-mexec-model=reactor", "-Xlinker", "-lswiftUnicodeDataTables"])
       ]

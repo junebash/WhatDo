@@ -1,6 +1,7 @@
-/// The JSON that crosses the Wasm boundary, which only carries strings, integers, booleans, arrays and objects:
-/// nothing the web app sends or reads has a fraction, so numbers are integers and a double is a decoding failure.
-enum JSON {
+/// The JSON that events, records and sync messages are written in, which only carries strings, integers, booleans,
+/// arrays and objects: nothing WhatDo sends or reads has a fraction, so numbers are integers and a double is a decoding
+/// failure. Foundation-free, so the web app's Embedded build shares it with the Mac and the server.
+public enum JSON: Sendable {
   case null
   case bool(Bool)
   case int(Int64)
@@ -9,24 +10,36 @@ enum JSON {
   /// In the order written. The objects here are small, so finding a key by scanning beats hashing.
   case object([(String, JSON)])
 
-  subscript(key: String) -> JSON? {
+  public subscript(key: String) -> JSON? {
     guard case .object(let fields) = self else { return nil }
     for (name, value) in fields where name == key { return value }
     return nil
   }
 
-  var string: String? { if case .string(let value) = self { value } else { nil } }
-  var int: Int? { if case .int(let value) = self { Int(exactly: value) } else { nil } }
-  var int64: Int64? { if case .int(let value) = self { value } else { nil } }
-  var bool: Bool? { if case .bool(let value) = self { value } else { nil } }
-  var array: [JSON]? { if case .array(let value) = self { value } else { nil } }
+  public var string: String? { if case .string(let value) = self { value } else { nil } }
+  public var int: Int? { if case .int(let value) = self { Int(exactly: value) } else { nil } }
+  public var int64: Int64? { if case .int(let value) = self { value } else { nil } }
+  public var bool: Bool? { if case .bool(let value) = self { value } else { nil } }
+  public var array: [JSON]? { if case .array(let value) = self { value } else { nil } }
 
   /// Nil for anything that isn't one JSON value of the kinds above.
-  static func parse(_ bytes: UnsafeBufferPointer<UInt8>) -> JSON? {
+  public static func parse(_ bytes: UnsafeBufferPointer<UInt8>) -> JSON? {
     var parser = Parser(bytes: bytes)
     guard let value = parser.value() else { return nil }
     parser.skipSpace()
     return parser.at == bytes.count ? value : nil
+  }
+
+  public static func parse(_ text: String) -> JSON? {
+    var text = text
+    return text.withUTF8 { parse($0) }
+  }
+
+  /// The value as JSON text.
+  public var text: String {
+    var writer = JSONWriter()
+    writer.value(self)
+    return String(decoding: writer.bytes, as: UTF8.self)
   }
 }
 
@@ -158,9 +171,11 @@ private struct Parser {
 
 /// Writes JSON straight into bytes, which is what the web app reads back. Commas go in by themselves: every value
 /// or key written after another one in the same container gets one.
-struct JSONWriter {
-  var bytes: [UInt8] = []
+public struct JSONWriter {
+  public var bytes: [UInt8] = []
   private var needsComma = false
+
+  public init() {}
 
   private mutating func separate() {
     if needsComma { bytes.append(UInt8(ascii: ",")) }
@@ -171,29 +186,29 @@ struct JSONWriter {
     bytes.append(contentsOf: UnsafeBufferPointer(start: text.utf8Start, count: text.utf8CodeUnitCount))
   }
 
-  mutating func beginObject() {
+  public mutating func beginObject() {
     separate()
     bytes.append(UInt8(ascii: "{"))
     needsComma = false
   }
 
-  mutating func endObject() {
+  public mutating func endObject() {
     bytes.append(UInt8(ascii: "}"))
     needsComma = true
   }
 
-  mutating func beginArray() {
+  public mutating func beginArray() {
     separate()
     bytes.append(UInt8(ascii: "["))
     needsComma = false
   }
 
-  mutating func endArray() {
+  public mutating func endArray() {
     bytes.append(UInt8(ascii: "]"))
     needsComma = true
   }
 
-  mutating func key(_ name: StaticString) {
+  public mutating func key(_ name: StaticString) {
     separate()
     bytes.append(UInt8(ascii: "\""))
     raw(name)
@@ -201,17 +216,51 @@ struct JSONWriter {
     needsComma = false
   }
 
-  mutating func null() {
+  /// A key that isn't known when the code is written, such as one in a value being passed on.
+  public mutating func key(_ name: String) {
+    string(name)
+    bytes.append(UInt8(ascii: ":"))
+    needsComma = false
+  }
+
+  /// Writes a parsed value back out, keys in the order they were read.
+  public mutating func value(_ value: JSON) {
+    switch value {
+    case .null: null()
+    case .bool(let flag): bool(flag)
+    case .int(let number): int(number)
+    case .string(let text): string(text)
+    case .array(let values):
+      beginArray()
+      for value in values { self.value(value) }
+      endArray()
+    case .object(let fields):
+      beginObject()
+      for (name, value) in fields {
+        key(name)
+        self.value(value)
+      }
+      endObject()
+    }
+  }
+
+  /// Writes JSON text written elsewhere, such as an event as it's stored, as one value. It must be one whole value.
+  public mutating func json(_ text: String) {
+    separate()
+    bytes.append(contentsOf: text.utf8)
+  }
+
+  public mutating func null() {
     separate()
     raw("null")
   }
 
-  mutating func bool(_ value: Bool) {
+  public mutating func bool(_ value: Bool) {
     separate()
     if value { raw("true") } else { raw("false") }
   }
 
-  mutating func int<T: BinaryInteger>(_ value: T) {
+  public mutating func int<T: BinaryInteger>(_ value: T) {
     separate()
     if value < 0 { bytes.append(UInt8(ascii: "-")) }
     var magnitude = UInt64(value.magnitude)
@@ -224,12 +273,12 @@ struct JSONWriter {
   }
 
   /// In the shortest form that reads back as the same double, as JavaScript writes it (bar a trailing ".0").
-  mutating func double(_ value: Double) {
+  public mutating func double(_ value: Double) {
     separate()
     bytes.append(contentsOf: "\(value)".utf8)
   }
 
-  mutating func string(_ value: String) {
+  public mutating func string(_ value: String) {
     separate()
     bytes.append(UInt8(ascii: "\""))
     for byte in value.utf8 {
