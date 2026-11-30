@@ -34,5 +34,8 @@ if [ "${WHATDO_SERVER:-bun}" = swift ] || [ -n "${WHATDO_BUILD_SWIFT:-}" ]; then
   cp mac/Server/.build/release/whatdo-server bin/
   mkdir -p bin/lib
   cp -L "$(ldd bin/whatdo-server | awk '/libsqlite3/ {print $3; exit}')" bin/lib/libsqlite3.so.0
-  LD_LIBRARY_PATH=bin/lib ldd bin/whatdo-server | grep -q 'not found' && { echo "whatdo-server is missing a library" >&2; exit 1; }
+  if LD_LIBRARY_PATH=bin/lib ldd bin/whatdo-server | grep 'not found'; then
+    echo "whatdo-server is missing a library" >&2
+    exit 1
+  fi
 fi
