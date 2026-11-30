@@ -33,6 +33,23 @@ public struct LocalDate: Hashable, Comparable, Sendable, CustomStringConvertible
     other.daysSince1970 - daysSince1970
   }
 
+  /// 0 for Sunday through 6 for Saturday.
+  public var weekday: Int {
+    // 1 January 1970 was a Thursday.
+    (daysSince1970 + 4).floorModulo(7)
+  }
+
+  /// The first day of this day's month, or of the month `months` after it.
+  public func startOfMonth(adding months: Int = 0) -> LocalDate {
+    LocalDate(year: year, month: month + months, day: 1).adding(days: 0)
+  }
+
+  /// Every day of this day's month, in order.
+  public var daysOfMonth: [LocalDate] {
+    let first = startOfMonth()
+    return (0..<first.days(until: startOfMonth(adding: 1))).map { first.adding(days: $0) }
+  }
+
   /// As `String(format: "%04d-%02d-%02d")` writes it.
   public var description: String {
     func padded(_ value: Int, _ width: Int) -> String {
@@ -79,5 +96,9 @@ extension Int {
   fileprivate func floorDivided(by divisor: Int) -> Int {
     let quotient = self / divisor
     return self % divisor < 0 ? quotient - 1 : quotient
+  }
+
+  fileprivate func floorModulo(_ divisor: Int) -> Int {
+    self - floorDivided(by: divisor) * divisor
   }
 }

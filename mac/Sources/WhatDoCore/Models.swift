@@ -68,6 +68,8 @@ public struct Todo: Identifiable, Hashable, Sendable {
   public var context: String?
   public var project: Project.ID?
   public var notes: String?
+  /// When it was created, in milliseconds since 1970. Int64, since a wasm32 Int can't hold it.
+  public var createdAt: Int64
   /// How often it was pushed to a later day while open.
   public var deferrals: Int
   /// How often it was passed over while sorting the Inbox.
@@ -77,7 +79,7 @@ public struct Todo: Identifiable, Hashable, Sendable {
 
   public init(
     id: ID, title: String, placement: Placement, context: String? = nil, project: Project.ID? = nil,
-    notes: String? = nil, deferrals: Int = 0, skips: Int = 0, firstPlanned: LocalDate? = nil
+    notes: String? = nil, createdAt: Int64 = 0, deferrals: Int = 0, skips: Int = 0, firstPlanned: LocalDate? = nil
   ) {
     self.id = id
     self.title = title
@@ -85,9 +87,17 @@ public struct Todo: Identifiable, Hashable, Sendable {
     self.context = context
     self.project = project
     self.notes = notes
+    self.createdAt = createdAt
     self.deferrals = deferrals
     self.skips = skips
     self.firstPlanned = firstPlanned
+  }
+
+  /// Whole days since it was first planned, which is how long it has been put off. 0 unless it's on a day: one
+  /// that was never planned, is back in the Inbox, parked in the backlog, done or dropped isn't being put off.
+  public func daysPutOff(today: LocalDate) -> Int {
+    guard let firstPlanned, case .scheduled = placement else { return 0 }
+    return Swift.max(0, firstPlanned.days(until: today))
   }
 
   /// The first line of the notes, as lists show it under the title.
@@ -111,7 +121,8 @@ public struct Project: Identifiable, Hashable, Sendable {
   }
 }
 
-/// Something done now and then, kept for "when did I last do that?". Never planned, never on a day.
+/// Something done now and then, kept for "when did I last do that?". Never planned, never on a day: its rhythm only
+/// says when it's due.
 public struct Habit: Identifiable, Hashable, Sendable {
   public typealias ID = Identifier<Habit>
 
@@ -129,7 +140,19 @@ public struct Habit: Identifiable, Hashable, Sendable {
     }
   }
 
-  /// Where it stands today. The server works it out from the days it was done and its rhythm.
+  /// "Not yet": asked again on `until`. Only counts while it's newer than the last time, so doing it clears it.
+  public struct PutOff: Hashable, Sendable {
+    public var until: LocalDate
+    /// The day it was put off.
+    public var on: LocalDate
+
+    public init(until: LocalDate, on: LocalDate) {
+      self.until = until
+      self.on = on
+    }
+  }
+
+  /// Where it stands on a day, worked out from the days it was done, its rhythm and whether it was put off.
   public enum Status: Hashable, Sendable {
     /// No rhythm: it never comes due.
     case whenever
@@ -137,7 +160,7 @@ public struct Habit: Identifiable, Hashable, Sendable {
     case resting(until: LocalDate)
     /// The user said not yet.
     case putOff(until: LocalDate)
-    /// Worth doing; due by that day, or never late.
+    /// Worth doing; due by that day, the last before it's late, or never late.
     case ready(dueBy: LocalDate?)
     case due
     case late(days: Int)
@@ -165,27 +188,76 @@ public struct Habit: Identifiable, Hashable, Sendable {
   public var rhythm: Rhythm?
   /// Every day it was done, the latest first.
   public var days: [LocalDate]
-  public var status: Status
+  public var putOff: PutOff?
+  /// No longer kept track of. Hidden everywhere, history included.
+  public var archived: Bool
+  /// When it was created, in milliseconds since 1970.
+  public var createdAt: Int64
 
-  public init(id: ID, name: String, rhythm: Rhythm? = nil, days: [LocalDate] = [], status: Status = .whenever) {
+  public init(
+    id: ID, name: String, rhythm: Rhythm? = nil, days: [LocalDate] = [], putOff: PutOff? = nil,
+    archived: Bool = false, createdAt: Int64 = 0
+  ) {
     self.id = id
     self.name = name
     self.rhythm = rhythm
     self.days = days
-    self.status = status
+    self.putOff = putOff
+    self.archived = archived
+    self.createdAt = createdAt
+  }
+
+  public func status(today: LocalDate) -> Status {
+    guard let rhythm else { return .whenever }
+    let last = days.first { $0 <= today }
+    if let putOff, putOff.until > today, last.map({ putOff.on > $0 }) ?? true {
+      return .putOff(until: putOff.until)
+    }
+    // Days ahead of today, logged by a clock that ran fast, don't count yet.
+    let counted = days.filter { $0 <= today }
+    guard let oldest = counted.last else { return .due }
+    // Done fewer times than it counts: the next one is welcome now, and due a window after the oldest.
+    let n = (rhythm.times ?? 1) - 1
+    let anchor = n < counted.count ? counted[n] : nil
+    if let anchor {
+      let readyAt = anchor.adding(days: rhythm.min)
+      if today < readyAt { return .resting(until: readyAt) }
+    }
+    guard let max = rhythm.max else { return .ready(dueBy: nil) }
+    let dueBy = (anchor ?? oldest).adding(days: Swift.max(max, rhythm.min))
+    if today > dueBy { return .late(days: dueBy.days(until: today)) }
+    return today == dueBy ? .due : .ready(dueBy: dueBy)
   }
 
   /// How far past its last day it is, counted in its own gaps rather than days: 9 days late every other day is 4.5,
   /// two weeks late every two months about 0.23. Ready habits count down to 0 the same way. Nil when it can't be
-  /// late or isn't waiting to be done.
+  /// late or isn't waiting to be done. The arithmetic follows src/domain/Habit.ts step for step, so the doubles match.
   public func lateness(today: LocalDate) -> Double? {
     guard let rhythm else { return nil }
+    // The usual gap between two times: "3× a week" is a time every 7/3 days.
     let gap = Double(Swift.max(rhythm.max ?? rhythm.min, rhythm.min)) / Double(rhythm.times ?? 1)
-    switch status {
+    switch status(today: today) {
     case .late(let days): return Double(days) / gap
     case .due: return 0
     case .ready(let dueBy?): return -Double(today.days(until: dueBy)) / gap
     default: return nil
+    }
+  }
+
+  /// Latest first by `lateness`, those that can't be late last. Swift's sort is stable, so ties keep their order.
+  public static func byLateness(_ habits: [Habit], today: LocalDate) -> [Habit] {
+    habits.sorted { ($0.lateness(today: today) ?? -.infinity) > ($1.lateness(today: today) ?? -.infinity) }
+  }
+
+  /// By name, the way JavaScript's `localeCompare` orders the names people type: letters compare ignoring case, and
+  /// on a tie lowercase comes first, so "apple" < "Apple" < "Bike". Not full Unicode collation: accents and
+  /// punctuation compare by code point.
+  public static func byName(_ habits: [Habit]) -> [Habit] {
+    habits.sorted { a, b in
+      let x = a.name.lowercased(), y = b.name.lowercased()
+      if x != y { return x.unicodeScalars.lexicographicallyPrecedes(y.unicodeScalars) }
+      for (p, q) in zip(a.name.unicodeScalars, b.name.unicodeScalars) where p != q { return p.properties.isLowercase }
+      return false
     }
   }
 }

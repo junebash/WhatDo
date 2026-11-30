@@ -1,4 +1,5 @@
 import WhatDoCore
+import Vectors
 
 /// Runs every Book query and Context.extract on a small book and packs the counts into one number, one decimal digit
 /// each, for check.mjs to compare with the answer worked out from the PWA's rules.
@@ -18,9 +19,10 @@ func probe() -> Int32 {
       Todo(id: "f", title: "Done", placement: Move.done.placement(today: today)),
     ],
     habits: [
-      Habit(id: "h", name: "Run", rhythm: .init(min: 2, max: 4), status: .late(days: 3)),
-      Habit(id: "i", name: "Read", status: .resting(until: today.adding(days: 1))),
-      Habit(id: "j", name: "Floss", rhythm: .init(min: 1, max: 2), status: .ready(dueBy: today.adding(days: 1))),
+      // Late by 3, resting until tomorrow, and ready, due by tomorrow.
+      Habit(id: "h", name: "Run", rhythm: .init(min: 2, max: 4), days: [today.adding(days: -7)]),
+      Habit(id: "i", name: "Read", rhythm: .init(min: 2), days: [today.adding(days: -1)]),
+      Habit(id: "j", name: "Floss", rhythm: .init(min: 1, max: 2), days: [today.adding(days: -1)]),
     ])
   let plan = book.todayPlan, inbox = book.inbox, later = book.later, habits = book.habitGroups
   let leapDay = later.days.first?.date == LocalDate(year: 2028, month: 2, day: 29)
@@ -30,4 +32,39 @@ func probe() -> Int32 {
     (context == "errands" && title == "Buy milk" && leapDay) ? 1 : 0,
   ]
   return Int32(digits.reduce(0) { $0 * 10 + $1 })
+}
+
+// The shared vectors, checked in Wasm: check.mjs writes a vector's bytes into `vectorBuffer(size)`, calls
+// `vectorCheck(size)` for the number of differences, and reads the first ones as UTF-8 from `vectorReport`.
+
+nonisolated(unsafe) private var buffer: UnsafeMutablePointer<UInt8>?
+nonisolated(unsafe) private var report: [UInt8] = []
+
+@_expose(wasm, "vectorBuffer")
+@_cdecl("vectorBuffer")
+func vectorBuffer(_ size: Int32) -> UnsafeMutablePointer<UInt8> {
+  buffer?.deallocate()
+  let new = UnsafeMutablePointer<UInt8>.allocate(capacity: Int(size))
+  buffer = new
+  return new
+}
+
+@_expose(wasm, "vectorCheck")
+@_cdecl("vectorCheck")
+func vectorCheck(_ size: Int32) -> Int32 {
+  let differences = buffer.map { Vectors.check(Array(UnsafeBufferPointer(start: $0, count: Int(size)))) } ?? ["no buffer"]
+  report = Array(differences.prefix(5).joined(separator: "\n").utf8)
+  return Int32(differences.count)
+}
+
+@_expose(wasm, "vectorReport")
+@_cdecl("vectorReport")
+func vectorReport() -> UnsafePointer<UInt8>? {
+  report.withUnsafeBufferPointer { $0.baseAddress }
+}
+
+@_expose(wasm, "vectorReportSize")
+@_cdecl("vectorReportSize")
+func vectorReportSize() -> Int32 {
+  Int32(report.count)
 }

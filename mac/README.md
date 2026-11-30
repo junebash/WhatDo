@@ -31,20 +31,30 @@ sign in through, put something in front of it that sets `X-Forwarded-User` to
 ## How it fits together
 
 ```
-Sources/WhatDoCore      Values: tasks, placements, habits, Book and its queries
-                        (todayPlan, inbox, later, habitGroups), Context.extract
+Sources/WhatDoCore      The domain, ported from src/domain: tasks, placements, habits
+                        and their status, events and TaskBook (the reducer and its
+                        queries), Context. Book is the server's snapshot read as the
+                        app's places (todayPlan, inbox, later, habitGroups)
 Sources/WhatDoClient    WhatDoClient, a swift-dependencies client; live, an actor
                         that does OAuth (PKCE, rotating refresh tokens) and MCP calls
 Sources/WhatDoFeatures  @Observable models: AppModel, SignInModel, MainModel,
                         TaskDetailModel. Every decision the app makes, no SwiftUI
 Sources/WhatDo          SwiftUI views that render a model and call its methods
-Tests/WhatDoTests       Swift Testing: queries, server JSON, token refresh, models
-Embedded                WhatDoCore built with Embedded Swift for Wasm (build.sh)
+Tests/WhatDoTests       Swift Testing: queries, server JSON, token refresh, models,
+                        and the shared vectors (/vectors)
+Tests/Vectors           The vector checks, Foundation-free so Embedded runs them too
+Embedded                WhatDoCore built with Embedded Swift for Wasm (build.sh),
+                        checked against the same vectors in Node
 ```
 
 - **WhatDoCore builds with Embedded Swift**, for the PWA to load as Wasm: no
   Foundation, Codable (the server's JSON is in WhatDoClient) or key paths passed
   as values, so no CasePaths. `Embedded/build.sh` checks it.
+- **WhatDoCore answers as the TypeScript domain does.** `VectorTests` replays
+  every file in `/vectors` through `TaskBook` and compares the book and each
+  query with what `src/domain` wrote; `Embedded/build.sh` runs the same checks
+  in Wasm. Habit statuses are worked out here on the server's today, not taken
+  from the server.
 
 - **Views stay dumb.** A view reads a model's state and calls a method named for
   what the user did (`captureSubmitted()`, `didItButtonTapped(_:)`). Logic

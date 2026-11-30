@@ -61,7 +61,7 @@ extension Placement: @retroactive Codable {
 
 extension Todo: @retroactive Decodable {
   private enum CodingKeys: String, CodingKey {
-    case id, title, placement, context, project, notes, deferrals, skips, firstPlanned
+    case id, title, placement, context, project, notes, createdAt, deferrals, skips, firstPlanned
   }
 
   public init(from decoder: any Decoder) throws {
@@ -73,6 +73,7 @@ extension Todo: @retroactive Decodable {
       context: try container.decodeIfPresent(String.self, forKey: .context),
       project: try container.decodeIfPresent(Project.ID.self, forKey: .project),
       notes: try container.decodeIfPresent(String.self, forKey: .notes),
+      createdAt: try container.decode(Int64.self, forKey: .createdAt),
       deferrals: try container.decode(Int.self, forKey: .deferrals),
       skips: try container.decode(Int.self, forKey: .skips),
       firstPlanned: try container.decodeIfPresent(LocalDate.self, forKey: .firstPlanned)
@@ -95,9 +96,10 @@ extension Project: @retroactive Decodable {
   }
 }
 
+// The server's status is left out: the core works it out on the server's today, from what's decoded here.
 extension Habit: @retroactive Decodable {
   private enum CodingKeys: String, CodingKey {
-    case id, name, rhythm, days, status
+    case id, name, rhythm, days, putOff, archived
   }
 
   public init(from decoder: any Decoder) throws {
@@ -107,7 +109,8 @@ extension Habit: @retroactive Decodable {
       name: try container.decode(String.self, forKey: .name),
       rhythm: try container.decodeIfPresent(Rhythm.self, forKey: .rhythm),
       days: try container.decode([LocalDate].self, forKey: .days),
-      status: try container.decode(Status.self, forKey: .status)
+      putOff: try container.decodeIfPresent(PutOff.self, forKey: .putOff),
+      archived: try container.decodeIfPresent(Bool.self, forKey: .archived) ?? false
     )
   }
 }
@@ -127,24 +130,14 @@ extension Habit.Rhythm: @retroactive Decodable {
   }
 }
 
-// {"_tag":"Late","days":3}
-extension Habit.Status: @retroactive Decodable {
+extension Habit.PutOff: @retroactive Decodable {
   private enum CodingKeys: String, CodingKey {
-    case tag = "_tag"
-    case until, dueBy, days
+    case until, on
   }
 
   public init(from decoder: any Decoder) throws {
     let container = try decoder.container(keyedBy: CodingKeys.self)
-    switch try container.decode(String.self, forKey: .tag) {
-    case "Whenever": self = .whenever
-    case "Resting": self = .resting(until: try container.decode(LocalDate.self, forKey: .until))
-    case "PutOff": self = .putOff(until: try container.decode(LocalDate.self, forKey: .until))
-    case "Ready": self = .ready(dueBy: try container.decodeIfPresent(LocalDate.self, forKey: .dueBy))
-    case "Due": self = .due
-    case "Late": self = .late(days: try container.decode(Int.self, forKey: .days))
-    case let tag:
-      throw DecodingError.dataCorruptedError(forKey: .tag, in: container, debugDescription: "No habit status \(tag)")
-    }
+    self.init(
+      until: try container.decode(LocalDate.self, forKey: .until), on: try container.decode(LocalDate.self, forKey: .on))
   }
 }

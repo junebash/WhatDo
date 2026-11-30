@@ -1,0 +1,61 @@
+/// Every change to the book is one of these, ported from src/domain/TaskEvents.ts in the decoded shape its reducer
+/// receives. How the journal and sync store them (the inbox as a backlog flag, waiting as a scheduled flag) belongs
+/// to the TypeScript journal codec, not here. An absent optional means what each case says.
+public enum TaskEvent: Hashable, Sendable {
+  case taskCreated(
+    id: Todo.ID, title: String, placement: Placement, context: String? = nil, project: Project.ID? = nil,
+    notes: String? = nil)
+  case taskRenamed(id: Todo.ID, title: String)
+  /// With `restore`, takes an earlier move back: the task returns to `to` with the counts it had before it left.
+  case taskMoved(id: Todo.ID, to: Placement, restore: Restore? = nil)
+  /// Puts the task right before or after `anchor`.
+  case taskReordered(id: Todo.ID, anchor: Todo.ID, side: Side)
+  /// No context clears it.
+  case taskContextSet(id: Todo.ID, context: String?)
+  /// No project takes the task out of its project.
+  case taskProjectSet(id: Todo.ID, project: Project.ID?)
+  /// No notes clears them.
+  case taskNotesSet(id: Todo.ID, notes: String?)
+  /// Passed over while sorting: only its skip count goes up.
+  case taskSkipped(id: Todo.ID)
+  case taskSkipUndone(id: Todo.ID)
+  /// Rewritten as a first step, so how long it was put off and how often it was skipped no longer describe it.
+  case taskRestarted(id: Todo.ID)
+  case projectCreated(id: Project.ID, name: String)
+  case projectClosed(id: Project.ID)
+  case habitCreated(id: Habit.ID, name: String, rhythm: Habit.Rhythm? = nil)
+  case habitRenamed(id: Habit.ID, name: String)
+  /// No rhythm makes it a habit that never comes due.
+  case habitRhythmSet(id: Habit.ID, rhythm: Habit.Rhythm?)
+  /// `undone` takes the day back off.
+  case habitLogged(id: Habit.ID, date: LocalDate, undone: Bool = false)
+  /// No put-off asks again now.
+  case habitPutOff(id: Habit.ID, putOff: Habit.PutOff?)
+  case habitArchived(id: Habit.ID, archived: Bool)
+
+  public struct Restore: Hashable, Sendable {
+    public var deferrals: Int
+    public var firstPlanned: LocalDate?
+
+    public init(deferrals: Int, firstPlanned: LocalDate? = nil) {
+      self.deferrals = deferrals
+      self.firstPlanned = firstPlanned
+    }
+  }
+
+  public enum Side: Hashable, Sendable {
+    case before, after
+  }
+}
+
+/// An event and when it was recorded, which becomes the `createdAt` of what it creates.
+public struct Recorded: Hashable, Sendable {
+  public var event: TaskEvent
+  /// Milliseconds since 1970.
+  public var at: Int64
+
+  public init(_ event: TaskEvent, at: Int64) {
+    self.event = event
+    self.at = at
+  }
+}

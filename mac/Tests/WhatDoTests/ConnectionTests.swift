@@ -25,16 +25,17 @@ struct ServerShapeTests {
     expectNoDifference(
       list.tasks,
       [
-        Todo(id: "8ac8", title: "Call the dentist", placement: .inbox, notes: "555-0100"),
+        Todo(id: "8ac8", title: "Call the dentist", placement: .inbox, notes: "555-0100", createdAt: 1_795_922_274_111),
         Todo(
           id: "b34f", title: "Water plants", placement: .waiting(LocalDate(year: 2026, month: 12, day: 3)),
-          context: "home", deferrals: 2, skips: 1, firstPlanned: LocalDate(year: 2026, month: 11, day: 20)),
+          context: "home", createdAt: 1_795_922_274_128, deferrals: 2, skips: 1, firstPlanned: LocalDate(year: 2026, month: 11, day: 20)),
       ])
     expectNoDifference(list.projects, [Project(id: "p1", name: "Taxes")])
   }
 
   @Test func decodesListHabitsAsTheServerSendsIt() throws {
-    // From server/mcp.ts: a habit with no rhythm leaves it out, and extra fields (lastDone, putOff) are ignored.
+    // From server/mcp.ts: a habit with no rhythm leaves it out, and extra fields (lastDone, status) are ignored,
+    // since the core works out the status itself.
     let json = #"""
       {"today":"2026-11-28","habits":[
         {"id":"h1","name":"Run","rhythm":{"min":7,"max":7,"times":3},"lastDone":"2026-11-27","days":["2026-11-27","2026-11-24"],"status":{"_tag":"Ready","dueBy":"2026-11-30"}},
@@ -49,11 +50,10 @@ struct ServerShapeTests {
     expectNoDifference(
       try JSONDecoder().decode(HabitList.self, from: Data(json.utf8)).habits,
       [
-        Habit(
-          id: "h1", name: "Run", rhythm: .init(min: 7, max: 7, times: 3), days: [day(27), day(24)],
-          status: .ready(dueBy: day(30))),
+        Habit(id: "h1", name: "Run", rhythm: .init(min: 7, max: 7, times: 3), days: [day(27), day(24)]),
         Habit(id: "h2", name: "Water plants"),
-        Habit(id: "h3", name: "Floss", rhythm: .init(min: 1), days: [day(20)], status: .late(days: 7)),
+        Habit(
+          id: "h3", name: "Floss", rhythm: .init(min: 1), days: [day(20)], putOff: .init(until: day(21), on: day(20))),
       ])
   }
 

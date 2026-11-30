@@ -1,17 +1,29 @@
 /// What the app shows, as the server last reported it: open tasks and those done today, open projects, and
-/// habits. Tasks are in list order, which every list keeps. The queries mirror the PWA's (src/domain/TaskBook.ts).
+/// habits, read on the server's today. Its places (Today, Inbox, Later, Habits) are built from `TaskBook`'s queries.
 public struct Book: Hashable, Sendable {
   /// Today on the server, in its time zone.
   public var today: LocalDate
-  public var tasks: [Todo]
-  public var projects: [Project]
-  public var habits: [Habit]
+  public var contents: TaskBook
 
   public init(today: LocalDate, tasks: [Todo] = [], projects: [Project] = [], habits: [Habit] = []) {
     self.today = today
-    self.tasks = tasks
-    self.projects = projects
-    self.habits = habits
+    contents = TaskBook(tasks: tasks, projects: projects, habits: habits)
+  }
+
+  /// In list order, which every list keeps.
+  public var tasks: [Todo] {
+    get { contents.tasks }
+    set { contents.tasks = newValue }
+  }
+
+  public var projects: [Project] {
+    get { contents.projects }
+    set { contents.projects = newValue }
+  }
+
+  public var habits: [Habit] {
+    get { contents.habits }
+    set { contents.habits = newValue }
   }
 
   public func project(_ id: Project.ID?) -> Project? {
@@ -37,14 +49,14 @@ extension Book {
 
   /// Each task done today has taken one of the three, so with one done the first two planned are the three.
   public var todayPlan: TodayPlan {
-    let planned = tasks.filter { $0.placement == .scheduled(today) }
-    let done = tasks.filter { $0.placement == .done(today) }
+    let planned = contents.scheduledOn(today)
+    let done = contents.doneOn(today)
     let places = planned.count + done.count > Self.lineAfter ? max(0, 3 - done.count) : planned.count
     return TodayPlan(
       three: Array(planned.prefix(places)),
       ifThereIsTime: Array(planned.dropFirst(places)),
       done: done,
-      habitsDone: habits.filter { $0.days.contains(today) }.sorted { $0.name < $1.name }
+      habitsDone: contents.habitsDoneOn(today)
     )
   }
 }
@@ -67,9 +79,9 @@ extension Book {
 
   public var inbox: Inbox {
     Inbox(
-      leftovers: tasks.filter { $0.placement.scheduledDay.map { $0 < today } ?? false }.sorted(by: date),
-      checkBack: tasks.filter { $0.placement.waitingDay.map { $0 <= today } ?? false }.sorted(by: date),
-      captured: tasks.filter { $0.placement == .inbox }
+      leftovers: contents.leftovers(today: today),
+      checkBack: contents.checkBack(today: today),
+      captured: contents.inbox
     )
   }
 }
@@ -95,14 +107,15 @@ extension Book {
   }
 
   public var later: Later {
-    let upcoming = Dictionary(grouping: tasks.filter { $0.placement.scheduledDay.map { $0 > today } ?? false }) {
-      $0.placement.scheduledDay!
+    // Upcoming tasks come sorted by day, list order within one, so each day is a run.
+    var days: [Later.Day] = []
+    for task in contents.upcoming(today: today) {
+      guard let date = task.placement.scheduledDay else { continue }
+      if days.last?.date == date { days[days.count - 1].tasks.append(task) } else {
+        days.append(Later.Day(date: date, tasks: [task]))
+      }
     }
-    return Later(
-      days: upcoming.keys.sorted().map { Later.Day(date: $0, tasks: upcoming[$0]!) },
-      backlog: tasks.filter { $0.placement == .backlog },
-      waiting: tasks.filter { $0.placement.waitingDay.map { $0 > today } ?? false }.sorted(by: date)
-    )
+    return Later(days: days, backlog: contents.backlog, waiting: contents.waiting(today: today))
   }
 }
 
@@ -123,22 +136,14 @@ extension Book {
   }
 
   public var habitGroups: Habits {
-    // Stable, so habits that can't be compared keep the server's order.
-    let latest = habits.sorted { ($0.lateness(today: today) ?? -.infinity) > ($1.lateness(today: today) ?? -.infinity) }
+    let habits = contents.activeHabits
+    let latest = Habit.byLateness(habits, today: today)
+    let backOn = { (habit: Habit) in habit.status(today: today).backOn }
     return Habits(
-      due: latest.filter { $0.status.isDue },
-      ready: latest.filter { $0.status.isReady },
-      comingUp: habits.filter { $0.status.backOn != nil }.sorted { $0.status.backOn! < $1.status.backOn! },
-      whenever: habits.filter { $0.status == .whenever }
+      due: latest.filter { $0.status(today: today).isDue },
+      ready: latest.filter { $0.status(today: today).isReady },
+      comingUp: habits.filter { backOn($0) != nil }.sorted { backOn($0)! < backOn($1)! },
+      whenever: habits.filter { $0.status(today: today) == .whenever }
     )
   }
-}
-
-/// Orders tasks by their placement's day. Swift's sort is stable, so ties keep list order.
-private func date(_ a: Todo, _ b: Todo) -> Bool {
-  func day(_ task: Todo) -> LocalDate? {
-    task.placement.scheduledDay ?? task.placement.waitingDay ?? task.placement.doneDay
-  }
-  guard let x = day(a), let y = day(b) else { return false }
-  return x < y
 }

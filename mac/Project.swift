@@ -80,7 +80,8 @@ let project = Project(
       product: .unitTests,
       bundleId: "com.junebash.whatdo.tests",
       deploymentTargets: deploymentTargets,
-      sources: ["Tests/WhatDoTests/**"],
+      // Vectors holds the Foundation-free checks against /vectors, which Embedded/ builds for Wasm too.
+      sources: ["Tests/WhatDoTests/**", "Tests/Vectors/**"],
       dependencies: [
         .target(name: "WhatDoClient"),
         .target(name: "WhatDoCore"),

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds WhatDoCore with Embedded Swift for Wasm, checks it with check.mjs and prints its size. Needs Swift 6.4.3 with
-# its Wasm SDK (see spike/swift-wasm/README.md), binaryen, brotli and Node.
+# Builds WhatDoCore with Embedded Swift for Wasm, checks it and the shared vectors with check.mjs, and prints its size,
+# which counts the vector checks too: about 50 KB brotli of JSON parsing and number printing the core doesn't need.
+# Needs Swift 6.4.3 with its Wasm SDK (see spike/swift-wasm/README.md), binaryen, brotli and Node.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 [ -f ~/.local/share/swiftly/env.sh ] && . ~/.local/share/swiftly/env.sh

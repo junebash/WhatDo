@@ -70,9 +70,9 @@ struct BookTests {
 
   @Test func ranksDueHabitsByLatenessAgainstTheirRhythmNotByDays() {
     // README: dishes every other day 9 days late come before a filter every other month two weeks late.
-    let filter = Habit(id: "filter", name: "Filter", rhythm: .init(min: 60, max: 60), status: .late(days: 14))
-    let dishes = Habit(id: "dishes", name: "Dishes", rhythm: .init(min: 2, max: 2), status: .late(days: 9))
-    let due = Habit(id: "laundry", name: "Laundry", rhythm: .init(min: 7, max: 7), status: .due)
+    let filter = Habit(id: "filter", name: "Filter", rhythm: .init(min: 60, max: 60), days: [today.adding(days: -74)])
+    let dishes = Habit(id: "dishes", name: "Dishes", rhythm: .init(min: 2, max: 2), days: [today.adding(days: -11)])
+    let due = Habit(id: "laundry", name: "Laundry", rhythm: .init(min: 7, max: 7), days: [today.adding(days: -7)])
     let groups = Book(today: today, habits: [filter, due, dishes]).habitGroups
     expectNoDifference(groups.due.map(\.id), ["dishes", "filter", "laundry"])
   }
