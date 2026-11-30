@@ -1,12 +1,13 @@
 # Shared test vectors
 
-Inputs to WhatDo's domain and the answers the TypeScript domain (`src/domain`) gives for them, as JSON. Any other
-implementation of the domain, such as the Swift core in `mac/Sources/WhatDoCore` natively or built as Wasm, has to
-give the same answers.
+Inputs to WhatDo's domain and the answers it has to give for them, as JSON. The Swift core in
+`mac/Sources/WhatDoCore` is checked against every file natively (the Mac's `VectorTests`), as Wasm by
+`mac/Embedded/build.sh`, and through the web app by `src/core/vectors.test.ts`, which `npm test` runs.
 
-The files are generated. Their inputs are in `src/domain/vectors.ts`. After changing either the inputs or the
-domain, run `npm run vectors` and review the diff. `npm test` fails when a file differs from what the inputs make, or
-when the domain doesn't reproduce a file from the inputs in it.
+The files are fixtures. The TypeScript domain the Swift core replaced wrote them (`src/domain/vectors.ts`, removed
+after commit 2bdf442), and nothing rewrites them now: they hold the answers the app gave before the switch. To cover a
+new case or a deliberate change of behavior, edit or add a file by hand, in the format below, and say in the commit
+why the expected answer is right.
 
 ## Conventions
 
@@ -34,7 +35,7 @@ Each file is one event sequence, replayed from an empty book.
 ### Events
 
 `events` are `TaskBook.Recorded` values: `at` is when the event was recorded, and becomes the `createdAt` of what it
-creates. `event._tag` names an event in `src/domain/TaskEvents.ts`, and `payload` follows that event's schema in its
+creates. `event._tag` names an event in `src/core/TaskEvents.ts`, and `payload` follows that event's schema in its
 **decoded** form, the one the reducer receives:
 
 - A placement is one of `{"_tag":"Inbox"}`, `{"_tag":"Backlog"}`, `{"_tag":"Canceled"}`,
@@ -52,7 +53,7 @@ missing anchor, changes nothing. Several vectors depend on that.
 
 This is the state after every event, with each collection in its order: tasks in list order (creation order as
 rearranged by `TaskReordered`), and projects and habits in creation order, archived habits included. The fields match
-`Task`, `Project` and `Habit` in `src/domain`.
+`Task`, `Project` and `Habit` in `src/core`.
 
 ### `views`
 
@@ -82,7 +83,7 @@ A status uses the shape of `Habit.Status`: `{"_tag":"Whenever"}`, `{"_tag":"Rest
 
 ## `local-date.json`
 
-Calendar arithmetic, one list per function in `src/domain/LocalDate.ts`. Each entry has the arguments and the
+Calendar arithmetic, one list per function in `src/core/LocalDate.ts`. Each entry has the arguments and the
 `result`:
 
 - `addDays` (`date`, `days`)
@@ -96,4 +97,4 @@ Left out: `fromDate`, `today` and `millisUntilNextDay`, which depend on the cloc
 
 ## `context.json`
 
-`normalize` (`raw` → `result`) and `extract` (`text` → `title`, `context`) from `src/domain/Context.ts`.
+`normalize` (`raw` → `result`) and `extract` (`text` → `title`, `context`) from `src/core/Context.ts`.

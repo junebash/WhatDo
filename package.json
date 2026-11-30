@@ -10,8 +10,7 @@
     "server": "bun server/main.ts",
     "start": "vite build && bun server/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "vectors": "UPDATE_VECTORS=1 vitest run src/domain/vectors.test.ts"
+    "test": "vitest run"
   },
   "dependencies": {
     "@effect/atom-solid": "^4.1.1",

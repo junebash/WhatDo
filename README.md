@@ -117,8 +117,7 @@ offers to send what piled up to the Backlog.
 ```sh
 npm install
 npm run dev        # http://localhost:5173
-npm test
-npm run vectors    # rewrite vectors/, the domain's shared test vectors (see vectors/README.md)
+npm test           # includes the shared vectors (vectors/) through the Swift core
 npm run build      # typecheck + production build with service worker
 npm run server     # sync server on :3000 (bun); `npm run dev` proxies /sync to it
 npm start          # build, then serve the app and sync from one process
@@ -251,7 +250,8 @@ its journal in memory, and syncs with the server over `/sync`.
 ## How it fits together
 
 ```
-src/domain   pure: dates, tasks, events, and the reducer that folds events into a TaskBook
+src/core     the domain: event schemas and TypeScript types over the Swift core (mac/Sources/WhatDoCore),
+             which src/core/whatdo-core.wasm runs: the reducer that folds events into a TaskBook and its queries
 src/store    TaskStore — the only module that touches persistence
 src/ui       Solid components + atoms that bridge Effect into Solid
 mac/         the native Mac app (Tuist, SwiftUI), an MCP client of the server (mac/README.md)
@@ -279,7 +279,7 @@ mac/         the native Mac app (Tuist, SwiftUI), an MCP client of the server (m
   carry it (and for 30 days after the last one is done), so there is nothing to
   create or delete. A project's next action is whichever of its open tasks
   comes first in the list, so reordering is how you choose it.
-- **A habit's status is a query too** (`Habit.status` in `src/domain/Habit.ts`): resting, ready, due, late
+- **A habit's status is a query too** (`Habit.status` in WhatDoCore, `src/core/Habit.ts` on the web): resting, ready, due, late
   or put off, worked out from the days it was done and its rhythm. A build from before habits has no handler for
   their events and skips them, so its sync keeps going.
 - **Rollover is a query, not a job.** Open tasks scheduled before today show up
@@ -305,12 +305,30 @@ mac/         the native Mac app (Tuist, SwiftUI), an MCP client of the server (m
 
 ## Extending
 
-- New kind of change → add an event to `src/domain/TaskEvents.ts` and a case
-  to `TaskBook.applyInPlace`. Events are stored forever: add new ones or
+- New kind of change → add an event to `src/core/TaskEvents.ts`, the same case to `TaskEvent` and `TaskBook.apply`
+  in `mac/Sources/WhatDoCore`, its JSON to `mac/Embedded/Sources/WhatDoWeb/Codec.swift`, a vector in `vectors/`,
+  and rebuild the core (below). Events are stored forever: add new ones or
   optional fields, never change what an existing one means.
 - New place for tasks → add a case to `Placement`. Older builds can't decode a
   tag they don't know, and a synced entry that fails to decode stops their
   sync, so store it the way the inbox and waiting are stored: as an optional
-  field on an existing case (see `src/domain/Task.ts`).
-- New view → a query in `TaskBook.ts` plus a component. The UI never writes
+  field on an existing case (see `src/core/Task.ts`).
+- New view → a query in WhatDoCore's `TaskBook.swift`, exported in `WhatDoWeb/Exports.swift` and wrapped in
+  `src/core/TaskBook.ts`, plus a component. The UI never writes
   state directly; it calls `TaskStore` through the atoms in `src/ui/atoms.ts`.
+
+## The Swift core
+
+The web app's domain logic is the Swift package the Mac app uses, `mac/Sources/WhatDoCore`, built with Embedded Swift
+into `src/core/whatdo-core.wasm` (about 300 KB, 115 KB brotli). It's committed, so `npm` builds, the Docker image and
+the Amp box deploy need no Swift. After changing anything in WhatDoCore or `mac/Embedded`, rebuild it and commit
+both files it writes:
+
+```sh
+mac/Embedded/setup.sh   # once: Swift 6.4.3, its Wasm SDK and binaryen (Linux x86_64)
+mac/Embedded/build.sh   # writes src/core/whatdo-core.wasm and whatdo-core.wasm.sources
+```
+
+`npm test` fails while `whatdo-core.wasm.sources` doesn't match the sources, and CI also builds the module from
+source and runs the suite on it. The files in `vectors/` are fixtures, checked by `src/core/vectors.test.ts` here and
+by the Mac's `VectorTests`.

@@ -43,8 +43,9 @@ Sources/WhatDo          SwiftUI views that render a model and call its methods
 Tests/WhatDoTests       Swift Testing: queries, server JSON, token refresh, models,
                         and the shared vectors (/vectors)
 Tests/Vectors           The vector checks, Foundation-free so Embedded runs them too
-Embedded                WhatDoCore built with Embedded Swift for Wasm (build.sh),
-                        checked against the same vectors in Node
+Embedded                WhatDoCore built with Embedded Swift for Wasm (build.sh):
+                        WhatDoWeb, the module the web app runs (src/core), and a
+                        probe checked against the same vectors in Node
 ```
 
 - **WhatDoCore builds with Embedded Swift**, for the PWA to load as Wasm: no
@@ -52,8 +53,8 @@ Embedded                WhatDoCore built with Embedded Swift for Wasm (build.sh)
   as values, so no CasePaths. `Embedded/build.sh` checks it.
 - **WhatDoCore answers as the TypeScript domain does.** `VectorTests` replays
   every file in `/vectors` through `TaskBook` and compares the book and each
-  query with what `src/domain` wrote; `Embedded/build.sh` runs the same checks
-  in Wasm. Habit statuses are worked out here on the server's today, not taken
+  query with what the TypeScript domain wrote before WhatDoCore replaced it
+  on the web; `Embedded/build.sh` runs the same checks in Wasm. Habit statuses are worked out here on the server's today, not taken
   from the server.
 
 - **Views stay dumb.** A view reads a model's state and calls a method named for

@@ -115,7 +115,7 @@ public enum Vectors {
     json["min"]?.int.map { Habit.Rhythm(min: $0, max: json["max"]?.int, times: json["times"]?.int) }
   }
 
-  // MARK: Rendering, in the shapes src/domain/vectors.ts writes
+  // MARK: Rendering, in the shapes vectors/README.md describes
 
   /// An object without the fields that are nil, as JSON.stringify leaves out undefined ones.
   static func object(_ fields: [(String, JSONValue?)]) -> JSONValue {
