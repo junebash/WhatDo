@@ -359,3 +359,20 @@ describe("TaskBook", () => {
     expect(after.tasks.get(id("a"))?.placement).toEqual(Task.canceled)
   })
 })
+
+describe("TaskBook in the Swift core", () => {
+  // A journal this big grows the core's memory on the way in, which the web app's launch replay does with a real
+  // store and the small books above never do.
+  it("replays a large journal in one call", () => {
+    const history = Array.from({ length: 3000 }, (_, i) => ({
+      ...created(`t${i}`, Task.backlog),
+      event: {
+        _tag: "TaskCreated" as const,
+        payload: { id: id(`t${i}`), title: title(`Task ${i} ${"x".repeat(100)}`), placement: Task.backlog }
+      }
+    }))
+    const book = TaskBook.replay(history)
+    expect(book.tasks.size).toBe(3000)
+    expect(TaskBook.backlog(book)).toHaveLength(3000)
+  })
+})

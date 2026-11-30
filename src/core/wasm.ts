@@ -48,15 +48,22 @@ core._initialize()
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
+// Any call into the core can grow its memory, which detaches the `ArrayBuffer` read before it: read
+// `core.memory.buffer` only after the calls that return pointers into it.
+
 /** Writes `text` into the input buffer and answers its size in bytes. */
 const send = (text: string): number => {
   const encoded = encoder.encode(text)
-  new Uint8Array(core.memory.buffer, core.core_input(encoded.length), encoded.length).set(encoded)
+  const at = core.core_input(encoded.length)
+  new Uint8Array(core.memory.buffer, at, encoded.length).set(encoded)
   return encoded.length
 }
 
-const received = (): string =>
-  decoder.decode(new Uint8Array(core.memory.buffer, core.core_output(), core.core_output_size()))
+const received = (): string => {
+  const at = core.core_output()
+  const size = core.core_output_size()
+  return decoder.decode(new Uint8Array(core.memory.buffer, at, size))
+}
 
 const fail = (what: string): never => {
   throw new Error(`The Swift core couldn't read ${what}`)
