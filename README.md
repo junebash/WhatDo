@@ -209,7 +209,7 @@ The cutover, each step on its own say-so:
 2. Back up, on the box: `DB=… WHATDO_ACCOUNT_USER=… APP_PORT=… bash deploy/backup.sh <dir>`. It copies both databases
    and exports the journal from the running server, then proves the copy restores: a second Bun server started on it
    exports the same journal.
-3. Import: `DB_SWIFT=<data dir>/whatdo-swift.db bin/whatdo-server import <dir>/live/journal.ndjson --from $DB --expect
+3. Import: `LD_LIBRARY_PATH=bin/lib DB_SWIFT=<data dir>/whatdo-swift.db bin/whatdo-server import <dir>/live/journal.ndjson --from $DB --expect
    <dir>/live/book.json`. It loads only into an empty database, copies the account key and OAuth grants (so Claude and
    the Mac stay connected), and refuses unless the events make the same book here as on the Bun server.
 4. Set `WHATDO_SERVER=swift` and redeploy.
