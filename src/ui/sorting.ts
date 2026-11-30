@@ -1,6 +1,6 @@
 import { Effect } from "effect"
-import * as LocalDate from "../domain/LocalDate.ts"
-import type { Placement, Task, TaskNotFound } from "../domain/Task.ts"
+import * as LocalDate from "../core/LocalDate.ts"
+import type { Placement, Task, TaskNotFound } from "../core/Task.ts"
 import { type InvalidNotes, type InvalidTitle, type StorageError, TaskStore } from "../store/TaskStore.ts"
 
 /** A change just made while sorting: what to say about it, and what takes it back. */

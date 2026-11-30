@@ -1,8 +1,8 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-solid"
 import { Exit } from "effect"
 import { createEffect, createMemo, createSignal, For, type JSX, on, Show } from "solid-js"
-import * as Habit from "../domain/Habit.ts"
-import * as LocalDate from "../domain/LocalDate.ts"
+import * as Habit from "../core/Habit.ts"
+import * as LocalDate from "../core/LocalDate.ts"
 import { AddBox } from "./AddTask.tsx"
 import {
   addHabit,

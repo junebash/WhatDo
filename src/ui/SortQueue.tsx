@@ -1,10 +1,10 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-solid"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import { createComputed, createEffect, createMemo, createSignal, For, Match, on, Show, Switch } from "solid-js"
-import * as LocalDate from "../domain/LocalDate.ts"
-import type { Project, ProjectId } from "../domain/Project.ts"
-import * as Task from "../domain/Task.ts"
-import * as TaskBook from "../domain/TaskBook.ts"
+import * as LocalDate from "../core/LocalDate.ts"
+import type { Project, ProjectId } from "../core/Project.ts"
+import * as Task from "../core/Task.ts"
+import * as TaskBook from "../core/TaskBook.ts"
 import { AddTask } from "./AddTask.tsx"
 import {
   bookAtom,

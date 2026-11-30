@@ -1,7 +1,7 @@
 import { useAtomSet } from "@effect/atom-solid"
 import { createComputed, createSignal, type JSX, on, Show } from "solid-js"
-import type * as LocalDate from "../domain/LocalDate.ts"
-import type * as Task from "../domain/Task.ts"
+import type * as LocalDate from "../core/LocalDate.ts"
+import type * as Task from "../core/Task.ts"
 import { reorderTask } from "./atoms.ts"
 import { EachTask, TaskRow } from "./TaskRow.tsx"
 

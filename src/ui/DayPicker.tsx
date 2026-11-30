@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from "solid-js"
-import * as LocalDate from "../domain/LocalDate.ts"
+import * as LocalDate from "../core/LocalDate.ts"
 
 // 0 for Sunday. A browser that doesn't say gets Sunday.
 const firstWeekday = (): number => {

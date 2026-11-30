@@ -7,9 +7,9 @@ import { EventLogCompactionRpcs, EventLogRemoteRpcs } from "effect/eventlog/Even
 import * as EventLogRemote from "effect/eventlog/EventLogRemote"
 import * as EventLogServerEncrypted from "effect/eventlog/EventLogServerEncrypted"
 import { RpcTest } from "effect/rpc"
-import { Context as TaskContext } from "../domain/Context.ts"
-import { LocalDate } from "../domain/LocalDate.ts"
-import * as Task from "../domain/Task.ts"
+import { Context as TaskContext } from "../core/Context.ts"
+import { LocalDate } from "../core/LocalDate.ts"
+import * as Task from "../core/Task.ts"
 import * as Storage from "./Storage.ts"
 import { TaskStore } from "./TaskStore.ts"
 

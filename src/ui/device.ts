@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import * as Atom from "effect/reactivity/Atom"
-import * as LocalDate from "../domain/LocalDate.ts"
-import * as Task from "../domain/Task.ts"
+import * as LocalDate from "../core/LocalDate.ts"
+import * as Task from "../core/Task.ts"
 import { todayAtom } from "./atoms.ts"
 
 // What this device remembers between visits. None of it syncs: each device keeps its own.

@@ -1,6 +1,6 @@
 import { For } from "solid-js"
-import * as LocalDate from "../domain/LocalDate.ts"
-import * as Task from "../domain/Task.ts"
+import * as LocalDate from "../core/LocalDate.ts"
+import * as Task from "../core/Task.ts"
 import { DayPicker } from "./DayPicker.tsx"
 
 const soon = [["In 3 days", 3], ["Next week", 7]] as const

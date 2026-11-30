@@ -8,6 +8,8 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       workbox: {
+        // The defaults plus the Swift core (src/core/whatdo-core.wasm), which the app can't start without offline.
+        globPatterns: ["**/*.{js,css,html,wasm}"],
         // Online, pages come from the browser's own preload request, which the Amp box treats as a page load and
         // adds its feedback widget to; the precached index.html never has it. Offline or slow, the cached shell.
         navigationPreload: true,

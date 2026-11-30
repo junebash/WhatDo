@@ -1,6 +1,6 @@
 import { useAtomSet } from "@effect/atom-solid"
 import { createEffect, on } from "solid-js"
-import type * as Task from "../domain/Task.ts"
+import type * as Task from "../core/Task.ts"
 import { setTaskNotes } from "./atoms.ts"
 
 /**

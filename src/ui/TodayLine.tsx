@@ -1,6 +1,6 @@
 import { useAtom, useAtomValue } from "@effect/atom-solid"
 import type { Accessor, JSX } from "solid-js"
-import type * as Task from "../domain/Task.ts"
+import type * as Task from "../core/Task.ts"
 import { contextFilterAtom } from "./atoms.ts"
 import { todayLineAtom } from "./device.ts"
 

@@ -1,7 +1,7 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-solid"
 import { type Accessor, createMemo, For, type JSX, Show } from "solid-js"
-import * as LocalDate from "../domain/LocalDate.ts"
-import * as Task from "../domain/Task.ts"
+import * as LocalDate from "../core/LocalDate.ts"
+import * as Task from "../core/Task.ts"
 import { decideTask, moveTask, openTaskAtom, planAtom } from "./atoms.ts"
 import { checkBackLabel } from "./sorting.ts"
 

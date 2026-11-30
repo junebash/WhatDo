@@ -1,13 +1,13 @@
 import { Context, Effect, Layer, Schema, Semaphore, Stream, SubscriptionRef } from "effect"
 import * as EventJournal from "effect/eventlog/EventJournal"
 import * as EventLog from "effect/eventlog/EventLog"
-import type { Context as TaskContext } from "../domain/Context.ts"
-import { HabitId, type PutOff, type Rhythm } from "../domain/Habit.ts"
-import type { LocalDate } from "../domain/LocalDate.ts"
-import { ProjectId } from "../domain/Project.ts"
-import { Notes, type Placement, type Task, TaskId, TaskNotFound, Title } from "../domain/Task.ts"
-import * as TaskBook from "../domain/TaskBook.ts"
-import { type TaskEvent, TaskEvents } from "../domain/TaskEvents.ts"
+import type { Context as TaskContext } from "../core/Context.ts"
+import { HabitId, type PutOff, type Rhythm } from "../core/Habit.ts"
+import type { LocalDate } from "../core/LocalDate.ts"
+import { ProjectId } from "../core/Project.ts"
+import { Notes, type Placement, type Task, TaskId, TaskNotFound, Title } from "../core/Task.ts"
+import * as TaskBook from "../core/TaskBook.ts"
+import { type TaskEvent, TaskEvents } from "../core/TaskEvents.ts"
 
 export class InvalidTitle extends Schema.TaggedError<InvalidTitle>()("InvalidTitle", {
   message: Schema.String

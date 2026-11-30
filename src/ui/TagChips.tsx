@@ -1,8 +1,8 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-solid"
 import { createSignal, For, Show } from "solid-js"
-import * as Context from "../domain/Context.ts"
-import type { ProjectId } from "../domain/Project.ts"
-import type * as Task from "../domain/Task.ts"
+import * as Context from "../core/Context.ts"
+import type { ProjectId } from "../core/Project.ts"
+import type * as Task from "../core/Task.ts"
 import { planAtom, setTaskContext, setTaskProject, startProject } from "./atoms.ts"
 
 /** The contexts a task could have. Tapping the one it has takes it off again. */
