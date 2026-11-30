@@ -26,6 +26,12 @@ public struct Entry: Sendable, Hashable, Comparable {
     self.event = event
   }
 
+  /// An entry as it was stored, its event as JSON text. Nil when it's malformed, as for `init?(_ json:)`.
+  public init?(id: String, at: Int64, body: String) {
+    guard let json = JSON.parse(body) else { return nil }
+    self.init(.object([("id", .string(id)), ("at", .int(at)), ("event", json)]))
+  }
+
   /// Reads an entry, or nil when it's malformed: no id or time, or a known event that doesn't decode.
   public init?(_ json: JSON) {
     guard let id = json["id"]?.string, !id.isEmpty, let at = json["at"]?.int64, let body = json["event"],

@@ -285,6 +285,12 @@ public struct JSONWriter {
       switch byte {
       case UInt8(ascii: "\""): raw("\\\"")
       case UInt8(ascii: "\\"): raw("\\\\")
+      // The short escapes JSON.stringify writes, so text matches what JavaScript would write byte for byte.
+      case 0x0A: raw("\\n")
+      case 0x09: raw("\\t")
+      case 0x0D: raw("\\r")
+      case 0x08: raw("\\b")
+      case 0x0C: raw("\\f")
       case 0..<0x20:
         let hex: StaticString = "0123456789abcdef"
         raw("\\u00")

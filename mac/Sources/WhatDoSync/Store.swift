@@ -4,10 +4,6 @@ import WhatDoWire
 /// A device's copy of the account's events and the book they make, as an explicit state machine with no I/O. The host
 /// (the web app's IndexedDB and WebSocket, the Mac's SQLite and URLSession) feeds it inputs and runs the commands each
 /// one returns, in order. The server isn't a device: it owns the log (mac/Server).
-///
-/// Entries replay in `(at, id)` order. One that sorts after everything applied so far is applied on top; one that sorts
-/// earlier (it was written elsewhere while this device was away) makes the book replay from the start, so every
-/// device that has the same entries has the same book, and the newest edit wins.
 public struct Store: Sendable {
   public enum State: Sendable, Hashable {
     /// Waiting for what the host has stored. Writes wait too, and are made once it has loaded, so each sorts after
@@ -41,15 +37,14 @@ public struct Store: Sendable {
   }
 
   public private(set) var state = State.loading
-  public private(set) var book = TaskBook()
+  private var replica = Replica()
+  public var book: TaskBook { replica.book }
   /// In replay order.
-  public private(set) var entries: [Entry] = []
+  public var entries: [Entry] { replica.entries }
   /// Written here and not yet acked by the server.
   public private(set) var pending: Set<String> = []
   /// The highest sequence the server has sent.
   public private(set) var cursor: Int64 = 0
-  private var known: Set<String> = []
-  private var latest: Int64 = 0
   private var waitingWrites: [(event: TaskEvent, id: String, now: Int64)] = []
 
   public init() {}
@@ -58,8 +53,8 @@ public struct Store: Sendable {
     switch input {
     case let .loaded(stored, storedPending, storedCursor):
       guard state == .loading else { return [] }
-      let changed = insert(stored).changed
-      for id in storedPending where known.contains(id) { pending.insert(id) }
+      let changed = replica.insert(stored).changed
+      for id in storedPending where replica.contains(id) { pending.insert(id) }
       cursor = max(cursor, storedCursor)
       state = .offline
       var commands: [Command] = changed ? [.bookChanged] : []
@@ -73,8 +68,8 @@ public struct Store: Sendable {
         return []
       }
       // Later than everything this device has seen, so a change made here replays after what it was made on.
-      let entry = Entry(id: id, at: max(now, latest + 1), event: event)
-      let changed = insert([entry]).changed
+      let entry = Entry(id: id, at: max(now, replica.latest + 1), event: event)
+      let changed = replica.insert([entry]).changed
       pending.insert(entry.id)
       var commands: [Command] = [.save([entry], pending: true)]
       if changed { commands.append(.bookChanged) }
@@ -103,7 +98,7 @@ public struct Store: Sendable {
         highest = max(highest, event.seq)
         if pending.remove(event.entry.id) != nil { acked.append(event.entry.id) }
       }
-      let (added, changed) = insert(incoming)
+      let (added, changed) = replica.insert(incoming)
       state = .syncing(caughtUp: true)
       var commands: [Command] = []
       if !added.isEmpty { commands.append(.save(added, pending: false)) }
@@ -122,36 +117,5 @@ public struct Store: Sendable {
     case .received(.hello), .received(.push):
       return []
     }
-  }
-
-  /// Adds the entries this device doesn't have yet, in replay order, and answers them and whether the book changed.
-  private mutating func insert(_ new: [Entry]) -> (added: [Entry], changed: Bool) {
-    var added: [Entry] = []
-    var applied = false
-    var replay = false
-    for entry in new.sorted(by: <) where !known.contains(entry.id) {
-      known.insert(entry.id)
-      added.append(entry)
-      latest = max(latest, entry.at)
-      if let last = entries.last, entry < last {
-        // Finds the first entry that sorts after it.
-        var low = 0
-        var high = entries.count
-        while low < high {
-          let mid = (low + high) / 2
-          if entries[mid] < entry { low = mid + 1 } else { high = mid }
-        }
-        entries.insert(entry, at: low)
-        if entry.event != nil { replay = true }
-      } else {
-        entries.append(entry)
-        if !replay, let recorded = entry.recorded {
-          book.apply(recorded)
-          applied = true
-        }
-      }
-    }
-    if replay { book = TaskBook(replaying: entries.compactMap { $0.recorded }) }
-    return (added, applied || replay)
   }
 }
