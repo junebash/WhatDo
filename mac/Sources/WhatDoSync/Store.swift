@@ -19,6 +19,9 @@ public struct Store: Sendable {
     case loaded(entries: [Entry], pending: [String], cursor: Int64)
     /// A change made on this device. The host gives it a fresh id (a UUIDv7) and the clock's time.
     case write(TaskEvent, id: String, now: Int64)
+    /// Entries recorded elsewhere that the server may not have, such as a device's journal from before the Swift store:
+    /// kept with their ids and times, and pushed like this device's own writes. The server drops the ones it has.
+    case imported([Entry])
     /// The socket opened.
     case connected
     case received(Message)
@@ -74,6 +77,16 @@ public struct Store: Sendable {
       var commands: [Command] = [.save([entry], pending: true)]
       if changed { commands.append(.bookChanged) }
       if case .syncing = state { commands.append(.send(.push([entry]))) }
+      return commands
+
+    case .imported(let new):
+      guard state != .loading else { return [] }
+      let (added, changed) = replica.insert(new)
+      guard !added.isEmpty else { return [] }
+      for entry in added { pending.insert(entry.id) }
+      var commands: [Command] = [.save(added, pending: true)]
+      if changed { commands.append(.bookChanged) }
+      if case .syncing = state { commands.append(.send(.push(added))) }
       return commands
 
     case .connected:

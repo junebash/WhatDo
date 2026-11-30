@@ -60,10 +60,8 @@ const merge = <K extends string, V extends { readonly id: K }>(
   return after
 }
 
-// Total: events that can't apply (e.g. replicas arriving out of order) are skipped by the core, never thrown.
-const applyAll = (book: TaskBook, history: ReadonlyArray<Recorded>): TaskBook => {
-  if (history.length === 0) return book
-  const result = Core.apply(handle(book), history)
+/** The book the core made, as `result` reports it, from `before`. */
+export const adopt = (book: TaskBook, result: { readonly book: number; readonly changes: unknown }): TaskBook => {
   const changes = result.changes as Changes
   const next: TaskBook = {
     tasks: merge(book.tasks, changes.tasks),
@@ -74,6 +72,10 @@ const applyAll = (book: TaskBook, history: ReadonlyArray<Recorded>): TaskBook =>
   released.register(next, result.book)
   return next
 }
+
+// Total: events that can't apply (e.g. replicas arriving out of order) are skipped by the core, never thrown.
+const applyAll = (book: TaskBook, history: ReadonlyArray<Recorded>): TaskBook =>
+  history.length === 0 ? book : adopt(book, Core.apply(handle(book), history))
 
 export const apply = (book: TaskBook, recorded: Recorded): TaskBook => applyAll(book, [recorded])
 

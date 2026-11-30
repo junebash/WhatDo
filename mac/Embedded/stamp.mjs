@@ -10,6 +10,7 @@ const swift = (dir) =>
 const sources = [
   ...swift("../Sources/WhatDoCore/"),
   ...swift("../Sources/WhatDoWire/"),
+  ...swift("../Sources/WhatDoSync/"),
   ...swift("Sources/WhatDoWeb/"),
   "Package.swift",
   "build.sh"

@@ -9,11 +9,11 @@ import WhatDoWire
 // `core_output()`, `core_output_size()` bytes of UTF-8. Days cross on their own as integers, yyyymmdd.
 
 nonisolated(unsafe) private var input: [UInt8] = []
-nonisolated(unsafe) private var output: [UInt8] = []
-nonisolated(unsafe) private var books: [Int32: TaskBook] = [0: TaskBook()]
-nonisolated(unsafe) private var nextHandle: Int32 = 1
+nonisolated(unsafe) var output: [UInt8] = []
+nonisolated(unsafe) var books: [Int32: TaskBook] = [0: TaskBook()]
+nonisolated(unsafe) var nextHandle: Int32 = 1
 
-private func request(_ size: Int32) -> JSON? {
+func request(_ size: Int32) -> JSON? {
   input.withUnsafeBufferPointer { JSON.parse(UnsafeBufferPointer(rebasing: $0[..<Int(size)])) }
 }
 
@@ -70,7 +70,7 @@ func coreApply(_ handle: Int32, _ size: Int32) -> Int32 {
   return new
 }
 
-private func writeChanged<T: Identifiable & Equatable>(
+func writeChanged<T: Identifiable & Equatable>(
   _ old: [T], _ new: [T], _ writer: inout JSONWriter, _ record: (inout JSONWriter, T) -> Void
 ) where T.ID == Identifier<T> {
   var before: [T.ID: T] = [:]

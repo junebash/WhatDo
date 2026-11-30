@@ -23,6 +23,9 @@ interface Exports {
   readonly core_start_of_month: (date: number, months: number) => number
   readonly core_normalize: (size: number) => number
   readonly core_extract: (size: number) => void
+  readonly store_open: () => number
+  readonly store_input: (store: number, size: number) => number
+  readonly store_close: (store: number) => void
 }
 
 const url = new URL("./whatdo-core.wasm", import.meta.url)
@@ -140,4 +143,23 @@ export const normalize = (raw: string): string | undefined => core.core_normaliz
 export const extract = (text: string): { readonly title: string; readonly context?: string } => {
   core.core_extract(send(text))
   return JSON.parse(received())
+}
+
+/** A new device store, empty and loading, by handle. */
+export const storeOpen = (): number => core.store_open()
+export const storeClose = (store: number): void => core.store_close(store)
+
+/**
+ * Feeds a device store (WhatDoSync.Store, declared in mac/Embedded/Sources/WhatDoWeb/StoreExports.swift) one
+ * input. Answers the commands to run, in order, and, when its book changed, the new book's handle and changes as
+ * `apply` reports them.
+ */
+export const storeInput = (store: number, input: unknown): {
+  readonly commands: ReadonlyArray<unknown>
+  readonly book?: { readonly book: number; readonly changes: unknown }
+} => {
+  const handle = core.store_input(store, send(JSON.stringify(input)))
+  if (handle < 0) fail("a store input")
+  const answer = JSON.parse(received()) as { commands: ReadonlyArray<unknown>; changes?: unknown }
+  return handle === 0 ? { commands: answer.commands } : { commands: answer.commands, book: { book: handle, changes: answer.changes } }
 }

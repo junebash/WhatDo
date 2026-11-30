@@ -1,4 +1,4 @@
-import { Effect, Layer, Stream } from "effect"
+import { Effect, Stream } from "effect"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
 import type { Context } from "../core/Context.ts"
@@ -11,7 +11,7 @@ import * as Storage from "../store/Storage.ts"
 import { TaskStore } from "../store/TaskStore.ts"
 import * as Sorting from "./sorting.ts"
 
-const runtime = Atom.runtime(Storage.sync.pipe(Layer.provideMerge(TaskStore.layer), Layer.provide(Storage.browser)))
+const runtime = Atom.runtime(Storage.app)
 
 export const bookAtom = runtime
   .atom(Stream.unwrap(Effect.gen(function*() {
@@ -89,7 +89,7 @@ export const contextFilterAtom = Atom.writable(
 )
 
 /** Joins the signed-in account's tasks at launch; true when signed out, so sync has stopped. */
-export const signedOutAtom = Atom.make(Storage.adoptAccountKey).pipe(Atom.keepAlive)
+export const signedOutAtom = Atom.make(Storage.signedOut).pipe(Atom.keepAlive)
 
 /** The most recent failure, for a dismissible notice. */
 export const noticeAtom = Atom.make<string | undefined>(undefined)

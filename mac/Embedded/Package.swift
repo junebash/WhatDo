@@ -30,9 +30,8 @@ let package = Package(
     // The web app's calls into the core, and nothing else: src/core/wasm.ts wraps its exports.
     .executableTarget(
       name: "WhatDoWeb",
-      dependencies: ["WhatDoCore", "WhatDoWire"],
-      // One file, which Swift would otherwise read as main.swift: its globals would be top-level code, which a reactor
-      // never runs.
+      dependencies: ["WhatDoCore", "WhatDoWire", "WhatDoSync"],
+      // Without a main.swift, but a reactor still needs telling: globals in top-level code are never initialized.
       swiftSettings: embedded + [.unsafeFlags(["-parse-as-library"])],
       linkerSettings: [
         .unsafeFlags(["-Xclang-linker", "-mexec-model=reactor", "-Xlinker", "-lswiftUnicodeDataTables"])

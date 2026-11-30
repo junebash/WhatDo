@@ -79,9 +79,18 @@ public func buildRouter(
     router.ws("/api/v1/sync", onUpgrade: serve)
   }
 
-  // The PWA's routes are its own: anything else that isn't a file gets the app.
+  // The PWA's routes are its own: anything else that isn't a file gets the app. FileMiddleware serves a file only
+  // when the route answers 404, so a path that names one does.
   let index = URL(fileURLWithPath: config.dist).appending(path: "index.html")
-  router.get("**") { _, _ in
+  let dist = URL(fileURLWithPath: config.dist).standardizedFileURL.path
+  router.get("**") { request, _ in
+    let path = request.uri.path.removingPercentEncoding ?? request.uri.path
+    var isDirectory: ObjCBool = false
+    if !path.contains(".."), FileManager.default.fileExists(atPath: dist + path, isDirectory: &isDirectory),
+      !isDirectory.boolValue
+    {
+      throw HTTPError(.notFound)
+    }
     guard let html = try? String(contentsOf: index, encoding: .utf8) else { return Response(status: .notFound) }
     return text(html, contentType: "text/html; charset=utf-8")
   }

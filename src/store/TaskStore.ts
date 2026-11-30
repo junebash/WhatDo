@@ -21,7 +21,7 @@ export class StorageError extends Schema.TaggedError<StorageError>()("StorageErr
   cause: Schema.Defect()
 }) {}
 
-const decodeEntry = (entry: EventJournal.Entry): Effect.Effect<TaskBook.Recorded | undefined> => {
+export const decodeEntry = (entry: EventJournal.Entry): Effect.Effect<TaskBook.Recorded | undefined> => {
   const event = TaskEvents.events[entry.event]
   // Entries this version doesn't know (e.g. written by a newer client) are skipped, not fatal.
   if (event === undefined) return Effect.succeed(undefined)
@@ -223,103 +223,118 @@ export class TaskStore extends Context.Service<TaskStore, {
             Effect.andThen(resync, Effect.fail(new StorageError({ cause }))))
         )
 
-      const parseTitle = (raw: string) =>
-        Schema.decodeUnknownEffect(Title)(raw.trim()).pipe(
-          Effect.mapError((error) => new InvalidTitle({ message: error.message }))
-        )
-      // Blank notes are no notes.
-      const parseNotes = (raw: string | undefined) =>
-        raw === undefined || raw.trim() === ""
-          ? Effect.succeed(undefined)
-          : Schema.decodeUnknownEffect(Notes)(raw.trim()).pipe(
-            Effect.mapError((error) => new InvalidNotes({ message: error.message }))
-          )
-
-      return TaskStore.of({
-        changes: SubscriptionRef.changes(book),
-        add: Effect.fn("TaskStore.add")(function*(raw: string, placement: Placement, extras) {
-          const title = yield* parseTitle(raw)
-          const notes = yield* parseNotes(extras?.notes)
-          const id = TaskId.make(crypto.randomUUID())
-          const payload = {
-            id,
-            title,
-            placement,
-            ...given("context", extras?.context),
-            ...given("project", extras?.project),
-            ...given("notes", notes)
-          }
-          yield* commit(write({ event: "TaskCreated", payload }))
-          return id
-        }),
-        rename: Effect.fn("TaskStore.rename")(function*(id: TaskId, raw: string) {
-          const title = yield* parseTitle(raw)
-          yield* commit(write({ event: "TaskRenamed", payload: { id, title } }))
-        }),
-        move: Effect.fn("TaskStore.move")(function*(id: TaskId, to: Placement) {
-          yield* commit(write({ event: "TaskMoved", payload: { id, to } }))
-        }),
-        undoMove: Effect.fn("TaskStore.undoMove")(function*(before: Task) {
-          const restore = { deferrals: before.deferrals, ...given("firstPlanned", before.firstPlanned) }
-          yield* commit(write({ event: "TaskMoved", payload: { id: before.id, to: before.placement, restore } }))
-        }),
-        reorder: Effect.fn("TaskStore.reorder")(function*(id: TaskId, anchor: TaskId, side: "before" | "after") {
-          yield* commit(write({ event: "TaskReordered", payload: { id, anchor, side } }))
-        }),
-        setContext: Effect.fn("TaskStore.setContext")(function*(id: TaskId, context: TaskContext | undefined) {
-          yield* commit(write({ event: "TaskContextSet", payload: { id, ...given("context", context) } }))
-        }),
-        setProject: Effect.fn("TaskStore.setProject")(function*(id: TaskId, project: ProjectId | undefined) {
-          yield* commit(write({ event: "TaskProjectSet", payload: { id, ...given("project", project) } }))
-        }),
-        setNotes: Effect.fn("TaskStore.setNotes")(function*(id: TaskId, raw: string) {
-          const notes = yield* parseNotes(raw)
-          yield* commit(write({ event: "TaskNotesSet", payload: { id, ...given("notes", notes) } }))
-        }),
-        skip: Effect.fn("TaskStore.skip")(function*(id: TaskId) {
-          yield* commit(write({ event: "TaskSkipped", payload: { id } }))
-        }),
-        undoSkip: Effect.fn("TaskStore.undoSkip")(function*(id: TaskId) {
-          yield* commit(write({ event: "TaskSkipUndone", payload: { id } }))
-        }),
-        restart: Effect.fn("TaskStore.restart")(function*(id: TaskId) {
-          yield* commit(write({ event: "TaskRestarted", payload: { id } }))
-        }),
-        createProject: Effect.fn("TaskStore.createProject")(function*(raw: string) {
-          const name = yield* parseTitle(raw)
-          const id = ProjectId.make(crypto.randomUUID())
-          yield* commit(write({ event: "ProjectCreated", payload: { id, name } }))
-          return id
-        }),
-        closeProject: Effect.fn("TaskStore.closeProject")(function*(id: ProjectId) {
-          yield* commit(write({ event: "ProjectClosed", payload: { id } }))
-        }),
-        addHabit: Effect.fn("TaskStore.addHabit")(function*(raw: string, rhythm?: Rhythm) {
-          const name = yield* parseTitle(raw)
-          const id = HabitId.make(crypto.randomUUID())
-          yield* commit(write({ event: "HabitCreated", payload: { id, name, ...given("rhythm", rhythm) } }))
-          return id
-        }),
-        renameHabit: Effect.fn("TaskStore.renameHabit")(function*(id: HabitId, raw: string) {
-          const name = yield* parseTitle(raw)
-          yield* commit(write({ event: "HabitRenamed", payload: { id, name } }))
-        }),
-        setRhythm: Effect.fn("TaskStore.setRhythm")(function*(id: HabitId, rhythm: Rhythm | undefined) {
-          yield* commit(write({ event: "HabitRhythmSet", payload: { id, ...given("rhythm", rhythm) } }))
-        }),
-        logHabit: Effect.fn("TaskStore.logHabit")(function*(id: HabitId, date: LocalDate, done = true) {
-          yield* commit(write({ event: "HabitLogged", payload: { id, date, ...(done ? {} : { undone: true }) } }))
-        }),
-        putOffHabit: Effect.fn("TaskStore.putOffHabit")(function*(id: HabitId, putOff: PutOff | undefined) {
-          yield* commit(write({ event: "HabitPutOff", payload: { id, ...given("putOff", putOff) } }))
-        }),
-        archiveHabit: Effect.fn("TaskStore.archiveHabit")(function*(id: HabitId, archived = true) {
-          yield* commit(write({ event: "HabitArchived", payload: { id, archived } }))
-        })
-      })
+      return makeTaskStore(SubscriptionRef.changes(book), (event) =>
+        commit(write({ event: event._tag, payload: event.payload } as Parameters<typeof write>[0])))
     })
   ).pipe(
     Layer.provideMerge(EventLog.layer(EventLog.schema(TaskEvents), Handlers)),
     Layer.provide(Book.layer)
   )
+}
+
+/**
+ * The store's API over a way to record one event, which each backend provides: Effect's event log here, the Swift
+ * store in SwiftStore.ts. `record` fails with TaskNotFound for an event about a task the book doesn't have.
+ */
+export const makeTaskStore = (
+  changes: Stream.Stream<TaskBook.TaskBook>,
+  record: (event: TaskEvent) => Effect.Effect<void, TaskNotFound | StorageError>
+): TaskStore["Service"] => {
+  const parseTitle = (raw: string) =>
+    Schema.decodeUnknownEffect(Title)(raw.trim()).pipe(
+      Effect.mapError((error) => new InvalidTitle({ message: error.message }))
+    )
+  // Blank notes are no notes.
+  const parseNotes = (raw: string | undefined) =>
+    raw === undefined || raw.trim() === ""
+      ? Effect.succeed(undefined)
+      : Schema.decodeUnknownEffect(Notes)(raw.trim()).pipe(
+        Effect.mapError((error) => new InvalidNotes({ message: error.message }))
+      )
+
+  // Events no store refuses: they name nothing that has to exist.
+  const recordAlways = (event: TaskEvent) => record(event).pipe(Effect.catchTag("TaskNotFound", Effect.die))
+
+  return TaskStore.of({
+    changes,
+    add: Effect.fn("TaskStore.add")(function*(raw: string, placement: Placement, extras) {
+      const title = yield* parseTitle(raw)
+      const notes = yield* parseNotes(extras?.notes)
+      const id = TaskId.make(crypto.randomUUID())
+      const payload = {
+        id,
+        title,
+        placement,
+        ...given("context", extras?.context),
+        ...given("project", extras?.project),
+        ...given("notes", notes)
+      }
+      yield* recordAlways({ _tag: "TaskCreated", payload })
+      return id
+    }),
+    rename: Effect.fn("TaskStore.rename")(function*(id: TaskId, raw: string) {
+      const title = yield* parseTitle(raw)
+      yield* record({ _tag: "TaskRenamed", payload: { id, title } })
+    }),
+    move: Effect.fn("TaskStore.move")(function*(id: TaskId, to: Placement) {
+      yield* record({ _tag: "TaskMoved", payload: { id, to } })
+    }),
+    undoMove: Effect.fn("TaskStore.undoMove")(function*(before: Task) {
+      const restore = { deferrals: before.deferrals, ...given("firstPlanned", before.firstPlanned) }
+      yield* record({ _tag: "TaskMoved", payload: { id: before.id, to: before.placement, restore } })
+    }),
+    reorder: Effect.fn("TaskStore.reorder")(function*(id: TaskId, anchor: TaskId, side: "before" | "after") {
+      yield* record({ _tag: "TaskReordered", payload: { id, anchor, side } })
+    }),
+    setContext: Effect.fn("TaskStore.setContext")(function*(id: TaskId, context: TaskContext | undefined) {
+      yield* record({ _tag: "TaskContextSet", payload: { id, ...given("context", context) } })
+    }),
+    setProject: Effect.fn("TaskStore.setProject")(function*(id: TaskId, project: ProjectId | undefined) {
+      yield* record({ _tag: "TaskProjectSet", payload: { id, ...given("project", project) } })
+    }),
+    setNotes: Effect.fn("TaskStore.setNotes")(function*(id: TaskId, raw: string) {
+      const notes = yield* parseNotes(raw)
+      yield* record({ _tag: "TaskNotesSet", payload: { id, ...given("notes", notes) } })
+    }),
+    skip: Effect.fn("TaskStore.skip")(function*(id: TaskId) {
+      yield* record({ _tag: "TaskSkipped", payload: { id } })
+    }),
+    undoSkip: Effect.fn("TaskStore.undoSkip")(function*(id: TaskId) {
+      yield* record({ _tag: "TaskSkipUndone", payload: { id } })
+    }),
+    restart: Effect.fn("TaskStore.restart")(function*(id: TaskId) {
+      yield* record({ _tag: "TaskRestarted", payload: { id } })
+    }),
+    createProject: Effect.fn("TaskStore.createProject")(function*(raw: string) {
+      const name = yield* parseTitle(raw)
+      const id = ProjectId.make(crypto.randomUUID())
+      yield* recordAlways({ _tag: "ProjectCreated", payload: { id, name } })
+      return id
+    }),
+    closeProject: Effect.fn("TaskStore.closeProject")(function*(id: ProjectId) {
+      yield* recordAlways({ _tag: "ProjectClosed", payload: { id } })
+    }),
+    addHabit: Effect.fn("TaskStore.addHabit")(function*(raw: string, rhythm?: Rhythm) {
+      const name = yield* parseTitle(raw)
+      const id = HabitId.make(crypto.randomUUID())
+      yield* recordAlways({ _tag: "HabitCreated", payload: { id, name, ...given("rhythm", rhythm) } })
+      return id
+    }),
+    renameHabit: Effect.fn("TaskStore.renameHabit")(function*(id: HabitId, raw: string) {
+      const name = yield* parseTitle(raw)
+      yield* recordAlways({ _tag: "HabitRenamed", payload: { id, name } })
+    }),
+    setRhythm: Effect.fn("TaskStore.setRhythm")(function*(id: HabitId, rhythm: Rhythm | undefined) {
+      yield* recordAlways({ _tag: "HabitRhythmSet", payload: { id, ...given("rhythm", rhythm) } })
+    }),
+    logHabit: Effect.fn("TaskStore.logHabit")(function*(id: HabitId, date: LocalDate, done = true) {
+      yield* recordAlways({ _tag: "HabitLogged", payload: { id, date, ...(done ? {} : { undone: true }) } })
+    }),
+    putOffHabit: Effect.fn("TaskStore.putOffHabit")(function*(id: HabitId, putOff: PutOff | undefined) {
+      yield* recordAlways({ _tag: "HabitPutOff", payload: { id, ...given("putOff", putOff) } })
+    }),
+    archiveHabit: Effect.fn("TaskStore.archiveHabit")(function*(id: HabitId, archived = true) {
+      yield* recordAlways({ _tag: "HabitArchived", payload: { id, archived } })
+    })
+  })
 }

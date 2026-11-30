@@ -5,6 +5,8 @@ import * as EventLogEncryption from "effect/eventlog/EventLogEncryption"
 import * as EventLogRemote from "effect/eventlog/EventLogRemote"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
+import * as SwiftStore from "./SwiftStore.ts"
+import { decodeEntry, TaskStore } from "./TaskStore.ts"
 
 const identityKey = "whatdo.identity"
 const databaseKey = "whatdo.database"
@@ -121,3 +123,71 @@ export const syncTo = (url: Effect.Effect<string>): Layer.Layer<never, never, Ev
 export const sync = syncTo(
   Effect.sync(() => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/sync`)
 )
+
+// MARK: Choosing a backend (step 4 of the Swift move)
+
+const backendKey = "whatdo.backend"
+
+/**
+ * Which store this device runs: "swift" when the server answers the Swift server's GET /api/v1/hello, "effect" when it
+ * answers anything else (the Bun server serves the app there). Signed out or offline, the last answer. So one build
+ * runs on either server, and switching the server, or switching it back, switches every device on its next start.
+ */
+export const backend: Effect.Effect<"swift" | "effect"> = Effect.tryPromise(async () => {
+  const response = await fetch("/api/v1/hello", { cache: "no-store", signal: AbortSignal.timeout(3_000) })
+  if (response.status === 401 || response.status === 403) return undefined
+  const body = response.ok && response.headers.get("content-type")?.includes("json") ? await response.json() : {}
+  return body?.protocol === 1 ? "swift" as const : "effect" as const
+}).pipe(
+  Effect.catchCause(() => Effect.succeed(undefined)),
+  Effect.map((answer) => {
+    if (answer === undefined) return read(backendKey) === "swift" ? "swift" : "effect"
+    try {
+      localStorage.setItem(backendKey, answer)
+    } catch {
+      // Private browsing: ask again next time.
+    }
+    return answer
+  })
+)
+
+/**
+ * The entries of the journal this device kept before the Swift store, in the shape it stores them, for it to copy in
+ * once. Entries the app couldn't read are left out, as the app always left them out of the book.
+ */
+const legacyEntries: Effect.Effect<ReadonlyArray<SwiftStore.Entry>> = Effect.gen(function*() {
+  const entries = yield* (yield* EventJournal.makeIndexedDb({ database: currentDatabase() })).entries
+  const decoded: Array<SwiftStore.Entry> = []
+  for (const entry of entries) {
+    const recorded = yield* decodeEntry(entry)
+    if (recorded !== undefined) decoded.push({ id: entry.idString, at: entry.createdAtMillis, event: recorded.event })
+  }
+  return decoded
+}).pipe(
+  Effect.scoped,
+  Effect.tapCause(Effect.logWarning),
+  Effect.catchCause(() => Effect.succeed([]))
+)
+
+/** The Swift store in IndexedDB, syncing with the server that served the app. Made on use: it needs a browser. */
+const swiftBrowser = () =>
+  SwiftStore.layer({
+    disk: SwiftStore.indexedDbDisk(),
+    url: `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/v1/sync`,
+    legacy: legacyEntries
+  })
+
+/** The app's TaskStore, on whichever backend `backend` picks. */
+export const app: Layer.Layer<TaskStore> = Layer.unwrap(
+  Effect.map(backend, (which) =>
+    which === "swift" ? swiftBrowser() : sync.pipe(Layer.provideMerge(TaskStore.layer), Layer.provide(browser)))
+)
+
+/** True when signed out, so sync has stopped. On the Effect backend, first joins the account's key (adoptAccountKey). */
+export const signedOut: Effect.Effect<boolean> = Effect.flatMap(backend, (which) =>
+  which === "effect"
+    ? adoptAccountKey
+    : Effect.tryPromise(() => fetch("/api/v1/hello", { cache: "no-store" })).pipe(
+      Effect.map((response) => response.status === 401),
+      Effect.catchCause(() => Effect.succeed(false))
+    ))
