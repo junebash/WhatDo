@@ -1,5 +1,4 @@
 import CasePaths
-import Foundation
 
 /// An id the server made, typed by what it names, so a task's id can't be passed where a habit's belongs.
 public struct Identifier<Owner>: RawRepresentable, Hashable, Sendable, Codable, ExpressibleByStringLiteral,

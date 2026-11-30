@@ -1,7 +1,8 @@
-import Foundation
-
 /// A calendar day with no time or zone, written "YYYY-MM-DD" as the server writes it. The server says what today
 /// is, in its own time zone, so the app never works out today from the Mac's clock.
+///
+/// No Foundation, so the core builds for Embedded Swift on Wasm: day arithmetic counts days in the proleptic
+/// Gregorian calendar instead of asking a UTC `Calendar`. Conversions to and from `Date` live in WhatDoFeatures.
 public struct LocalDate: Hashable, Comparable, Sendable, CustomStringConvertible {
   public let year: Int
   public let month: Int
@@ -21,38 +22,64 @@ public struct LocalDate: Hashable, Comparable, Sendable, CustomStringConvertible
     self.init(year: year, month: month, day: day)
   }
 
-  /// The day `date` falls on in `calendar`'s time zone, for a day the user picked.
-  public init(_ date: Date, in calendar: Calendar) {
-    let components = calendar.dateComponents([.year, .month, .day], from: date)
-    self.init(year: components.year!, month: components.month!, day: components.day!)
-  }
-
-  /// The start of this day in `calendar`'s time zone.
-  public func date(in calendar: Calendar) -> Date {
-    calendar.date(from: DateComponents(year: year, month: month, day: day))!
-  }
-
+  /// Out-of-range months and days roll over the way `Calendar` rolls them: month 13 is January of the next year,
+  /// February 30 is March 1 or 2.
   public func adding(days: Int) -> LocalDate {
-    LocalDate(Self.utc.date(byAdding: .day, value: days, to: date(in: Self.utc))!, in: Self.utc)
+    LocalDate(daysSince1970: daysSince1970 + days)
   }
 
   /// Whole days from this day to `other`, negative when `other` comes first.
   public func days(until other: LocalDate) -> Int {
-    Self.utc.dateComponents([.day], from: date(in: Self.utc), to: other.date(in: Self.utc)).day!
+    other.daysSince1970 - daysSince1970
   }
 
-  public var description: String { String(format: "%04d-%02d-%02d", year, month, day) }
+  /// As `String(format: "%04d-%02d-%02d")` writes it.
+  public var description: String {
+    func padded(_ value: Int, _ width: Int) -> String {
+      let digits = String(value.magnitude)
+      let sign = value < 0 ? "-" : ""
+      return sign + String(repeating: "0", count: max(0, width - sign.count - digits.count)) + digits
+    }
+    return "\(padded(year, 4))-\(padded(month, 2))-\(padded(day, 2))"
+  }
 
   public static func < (lhs: Self, rhs: Self) -> Bool {
     (lhs.year, lhs.month, lhs.day) < (rhs.year, rhs.month, rhs.day)
   }
 
-  // Day arithmetic in UTC, where every day is 24 hours long.
-  private static let utc: Calendar = {
-    var calendar = Calendar(identifier: .gregorian)
-    calendar.timeZone = .gmt
-    return calendar
-  }()
+  // Howard Hinnant's days_from_civil and civil_from_days: years start in March, so the leap day is the last day of
+  // the year and month lengths repeat every five months (153 days).
+
+  private var daysSince1970: Int {
+    let months = year * 12 + (month - 1)
+    let civilYear = months.floorDivided(by: 12)
+    let civilMonth = months - civilYear * 12 + 1
+    let y = civilMonth <= 2 ? civilYear - 1 : civilYear
+    let era = y.floorDivided(by: 400)
+    let yearOfEra = y - era * 400
+    let dayOfYear = (153 * ((civilMonth + 9) % 12) + 2) / 5 + day - 1
+    let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+    return era * 146_097 + dayOfEra - 719_468
+  }
+
+  private init(daysSince1970: Int) {
+    let z = daysSince1970 + 719_468
+    let era = z.floorDivided(by: 146_097)
+    let dayOfEra = z - era * 146_097
+    let yearOfEra = (dayOfEra - dayOfEra / 1460 + dayOfEra / 36524 - dayOfEra / 146_096) / 365
+    let dayOfYear = dayOfEra - (365 * yearOfEra + yearOfEra / 4 - yearOfEra / 100)
+    let shifted = (5 * dayOfYear + 2) / 153
+    let day = dayOfYear - (153 * shifted + 2) / 5 + 1
+    let month = shifted < 10 ? shifted + 3 : shifted - 9
+    self.init(year: yearOfEra + era * 400 + (month <= 2 ? 1 : 0), month: month, day: day)
+  }
+}
+
+extension Int {
+  fileprivate func floorDivided(by divisor: Int) -> Int {
+    let quotient = self / divisor
+    return self % divisor < 0 ? quotient - 1 : quotient
+  }
 }
 
 extension LocalDate: Codable {
