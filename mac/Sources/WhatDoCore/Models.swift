@@ -1,7 +1,7 @@
 import CasePaths
 
 /// An id the server made, typed by what it names, so a task's id can't be passed where a habit's belongs.
-public struct Identifier<Owner>: RawRepresentable, Hashable, Sendable, Codable, ExpressibleByStringLiteral,
+public struct Identifier<Owner>: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral,
   CustomStringConvertible
 {
   public let rawValue: String
@@ -32,44 +32,6 @@ public enum Placement: Hashable, Sendable {
   }
 }
 
-// The server's shape: {"_tag":"Scheduled","date":"2026-11-28"}.
-extension Placement: Codable {
-  private enum CodingKeys: String, CodingKey {
-    case tag = "_tag"
-    case date
-  }
-
-  public init(from decoder: any Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    let date = { try container.decode(LocalDate.self, forKey: .date) }
-    switch try container.decode(String.self, forKey: .tag) {
-    case "Inbox": self = .inbox
-    case "Scheduled": self = .scheduled(try date())
-    case "Backlog": self = .backlog
-    case "Waiting": self = .waiting(try date())
-    case "Done": self = .done(try date())
-    case "Canceled": self = .canceled
-    case let tag:
-      throw DecodingError.dataCorruptedError(forKey: .tag, in: container, debugDescription: "No placement \(tag)")
-    }
-  }
-
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    let (tag, date): (String, LocalDate?) =
-      switch self {
-      case .inbox: ("Inbox", nil)
-      case .scheduled(let date): ("Scheduled", date)
-      case .backlog: ("Backlog", nil)
-      case .waiting(let date): ("Waiting", date)
-      case .done(let date): ("Done", date)
-      case .canceled: ("Canceled", nil)
-      }
-    try container.encode(tag, forKey: .tag)
-    try container.encodeIfPresent(date, forKey: .date)
-  }
-}
-
 /// A decision about where a task goes, relative to today.
 public enum Move: Hashable, Sendable {
   case today
@@ -95,7 +57,7 @@ public enum Move: Hashable, Sendable {
 }
 
 /// A task. Named `Todo` so it doesn't shadow Swift's `Task`.
-public struct Todo: Identifiable, Hashable, Sendable, Codable {
+public struct Todo: Identifiable, Hashable, Sendable {
   public typealias ID = Identifier<Todo>
 
   public var id: ID
@@ -129,12 +91,12 @@ public struct Todo: Identifiable, Hashable, Sendable, Codable {
 
   /// The first line of the notes, as lists show it under the title.
   public var notesPreview: String? {
-    notes?.split(whereSeparator: \.isNewline).first.map(String.init)
+    notes?.split(whereSeparator: { $0.isNewline }).first.map(String.init)
   }
 }
 
 /// An outcome that takes more than one task. Its next action is its first open task in list order.
-public struct Project: Identifiable, Hashable, Sendable, Codable {
+public struct Project: Identifiable, Hashable, Sendable {
   public typealias ID = Identifier<Project>
 
   public var id: ID
@@ -149,12 +111,12 @@ public struct Project: Identifiable, Hashable, Sendable, Codable {
 }
 
 /// Something done now and then, kept for "when did I last do that?". Never planned, never on a day.
-public struct Habit: Identifiable, Hashable, Sendable, Codable {
+public struct Habit: Identifiable, Hashable, Sendable {
   public typealias ID = Identifier<Habit>
 
   /// How often it's meant to happen: again no sooner than `min` days after the last time and no later than `max`
   /// (never late without one). With `times`, counted from the `times`-th last time: three times in any 7 days.
-  public struct Rhythm: Hashable, Sendable, Codable {
+  public struct Rhythm: Hashable, Sendable {
     public var min: Int
     public var max: Int?
     public var times: Int?
@@ -209,47 +171,6 @@ public struct Habit: Identifiable, Hashable, Sendable, Codable {
     case .due: return 0
     case .ready(let dueBy?): return -Double(today.days(until: dueBy)) / gap
     default: return nil
-    }
-  }
-}
-
-extension Habit.Status: Codable {
-  private enum CodingKeys: String, CodingKey {
-    case tag = "_tag"
-    case until, dueBy, days
-  }
-
-  public init(from decoder: any Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    switch try container.decode(String.self, forKey: .tag) {
-    case "Whenever": self = .whenever
-    case "Resting": self = .resting(until: try container.decode(LocalDate.self, forKey: .until))
-    case "PutOff": self = .putOff(until: try container.decode(LocalDate.self, forKey: .until))
-    case "Ready": self = .ready(dueBy: try container.decodeIfPresent(LocalDate.self, forKey: .dueBy))
-    case "Due": self = .due
-    case "Late": self = .late(days: try container.decode(Int.self, forKey: .days))
-    case let tag:
-      throw DecodingError.dataCorruptedError(forKey: .tag, in: container, debugDescription: "No habit status \(tag)")
-    }
-  }
-
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    switch self {
-    case .whenever: try container.encode("Whenever", forKey: .tag)
-    case .resting(let until):
-      try container.encode("Resting", forKey: .tag)
-      try container.encode(until, forKey: .until)
-    case .putOff(let until):
-      try container.encode("PutOff", forKey: .tag)
-      try container.encode(until, forKey: .until)
-    case .ready(let dueBy):
-      try container.encode("Ready", forKey: .tag)
-      try container.encodeIfPresent(dueBy, forKey: .dueBy)
-    case .due: try container.encode("Due", forKey: .tag)
-    case .late(let days):
-      try container.encode("Late", forKey: .tag)
-      try container.encode(days, forKey: .days)
     }
   }
 }

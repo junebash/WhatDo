@@ -3,7 +3,7 @@
 public enum Context {
   /// The context a person meant, however they typed it: "@Errands" is "errands", "phone calls" is "phone-calls".
   public static func normalize(_ raw: String) -> String? {
-    let words = raw.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: "-")
+    let words = raw.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: "-")
     var scalars = words.unicodeScalars.filter(isNameScalar)[...]
     while let first = scalars.first, first == "-" || first == "_" { scalars.removeFirst() }
     let name = String(String.UnicodeScalarView(scalars.prefix(20)))
@@ -22,7 +22,7 @@ public enum Context {
     }
     guard let tag, let context = normalize(string(scalars[tag.name])) else { return (text, nil) }
     let rest = (string(scalars[..<tag.start]) + " " + string(scalars[tag.name.upperBound...]))
-      .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+      .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     return (rest.isEmpty ? text : rest, context)
   }
 

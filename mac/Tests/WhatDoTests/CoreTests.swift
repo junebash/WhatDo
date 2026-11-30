@@ -30,42 +30,6 @@ struct ContextTests {
   }
 }
 
-struct ServerShapeTests {
-  @Test func decodesListTasksAsTheServerSendsIt() throws {
-    // structuredContent from list_tasks on a local server: unset fields are left out, the inbox is its own tag.
-    let json = #"""
-      {"today":"2026-11-28","tasks":[
-        {"id":"8ac8","title":"Call the dentist","placement":{"_tag":"Inbox"},"notes":"555-0100","createdAt":1795922274111,"deferrals":0,"skips":0},
-        {"id":"b34f","title":"Water plants","placement":{"_tag":"Waiting","date":"2026-12-03"},"context":"home","createdAt":1795922274128,"deferrals":2,"skips":1,"firstPlanned":"2026-11-20"}
-      ],"projects":[{"id":"p1","name":"Taxes","closed":false}]}
-      """#
-    struct TaskList: Decodable {
-      var today: LocalDate
-      var tasks: [Todo]
-      var projects: [Project]
-    }
-    let list = try JSONDecoder().decode(TaskList.self, from: Data(json.utf8))
-    #expect(list.today == LocalDate(year: 2026, month: 11, day: 28))
-    expectNoDifference(
-      list.tasks,
-      [
-        Todo(id: "8ac8", title: "Call the dentist", placement: .inbox, notes: "555-0100"),
-        Todo(
-          id: "b34f", title: "Water plants", placement: .waiting(LocalDate(year: 2026, month: 12, day: 3)),
-          context: "home", deferrals: 2, skips: 1, firstPlanned: LocalDate(year: 2026, month: 11, day: 20)),
-      ])
-    expectNoDifference(list.projects, [Project(id: "p1", name: "Taxes")])
-  }
-
-  @Test func encodesPlacementsAsMoveTaskTakesThem() throws {
-    let encoder = JSONEncoder()
-    encoder.outputFormatting = .sortedKeys
-    let waiting = try encoder.encode(Placement.waiting(LocalDate(year: 2026, month: 2, day: 1)))
-    #expect(String(decoding: waiting, as: UTF8.self) == #"{"_tag":"Waiting","date":"2026-02-01"}"#)
-    #expect(String(decoding: try encoder.encode(Placement.inbox), as: UTF8.self) == #"{"_tag":"Inbox"}"#)
-  }
-}
-
 struct BookTests {
   let today = LocalDate(year: 2026, month: 3, day: 10)
 
