@@ -4,8 +4,8 @@ import Testing
 /// WhatDoCore gives the TypeScript domain's answers for every shared vector in /vectors (see vectors/README.md). The
 /// checks live in Tests/Vectors, without Foundation, so Embedded/build.sh runs the same ones in Wasm.
 struct VectorTests {
-  static let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../vectors")
-    .standardized
+  /// /vectors, copied into the test bundle by Project.swift.
+  static let root = Bundle(for: BundleToken.self).resourceURL!.appending(path: "vectors")
 
   static let files: [String] = {
     let found = FileManager.default.enumerator(atPath: root.path())?.compactMap { $0 as? String } ?? []
@@ -22,3 +22,5 @@ struct VectorTests {
     #expect(differences.isEmpty, "\(file):\n\(differences.prefix(10).joined(separator: "\n"))")
   }
 }
+
+private final class BundleToken {}

@@ -82,6 +82,8 @@ let project = Project(
       deploymentTargets: deploymentTargets,
       // Vectors holds the Foundation-free checks against /vectors, which Embedded/ builds for Wasm too.
       sources: ["Tests/WhatDoTests/**", "Tests/Vectors/**"],
+      // Copied in whole, since Xcode Cloud runs the tests where the repository isn't checked out.
+      resources: [.folderReference(path: "../vectors")],
       dependencies: [
         .target(name: "WhatDoClient"),
         .target(name: "WhatDoCore"),
