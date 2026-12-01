@@ -30,9 +30,18 @@ func probe() -> Int32 {
   let digits = [
     plan.three.count, plan.done.count, inbox.leftovers.count, inbox.checkBack.count, later.days.count,
     later.waiting.count, habits.due.count, habits.ready.count, habits.comingUp.count,
-    (context == "errands" && title == "Buy milk" && leapDay) ? 1 : 0,
+    (context == "errands" && title == "Buy milk" && leapDay && decides(book)) ? 1 : 0,
   ]
   return Int32(digits.reduce(0) { $0 * 10 + $1 })
+}
+
+/// The context filter, Today's line and the decisions, so Embedded compiles them too.
+private func decides(_ book: Book) -> Bool {
+  let plan = book.todayPlan(in: "errands"), first = plan.planned[0]
+  let moved = Decision.move(first, to: .backlog), later = Decision.putLaterToday(book.todayPlan.planned, at: 1)
+  return plan.planned.count == 1 && book.inbox(in: nil).stalled.isEmpty && book.later.listed.count == 7
+    && moved.undo.count == 1 && later != nil && book.boardDays.count == 14
+    && Decision.log(book.habits[0], on: book.today, done: true).events.count == 1
 }
 
 // The shared vectors, checked in Wasm: check.mjs writes a vector's bytes into `vectorBuffer(size)`, calls

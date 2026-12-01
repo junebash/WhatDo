@@ -77,3 +77,100 @@ struct BookTests {
     expectNoDifference(groups.due.map(\.id), ["dishes", "filter", "laundry"])
   }
 }
+
+struct TodayLineTests {
+  let today = LocalDate(year: 2026, month: 3, day: 10)
+
+  private func book(_ planned: Int, done: Int = 0, context: String? = nil) -> Book {
+    Book(
+      today: today,
+      tasks: (0..<planned).map { Todo(id: Todo.ID(rawValue: "t\($0)"), title: "\($0)", placement: .scheduled(today)) }
+        + (0..<done).map { Todo(id: Todo.ID(rawValue: "d\($0)"), title: "d", placement: .done(today), context: context) })
+  }
+
+  @Test func landsAnAddedTaskFirstUnderTheLineCountingTheOneBeingAdded() {
+    // Five in all: the sixth draws the line, so it goes after the three and before the fourth.
+    #expect(book(4, done: 1).todayPlan.landing == "t2")
+    #expect(book(3).todayPlan.landing == nil)
+    // All three done: first of all.
+    #expect(book(2, done: 3).todayPlan.landing == "t0")
+  }
+
+  @Test func narrowedToAContextThereIsNoLine() {
+    var narrowed = book(6)
+    narrowed.tasks[4].context = "calls"
+    let plan = narrowed.todayPlan(in: "calls")
+    expectNoDifference(plan.planned.map(\.id), ["t4"])
+    #expect(!plan.split && plan.landing == nil)
+    #expect(narrowed.todayPlan.split)
+  }
+}
+
+struct DecisionTests {
+  let today = LocalDate(year: 2026, month: 3, day: 10)
+
+  private func replay(_ book: TaskBook, _ events: [TaskEvent]) -> TaskBook {
+    var book = book
+    for event in events { book.apply(Recorded(event, at: 1)) }
+    return book
+  }
+
+  @Test func undoingAMoveLeavesNoTraceInHowLongItWasPutOff() {
+    var task = Todo(id: "t", title: "Taxes", placement: .scheduled(today), deferrals: 1, firstPlanned: today.adding(days: -3))
+    let book = TaskBook(tasks: [task])
+    let decision = Decision.move(task, to: .scheduled(today.adding(days: 2)))
+    let moved = replay(book, decision.events)
+    #expect(moved.tasks[0].deferrals == 2)
+    // A plain move back would keep the deferral it counted.
+    let undone = replay(moved, decision.undo)
+    task.placement = .scheduled(today)
+    #expect(undone.tasks[0] == task)
+  }
+
+  @Test func laterTodayMovesTheFirstTaskDownAndUndoPutsTheOrderBack() throws {
+    let tasks = ["a", "b", "c", "d"].map { Todo(id: Todo.ID(rawValue: $0), title: $0, placement: .scheduled(today)) }
+    let book = TaskBook(tasks: tasks)
+    let decision = try #require(Decision.putLaterToday(tasks, at: 2))
+    #expect(decision.summary == .movedDown(title: "a", upNow: "b"))
+    let moved = replay(book, decision.events)
+    expectNoDifference(moved.tasks.map(\.id), ["b", "c", "a", "d"])
+    expectNoDifference(replay(moved, decision.undo).tasks.map(\.id), ["a", "b", "c", "d"])
+  }
+
+  @Test func putsThePicksFirstInTheOrderPicked() {
+    let tasks = ["a", "b", "c", "d", "e"].map { Todo(id: Todo.ID(rawValue: $0), title: $0, placement: .scheduled(today)) }
+    let decision = Decision.putFirst([tasks[3], tasks[1]], in: tasks)
+    expectNoDifference(replay(TaskBook(tasks: tasks), decision.events).tasks.map(\.id), ["d", "b", "a", "c", "e"])
+  }
+
+  @Test func undoingALogPutsBackTheNotYetItCleared() {
+    let putOff = Habit.PutOff(until: today.adding(days: 3), on: today.adding(days: -1))
+    let habit = Habit(id: "h", name: "Run", rhythm: .init(min: 2, max: 2), putOff: putOff)
+    let book = TaskBook(habits: [habit])
+    let decision = Decision.log(habit, on: today, done: true)
+    let logged = replay(book, decision.events)
+    #expect(logged.habits[0].days == [today])
+    #expect(replay(logged, decision.undo).habits[0] == habit)
+  }
+
+  @Test func aFirstStepGoesAboveTheNotesAndUndoPutsThemBack() throws {
+    let task = Todo(id: "t", title: "Taxes", placement: .scheduled(today), notes: "Due April 15")
+    let decision = try #require(Decision.addFirstStep(task, step: "  Find the 1099s "))
+    #expect(decision.events == [.taskNotesSet(id: "t", notes: "Find the 1099s\nDue April 15")])
+    #expect(decision.undo == [.taskNotesSet(id: "t", notes: "Due April 15")])
+    #expect(Decision.addFirstStep(task, step: "  ") == nil)
+  }
+
+  @Test func theInboxCountsProjectsWithNoNextActionAndLaterListsTheWeek() {
+    let book = Book(
+      today: today,
+      tasks: [Todo(id: "far", title: "Far", placement: .scheduled(today.adding(days: 20)))],
+      projects: [Project(id: "p", name: "Garden"), Project(id: "closed", name: "Old", closed: true)])
+    #expect(book.inbox.count == 1)
+    #expect(book.inbox(in: "calls").stalled.isEmpty)
+    let listed = book.later.listed.map(\.date)
+    #expect(listed.count == 8)
+    #expect(listed.first == today.adding(days: 1) && listed.last == today.adding(days: 20))
+    #expect(book.boardDays.count == 21)
+  }
+}
