@@ -14,7 +14,8 @@ struct TaskDetailView: View {
     Form {
       if let task = model.task, let today = model.today {
         TextField("Title", text: $model.title, axis: .vertical)
-          .font(.title3)
+          .font(.title3.bold())
+          .labelsHidden()
           .focused($focus, equals: .title)
           .onSubmit { Task { await model.titleCommitted() } }
         Section("Notes") {

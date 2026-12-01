@@ -314,6 +314,7 @@ struct HabitDoneRow: View {
     }
     .contentShape(Rectangle())
     .onTapGesture { model.habitTapped(habit) }
+    .accessibilityAction(named: "Details") { model.habitTapped(habit) }
   }
 }
 
@@ -781,7 +782,7 @@ struct ProjectSection: View {
       HStack {
         Text(entry.project.name)
         if steps.isEmpty {
-          Badge(text: "No next action")
+          Badge(text: "No next action", warn: true)
         } else if model.contextFilter == nil {
           Button(unfolded ? "Hide later steps" : steps.count == 1 ? "Add a step" : "\(steps.count - 1) later \(steps.count == 2 ? "step" : "steps")") {
             unfolded.toggle()
@@ -845,7 +846,7 @@ struct HabitRow: View {
           Text(habit.name)
           HStack(spacing: 8) {
             if let label = status.label(today: today) {
-              if status.isDue { Badge(text: label, accent: true) } else { Label(label, systemImage: "calendar") }
+              if status.isDue { Badge(text: label, warn: true) } else { Label(label, systemImage: "calendar") }
             }
             Label(habit.lastDone(today: today), systemImage: "checkmark.circle")
             if let rhythm = habit.rhythmLabel { Label(rhythm, systemImage: "arrow.triangle.2.circlepath") }
@@ -875,5 +876,6 @@ struct HabitRow: View {
     }
     .contentShape(Rectangle())
     .onTapGesture { model.habitTapped(habit) }
+    .accessibilityAction(named: "Details") { model.habitTapped(habit) }
   }
 }

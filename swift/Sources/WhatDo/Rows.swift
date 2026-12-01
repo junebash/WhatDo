@@ -52,6 +52,7 @@ struct TaskRow<Actions: View>: View {
     .padding(.vertical, 2)
     .contentShape(Rectangle())
     .onTapGesture { model.taskTapped(task) }
+    .accessibilityAction(named: "Details") { model.taskTapped(task) }
     .contextMenu {
       if isOpen {
         Button("Today") { Task { await model.move(task, .today) } }
@@ -83,13 +84,16 @@ extension TaskRow where Actions == EmptyView {
 struct Badge: View {
   let text: String
   var accent = false
+  /// Late or due, as the web's warning badge.
+  var warn = false
 
   var body: some View {
+    let color = warn ? Color.orange : accent ? Color.accentColor : .secondary
     Text(text)
       .padding(.horizontal, 5)
       .padding(.vertical, 1)
-      .background((accent ? Color.accentColor : Color.secondary).opacity(0.15), in: Capsule())
-      .foregroundStyle(accent ? Color.accentColor : .secondary)
+      .background(color.opacity(0.15), in: Capsule())
+      .foregroundStyle(color)
   }
 }
 

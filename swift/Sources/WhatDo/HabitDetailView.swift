@@ -12,7 +12,8 @@ struct HabitDetailView: View {
       if let habit = model.habit, let today = model.today {
         let status = habit.status(today: today)
         TextField("Name", text: $model.name)
-          .font(.title3)
+          .font(.title3.bold())
+          .labelsHidden()
           .focused($naming)
           .onSubmit { Task { await model.nameCommitted() } }
         Text(summary(habit, status, today)).foregroundStyle(.secondary)
