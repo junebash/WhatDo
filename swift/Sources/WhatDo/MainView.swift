@@ -1,4 +1,5 @@
 import SwiftUI
+import WhatDoStyle
 import SwiftUINavigation
 import WhatDoCore
 import WhatDoFeatures
@@ -10,7 +11,7 @@ struct MainView: View {
     NavigationSplitView {
       List(selection: $model.place) {
         ForEach(MainModel.Place.allCases) { place in
-          Label(place.title, systemImage: place.systemImage)
+          Label { Text(place.title) } icon: { Image(systemName: place.systemImage).foregroundStyle(Palette.accent) }
             .badge(model.badge(for: place))
         }
       }
@@ -28,6 +29,8 @@ struct MainView: View {
           ProgressView()
         }
       }
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(Palette.bg)
       .navigationTitle((model.place ?? .today).title)
       .navigationSubtitle(subtitle)
       .toolbar {
@@ -48,7 +51,7 @@ struct MainView: View {
           }
           if let notice = model.notice {
             Banner(text: notice, systemImage: "exclamationmark.triangle") {
-              Button("Dismiss") { model.notice = nil }.buttonStyle(.link)
+              Button("Dismiss") { model.notice = nil }.buttonStyle(.accentLink)
             }
           }
         }
@@ -80,10 +83,11 @@ struct Banner<Accessory: View>: View {
       accessory
     }
     .font(.callout)
-    .foregroundStyle(.secondary)
+    .foregroundStyle(Palette.text)
     .frame(maxWidth: .infinity)
     .padding(8)
-    .background(.bar)
+    .background(Palette.review)
+    .overlay(alignment: .bottom) { Palette.reviewBorder.frame(height: 1) }
   }
 }
 
@@ -166,7 +170,7 @@ struct CaptureBar: View {
           Text(onToday ? "On Today" : "Added to Inbox").bold()
           Text(title).foregroundStyle(.secondary).lineLimit(1)
           if !onToday, model.capturedTask != nil {
-            Button("Do today") { Task { await model.doTodayButtonTapped() } }.buttonStyle(.link)
+            Button("Do today") { Task { await model.doTodayButtonTapped() } }.buttonStyle(.accentLink)
           }
         }
         .font(.callout)
@@ -174,7 +178,7 @@ struct CaptureBar: View {
         HStack(spacing: 6) {
           Text(offer.text).lineLimit(1)
           Button("Undo") { Task { await model.undoButtonTapped() } }
-            .buttonStyle(.link)
+            .buttonStyle(.accentLink)
             .keyboardShortcut("z")
         }
         .font(.callout)
@@ -187,7 +191,7 @@ struct CaptureBar: View {
         .onSubmit { Task { await model.captureSubmitted() } }
     }
     .padding(12)
-    .background(.bar)
+    .background(Palette.bg)
     .bind($model.isCaptureFocused, to: $focused)
   }
 }

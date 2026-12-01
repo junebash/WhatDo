@@ -1,4 +1,5 @@
 import SwiftUI
+import WhatDoStyle
 import WhatDoFeatures
 
 struct SignInView: View {
@@ -14,7 +15,7 @@ struct SignInView: View {
         .textFieldStyle(.roundedBorder)
         .onSubmit { Task { await model.signInButtonTapped() } }
       if let error = model.error {
-        Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        Text(error).foregroundStyle(Palette.danger).fixedSize(horizontal: false, vertical: true)
       }
       HStack {
         Spacer()

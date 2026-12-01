@@ -1,4 +1,5 @@
 import SwiftUI
+import WhatDoStyle
 import WhatDoCore
 import WhatDoFeatures
 
@@ -19,7 +20,7 @@ struct TaskRow<Actions: View>: View {
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Button { Task { await model.checkboxTapped(task) } } label: {
         Image(systemName: isOpen ? "circle" : "checkmark.circle.fill")
-          .foregroundStyle(isOpen ? .secondary : Color.accentColor)
+          .foregroundStyle(isOpen ? .secondary : Palette.accent)
       }
       .buttonStyle(.borderless)
       .help(isOpen ? "Mark done" : "Mark not done")
@@ -88,12 +89,12 @@ struct Badge: View {
   var warn = false
 
   var body: some View {
-    let color = warn ? Color.orange : accent ? Color.accentColor : .secondary
     Text(text)
-      .padding(.horizontal, 5)
+      .padding(.horizontal, 6)
       .padding(.vertical, 1)
-      .background(color.opacity(0.15), in: Capsule())
-      .foregroundStyle(color)
+      .background(warn ? Palette.review : accent ? Palette.accent.opacity(0.16) : Palette.surfaceMuted, in: Capsule())
+      .overlay { if warn { Capsule().strokeBorder(Palette.reviewBorder) } }
+      .foregroundStyle(warn ? Palette.text : accent ? Palette.accent : Palette.textMuted)
   }
 }
 
@@ -149,7 +150,7 @@ struct AddHere: View {
         .onExitCommand { open = false }
         .onChange(of: focused) { if !focused, text.isEmpty { open = false } }
     } else {
-      Button("+ \(label)") { open = true }.buttonStyle(.link)
+      Button("+ \(label)") { open = true }.buttonStyle(.accentLink)
     }
   }
 }
@@ -212,6 +213,6 @@ struct DayPickerButton: View {
 extension View {
   /// Marks the choice that says where things are now.
   func marked(_ on: Bool) -> some View {
-    tint(on ? .accentColor : nil).buttonStyle(.bordered).fontWeight(on ? .semibold : .regular)
+    tint(on ? Palette.accent : nil).buttonStyle(.bordered).fontWeight(on ? .semibold : .regular)
   }
 }

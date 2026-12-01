@@ -1,5 +1,6 @@
 import SwiftUI
 import WhatDoFeatures
+import WhatDoStyle
 
 @main
 struct WhatDoApp: App {
@@ -8,6 +9,7 @@ struct WhatDoApp: App {
   var body: some Scene {
     WindowGroup {
       RootView(model: model)
+        .tint(Palette.accent)
         .frame(minWidth: 680, minHeight: 440)
     }
     .commands {

@@ -45,6 +45,7 @@ let project = Project(
       dependencies: [
         .target(name: "WhatDoCore"),
         .target(name: "WhatDoFeatures"),
+        .target(name: "WhatDoStyle"),
         .external(name: "SwiftUINavigation"),
       ],
       settings: .settings(base: [
@@ -77,6 +78,7 @@ let project = Project(
     ]),
     // Tasks, habits and the queries over them. Pure values.
     module("WhatDoCore", dependencies: []),
+    module("WhatDoStyle", dependencies: []),
     // The device store and the sync protocol, and the events' JSON, shared with the web module and the server.
     module("WhatDoSync", dependencies: [.target(name: "WhatDoCore"), .target(name: "WhatDoWire")]),
     module("WhatDoWire", dependencies: [.target(name: "WhatDoCore")]),

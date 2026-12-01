@@ -1,4 +1,5 @@
 import SwiftUI
+import WhatDoStyle
 import WhatDoCore
 import WhatDoFeatures
 
@@ -51,7 +52,7 @@ struct TodayView: View {
             let rest = plan.planned.filter { $0.id != running.id }
             if !rest.isEmpty {
               Button(model.restShown ? "Hide the rest of Today" : "Rest of Today · \(rest.count)") { model.restShown.toggle() }
-                .buttonStyle(.link)
+                .buttonStyle(.accentLink)
               if model.restShown {
                 ForEach(rest) { TaskRow(model: model, book: book, task: $0) }
               }
@@ -81,9 +82,9 @@ struct TodayView: View {
             } else {
               HStack(spacing: 4) {
                 Text("Nothing planned yet. Pick something from").foregroundStyle(.secondary)
-                Button("Inbox") { model.go(to: .inbox) }.buttonStyle(.link)
+                Button("Inbox") { model.go(to: .inbox) }.buttonStyle(.accentLink)
                 Text("or").foregroundStyle(.secondary)
-                Button("Later") { model.go(to: .later) }.buttonStyle(.link)
+                Button("Later") { model.go(to: .later) }.buttonStyle(.accentLink)
               }
             }
           }
@@ -103,7 +104,7 @@ struct TodayView: View {
             Text(habitsDue.map(\.name).joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
           }
         }
-        .buttonStyle(.link)
+        .buttonStyle(.accentLink)
       }
       if !plan.done.isEmpty || !plan.habitsDone.isEmpty {
         Section("Done today · \(plan.done.count + plan.habitsDone.count)") {
@@ -125,7 +126,7 @@ struct FoldToggle: View {
 
   var body: some View {
     Button("If there's time · \(screen.underTheLine) \(screen.folded ? "▸" : "▾")") { model.foldButtonTapped() }
-      .buttonStyle(.link)
+      .buttonStyle(.accentLink)
       .foregroundStyle(.secondary)
   }
 }
@@ -148,7 +149,7 @@ struct PickList: View {
         HStack {
           Text(task.title)
           Spacer()
-          Text(at.map { "\($0 + 1)" } ?? "Pick").foregroundStyle(at == nil ? Color.secondary : Color.accentColor)
+          Text(at.map { "\($0 + 1)" } ?? "Pick").foregroundStyle(at == nil ? Color.secondary : Palette.accent)
         }
         .contentShape(Rectangle())
       }
@@ -202,7 +203,8 @@ struct NowCardView: View {
       }
     }
     .padding(14)
-    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
+    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border))
     .padding(.vertical, 4)
   }
 
@@ -215,7 +217,7 @@ struct NowCardView: View {
         Button("Too big") { model.setNowMode(.tooBig, for: task) }
         Button("Not now") { model.notNowButtonTapped(task) }
         Spacer()
-        Button("Already did it") { Task { await model.nowMove(task, to: .done(today)) } }.buttonStyle(.link)
+        Button("Already did it") { Task { await model.nowMove(task, to: .done(today)) } }.buttonStyle(.accentLink)
       }
     case .tooBig:
       HStack {
@@ -267,7 +269,7 @@ struct NowCardView: View {
   }
 
   private var back: some View {
-    Button("Back") { model.setNowMode(.quick, for: task) }.buttonStyle(.link)
+    Button("Back") { model.setNowMode(.quick, for: task) }.buttonStyle(.accentLink)
   }
 }
 
@@ -280,7 +282,7 @@ struct DoneLog: View {
     let days = book.contents.doneBefore(book.today)
     if !days.isEmpty {
       Button(model.doneLogShown > 0 ? "Hide earlier days" : "Show earlier days") { model.showEarlierDaysTapped() }
-        .buttonStyle(.link)
+        .buttonStyle(.accentLink)
       ForEach(days.prefix(model.doneLogShown), id: \.date) { day in
         Section("\(day.date.past(today: book.today)) · \(day.tasks.count + day.habits.count)") {
           ForEach(day.tasks) { TaskRow(model: model, book: book, task: $0) }
@@ -288,7 +290,7 @@ struct DoneLog: View {
         }
       }
       if model.doneLogShown > 0, days.count > model.doneLogShown {
-        Button("Show more days") { model.showMoreDaysTapped() }.buttonStyle(.link)
+        Button("Show more days") { model.showMoreDaysTapped() }.buttonStyle(.accentLink)
       }
     }
   }
@@ -369,7 +371,7 @@ struct InboxView: View {
   @ViewBuilder
   private func allToBacklog(_ queue: SortQueue) -> some View {
     if queue.queued.count > 1 {
-      Button("All \(queue.queued.count) to backlog") { Task { await model.allToBacklog(queue.queued) } }.buttonStyle(.link)
+      Button("All \(queue.queued.count) to backlog") { Task { await model.allToBacklog(queue.queued) } }.buttonStyle(.accentLink)
     }
   }
 }
@@ -401,7 +403,7 @@ struct SortCard: View {
           Button("Not now, Backlog") { move(.backlog) }
           Button("Not happening", role: .destructive) { move(.canceled) }
         }
-        Button("Show all options") { model.sortQueue.showAllOptions = true }.buttonStyle(.link)
+        Button("Show all options") { model.sortQueue.showAllOptions = true }.buttonStyle(.accentLink)
       } else {
         steps(today)
       }
@@ -411,13 +413,13 @@ struct SortCard: View {
       } else {
         HStack {
           if queue.mode == .quick {
-            Button("Think it through") { model.sortQueue.mode = .want }.buttonStyle(.link)
+            Button("Think it through") { model.sortQueue.mode = .want }.buttonStyle(.accentLink)
           } else {
             Button("Back to quick options") {
               model.sortQueue.mode = .quick
               model.sortQueue.showAllOptions = false
             }
-            .buttonStyle(.link)
+            .buttonStyle(.accentLink)
           }
           Spacer()
           Button("Skip for now") { Task { await model.cardSkipped(task) } }
@@ -425,7 +427,8 @@ struct SortCard: View {
       }
     }
     .padding(16)
-    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.border))
   }
 
   @ViewBuilder
@@ -523,7 +526,8 @@ struct ProjectCard: View {
       }
     }
     .padding(16)
-    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
+    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.border))
   }
 }
 
@@ -723,7 +727,8 @@ struct BoardView: View {
     .frame(width: 240, alignment: .topLeading)
     .frame(maxHeight: .infinity, alignment: .top)
     .padding(8)
-    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
+    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.border))
     .dropDestination(for: String.self) { ids, _ in drop(ids, onto: nil, in: placement) }
   }
 
@@ -787,7 +792,7 @@ struct ProjectSection: View {
           Button(unfolded ? "Hide later steps" : steps.count == 1 ? "Add a step" : "\(steps.count - 1) later \(steps.count == 2 ? "step" : "steps")") {
             unfolded.toggle()
           }
-          .buttonStyle(.link)
+          .buttonStyle(.accentLink)
         }
       }
     } footer: {
