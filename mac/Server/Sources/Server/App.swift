@@ -53,7 +53,8 @@ public func buildRouter(
 ) throws -> (router: Router<AppContext>, log: Log) {
   let log = try Log(database: database)
   let router = Router(context: AppContext.self)
-  router.add(middleware: FileMiddleware(config.dist, searchForIndexHtml: true))
+  // Pages revalidate on every load: a browser keeping index.html by heuristic would load a bundle the deploy removed.
+  router.add(middleware: FileMiddleware(config.dist, cacheControl: .init([(.textHtml, [.noCache])]), searchForIndexHtml: true))
 
   router.get("/api/v1/hello") { _, _ in json(.object([("protocol", .int(Int64(Message.protocolVersion)))])) }
 

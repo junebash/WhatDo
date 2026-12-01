@@ -11,7 +11,8 @@ export default defineConfig({
         // The defaults plus the Swift core (src/core/whatdo-core.wasm), which the app can't start without offline.
         globPatterns: ["**/*.{js,css,html,wasm}"],
         // Online, pages come from the browser's own preload request, which the Amp box treats as a page load and
-        // adds its feedback widget to; the precached index.html never has it. Offline or slow, the cached shell.
+        // adds its feedback widget to; the precached index.html never has it. Offline or slow, this build's precached
+        // shell. Pages are never stored: a stored page is a deploy's, and loads a bundle a later deploy removed.
         navigationPreload: true,
         navigateFallback: null,
         // Or the precache would answer "/" (the installed app's start_url) with index.html first.
@@ -21,7 +22,23 @@ export default defineConfig({
           urlPattern: ({ request, url }) =>
             request.mode === "navigate" && !/^\/(authorize|oauth2\/)/.test(url.pathname),
           handler: "NetworkFirst",
-          options: { cacheName: "pages", networkTimeoutSeconds: 3, precacheFallback: { fallbackURL: "index.html" } }
+          options: {
+            cacheName: "pages",
+            networkTimeoutSeconds: 3,
+            precacheFallback: { fallbackURL: "index.html" },
+            plugins: [{
+              cacheWillUpdate: async () => null,
+              // A page from the browser's HTTP cache (the preload honours it) can be an earlier deploy's, whose bundle
+              // is gone: Bun sent index.html with no Cache-Control, so browsers keep it a while by heuristic. A page
+              // whose bundle this build didn't precache gets this build's shell instead.
+              handlerWillRespond: async ({ response }) => {
+                if (!response?.headers.get("content-type")?.includes("html")) return response
+                const bundle = (await response.clone().text()).match(/src="(\/assets\/index-[^"]+\.js)"/)?.[1]
+                if (bundle === undefined || await caches.match(bundle)) return response
+                return (await caches.match("/index.html", { ignoreSearch: true })) ?? response
+              }
+            }]
+          }
         }]
       },
       includeAssets: ["favicon.svg", "apple-touch-icon-180x180.png"],

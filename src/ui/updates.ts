@@ -15,6 +15,8 @@ const reload = () => {
  * loaded, and only a load looks for a new version, so it also looks each time it comes back into view.
  */
 export const followDeploys = () => {
+  // Pages earlier builds stored (vite.config.ts no longer stores any), which can load a bundle that's gone.
+  globalThis.caches?.delete("pages").catch(() => {})
   registerSW({
     immediate: true,
     onNeedReload: reload,

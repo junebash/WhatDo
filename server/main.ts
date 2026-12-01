@@ -26,7 +26,9 @@ const AccountRoutes = Layer.unwrap(Effect.gen(function*() {
 const App = Layer.mergeAll(
   Sync,
   AccountRoutes,
-  HttpStaticServer.layer({ root: "dist", spa: true })
+  // Revalidated on every load (cheap for the hashed bundles): a browser keeping index.html by heuristic would load a
+  // bundle the deploy removed.
+  HttpStaticServer.layer({ root: "dist", spa: true, cacheControl: "no-cache" })
 ).pipe(
   Layer.provide(SqliteClient.layerConfig({ filename: Config.String("DB").pipe(Config.withDefault("whatdo.db")) }))
 )
