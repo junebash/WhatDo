@@ -12,7 +12,7 @@ sheet: rename it, edit its notes or context, or move it. It refreshes every 30
 seconds and on ⌘R, since the server doesn't push to MCP clients.
 
 ```sh
-cd mac
+cd swift
 mise install          # the Tuist version in mise.toml (or: brew install tuist)
 tuist install         # fetch Swift packages
 tuist generate        # make WhatDo.xcworkspace and open it

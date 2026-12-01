@@ -24,12 +24,12 @@ for variant in "${variants[@]}"; do
   define=""
   case "$variant" in
     foundation)
-      ln -s "$repo/mac/Sources/WhatDoCore/LocalDate.swift" "$here/Sources/BoundaryFoundation.swift" "$src/" ;;
+      ln -s "$repo/swift/Sources/WhatDoCore/LocalDate.swift" "$here/Sources/BoundaryFoundation.swift" "$src/" ;;
     essentials)
       # String(format:) lives in FoundationInternationalization, not Essentials: the one line that has to change.
       sed -e 's/^import Foundation$/import FoundationEssentials/' \
         -e 's|String(format: "%04d-%02d-%02d", year, month, day)|[(year, 4), (month, 2), (day, 2)].map { n, w in String(repeating: "0", count: max(0, w - String(n).count)) + String(n) }.joined(separator: "-")|' \
-        "$repo/mac/Sources/WhatDoCore/LocalDate.swift" >"$src/LocalDate.swift"
+        "$repo/swift/Sources/WhatDoCore/LocalDate.swift" >"$src/LocalDate.swift"
       ln -s "$here/Sources/BoundaryFoundation.swift" "$src/"
       define='.define("ESSENTIALS")' ;;
     stdlib)

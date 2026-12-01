@@ -47,11 +47,11 @@ security import "$out/developer-id.p12" -k "$keychain" -P "$DEVELOPER_ID_P12_PAS
 security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" >/dev/null
 security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
 
-# DEVELOPMENT_TEAM from mac/Project.swift, through the generated project. Not CI_TEAM_ID, which is Xcode Cloud's own id
+# DEVELOPMENT_TEAM from swift/Project.swift, through the generated project. Not CI_TEAM_ID, which is Xcode Cloud's own id
 # for the team (a UUID), and Xcode Cloud's archive leaves its Team field empty.
 team=$(xcodebuild -showBuildSettings -json -project "$(dirname "$0")/../WhatDo.xcodeproj" -target WhatDo |
   jq -r '.[0].buildSettings.DEVELOPMENT_TEAM // empty')
-[ -n "$team" ] || fail "no DEVELOPMENT_TEAM in mac/Project.swift"
+[ -n "$team" ] || fail "no DEVELOPMENT_TEAM in swift/Project.swift"
 
 # Manual signing with no provisioning profile: the app's entitlements (sandbox, outgoing network) don't need one.
 cat > "$out/ExportOptions.plist" <<PLIST
@@ -73,7 +73,7 @@ app=$(find "$out/export" -maxdepth 1 -name '*.app' | head -1)
 plist="$app/Contents/Info.plist"
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
 build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
-[ "$CI_TAG" = "mac-v$version" ] || fail "tag $CI_TAG doesn't match the app's version $version (MARKETING_VERSION in mac/Project.swift)"
+[ "$CI_TAG" = "mac-v$version" ] || fail "tag $CI_TAG doesn't match the app's version $version (MARKETING_VERSION in swift/Project.swift)"
 
 staging="$out/WhatDo"
 mkdir "$staging"

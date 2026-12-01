@@ -1,6 +1,6 @@
 /**
- * The Swift core (mac/Sources/WhatDoCore), built with Embedded Swift as `whatdo-core.wasm` by mac/Embedded/build.sh.
- * Its exports are declared in mac/Embedded/Sources/WhatDoWeb/Exports.swift. Loaded once, before anything imports
+ * The Swift core (swift/Sources/WhatDoCore), built with Embedded Swift as `whatdo-core.wasm` by swift/Embedded/build.sh.
+ * Its exports are declared in swift/Embedded/Sources/WhatDoWeb/Exports.swift. Loaded once, before anything imports
  * the domain, so every call is synchronous.
  *
  * Requests and answers are UTF-8 through two buffers in the module's memory; days cross as yyyymmdd integers.
@@ -150,7 +150,7 @@ export const storeOpen = (): number => core.store_open()
 export const storeClose = (store: number): void => core.store_close(store)
 
 /**
- * Feeds a device store (WhatDoSync.Store, declared in mac/Embedded/Sources/WhatDoWeb/StoreExports.swift) one
+ * Feeds a device store (WhatDoSync.Store, declared in swift/Embedded/Sources/WhatDoWeb/StoreExports.swift) one
  * input. Answers the commands to run, in order, and, when its book changed, the new book's handle and changes as
  * `apply` reports them.
  */

@@ -5,7 +5,7 @@ trap 'kill 0' INT TERM
 : "${WHATDO_ACCOUNT_USER:?must name the one GitHub login to admit}"
 # deploy/oauth2-proxy.yaml reads both ports.
 export PORT=${PORT:-8080} APP_PORT=${APP_PORT:-3001}
-# Which server runs: bun (server/main.ts, Effect's encrypted sync) or swift (mac/Server, step 4). Each keeps its own
+# Which server runs: bun (server/main.ts, Effect's encrypted sync) or swift (swift/Server, step 4). Each keeps its own
 # database, so switching back to bun finds its database as it was before the switch.
 case "${WHATDO_SERVER:-bun}" in
   bun) HOST=127.0.0.1 PORT=$APP_PORT bun server/main.ts & ;;

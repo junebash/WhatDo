@@ -156,8 +156,8 @@ describe("shared test vectors, through the Swift core", () => {
 })
 
 describe("whatdo-core.wasm", () => {
-  it("was built from the Swift sources as they are (run mac/Embedded/build.sh after changing them)", () => {
-    const stamp = fileURLToPath(new URL("../../mac/Embedded/stamp.mjs", import.meta.url))
+  it("was built from the Swift sources as they are (run swift/Embedded/build.sh after changing them)", () => {
+    const stamp = fileURLToPath(new URL("../../swift/Embedded/stamp.mjs", import.meta.url))
     const expected = execFileSync(process.execPath, [stamp], { encoding: "utf8" })
     expect(readFileSync(new URL("./whatdo-core.wasm.sources", import.meta.url), "utf8")).toBe(expected)
   })

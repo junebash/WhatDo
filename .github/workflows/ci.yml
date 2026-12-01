@@ -35,14 +35,14 @@ jobs:
             ~/.local/share/swiftly
             ~/.local/bin
             ~/.swiftpm
-            mac/Embedded/.tools
-            mac/Server/.build
-          key: embedded-swift-${{ runner.os }}-${{ hashFiles('mac/Embedded/setup.sh') }}
-      - run: mac/Embedded/setup.sh
-      - run: mac/Embedded/build.sh
+            swift/Embedded/.tools
+            swift/Server/.build
+          key: embedded-swift-${{ runner.os }}-${{ hashFiles('swift/Embedded/setup.sh') }}
+      - run: swift/Embedded/setup.sh
+      - run: swift/Embedded/build.sh
       # The shared store and the server natively, on Linux as the server runs.
       - run: . ~/.local/share/swiftly/env.sh && swift test
-        working-directory: mac/Server
+        working-directory: swift/Server
       - name: The committed source hash is the one the sources make
         run: git diff --exit-code src/core/whatdo-core.wasm.sources
       - run: npm ci

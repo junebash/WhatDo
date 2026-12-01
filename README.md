@@ -195,8 +195,8 @@ secrets, then run `amp boxes deploy`.
 
 ### Switching to the Swift server
 
-`mac/Server` is the backend rewritten in Swift (Hummingbird): the same app, OAuth and MCP, with sync over its own
-protocol (`mac/Sources/WhatDoSync`) instead of Effect's encrypted event log, and its own database (`whatdo-swift.db`
+`swift/Server` is the backend rewritten in Swift (Hummingbird): the same app, OAuth and MCP, with sync over its own
+protocol (`swift/Sources/WhatDoSync`) instead of Effect's encrypted event log, and its own database (`whatdo-swift.db`
 next to `DB`, or `DB_SWIFT`). `deploy/start.sh` runs it when `WHATDO_SERVER=swift`, and Bun otherwise. The app asks
 `GET /api/v1/hello` at startup and runs the store that matches the server it finds, so one build works with either,
 and switching the server switches every device on its next start. A device that switches copies in, once, the journal
@@ -277,11 +277,12 @@ its journal in memory, and syncs with the server over `/sync`.
 ## How it fits together
 
 ```
-src/core     the domain: event schemas and TypeScript types over the Swift core (mac/Sources/WhatDoCore),
+src/core     the domain: event schemas and TypeScript types over the Swift core (swift/Sources/WhatDoCore),
              which src/core/whatdo-core.wasm runs: the reducer that folds events into a TaskBook and its queries
 src/store    TaskStore — the only module that touches persistence
 src/ui       Solid components + atoms that bridge Effect into Solid
-mac/         the native Mac app (Tuist, SwiftUI), an MCP client of the server (mac/README.md)
+swift        the Swift core (Sources/WhatDoCore, WhatDoWire, WhatDoSync) and what builds it: the server (Server),
+             the web module (Embedded) and the native Mac app (Tuist, SwiftUI; swift/README.md)
 ```
 
 - **Every change is an event** (`TaskCreated`, `TaskRenamed`, `TaskMoved`,
@@ -333,7 +334,7 @@ mac/         the native Mac app (Tuist, SwiftUI), an MCP client of the server (m
 ## Extending
 
 - New kind of change → add an event to `src/core/TaskEvents.ts`, the same case to `TaskEvent` and `TaskBook.apply`
-  in `mac/Sources/WhatDoCore`, its JSON to `mac/Embedded/Sources/WhatDoWeb/Codec.swift`, a vector in `vectors/`,
+  in `swift/Sources/WhatDoCore`, its JSON to `swift/Embedded/Sources/WhatDoWeb/Codec.swift`, a vector in `vectors/`,
   and rebuild the core (below). Events are stored forever: add new ones or
   optional fields, never change what an existing one means.
 - New place for tasks → add a case to `Placement`. Older builds can't decode a
@@ -346,14 +347,14 @@ mac/         the native Mac app (Tuist, SwiftUI), an MCP client of the server (m
 
 ## The Swift core
 
-The web app's domain logic is the Swift package the Mac app uses, `mac/Sources/WhatDoCore`, built with Embedded Swift
+The web app's domain logic is the Swift package the Mac app uses, `swift/Sources/WhatDoCore`, built with Embedded Swift
 into `src/core/whatdo-core.wasm` (about 300 KB, 115 KB brotli). It's committed, so `npm` builds, the Docker image and
-the Amp box deploy need no Swift. After changing anything in WhatDoCore or `mac/Embedded`, rebuild it and commit
+the Amp box deploy need no Swift. After changing anything in WhatDoCore or `swift/Embedded`, rebuild it and commit
 both files it writes:
 
 ```sh
-mac/Embedded/setup.sh   # once: Swift 6.4.3, its Wasm SDK and binaryen (Linux x86_64)
-mac/Embedded/build.sh   # writes src/core/whatdo-core.wasm and whatdo-core.wasm.sources
+swift/Embedded/setup.sh   # once: Swift 6.4.3, its Wasm SDK and binaryen (Linux x86_64)
+swift/Embedded/build.sh   # writes src/core/whatdo-core.wasm and whatdo-core.wasm.sources
 ```
 
 `npm test` fails while `whatdo-core.wasm.sources` doesn't match the sources, and CI also builds the module from

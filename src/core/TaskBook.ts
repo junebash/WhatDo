@@ -8,7 +8,7 @@ import * as Core from "./wasm.ts"
 
 /**
  * Current state of every task and project. Derived entirely from the event log by the Swift core's reducer
- * (`TaskBook.apply` in mac/Sources/WhatDoCore), which holds its own copy of each book; the maps here are what it
+ * (`TaskBook.apply` in swift/Sources/WhatDoCore), which holds its own copy of each book; the maps here are what it
  * reports, for reading. Only `empty`, `apply` and `replay` make books.
  */
 export interface TaskBook {

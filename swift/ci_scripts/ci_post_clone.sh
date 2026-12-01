@@ -1,6 +1,6 @@
 #!/bin/sh
 # Xcode Cloud runs this after cloning. The repo has no Xcode project, so generate one with Tuist, at the version
-# mac/mise.toml pins.
+# swift/mise.toml pins.
 set -eu
 
 curl -fsSL https://mise.run | sh

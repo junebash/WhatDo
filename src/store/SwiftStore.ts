@@ -8,7 +8,7 @@ import { makeTaskStore, StorageError, TaskStore } from "./TaskStore.ts"
 
 /**
  * TaskStore on the Swift device store (WhatDoSync.Store in the core), which syncs with the Swift server
- * (mac/Server) over its own protocol. The store decides everything; this file only keeps its entries on a `Disk`,
+ * (swift/Server) over its own protocol. The store decides everything; this file only keeps its entries on a `Disk`,
  * carries its messages over a WebSocket, and runs the commands it returns, in order.
  */
 

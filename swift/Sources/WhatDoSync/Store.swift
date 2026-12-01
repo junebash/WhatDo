@@ -3,7 +3,7 @@ import WhatDoWire
 
 /// A device's copy of the account's events and the book they make, as an explicit state machine with no I/O. The host
 /// (the web app's IndexedDB and WebSocket, the Mac's SQLite and URLSession) feeds it inputs and runs the commands each
-/// one returns, in order. The server isn't a device: it owns the log (mac/Server).
+/// one returns, in order. The server isn't a device: it owns the log (swift/Server).
 public struct Store: Sendable {
   public enum State: Sendable, Hashable {
     /// Waiting for what the host has stored. Writes wait too, and are made once it has loaded, so each sorts after

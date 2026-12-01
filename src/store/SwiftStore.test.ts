@@ -8,7 +8,7 @@ import { TaskStore } from "./TaskStore.ts"
 const today = LocalDate.make("2026-10-21")
 const tomorrow = LocalDate.make("2026-10-22")
 
-/** The sync protocol's server side, in memory, as mac/Server/Sources/Server/Sync.swift answers it. */
+/** The sync protocol's server side, in memory, as swift/Server/Sources/Server/Sync.swift answers it. */
 const makeServer = () => {
   const log: Array<SwiftStore.Entry & { seq: number }> = []
   const clients = new Set<FakeSocket>()

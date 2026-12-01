@@ -21,7 +21,7 @@ export const today: Effect.Effect<LocalDate> = Effect.map(
   (millis) => fromDate(new Date(millis))
 )
 
-// Calendar arithmetic is the Swift core's (LocalDate in mac/Sources/WhatDoCore), which counts days, so daylight-saving
+// Calendar arithmetic is the Swift core's (LocalDate in swift/Sources/WhatDoCore), which counts days, so daylight-saving
 // shifts can't skip or repeat one. Only reading the clock and writing a day out for the locale happen here.
 
 export const addDays = (date: LocalDate, days: number): LocalDate => Core.addDays(date, days) as LocalDate
