@@ -10,16 +10,9 @@ extension WhatDoClient: DependencyKey {
       signIn: { server in try await account.signIn(to: server) },
       signOut: { await account.signOut() },
       updates: { await account.updates() },
-      addTask: { title, context, placement in
-        let id = Todo.ID(rawValue: UUID().uuidString.lowercased())
-        try await account.write(.taskCreated(id: id, title: title, placement: placement ?? .inbox, context: context))
-        return id
-      },
-      renameTask: { id, title in try await account.write(.taskRenamed(id: id, title: title)) },
-      moveTask: { id, placement in try await account.write(.taskMoved(id: id, to: placement)) },
-      setNotes: { id, notes in try await account.write(.taskNotesSet(id: id, notes: notes)) },
-      setContext: { id, context in try await account.write(.taskContextSet(id: id, context: context)) },
-      logHabit: { id, date, undone in try await account.write(.habitLogged(id: id, date: date, undone: undone)) }
+      write: { events in
+        for event in events { try await account.write(event) }
+      }
     )
   }()
 }

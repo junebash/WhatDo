@@ -16,14 +16,9 @@ public struct WhatDoClient: Sendable {
   public var signOut: @Sendable () async -> Void
   /// What this Mac has now, then each change, until signing out.
   public var updates: @Sendable () async -> AsyncStream<Snapshot> = { AsyncStream { $0.finish() } }
-  /// Without a placement, the task goes to the Inbox.
-  public var addTask: @Sendable (_ title: String, _ context: String?, _ placement: Placement?) async throws -> Todo.ID
-  public var renameTask: @Sendable (_ id: Todo.ID, _ title: String) async throws -> Void
-  public var moveTask: @Sendable (_ id: Todo.ID, _ to: Placement) async throws -> Void
-  public var setNotes: @Sendable (_ id: Todo.ID, _ notes: String?) async throws -> Void
-  public var setContext: @Sendable (_ id: Todo.ID, _ context: String?) async throws -> Void
-  /// Records the habit as done on that day, or takes the day back off.
-  public var logHabit: @Sendable (_ id: Habit.ID, _ date: LocalDate, _ undone: Bool) async throws -> Void
+  /// Records changes made on this Mac, one event each, in order. Like the web's store, it refuses one about a task
+  /// this Mac doesn't have; the ones before it are kept.
+  public var write: @Sendable (_ events: [TaskEvent]) async throws -> Void
 }
 
 public enum WhatDoError: Error, Equatable, LocalizedError {

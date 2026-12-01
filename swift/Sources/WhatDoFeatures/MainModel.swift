@@ -2,11 +2,15 @@ import CasePaths
 import Dependencies
 import Foundation
 import Observation
+import Sharing
 import SwiftNavigation
 import WhatDoClient
 import WhatDoCore
 
-/// The signed-in app: the places in the sidebar, the capture field under them, and what they present.
+/// The signed-in app: the places in the sidebar, the capture field under them, the line above it that offers Undo,
+/// and what they present. Every change is one or more events written through `whatDo`; the book follows from the
+/// device's next snapshot. What the web keeps per device (the Inbox as a list, Today's line, the Now timer, Welcome
+/// back) is kept in this Mac's defaults.
 @MainActor
 @Observable
 public final class MainModel {
@@ -15,21 +19,84 @@ public final class MainModel {
     public var id: Self { self }
   }
 
+  /// Later lists the same tasks under the day they're on, or under the project they belong to.
+  public enum Grouping: Hashable, Sendable {
+    case day, project
+  }
+
   @CasePathable
   public enum Destination {
     case alert(AlertState<AlertAction>)
     case taskDetail(TaskDetailModel)
+    case habitDetail(HabitDetailModel)
   }
 
   public enum AlertAction: Equatable, Sendable {
     case confirmSignOut
   }
 
+  /// The line above the capture field: what was just captured, or the decision just made with a way to take it back.
+  /// It leaves by itself after a few seconds.
+  public enum Line: Equatable {
+    case captured(id: Todo.ID, title: String, onToday: Bool)
+    case offer(Offer)
+  }
+
+  public struct Offer: Equatable {
+    public var text: String
+    var undo: [TaskEvent] = []
+    /// What else Undo puts back, kept on this Mac rather than in the book.
+    var local: Local? = nil
+
+    enum Local: Equatable {
+      case timer(NowTimer?)
+      case todayLine(TodayLine)
+    }
+  }
+
+  /// What Today's "which three matter" has been told on this Mac today. Each day starts with neither.
+  public struct TodayLine: Equatable, Sendable {
+    /// Picked three or said not now, so it isn't asked again today.
+    public var answered = false
+    /// What comes after the three is folded away.
+    public var folded = false
+  }
+
+  /// The timer started from Today's Now card: which task, and when its time is up.
+  public struct NowTimer: Equatable, Sendable {
+    public var id: Todo.ID
+    public var endsAt: Date
+  }
+
+  /// What Start gives a task: long enough to get going, short enough to say yes to.
+  public static let startDuration: TimeInterval = 10 * 60
+  /// Days without opening the app on this Mac before "Welcome back" offers to clear what piled up.
+  public static let welcomeBackAfterDays = 7
+  /// Days the done log adds each time it's asked for more.
+  public static let doneLogPage = 7
+  /// How long the line above the capture field stays.
+  static let lineLingers: Duration = .seconds(8)
+
   public var place: Place? = .today
   public var destination: Destination?
   public var captureText = ""
   /// Bound to the capture field's focus, so the model can put the cursor there.
   public var isCaptureFocused = false
+  public var grouping = Grouping.day
+  public private(set) var line: Line?
+  /// The most recent failure, until it's dismissed.
+  public var notice: String?
+  /// Why changes aren't reaching the server, shown while it lasts.
+  public private(set) var connectionProblem: String?
+  /// Today's "Pick three": the picks so far, in order, while picking.
+  public private(set) var picks: [Todo.ID]?
+  /// While the Now timer runs, whether the rest of Today shows under the card.
+  public var restShown = false
+  /// How many days of the done log show; none while it's folded.
+  public var doneLogShown = 0
+  public internal(set) var queue = SortQueue()
+  public internal(set) var nowCard = NowCard()
+
   /// What this Mac has, read on its own today. Nil until the device has loaded.
   public var book: Book? {
     contents.map { contents in
@@ -38,43 +105,40 @@ public final class MainModel {
       return book
     }
   }
-  /// Why changes aren't reaching the server, shown while it lasts. Changes that fail alert instead.
-  public private(set) var connectionProblem: String?
+
   private var contents: TaskBook?
   private var today = LocalDate(year: 1970, month: 1, day: 1)
-  private var capturedID: Todo.ID?
+  private var chosenContext: String?
+  private var welcomeAnswered = false
+  @ObservationIgnored private var lineTimer: Task<Void, Never>?
+
+  @ObservationIgnored @Shared(.appStorage("sortAsList")) public var sortAsList = false
+  @ObservationIgnored @Shared(.appStorage("todayLine")) private var storedTodayLine = ""
+  @ObservationIgnored @Shared(.appStorage("nowTimer")) private var storedNowTimer = ""
+  @ObservationIgnored @Shared(.appStorage("lastOpened")) private var lastOpened = ""
+  @ObservationIgnored @Shared(.appStorage("welcomeBack")) private var welcomeBackDay = ""
 
   @ObservationIgnored public var onSignedOut: @MainActor () -> Void = unimplemented("MainModel.onSignedOut")
-  @ObservationIgnored @Dependency(\.calendar) private var calendar
+  @ObservationIgnored @Dependency(\.calendar) public var calendar
   @ObservationIgnored @Dependency(\.continuousClock) private var clock
-  @ObservationIgnored @Dependency(\.date.now) private var now
+  @ObservationIgnored @Dependency(\.date) private var date
+  @ObservationIgnored @Dependency(\.uuid) private var uuid
   @ObservationIgnored @Dependency(\.whatDo) private var whatDo
 
   public init() {}
 
-  /// The task captured last, offered "Do today" while it's still in the Inbox.
-  public var capturedTask: Todo? {
-    book?.tasks.first { $0.id == capturedID && $0.placement == .inbox }
-  }
-
-  public func badge(for place: Place) -> Int {
-    switch place {
-    case .inbox: book?.inbox.count ?? 0
-    case .habits: book?.habitGroups.due.count ?? 0
-    case .today, .later: 0
-    }
-  }
+  // MARK: Running
 
   /// Shows what this Mac has and keeps up with it as changes arrive from here and from other devices, and with the
   /// day as it turns.
   public func task() async {
-    today = LocalDate(now, in: calendar)
+    dayTurned(to: LocalDate(date.now, in: calendar))
     let dayTurns = Task { [weak self] in
       while !Task.isCancelled {
         try? await self?.clock.sleep(for: .seconds(60))
         guard let self else { return }
-        let day = LocalDate(now, in: calendar)
-        if day != today { today = day }
+        let day = LocalDate(date.now, in: calendar)
+        if day != today { dayTurned(to: day) }
       }
     }
     defer { dayTurns.cancel() }
@@ -84,8 +148,61 @@ public final class MainModel {
       contents = snapshot.book
       connectionProblem =
         snapshot.sync == .offline ? "Can't reach the server. Changes are kept on this Mac and sync once it's back." : nil
+      bookChanged()
     }
   }
+
+  private func dayTurned(to day: LocalDate) {
+    today = day
+    // Welcome back is offered on the day of the return, which is stored so it survives a relaunch.
+    if let last = LocalDate(lastOpened), last.days(until: day) >= Self.welcomeBackAfterDays {
+      $welcomeBackDay.withLock { $0 = day.description }
+    }
+    $lastOpened.withLock { $0 = day.description }
+    bookChanged()
+  }
+
+  /// Keeps what's derived from the book in step with it: the Now timer stops once its task is no longer on today,
+  /// and the Inbox's round and card follow the queue.
+  private func bookChanged() {
+    guard let book else { return }
+    if let timer = storedTimer, !book.tasks.contains(where: { $0.id == timer.id && $0.placement == .scheduled(today) }) {
+      setTimer(nil)
+    }
+    if chosenContext != nil, contextFilter == nil { chosenContext = nil }
+    queue.follow(book.inbox(in: contextFilter), book: book, calendar: calendar)
+  }
+
+  // MARK: Places
+
+  public func badge(for place: Place) -> Int {
+    switch place {
+    case .inbox: book?.inbox.count ?? 0
+    case .habits: book?.habitGroups.due.count ?? 0
+    case .today, .later: 0
+    }
+  }
+
+  public func go(to place: Place) {
+    self.place = place
+  }
+
+  /// The context every place is narrowed to. Falls back to none once nothing open has it.
+  public var contextFilter: String? {
+    get { chosenContext.flatMap { book?.contents.contexts().contains($0) == true ? $0 : nil } }
+    set {
+      chosenContext = newValue
+      bookChanged()
+    }
+  }
+
+  /// Contexts with something left to do, the ones worth filtering by.
+  public var activeContexts: [String] { book?.contents.contexts() ?? [] }
+
+  /// Contexts offered when tagging: any used lately, so finishing the last errand doesn't forget @errands.
+  public var recentContexts: [String] { book.map { $0.contents.contexts(since: $0.today.adding(days: -30)) } ?? [] }
+
+  // MARK: Capture and the line
 
   public func captureCommandTapped() {
     isCaptureFocused = true
@@ -98,51 +215,203 @@ public final class MainModel {
     let (title, context) = Context.extract(typed.trimmingCharacters(in: .whitespacesAndNewlines))
     guard !title.isEmpty else { return }
     captureText = ""
-    do {
-      capturedID = try await whatDo.addTask(title, context, nil)
-    } catch {
-      if captureText.isEmpty { captureText = typed }
-      handle(error)
+    let id = newID(Todo.self)
+    if await perform([.taskCreated(id: id, title: title, placement: .inbox, context: context)]) {
+      show(.captured(id: id, title: title, onToday: false))
+    } else if captureText.isEmpty {
+      captureText = typed
     }
+  }
+
+  /// The task captured last, offered "Do today" while it's still in the Inbox.
+  public var capturedTask: Todo? {
+    guard case .captured(let id, _, false) = line else { return nil }
+    return book?.tasks.first { $0.id == id && $0.placement == .inbox }
   }
 
   public func doTodayButtonTapped() async {
     guard let task = capturedTask else { return }
-    capturedID = nil
-    await move(task, .today)
+    if await perform([.taskMoved(id: task.id, to: .scheduled(today))]) {
+      show(.captured(id: task.id, title: task.title, onToday: true))
+    }
+  }
+
+  public func undoButtonTapped() async {
+    guard case .offer(let offer) = line else { return }
+    show(nil)
+    if !offer.undo.isEmpty { await perform(offer.undo) }
+    switch offer.local {
+    case .timer(let timer): setTimer(timer)
+    case .todayLine(let line): todayLine = line
+    case nil: break
+    }
+  }
+
+  private func show(_ next: Line?) {
+    line = next
+    lineTimer?.cancel()
+    guard next != nil else { return }
+    lineTimer = Task { [weak self, clock] in
+      guard (try? await clock.sleep(for: Self.lineLingers)) != nil else { return }
+      self?.line = nil
+    }
+  }
+
+  // MARK: Writing
+
+  /// Makes a decision and offers to take it back.
+  @discardableResult
+  public func perform(_ decision: Decision) async -> Bool {
+    guard await perform(decision.events) else { return false }
+    show(.offer(Offer(text: decision.summary.text(today: today), undo: decision.undo)))
+    return true
+  }
+
+  /// Writes events. A failure shows a notice; being signed out goes back to sign-in.
+  @discardableResult
+  public func perform(_ events: [TaskEvent]) async -> Bool {
+    do {
+      try await whatDo.write(events)
+      return true
+    } catch WhatDoError.signedOut {
+      onSignedOut()
+    } catch is CancellationError {
+    } catch {
+      notice = error.localizedDescription
+    }
+    return false
+  }
+
+  func newID<Owner>(_: Owner.Type) -> Identifier<Owner> {
+    Identifier(rawValue: uuid().uuidString.lowercased())
+  }
+
+  // MARK: Tasks
+
+  /// Moves a task, with Undo. Moving it where it already is changes nothing.
+  public func move(_ task: Todo, to placement: Placement) async {
+    guard task.placement != placement else { return }
+    await perform(.move(task, to: placement))
   }
 
   public func move(_ task: Todo, _ move: Move) async {
-    guard let today = book?.today else { return }
-    await perform { try await whatDo.moveTask(task.id, move.placement(today: today)) }
+    await self.move(task, to: move.placement(today: today))
   }
 
-  /// Only tasks done today are listed, and reopening one puts it back on today.
+  /// Finishing a task takes it out of the list in front of the user, so it can be undone. Unchecking one finished
+  /// today puts it back on that day with no undo, next to the checkbox that brought it there; one finished on a day
+  /// gone by goes to the Backlog, not back on that day where it would wait as a leftover.
   public func checkboxTapped(_ task: Todo) async {
-    await move(task, task.placement.isOpen ? .done : .today)
+    switch task.placement {
+    case .done(let day) where day < today: await move(task, to: .backlog)
+    case .done(let day): await perform([.taskMoved(id: task.id, to: .scheduled(day))])
+    default: await move(task, to: .done(today))
+    }
+  }
+
+  /// Adds a task where it'll be. Ending it with "@errands" gives it that context; otherwise it takes the context
+  /// the places are narrowed to, so it stays in view. With `before`, it goes right before that task.
+  @discardableResult
+  public func add(
+    _ text: String, to placement: Placement, project: Project.ID? = nil, before: Todo.ID? = nil
+  ) async -> Bool {
+    let (title, context) = Context.extract(text.trimmingCharacters(in: .whitespacesAndNewlines))
+    guard !title.isEmpty else { return false }
+    let id = newID(Todo.self)
+    var events: [TaskEvent] = [
+      .taskCreated(id: id, title: title, placement: placement, context: context ?? contextFilter, project: project)
+    ]
+    if let before { events.append(.taskReordered(id: id, anchor: before, side: .before)) }
+    return await perform(events)
+  }
+
+  /// Puts `task` right before or after `anchor`.
+  public func reorder(_ task: Todo, _ side: TaskEvent.Side, _ anchor: Todo) async {
+    guard task.id != anchor.id else { return }
+    await perform([.taskReordered(id: task.id, anchor: anchor.id, side: side)])
+  }
+
+  /// Moves the task at `from` in `list` so it lands at `to` (as `List.onMove` counts: before the task there now).
+  public func reorder(in list: [Todo], from: Int, to: Int) async {
+    guard list.indices.contains(from), to != from, to != from + 1 else { return }
+    if to >= list.count {
+      await reorder(list[from], .after, list[list.count - 1])
+    } else {
+      await reorder(list[from], .before, list[to])
+    }
+  }
+
+  public func setContext(_ task: Todo, _ context: String?) async {
+    guard task.context != context else { return }
+    await perform([.taskContextSet(id: task.id, context: context)])
+  }
+
+  public func setProject(_ task: Todo, _ project: Project.ID?) async {
+    guard task.project != project else { return }
+    await perform([.taskProjectSet(id: task.id, project: project)])
+  }
+
+  /// Creates a project, and makes `task` its first step when given.
+  public func startProject(_ name: String, with task: Todo? = nil) async {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else { return }
+    let id = newID(Project.self)
+    await perform([.projectCreated(id: id, name: name)] + (task.map { [.taskProjectSet(id: $0.id, project: id)] } ?? []))
+  }
+
+  public func closeProject(_ project: Project) async {
+    await perform([.projectClosed(id: project.id)])
+  }
+
+  /// Puts a task ahead of its project's next action, so it becomes the next action.
+  public func makeNextAction(_ task: Todo) async {
+    guard let first = book?.projectSteps(task.project)?.steps.first, first.id != task.id else { return }
+    await reorder(task, .before, first)
+  }
+
+  public func allToBacklog(_ tasks: [Todo]) async {
+    guard !tasks.isEmpty else { return }
+    await perform(.allToBacklog(tasks))
   }
 
   public func taskTapped(_ task: Todo) {
-    guard let today = book?.today else { return }
-    let model = withDependencies(from: self) { TaskDetailModel(task: task, today: today) }
-    model.onFinish = { [weak self] changes in await self?.finishEditing(task, changes) }
+    let model = withDependencies(from: self) { TaskDetailModel(task: task) }
+    model.main = self
     destination = .taskDetail(model)
   }
 
-  public func didItButtonTapped(_ habit: Habit) async {
-    guard let today = book?.today else { return }
-    await perform { try await whatDo.logHabit(habit.id, today, false) }
+  // MARK: Habits
+
+  public func log(_ habit: Habit, on day: LocalDate? = nil, done: Bool = true) async {
+    await perform(.log(habit, on: day ?? today, done: done))
   }
 
-  /// Takes today back off a habit done today.
-  public func habitUndoButtonTapped(_ habit: Habit) async {
-    guard let today = book?.today else { return }
-    await perform { try await whatDo.logHabit(habit.id, today, true) }
+  public func notYet(_ habit: Habit, days: Int) async {
+    await perform(.putOff(habit, days: days, today: today))
+  }
+
+  public func habitTapped(_ habit: Habit) {
+    let model = withDependencies(from: self) { HabitDetailModel(habit: habit) }
+    model.main = self
+    destination = .habitDetail(model)
+  }
+
+  /// Starts tracking a habit and opens its sheet, where its rhythm is set.
+  @discardableResult
+  public func addHabit(_ name: String) async -> Bool {
+    let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else { return false }
+    let id = newID(Habit.self)
+    guard await perform([.habitCreated(id: id, name: name)]) else { return false }
+    habitTapped(Habit(id: id, name: name))
+    return true
   }
 
   public func habitsDueButtonTapped() {
     place = .habits
   }
+
+  // MARK: Signing out
 
   public func signOutButtonTapped() {
     destination = .alert(.signOut)
@@ -157,36 +426,210 @@ public final class MainModel {
       break
     }
   }
+}
 
-  private func finishEditing(_ task: Todo, _ changes: [TaskDetailModel.Change]) async {
-    destination = nil
-    guard !changes.isEmpty else { return }
-    await perform {
-      for change in changes {
-        switch change {
-        case .rename(let title): try await whatDo.renameTask(task.id, title)
-        case .notes(let notes): try await whatDo.setNotes(task.id, notes)
-        case .context(let context): try await whatDo.setContext(task.id, context)
-        case .move(let placement): try await whatDo.moveTask(task.id, placement)
-        }
-      }
+// MARK: Today
+
+extension MainModel {
+  /// Today as it's shown: the plan, its line, the Now card and what's asked.
+  public struct TodayScreen: Equatable {
+    public var plan: Book.TodayPlan
+    public var line: TodayLine
+    /// The task whose timer runs, still on today.
+    public var running: Todo?
+    /// With a context chosen and nothing of it on Today, the first of its tasks from Later, offered as Now.
+    public var fromLater: Todo?
+
+    public var folded: Bool { plan.split && line.folded }
+    /// "N on Today. Which three matter?"
+    public var asking: Bool { plan.split && plan.places > 0 && !line.answered && running == nil }
+    /// The first of the day's three. Once all three are done, Today is back to a list.
+    public var now: Todo? { plan.split && plan.places == 0 ? nil : plan.planned.first }
+    /// What's listed: everything planned, or only the three while the rest is folded away.
+    public var shown: [Todo] { folded ? Array(plan.planned.prefix(plan.places)) : plan.planned }
+    /// Where the line goes in `shown`, before the task at this index; nil without one.
+    public var lineAt: Int? { plan.split && !folded ? plan.places : nil }
+    /// Where Later today puts the Now card's task among the rest: after the third of the three, so it stays among
+    /// them; with fewer tasks, last. Nil when nothing else is there to come first.
+    public var laterAt: Int? {
+      plan.planned.count < 2 ? nil : min(max(plan.places, 2), plan.planned.count) - 1
+    }
+    /// "1 of 3".
+    public var position: String { "1 of \(plan.split ? plan.places : plan.planned.count)" }
+    public var underTheLine: Int { plan.planned.count - plan.places }
+  }
+
+  public var todayScreen: TodayScreen? {
+    guard let book else { return nil }
+    let plan = book.todayPlan(in: contextFilter)
+    return TodayScreen(
+      plan: plan, line: todayLine, running: runningTask,
+      fromLater: contextFilter.flatMap { plan.planned.isEmpty ? book.fromLater($0) : nil })
+  }
+
+  public internal(set) var todayLine: TodayLine {
+    get {
+      let parts = storedTodayLine.split(separator: " ")
+      guard parts.count == 3, parts[0] == today.description[...] else { return TodayLine() }
+      return TodayLine(answered: parts[1] == "1", folded: parts[2] == "1")
+    }
+    set {
+      $storedTodayLine.withLock { $0 = "\(today) \(newValue.answered ? 1 : 0) \(newValue.folded ? 1 : 0)" }
     }
   }
 
-  /// Runs a change. The book follows from the device's next snapshot.
-  private func perform(_ work: () async throws -> Void) async {
-    do {
-      try await work()
-    } catch {
-      handle(error)
+  public func foldButtonTapped() {
+    todayLine.folded.toggle()
+  }
+
+  public func pickButtonTapped() {
+    picks = []
+  }
+
+  public func cancelPickingButtonTapped() {
+    picks = nil
+  }
+
+  /// Picks or unpicks a task. Picking the last of the three puts the picks first, folds the rest away, and offers
+  /// Undo, which asks again.
+  public func pickTapped(_ task: Todo) async {
+    guard var picked = picks, let screen = todayScreen else { return }
+    if let i = picked.firstIndex(of: task.id) { picked.remove(at: i) } else { picked.append(task.id) }
+    guard picked.count >= screen.plan.places else { return picks = picked }
+    picks = nil
+    todayLine = TodayLine(answered: true, folded: true)
+    let tasks = picked.compactMap { id in screen.plan.planned.first { $0.id == id } }
+    let decision = Decision.putFirst(tasks, in: screen.plan.planned)
+    guard await perform(decision.events) else { return }
+    show(.offer(Offer(text: decision.summary.text(today: today), undo: decision.undo, local: .todayLine(TodayLine()))))
+  }
+
+  public func notNowPickingButtonTapped() {
+    let before = todayLine
+    todayLine.answered = true
+    show(.offer(Offer(text: "Asks again tomorrow.", local: .todayLine(before))))
+  }
+
+  /// Unfolds what's under the line, where a task added to Today lands.
+  public func addedToToday() {
+    todayLine.folded = false
+    restShown = true
+  }
+
+  public func showEarlierDaysTapped() {
+    doneLogShown = doneLogShown > 0 ? 0 : Self.doneLogPage
+  }
+
+  public func showMoreDaysTapped() {
+    doneLogShown += Self.doneLogPage
+  }
+
+  // MARK: Welcome back
+
+  /// On the day the app is opened again after a while away, offered in place of a pile to face first.
+  public var welcomeBack: [Todo]? {
+    guard !welcomeAnswered, welcomeBackDay == today.description, let leftovers = book?.inbox.leftovers,
+      !leftovers.isEmpty
+    else { return nil }
+    return leftovers
+  }
+
+  public func goThroughThemTapped() {
+    place = .inbox
+    welcomeAnswered = true
+    $welcomeBackDay.withLock { $0 = "" }
+  }
+}
+
+// MARK: Now
+
+extension MainModel {
+  /// The Now card's own state: which of its questions is up, for which task.
+  public struct NowCard: Equatable, Sendable {
+    public enum Mode: Equatable, Sendable {
+      case quick, tooBig, notNow, stuck, wait
+    }
+
+    var taskID: Todo.ID?
+    public var mode = Mode.quick
+    public var firstStep = ""
+  }
+
+  public func nowMode(for task: Todo) -> NowCard.Mode {
+    nowCard.taskID == task.id ? nowCard.mode : .quick
+  }
+
+  public func setNowMode(_ mode: NowCard.Mode, for task: Todo) {
+    if nowCard.taskID != task.id { nowCard = NowCard(taskID: task.id) }
+    nowCard.mode = mode
+  }
+
+  public var firstStepText: String {
+    get { nowCard.firstStep }
+    set { nowCard.firstStep = newValue }
+  }
+
+  public var timer: NowTimer? { runningTask == nil ? nil : storedTimer }
+
+  /// Not now asks what's in the way once the task has been put off a week or more.
+  public func notNowButtonTapped(_ task: Todo) {
+    setNowMode(task.daysPutOff(today: today) >= Todo.putOffFromDays ? .stuck : .notNow, for: task)
+  }
+
+  /// Starts ten minutes on a task. One offered from Later comes onto Today first.
+  public func startButtonTapped(_ task: Todo) async {
+    if task.placement != .scheduled(today) {
+      guard await perform(.move(task, to: .scheduled(today))) else { return }
+    }
+    setTimer(NowTimer(id: task.id, endsAt: date.now.addingTimeInterval(Self.startDuration)))
+  }
+
+  /// Stops the timer, which Undo starts again with the time it had.
+  public func stopButtonTapped() {
+    let stopped = storedTimer
+    setTimer(nil)
+    show(.offer(Offer(text: "Stopped. It stays up next.", local: .timer(stopped))))
+  }
+
+  /// Decides about the Now card's task. Its timer stops with it.
+  public func nowMove(_ task: Todo, to placement: Placement) async {
+    await move(task, to: placement)
+    if storedTimer?.id == task.id { setTimer(nil) }
+  }
+
+  public func laterTodayButtonTapped() async {
+    guard let screen = todayScreen, let at = screen.laterAt, let decision = Decision.putLaterToday(screen.plan.planned, at: at)
+    else { return }
+    await perform(decision)
+  }
+
+  /// Puts a task of Today first, where the Now card takes it from.
+  public func upNow(_ task: Todo) async {
+    guard let planned = todayScreen?.plan.planned else { return }
+    await perform(.putUpNow(task, in: planned))
+  }
+
+  public func saveStepButtonTapped(_ task: Todo) async {
+    guard let decision = Decision.addFirstStep(task, step: nowCard.firstStep) else { return }
+    if await perform(decision) {
+      nowCard = NowCard(taskID: task.id)
     }
   }
 
-  private func handle(_ error: any Error) {
-    switch error {
-    case WhatDoError.signedOut: onSignedOut()
-    case is CancellationError: break
-    default: destination = .alert(.failed(error))
+  private var runningTask: Todo? {
+    guard let timer = storedTimer else { return nil }
+    return book?.tasks.first { $0.id == timer.id && $0.placement == .scheduled(today) }
+  }
+
+  private var storedTimer: NowTimer? {
+    let parts = storedNowTimer.split(separator: " ")
+    guard parts.count == 2, let millis = Double(parts[1]) else { return nil }
+    return NowTimer(id: Todo.ID(rawValue: String(parts[0])), endsAt: Date(timeIntervalSince1970: millis / 1000))
+  }
+
+  private func setTimer(_ timer: NowTimer?) {
+    $storedNowTimer.withLock {
+      $0 = timer.map { "\($0.id) \(Int64($0.endsAt.timeIntervalSince1970 * 1000))" } ?? ""
     }
   }
 }
@@ -200,14 +643,6 @@ extension AlertState where Action == MainModel.AlertAction {
       ButtonState(role: .cancel) { TextState("Cancel") }
     } message: {
       TextState("Your tasks stay on the server and your other devices, and come back when you sign in again.")
-    }
-  }
-
-  static func failed(_ error: any Error) -> Self {
-    AlertState {
-      TextState("That didn't go through")
-    } message: {
-      TextState(error.localizedDescription)
     }
   }
 }

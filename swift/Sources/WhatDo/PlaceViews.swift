@@ -2,138 +2,805 @@ import SwiftUI
 import WhatDoCore
 import WhatDoFeatures
 
+// MARK: Today
+
 struct TodayView: View {
-  let model: MainModel
+  @Bindable var model: MainModel
   let book: Book
 
   var body: some View {
-    let plan = book.todayPlan
-    let habitsDue = book.habitGroups.due.count
+    let screen = model.todayScreen!
+    let plan = screen.plan
+    let habitsDue = book.habitGroups.due
     List {
-      if habitsDue > 0 {
-        Button(habitsDue == 1 ? "1 habit due" : "\(habitsDue) habits due") { model.habitsDueButtonTapped() }
-          .buttonStyle(.link)
+      if let pile = model.welcomeBack {
+        Section {
+          VStack(alignment: .leading, spacing: 8) {
+            Text("Welcome back.").font(.title3.bold())
+            Text("\(pile.count) \(pile.count == 1 ? "thing" : "things") piled up while you were away. Nothing is lost: send them all to the Backlog and start fresh, or go through them now.")
+              .foregroundStyle(.secondary)
+            HStack {
+              Button("All to backlog") { Task { await model.allToBacklog(pile) } }.buttonStyle(.borderedProminent)
+              Button("Go through them") { model.goThroughThemTapped() }
+            }
+          }
+          .padding(.vertical, 4)
+        }
       }
       Section {
-        ForEach(plan.three) { TaskRow(model: model, book: book, task: $0) }
-      }
-      if !plan.ifThereIsTime.isEmpty {
-        Section("If there's time") {
-          ForEach(plan.ifThereIsTime) { TaskRow(model: model, book: book, task: $0) }
+        if let picks = model.picks, screen.asking {
+          PickList(model: model, plan: plan, picks: picks)
+        } else {
+          if screen.asking {
+            VStack(alignment: .leading, spacing: 6) {
+              Text("\(plan.planned.count) on Today. Which \(matter(plan.places))?").font(.headline)
+              Text((plan.places == 3 ? "Three is a day you can finish." : "What's done today counts toward the three.") + " The rest stay on Today, below them.")
+                .foregroundStyle(.secondary)
+              HStack {
+                Button("Pick \(counted(plan.places))") { model.pickButtonTapped() }
+                Button("Not now") { model.notNowPickingButtonTapped() }
+              }
+            }
+            .padding(.vertical, 4)
+          }
+          if plan.split, plan.places == 0, !plan.planned.isEmpty {
+            Text("Your three are done.").foregroundStyle(.secondary)
+          }
+          if let running = screen.running {
+            NowCardView(model: model, book: book, screen: screen, task: running, position: "")
+            let rest = plan.planned.filter { $0.id != running.id }
+            if !rest.isEmpty {
+              Button(model.restShown ? "Hide the rest of Today" : "Rest of Today · \(rest.count)") { model.restShown.toggle() }
+                .buttonStyle(.link)
+              if model.restShown {
+                ForEach(rest) { TaskRow(model: model, book: book, task: $0) }
+              }
+            }
+          } else if let now = screen.now {
+            NowCardView(model: model, book: book, screen: screen, task: now, position: screen.position)
+            let listed = Array(screen.shown.dropFirst())
+            ForEach(Array(listed.enumerated()), id: \.element.id) { i, task in
+              if screen.lineAt.map({ $0 - 1 }) == i { FoldToggle(model: model, screen: screen) }
+              TaskRow(model: model, book: book, task: task) {
+                Button("Up now") { Task { await model.upNow(task) } }.help("Put it on the Now card")
+              }
+            }
+            .onMove { from, to in
+              guard let first = from.first else { return }
+              Task { await model.reorder(in: listed, from: first, to: to) }
+            }
+            if screen.folded { FoldToggle(model: model, screen: screen) }
+          } else if let task = screen.fromLater {
+            NowCardView(model: model, book: book, screen: screen, task: task, position: "From Later", fromLater: true)
+          }
+          if plan.planned.isEmpty, screen.fromLater == nil {
+            if let context = model.contextFilter {
+              Text("Nothing for @\(context) today.").foregroundStyle(.secondary)
+            } else if !plan.done.isEmpty {
+              Text("All done for today.").foregroundStyle(.secondary)
+            } else {
+              HStack(spacing: 4) {
+                Text("Nothing planned yet. Pick something from").foregroundStyle(.secondary)
+                Button("Inbox") { model.go(to: .inbox) }.buttonStyle(.link)
+                Text("or").foregroundStyle(.secondary)
+                Button("Later") { model.go(to: .later) }.buttonStyle(.link)
+              }
+            }
+          }
+          AddHere(prompt: "Add to Today") { text in
+            let added = await model.add(text, to: .scheduled(book.today), before: plan.landing)
+            if added { model.addedToToday() }
+            return added
+          }
         }
+      }
+      if !habitsDue.isEmpty {
+        Button {
+          model.habitsDueButtonTapped()
+        } label: {
+          HStack {
+            Text("↺ \(habitsDue.count) \(habitsDue.count == 1 ? "habit" : "habits") due")
+            Text(habitsDue.map(\.name).joined(separator: ", ")).foregroundStyle(.secondary).lineLimit(1)
+          }
+        }
+        .buttonStyle(.link)
       }
       if !plan.done.isEmpty || !plan.habitsDone.isEmpty {
-        Section("Done today") {
+        Section("Done today · \(plan.done.count + plan.habitsDone.count)") {
           ForEach(plan.done) { TaskRow(model: model, book: book, task: $0) }
-          ForEach(plan.habitsDone) { habit in
-            HStack {
-              Button { Task { await model.habitUndoButtonTapped(habit) } } label: {
-                Image(systemName: "arrow.uturn.backward.circle")
-              }
-              .buttonStyle(.borderless)
-              .help("Take today back off")
-              Text(habit.name).foregroundStyle(.secondary)
-            }
-          }
+          ForEach(plan.habitsDone) { HabitDoneRow(model: model, habit: $0, date: book.today) }
         }
       }
+      DoneLog(model: model, book: book)
     }
-    .overlay {
-      if plan.three.isEmpty && plan.done.isEmpty {
-        ContentUnavailableView(
-          "Nothing planned", systemImage: "sun.max", description: Text("Pick what today is for from the Inbox or Later."))
+  }
+}
+
+private func counted(_ n: Int) -> String { ["", "one", "two", "three"][min(n, 3)] }
+private func matter(_ n: Int) -> String { "\(counted(n)) \(n == 1 ? "matters" : "matter")" }
+
+struct FoldToggle: View {
+  let model: MainModel
+  let screen: MainModel.TodayScreen
+
+  var body: some View {
+    Button("If there's time · \(screen.underTheLine) \(screen.folded ? "▸" : "▾")") { model.foldButtonTapped() }
+      .buttonStyle(.link)
+      .foregroundStyle(.secondary)
+  }
+}
+
+struct PickList: View {
+  let model: MainModel
+  let plan: Book.TodayPlan
+  let picks: [Todo.ID]
+
+  var body: some View {
+    HStack {
+      Text("Click the \(counted(plan.places)) that \(plan.places == 1 ? "matters" : "matter")").font(.headline)
+      Text("\(picks.count) of \(plan.places)").foregroundStyle(.secondary)
+      Spacer()
+      Button("Cancel") { model.cancelPickingButtonTapped() }
+    }
+    ForEach(plan.planned) { task in
+      let at = picks.firstIndex(of: task.id)
+      Button { Task { await model.pickTapped(task) } } label: {
+        HStack {
+          Text(task.title)
+          Spacer()
+          Text(at.map { "\($0 + 1)" } ?? "Pick").foregroundStyle(at == nil ? Color.secondary : Color.accentColor)
+        }
+        .contentShape(Rectangle())
+      }
+      .buttonStyle(.plain)
+    }
+  }
+}
+
+/// Today's first task as a card that helps start it: Start runs ten minutes, Too big asks for the first step, Not now
+/// asks when instead. Put off a week or more, Not now asks what's in the way.
+struct NowCardView: View {
+  @Bindable var model: MainModel
+  let book: Book
+  let screen: MainModel.TodayScreen
+  let task: Todo
+  let position: String
+  var fromLater = false
+
+  var body: some View {
+    let today = book.today
+    let running = model.timer?.id == task.id ? model.timer : nil
+    let ended = running.map { $0.endsAt <= .now } ?? false
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text("NOW").font(.caption.bold()).foregroundStyle(.tint)
+        Spacer()
+        if let running {
+          TimerText(endsAt: running.endsAt).font(.caption).foregroundStyle(.secondary)
+        } else {
+          Text(position).font(.caption).foregroundStyle(.secondary)
+        }
+        Button("Details") { model.taskTapped(task) }.controlSize(.small)
+      }
+      Text(task.title).font(.title2.bold())
+      if let notes = task.notes { Text(notes).foregroundStyle(.secondary).lineLimit(3) }
+      let meta = [task.context.map { "@\($0)" }, task.putOffLabel(today: today)].compactMap { $0 }
+      if running == nil, !meta.isEmpty { Text(meta.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary) }
+      if let running {
+        TimerText(endsAt: running.endsAt).font(.system(size: 40, weight: .semibold).monospacedDigit())
+        if ended { Text("Ten minutes. Keep going? Stopping is fine. It stays up next.").foregroundStyle(.secondary) }
+        HStack {
+          Button("Done") { Task { await model.nowMove(task, to: .done(today)) } }.buttonStyle(.borderedProminent)
+          if ended { Button("10 more") { Task { await model.startButtonTapped(task) } } }
+          Button(ended ? "Stop here" : "Stop") { model.stopButtonTapped() }
+        }
+      } else if fromLater {
+        Text("Nothing for @\(task.context ?? "") is left on Today. This one is in Later.").foregroundStyle(.secondary)
+        Button("Start 10 min") { Task { await model.startButtonTapped(task) } }.buttonStyle(.borderedProminent)
+      } else {
+        modeView(today)
+      }
+    }
+    .padding(14)
+    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    .padding(.vertical, 4)
+  }
+
+  @ViewBuilder
+  private func modeView(_ today: LocalDate) -> some View {
+    switch model.nowMode(for: task) {
+    case .quick:
+      HStack {
+        Button("Start 10 min") { Task { await model.startButtonTapped(task) } }.buttonStyle(.borderedProminent)
+        Button("Too big") { model.setNowMode(.tooBig, for: task) }
+        Button("Not now") { model.notNowButtonTapped(task) }
+        Spacer()
+        Button("Already did it") { Task { await model.nowMove(task, to: .done(today)) } }.buttonStyle(.link)
+      }
+    case .tooBig:
+      HStack {
+        Text("Under two minutes? Just do it.").foregroundStyle(.secondary)
+        Button("Did it") { Task { await model.nowMove(task, to: .done(today)) } }
+      }
+      Text("What's the first thing you'd physically do?").font(.headline)
+      TextField("First step", text: $model.firstStepText)
+        .textFieldStyle(.roundedBorder)
+        .onSubmit { Task { await model.saveStepButtonTapped(task) } }
+      Text("It goes first in the task's notes.").font(.callout).foregroundStyle(.secondary)
+      HStack {
+        Button("Back") { model.setNowMode(.quick, for: task) }
+        Button("Save step") { Task { await model.saveStepButtonTapped(task) } }.buttonStyle(.borderedProminent)
+      }
+    case .notNow:
+      Text("When, then?").font(.headline)
+      HStack {
+        laterToday
+        Button("Tomorrow") { Task { await model.nowMove(task, to: .scheduled(today.adding(days: 1))) } }
+        DayPickerButton(title: "Pick day", today: today) { day in Task { await model.nowMove(task, to: .scheduled(day)) } }
+        Button("Waiting on someone") { model.setNowMode(.wait, for: task) }
+      }
+      back
+    case .stuck:
+      Text("Put off \(task.daysPutOff(today: today)) days. What's in the way?").font(.headline)
+      HStack {
+        Button("Too big") { model.setNowMode(.tooBig, for: task) }
+        DayPickerButton(title: "Wrong day", today: today) { day in Task { await model.nowMove(task, to: .scheduled(day)) } }
+        Button("Not happening", role: .destructive) { Task { await model.nowMove(task, to: .canceled) } }
+        laterToday
+      }
+      back
+    case .wait:
+      Text("Check back when?").font(.headline)
+      HStack {
+        CheckBackButtons(today: today, current: task.placement.waitingDay) { day in
+          Task { await model.nowMove(task, to: .waiting(day)) }
+        }
+      }
+      back
+    }
+  }
+
+  @ViewBuilder private var laterToday: some View {
+    if screen.laterAt != nil {
+      Button("Later today") { Task { await model.laterTodayButtonTapped() } }
+    }
+  }
+
+  private var back: some View {
+    Button("Back") { model.setNowMode(.quick, for: task) }.buttonStyle(.link)
+  }
+}
+
+/// What got done on the days before today, latest first, folded away until asked for.
+struct DoneLog: View {
+  let model: MainModel
+  let book: Book
+
+  var body: some View {
+    let days = book.contents.doneBefore(book.today)
+    if !days.isEmpty {
+      Button(model.doneLogShown > 0 ? "Hide earlier days" : "Show earlier days") { model.showEarlierDaysTapped() }
+        .buttonStyle(.link)
+      ForEach(days.prefix(model.doneLogShown), id: \.date) { day in
+        Section("\(day.date.past(today: book.today)) · \(day.tasks.count + day.habits.count)") {
+          ForEach(day.tasks) { TaskRow(model: model, book: book, task: $0) }
+          ForEach(day.habits) { HabitDoneRow(model: model, habit: $0, date: day.date) }
+        }
+      }
+      if model.doneLogShown > 0, days.count > model.doneLogShown {
+        Button("Show more days") { model.showMoreDaysTapped() }.buttonStyle(.link)
       }
     }
   }
 }
+
+/// A habit done on `date`; its mark takes the day back off.
+struct HabitDoneRow: View {
+  let model: MainModel
+  let habit: Habit
+  let date: LocalDate
+
+  var body: some View {
+    HStack(spacing: 8) {
+      Button { Task { await model.log(habit, on: date, done: false) } } label: { Text("↺") }
+        .buttonStyle(.borderless)
+        .help("Mark not done")
+      VStack(alignment: .leading, spacing: 2) {
+        Text(habit.name)
+        Text((["Habit", habit.rhythmLabel] as [String?]).compactMap { $0 }.joined(separator: " · "))
+          .font(.caption).foregroundStyle(.secondary)
+      }
+      Spacer()
+    }
+    .contentShape(Rectangle())
+    .onTapGesture { model.habitTapped(habit) }
+  }
+}
+
+// MARK: Inbox
 
 struct InboxView: View {
-  let model: MainModel
+  @Bindable var model: MainModel
   let book: Book
 
   var body: some View {
-    let inbox = book.inbox
-    List {
-      if !inbox.leftovers.isEmpty {
-        Section("From earlier") {
-          ForEach(inbox.leftovers) { task in
-            TaskRow(model: model, book: book, task: task, detail: task.placement.scheduledDay.map(book.dayTitle)) {
-              TodayButton(model: model, task: task)
-            }
+    let inbox = book.inbox(in: model.contextFilter)
+    let queue = model.sortQueue
+    Group {
+      if model.sortAsList || queue.current == .empty {
+        List {
+          ForEach(inbox.tasks) { task in
+            TaskRow(model: model, book: book, task: task, meta: task.since(today: book.today, calendar: model.calendar))
+          }
+          ForEach(inbox.stalled) { ProjectSection(model: model, book: book, entry: TaskBook.ProjectSteps(project: $0, steps: [])) }
+          allToBacklog(queue)
+        }
+        .overlay {
+          if queue.current == .empty {
+            ContentUnavailableView(
+              "All clear", systemImage: "tray",
+              description: Text(model.contextFilter.map { "Nothing for @\($0) to sort." } ?? "Anything you capture lands here."))
           }
         }
-      }
-      if !inbox.checkBack.isEmpty {
-        Section("Can you do it now?") {
-          ForEach(inbox.checkBack) { task in
-            TaskRow(model: model, book: book, task: task) {
-              Button("Ready") { Task { await model.move(task, .today) } }
-              Button("Still waiting") { Task { await model.move(task, .waiting(days: 7)) } }
-                .help("Check back in a week")
+      } else {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 12) {
+            switch queue.current {
+            case .task(let task): SortCard(model: model, book: book, task: task)
+            case .project(let project): ProjectCard(model: model, project: project, progress: queue.progress)
+            case .allSkipped(let count):
+              HStack {
+                Text("\(count) skipped, still here")
+                Button("Go through again") { model.goThroughAgainTapped() }
+              }
+            case .empty: EmptyView()
             }
+            allToBacklog(queue)
           }
-        }
-      }
-      if !inbox.captured.isEmpty {
-        Section("Captured") {
-          ForEach(inbox.captured) { task in
-            TaskRow(model: model, book: book, task: task) {
-              TodayButton(model: model, task: task)
-              Button("Backlog") { Task { await model.move(task, .backlog) } }
-            }
-          }
+          .frame(maxWidth: 560)
+          .padding()
+          .frame(maxWidth: .infinity)
         }
       }
     }
-    .overlay {
-      if inbox.isEmpty {
-        ContentUnavailableView("Inbox zero", systemImage: "tray", description: Text("Nothing is waiting for a decision."))
+  }
+
+  @ViewBuilder
+  private func allToBacklog(_ queue: SortQueue) -> some View {
+    if queue.queued.count > 1 {
+      Button("All \(queue.queued.count) to backlog") { Task { await model.allToBacklog(queue.queued) } }.buttonStyle(.link)
+    }
+  }
+}
+
+struct SortCard: View {
+  @Bindable var model: MainModel
+  let book: Book
+  let task: Todo
+
+  var body: some View {
+    let today = book.today
+    let queue = model.sortQueue
+    let decided = queue.isDecided(task, today: today)
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text(queue.progress)
+        Spacer()
+        Text(queue.origin)
+      }
+      .font(.caption).foregroundStyle(.secondary)
+      Text(task.title).font(.title2.bold())
+      NotesEditor(model: model, task: task)
+      Text(meta(today, decided: decided)).font(.callout).foregroundStyle(.secondary)
+      if queue.isStuck(task, today: today) {
+        Text("Skipped \(task.skips) times. What’s in the way?").font(.headline)
+        HStack {
+          Button("Too big") { model.sortQueue.mode = .firstStep }
+          DayPickerButton(title: "Wrong day", today: today) { day in move(.scheduled(day)) }
+          Button("Not now, Backlog") { move(.backlog) }
+          Button("Not happening", role: .destructive) { move(.canceled) }
+        }
+        Button("Show all options") { model.sortQueue.showAllOptions = true }.buttonStyle(.link)
+      } else {
+        steps(today)
+      }
+      Divider()
+      if decided {
+        Button("Next") { model.nextCardTapped() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+      } else {
+        HStack {
+          if queue.mode == .quick {
+            Button("Think it through") { model.sortQueue.mode = .want }.buttonStyle(.link)
+          } else {
+            Button("Back to quick options") {
+              model.sortQueue.mode = .quick
+              model.sortQueue.showAllOptions = false
+            }
+            .buttonStyle(.link)
+          }
+          Spacer()
+          Button("Skip for now") { Task { await model.cardSkipped(task) } }
+        }
+      }
+    }
+    .padding(16)
+    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+  }
+
+  @ViewBuilder
+  private func steps(_ today: LocalDate) -> some View {
+    let queue = model.sortQueue
+    switch queue.mode {
+    case .quick:
+      if queue.wasWaiting { Text("Can you do it now?").font(.headline) }
+      Button { move(.done(today)) } label: { Label("Done", systemImage: "checkmark").frame(maxWidth: .infinity) }
+        .buttonStyle(.borderedProminent).controlSize(.large)
+      HStack {
+        when(today)
+        Button(queue.wasWaiting ? "Still waiting" : "Waiting") { model.sortQueue.mode = .wait }
+        Button("Drop", role: .destructive) { move(.canceled) }
+      }
+      WhereChips(model: model, task: task)
+    case .wait:
+      Text("Check back when?").font(.headline)
+      HStack { CheckBackButtons(today: today, current: task.placement.waitingDay) { move(.waiting($0)) } }
+      WhereChips(model: model, task: task)
+    case .want:
+      Text("Step 1 of 3: Still want to do this?").font(.headline)
+      HStack {
+        Button("Yes") { model.sortQueue.mode = .firstStep }
+        Button("No, drop it", role: .destructive) { move(.canceled) }
+      }
+    case .firstStep:
+      HStack {
+        Text("Under two minutes? Do it now.").foregroundStyle(.secondary)
+        Button("Did it") { move(.done(today)) }
+      }
+      Text("Step 2 of 3: What’s the first thing you’d physically do?").font(.headline)
+      TextField("First step", text: $model.sortQueue.firstStep)
+        .textFieldStyle(.roundedBorder)
+        .onSubmit { Task { await model.takeFirstStepTapped(task) } }
+      if task.project == nil {
+        Toggle("If that changes the title, keep “\(task.title)” as a project", isOn: $model.sortQueue.keepAsProject)
+      }
+      Button("Next") { Task { await model.takeFirstStepTapped(task) } }.buttonStyle(.borderedProminent)
+    case .when:
+      Text("Step 3 of 3: When will you do it?").font(.headline)
+      HStack {
+        when(today)
+        Button("Waiting") { model.sortQueue.mode = .wait }
+      }
+      WhereChips(model: model, task: task)
+    }
+  }
+
+  @ViewBuilder
+  private func when(_ today: LocalDate) -> some View {
+    let tomorrow = today.adding(days: 1)
+    let day = task.placement.scheduledDay
+    Button("Today") { move(.scheduled(today)) }.marked(day == today)
+    Button("Tomorrow") { move(.scheduled(tomorrow)) }.marked(day == tomorrow)
+    let picked = day.flatMap { $0 > tomorrow ? $0 : nil }
+    DayPickerButton(title: picked?.label(today: today) ?? "Pick day", today: today, selected: day, marked: picked != nil) {
+      move(.scheduled($0))
+    }
+    Button("Backlog") { move(.backlog) }.marked(task.placement == .backlog)
+  }
+
+  private func meta(_ today: LocalDate, decided: Bool) -> String {
+    let project = book.projectSteps(task.project).map { book.isNextAction(task) ? "Next for \($0.project.name)" : $0.project.name }
+    return [decided ? nil : task.since(today: today, calendar: model.calendar), project, task.putOffLabel(today: today), task.skippedLabel]
+      .compactMap { $0 }.joined(separator: " · ")
+  }
+
+  private func move(_ placement: Placement) {
+    Task { await model.cardMove(task, to: placement) }
+  }
+}
+
+/// A project with nothing to do next: it gets a next action, is finished, or waits.
+struct ProjectCard: View {
+  let model: MainModel
+  let project: Project
+  let progress: String
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text(progress)
+        Spacer()
+        Text("Project")
+      }
+      .font(.caption).foregroundStyle(.secondary)
+      Text(project.name).font(.title2.bold())
+      Text("No next action").foregroundStyle(.secondary)
+      AddHere(prompt: "What's the next action?", label: "Next action") { await model.add($0, to: .backlog, project: project.id) }
+      HStack {
+        Button("Project is finished") { Task { await model.closeProject(project) } }
+        Spacer()
+        Button("Skip for now") { model.projectSkipped(project) }
+      }
+    }
+    .padding(16)
+    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+  }
+}
+
+/// A task's notes, saved when the field is left.
+struct NotesEditor: View {
+  let model: MainModel
+  let task: Todo
+  @State private var text = ""
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    TextField("Add notes", text: $text, axis: .vertical)
+      .lineLimit(1...6)
+      .textFieldStyle(.plain)
+      .foregroundStyle(.secondary)
+      .focused($focused)
+      .onAppear { text = task.notes ?? "" }
+      .onChange(of: task.notes) { if !focused { text = task.notes ?? "" } }
+      .onChange(of: focused) {
+        guard !focused else { return }
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typed != (task.notes ?? "") else { return }
+        Task { await model.perform([.taskNotesSet(id: task.id, notes: typed.isEmpty ? nil : typed)]) }
+      }
+  }
+}
+
+/// The contexts a task could have, and a new one. Clicking the one it has takes it off.
+struct WhereChips: View {
+  let model: MainModel
+  let task: Todo
+  @State private var typed = ""
+
+  var body: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack {
+        Text("Where").font(.caption).foregroundStyle(.secondary)
+        ForEach(model.recentContexts, id: \.self) { context in
+          Button("@\(context)") { Task { await model.setContext(task, task.context == context ? nil : context) } }
+            .marked(task.context == context)
+        }
+        TextField("+ New", text: $typed)
+          .frame(width: 90)
+          .textFieldStyle(.roundedBorder)
+          .onSubmit {
+            guard let context = Context.normalize(typed) else { return }
+            typed = ""
+            Task { await model.setContext(task, context) }
+          }
       }
     }
   }
 }
+
+// MARK: Later
 
 struct LaterView: View {
-  let model: MainModel
+  @Bindable var model: MainModel
   let book: Book
 
   var body: some View {
-    let later = book.later
-    List {
-      ForEach(later.days) { day in
-        Section(book.dayTitle(day.date)) {
-          ForEach(day.tasks) { task in
-            TaskRow(model: model, book: book, task: task) { TodayButton(model: model, task: task) }
+    let stalled = book.inbox.stalled.count
+    VStack(spacing: 0) {
+      Picker("List", selection: $model.grouping) {
+        Text("By day").tag(MainModel.Grouping.day)
+        Text(stalled > 0 ? "By project (\(stalled))" : "By project").tag(MainModel.Grouping.project)
+      }
+      .pickerStyle(.segmented)
+      .labelsHidden()
+      .frame(maxWidth: 300)
+      .padding(8)
+      if model.grouping == .project {
+        ProjectsView(model: model, book: book)
+      } else {
+        GeometryReader { geometry in
+          if geometry.size.width >= 960 {
+            BoardView(model: model, book: book)
+          } else {
+            ByDayView(model: model, book: book)
           }
         }
-      }
-      if !later.backlog.isEmpty {
-        Section("Backlog") {
-          ForEach(later.backlog) { task in
-            TaskRow(model: model, book: book, task: task) { TodayButton(model: model, task: task) }
-          }
-        }
-      }
-      if !later.waiting.isEmpty {
-        Section("Waiting") {
-          ForEach(later.waiting) { task in
-            TaskRow(
-              model: model, book: book, task: task,
-              detail: task.placement.waitingDay.map { "Check back \(book.dayTitle($0))" }
-            ) {
-              Button("Ready") { Task { await model.move(task, .today) } }
-            }
-          }
-        }
-      }
-    }
-    .overlay {
-      if later.isEmpty {
-        ContentUnavailableView("Nothing later", systemImage: "calendar", description: Text("Move tasks here to plan ahead."))
       }
     }
   }
 }
+
+struct ByDayView: View {
+  let model: MainModel
+  let book: Book
+
+  var body: some View {
+    let later = book.later(in: model.contextFilter)
+    List {
+      ForEach(later.listed) { day in
+        TaskSection(model: model, book: book, tasks: day.tasks, pull: true) {
+          Text("\(day.date.label(today: book.today)) \(day.tasks.isEmpty ? "" : "· \(day.tasks.count)")")
+        } footer: {
+          AddHere(prompt: "Add to \(day.date.label(today: book.today))") { await model.add($0, to: .scheduled(day.date)) }
+        }
+      }
+      TaskSection(model: model, book: book, tasks: later.backlog, pull: true) {
+        Text("Backlog \(later.backlog.isEmpty ? "" : "· \(later.backlog.count)")")
+      } footer: {
+        AddHere(prompt: "Add to Backlog") { await model.add($0, to: .backlog) }
+      }
+      TaskSection(
+        model: model, book: book, tasks: later.waiting, meta: { $0.whenLabel(today: book.today) }, pull: true,
+        reorderable: false
+      ) {
+        Text("Waiting \(later.waiting.isEmpty ? "" : "· \(later.waiting.count)")")
+      } footer: {
+        AddWaiting(model: model, today: book.today)
+      }
+    }
+  }
+}
+
+/// Adds tasks straight to Waiting; each asks when to check back before it's saved.
+struct AddWaiting: View {
+  let model: MainModel
+  let today: LocalDate
+  @State private var asking: String?
+
+  var body: some View {
+    if let title = asking {
+      VStack(alignment: .leading, spacing: 6) {
+        Text("Check back when?").font(.headline)
+        Text("“\(title)” stays off every day until then.").foregroundStyle(.secondary)
+        HStack {
+          CheckBackButtons(today: today) { day in
+            asking = nil
+            Task { await model.add(title, to: .waiting(day)) }
+          }
+          Button("Cancel") { asking = nil }
+        }
+      }
+    } else {
+      AddHere(prompt: "Waiting on…") { text in
+        asking = text
+        return true
+      }
+    }
+  }
+}
+
+/// Later's days side by side, then the backlog and what's waiting. Tasks are dragged between columns.
+struct BoardView: View {
+  let model: MainModel
+  let book: Book
+
+  var body: some View {
+    let later = book.later(in: model.contextFilter)
+    let screen = model.todayScreen!
+    HStack(alignment: .top, spacing: 0) {
+      ScrollView(.horizontal) {
+        HStack(alignment: .top, spacing: 8) {
+          ForEach(book.boardDays, id: \.self) { day in
+            let tasks = day == book.today ? screen.shown : later.days.first { $0.date == day }?.tasks ?? []
+            column(day.label(today: book.today), tasks: tasks, to: .scheduled(day)) {
+              AddHere(prompt: "Add to \(day.label(today: book.today))") { text in
+                await model.add(text, to: .scheduled(day), before: day == book.today ? screen.plan.landing : nil)
+              }
+            }
+          }
+        }
+        .padding(8)
+      }
+      Divider()
+      VStack(alignment: .leading, spacing: 8) {
+        column("Backlog", tasks: later.backlog, to: .backlog) {
+          AddHere(prompt: "Add to Backlog") { await model.add($0, to: .backlog) }
+        }
+        column("Waiting", tasks: later.waiting, to: nil) { AddWaiting(model: model, today: book.today) }
+      }
+      .frame(width: 280)
+      .padding(8)
+    }
+  }
+
+  private func column<Footer: View>(
+    _ title: String, tasks: [Todo], to placement: Placement?, @ViewBuilder footer: () -> Footer
+  ) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text("\(title) \(tasks.isEmpty ? "" : "· \(tasks.count)")").font(.headline)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 2) {
+          ForEach(tasks) { task in
+            TaskRow(model: model, book: book, task: task, meta: placement == nil ? task.whenLabel(today: book.today) : nil)
+              .draggable(task.id.rawValue)
+              .dropDestination(for: String.self) { ids, _ in drop(ids, onto: task, in: placement) }
+          }
+          if tasks.isEmpty { Text("Nothing planned").font(.callout).foregroundStyle(.tertiary) }
+          footer()
+        }
+      }
+    }
+    .frame(width: 240, alignment: .topLeading)
+    .frame(maxHeight: .infinity, alignment: .top)
+    .padding(8)
+    .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+    .dropDestination(for: String.self) { ids, _ in drop(ids, onto: nil, in: placement) }
+  }
+
+  /// Moves the dropped task to the column, before `anchor` when it's dropped on a task. Dropped on Waiting, it opens
+  /// the sheet, which asks when to check back.
+  private func drop(_ ids: [String], onto anchor: Todo?, in placement: Placement?) -> Bool {
+    guard let id = ids.first, let task = book.tasks.first(where: { $0.id.rawValue == id }) else { return false }
+    guard let placement else {
+      model.taskTapped(task)
+      return true
+    }
+    Task {
+      if task.placement != placement { await model.move(task, to: placement) }
+      if let anchor, anchor.id != task.id { await model.reorder(task, .before, anchor) }
+    }
+    return true
+  }
+}
+
+struct ProjectsView: View {
+  let model: MainModel
+  let book: Book
+
+  var body: some View {
+    let projects = book.projects(in: model.contextFilter)
+    List {
+      ForEach(projects, id: \.project.id) { ProjectSection(model: model, book: book, entry: $0) }
+      if model.contextFilter == nil {
+        AddHere(prompt: "New project", label: "New project") { name in
+          await model.startProject(name)
+          return true
+        }
+      }
+    }
+    .overlay {
+      if projects.isEmpty {
+        ContentUnavailableView(
+          "No projects yet", systemImage: "folder",
+          description: Text(model.contextFilter.map { "No project has a step for @\($0)." } ?? "Start one below."))
+      }
+    }
+  }
+}
+
+/// A project shows its next action and keeps the rest folded away, or asks for one when it has none.
+struct ProjectSection: View {
+  let model: MainModel
+  let book: Book
+  let entry: TaskBook.ProjectSteps
+  @State private var unfolded = false
+
+  var body: some View {
+    let steps = entry.steps
+    let shown = model.contextFilter.map { c in steps.filter { $0.context == c } } ?? (unfolded ? steps : Array(steps.prefix(1)))
+    TaskSection(model: model, book: book, tasks: shown, meta: { $0.whenLabel(today: book.today) }, inProject: true, pull: true) {
+      HStack {
+        Text(entry.project.name)
+        if steps.isEmpty {
+          Badge(text: "No next action")
+        } else if model.contextFilter == nil {
+          Button(unfolded ? "Hide later steps" : steps.count == 1 ? "Add a step" : "\(steps.count - 1) later \(steps.count == 2 ? "step" : "steps")") {
+            unfolded.toggle()
+          }
+          .buttonStyle(.link)
+        }
+      }
+    } footer: {
+      if steps.isEmpty {
+        AddHere(prompt: "What's the next action?", label: "Next action") { await model.add($0, to: .backlog, project: entry.project.id) }
+        Button("Project is finished") { Task { await model.closeProject(entry.project) } }
+      } else if unfolded, model.contextFilter == nil {
+        AddHere(prompt: "Add a step", label: "Add a step") { await model.add($0, to: .backlog, project: entry.project.id) }
+      }
+    }
+  }
+}
+
+// MARK: Habits
 
 struct HabitsView: View {
   let model: MainModel
@@ -142,117 +809,71 @@ struct HabitsView: View {
   var body: some View {
     let groups = book.habitGroups
     List {
+      if groups.isEmpty {
+        Text("Things you do now and then, to see when you last did them. Give one a rhythm and it says when it's due.")
+          .foregroundStyle(.secondary)
+      }
       section("Due", groups.due)
       section("Ready", groups.ready)
       section("Coming up", groups.comingUp)
       section("Whenever", groups.whenever)
-    }
-    .overlay {
-      if groups.isEmpty {
-        ContentUnavailableView(
-          "No habits", systemImage: "arrow.triangle.2.circlepath",
-          description: Text("Start tracking one in the WhatDo web app."))
-      }
+      AddHere(prompt: "New habit", label: "New habit") { await model.addHabit($0) }
     }
   }
 
   @ViewBuilder
   private func section(_ title: String, _ habits: [Habit]) -> some View {
     if !habits.isEmpty {
-      Section(title) {
-        ForEach(habits) { habit in
-          HStack {
-            VStack(alignment: .leading, spacing: 2) {
-              Text(habit.name)
-              Text(book.lastDone(habit)).font(.callout).foregroundStyle(.secondary)
+      Section("\(title) · \(habits.count)") {
+        ForEach(habits) { HabitRow(model: model, habit: $0, today: book.today) }
+      }
+    }
+  }
+}
+
+struct HabitRow: View {
+  let model: MainModel
+  let habit: Habit
+  let today: LocalDate
+  @State private var asking = false
+
+  var body: some View {
+    let status = habit.status(today: today)
+    VStack(alignment: .leading, spacing: 4) {
+      HStack {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(habit.name)
+          HStack(spacing: 8) {
+            if let label = status.label(today: today) {
+              if status.isDue { Badge(text: label, accent: true) } else { Label(label, systemImage: "calendar") }
             }
-            Spacer()
-            if habit.days.first != book.today {
-              Button("Did it") { Task { await model.didItButtonTapped(habit) } }
+            Label(habit.lastDone(today: today), systemImage: "checkmark.circle")
+            if let rhythm = habit.rhythmLabel { Label(rhythm, systemImage: "arrow.triangle.2.circlepath") }
+          }
+          .font(.caption).foregroundStyle(.secondary)
+        }
+        Spacer()
+        if habit.days.contains(today) {
+          Button("✓ Today") { Task { await model.log(habit, done: false) } }.help("Undo today").controlSize(.small)
+        } else {
+          if status.isDue { Button("Not yet") { asking.toggle() }.controlSize(.small) }
+          Button("Did it") { Task { await model.log(habit) } }.controlSize(.small)
+        }
+      }
+      if asking, status.isDue {
+        HStack {
+          Text("Ask again in").font(.caption).foregroundStyle(.secondary)
+          ForEach(Habit.notYet, id: \.0) { days, label in
+            Button(label) {
+              asking = false
+              Task { await model.notYet(habit, days: days) }
             }
+            .controlSize(.small)
           }
         }
       }
     }
-  }
-}
-
-/// A task in a list: its checkbox, title, the first line of its notes, and what else applies. Clicking it opens
-/// its sheet.
-struct TaskRow<Actions: View>: View {
-  let model: MainModel
-  let book: Book
-  let task: Todo
-  var detail: String? = nil
-  @ViewBuilder var actions: Actions
-
-  var body: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
-      Button { Task { await model.checkboxTapped(task) } } label: {
-        Image(systemName: task.placement.isOpen ? "circle" : "checkmark.circle.fill")
-          .foregroundStyle(task.placement.isOpen ? .secondary : Color.accentColor)
-      }
-      .buttonStyle(.borderless)
-      VStack(alignment: .leading, spacing: 2) {
-        Text(task.title)
-          .strikethrough(!task.placement.isOpen)
-          .foregroundStyle(task.placement.isOpen ? .primary : .secondary)
-        let facts = [detail, task.notesPreview, task.context.map { "@\($0)" }, book.project(task.project)?.name]
-          .compactMap { $0 }
-        if !facts.isEmpty {
-          Text(facts.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-        }
-      }
-      Spacer()
-      actions.controlSize(.small)
-    }
-    .padding(.vertical, 2)
     .contentShape(Rectangle())
-    .onTapGesture { model.taskTapped(task) }
-    .contextMenu {
-      Button("Today") { Task { await model.move(task, .today) } }
-      Button("Tomorrow") { Task { await model.move(task, .tomorrow) } }
-      Button("Backlog") { Task { await model.move(task, .backlog) } }
-      Divider()
-      Button("Details…") { model.taskTapped(task) }
-      Button("Drop", role: .destructive) { Task { await model.move(task, .drop) } }
-    }
-  }
-}
-
-extension TaskRow where Actions == EmptyView {
-  init(model: MainModel, book: Book, task: Todo, detail: String? = nil) {
-    self.init(model: model, book: book, task: task, detail: detail) { EmptyView() }
-  }
-}
-
-struct TodayButton: View {
-  let model: MainModel
-  let task: Todo
-
-  var body: some View {
-    Button("Today") { Task { await model.move(task, .today) } }
-  }
-}
-
-extension Book {
-  /// "Tomorrow", "Yesterday", or the day written out, relative to the server's today.
-  func dayTitle(_ day: LocalDate) -> String {
-    switch today.days(until: day) {
-    case 0: "Today"
-    case 1: "Tomorrow"
-    case -1: "Yesterday"
-    default: day.date(in: .current).formatted(.dateTime.weekday(.wide).month().day())
-    }
-  }
-
-  func lastDone(_ habit: Habit) -> String {
-    guard let last = habit.days.first(where: { $0 <= today }) else { return "Never done" }
-    let days = last.days(until: today)
-    return switch days {
-    case 0: "Done today"
-    case 1: "Done yesterday"
-    default: "Done \(days) days ago"
-    }
+    .onTapGesture { model.habitTapped(habit) }
   }
 }

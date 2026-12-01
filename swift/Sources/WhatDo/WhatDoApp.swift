@@ -16,6 +16,13 @@ struct WhatDoApp: App {
           .keyboardShortcut("n")
           .disabled(model.main == nil)
       }
+      CommandMenu("Go") {
+        ForEach(MainModel.Place.allCases) { place in
+          Button(place.title) { model.main?.go(to: place) }
+            .keyboardShortcut(place.shortcut)
+            .disabled(model.main == nil)
+        }
+      }
       CommandGroup(after: .appSettings) {
         Button("Sign Out…") { model.main?.signOutButtonTapped() }
           .disabled(model.main == nil)

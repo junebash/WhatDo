@@ -1,0 +1,213 @@
+import SwiftUI
+import WhatDoCore
+import WhatDoFeatures
+
+/// One task in a list: its checkbox, title, the first line of its notes, and its badges. Clicking it opens its sheet.
+struct TaskRow<Actions: View>: View {
+  let model: MainModel
+  let book: Book
+  let task: Todo
+  var meta: String? = nil
+  /// Listed under its project, so the project isn't named again.
+  var inProject = false
+  /// Listed among what comes after today, so it offers to pull the task in.
+  var pull = false
+  @ViewBuilder var actions: Actions
+
+  var body: some View {
+    let isOpen = task.placement.isOpen
+    HStack(alignment: .firstTextBaseline, spacing: 8) {
+      Button { Task { await model.checkboxTapped(task) } } label: {
+        Image(systemName: isOpen ? "circle" : "checkmark.circle.fill")
+          .foregroundStyle(isOpen ? .secondary : Color.accentColor)
+      }
+      .buttonStyle(.borderless)
+      .help(isOpen ? "Mark done" : "Mark not done")
+      VStack(alignment: .leading, spacing: 2) {
+        Text(task.title).strikethrough(!isOpen).foregroundStyle(isOpen ? .primary : .secondary)
+        if let line = task.notesPreview {
+          Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+        }
+        let facts = [meta, task.context.map { "@\($0)" }].compactMap { $0 }
+        let badges = [projectBadge, task.putOffLabel(today: book.today), isOpen ? task.skippedLabel : nil].compactMap { $0 }
+        if !facts.isEmpty || !badges.isEmpty {
+          HStack(spacing: 6) {
+            if !facts.isEmpty { Text(facts.joined(separator: " · ")) }
+            ForEach(badges, id: \.self) { Badge(text: $0, accent: $0 == projectBadge && book.isNextAction(task)) }
+          }
+          .font(.caption)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+        }
+      }
+      Spacer()
+      Group {
+        actions
+        if pull, isOpen, task.placement != .scheduled(book.today) {
+          Button(task.placement.waitingDay != nil ? "Ready" : "Today") { Task { await model.move(task, .today) } }
+        }
+      }
+      .controlSize(.small)
+    }
+    .padding(.vertical, 2)
+    .contentShape(Rectangle())
+    .onTapGesture { model.taskTapped(task) }
+    .contextMenu {
+      if isOpen {
+        Button("Today") { Task { await model.move(task, .today) } }
+        Button("Tomorrow") { Task { await model.move(task, .tomorrow) } }
+        Button("Backlog") { Task { await model.move(task, .backlog) } }
+        Divider()
+      }
+      Button("Details…") { model.taskTapped(task) }
+      if isOpen {
+        Button("Drop", role: .destructive) { Task { await model.move(task, .drop) } }
+      }
+    }
+  }
+
+  private var projectBadge: String? {
+    guard let entry = book.projectSteps(task.project) else { return nil }
+    let next = entry.steps.first?.id == task.id
+    if inProject { return next ? "Next action" : nil }
+    return next ? "Next for \(entry.project.name)" : entry.project.name
+  }
+}
+
+extension TaskRow where Actions == EmptyView {
+  init(model: MainModel, book: Book, task: Todo, meta: String? = nil, inProject: Bool = false, pull: Bool = false) {
+    self.init(model: model, book: book, task: task, meta: meta, inProject: inProject, pull: pull) { EmptyView() }
+  }
+}
+
+struct Badge: View {
+  let text: String
+  var accent = false
+
+  var body: some View {
+    Text(text)
+      .padding(.horizontal, 5)
+      .padding(.vertical, 1)
+      .background((accent ? Color.accentColor : Color.secondary).opacity(0.15), in: Capsule())
+      .foregroundStyle(accent ? Color.accentColor : .secondary)
+  }
+}
+
+/// A list's tasks, reorderable by dragging.
+struct TaskSection<Header: View, Footer: View>: View {
+  let model: MainModel
+  let book: Book
+  let tasks: [Todo]
+  var meta: (Todo) -> String? = { _ in nil }
+  var inProject = false
+  var pull = false
+  var reorderable = true
+  @ViewBuilder var header: Header
+  @ViewBuilder var footer: Footer
+
+  var body: some View {
+    Section {
+      ForEach(tasks) { task in
+        TaskRow(model: model, book: book, task: task, meta: meta(task), inProject: inProject, pull: pull)
+      }
+      .onMove(perform: reorderable ? { from, to in
+        guard let first = from.first else { return }
+        Task { await model.reorder(in: tasks, from: first, to: to) }
+      } : nil)
+      footer
+    } header: {
+      header
+    }
+  }
+}
+
+/// "+ Add task" that opens a field right where the task will be; the field stays for the next one.
+struct AddHere: View {
+  let prompt: String
+  var label = "Add task"
+  let add: (String) async -> Bool
+  @State private var open = false
+  @State private var text = ""
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    if open {
+      TextField(prompt, text: $text)
+        .textFieldStyle(.roundedBorder)
+        .focused($focused)
+        .onAppear { focused = true }
+        .onSubmit {
+          let typed = text
+          text = ""
+          Task { if !(await add(typed)), text.isEmpty { text = typed } }
+          focused = true
+        }
+        .onExitCommand { open = false }
+        .onChange(of: focused) { if !focused, text.isEmpty { open = false } }
+    } else {
+      Button("+ \(label)") { open = true }.buttonStyle(.link)
+    }
+  }
+}
+
+/// Days a task can wait until: a few days, a week, or any day after today. The one it has is marked.
+struct CheckBackButtons: View {
+  let today: LocalDate
+  var current: LocalDate? = nil
+  let pick: (LocalDate) -> Void
+
+  var body: some View {
+    choice("In 3 days", today.adding(days: 3))
+    choice("Next week", today.adding(days: 7))
+    let soon = [today.adding(days: 3), today.adding(days: 7)]
+    DayPickerButton(
+      title: current.flatMap { soon.contains($0) ? nil : $0.label(today: today) } ?? "Pick day",
+      today: today, selected: current, pick: pick)
+  }
+
+  private func choice(_ title: String, _ day: LocalDate) -> some View {
+    Button(title) { pick(day) }.marked(current == day)
+  }
+}
+
+/// A button that opens a month calendar; days from tomorrow on can be picked, as on the web.
+struct DayPickerButton: View {
+  let title: String
+  let today: LocalDate
+  var min: LocalDate? = nil
+  var max: LocalDate? = nil
+  var selected: LocalDate? = nil
+  var marked = false
+  let pick: (LocalDate) -> Void
+  @State private var showing = false
+  @Environment(\.calendar) private var calendar
+
+  var body: some View {
+    Button(title) { showing = true }
+      .marked(marked)
+      .popover(isPresented: $showing) {
+        let low = (min ?? today.adding(days: 1)).date(in: calendar)
+        let high = (max ?? today.adding(days: 3650)).date(in: calendar)
+        DatePicker(
+          "Pick a day",
+          selection: Binding(
+            get: { (selected ?? min ?? today.adding(days: 1)).date(in: calendar) },
+            set: { date in
+              showing = false
+              pick(LocalDate(date, in: calendar))
+            }),
+          in: low...high, displayedComponents: .date
+        )
+        .datePickerStyle(.graphical)
+        .labelsHidden()
+        .padding()
+      }
+  }
+}
+
+extension View {
+  /// Marks the choice that says where things are now.
+  func marked(_ on: Bool) -> some View {
+    tint(on ? .accentColor : nil).buttonStyle(.bordered).fontWeight(on ? .semibold : .regular)
+  }
+}

@@ -172,6 +172,11 @@ extension TaskBook {
     public var project: Project
     /// Its open tasks, in list order. The first is the next action; with none, the project is stalled.
     public var steps: [Todo]
+
+    public init(project: Project, steps: [Todo]) {
+      self.project = project
+      self.steps = steps
+    }
   }
 
   /// Every project that isn't closed, with what's left to do in it.

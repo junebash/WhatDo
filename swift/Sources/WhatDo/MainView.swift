@@ -29,24 +29,84 @@ struct MainView: View {
         }
       }
       .navigationTitle((model.place ?? .today).title)
+      .navigationSubtitle(subtitle)
+      .toolbar {
+        ToolbarItem { ContextFilter(model: model) }
+        ToolbarItem {
+          Menu {
+            Toggle("Inbox as a List", isOn: Binding(model.$sortAsList))
+          } label: {
+            Image(systemName: "ellipsis.circle")
+          }
+          .help("More")
+        }
+      }
       .safeAreaInset(edge: .top, spacing: 0) {
-        if let problem = model.connectionProblem {
-          Label(problem, systemImage: "wifi.slash")
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(8)
-            .background(.bar)
+        VStack(spacing: 0) {
+          if let problem = model.connectionProblem {
+            Banner(text: problem, systemImage: "wifi.slash")
+          }
+          if let notice = model.notice {
+            Banner(text: notice, systemImage: "exclamationmark.triangle") {
+              Button("Dismiss") { model.notice = nil }.buttonStyle(.link)
+            }
+          }
         }
       }
       .safeAreaInset(edge: .bottom, spacing: 0) { CaptureBar(model: model) }
     }
     .task { await model.task() }
-    .sheet(item: $model.destination.taskDetail) { model in
-      TaskDetailView(model: model)
-    }
+    .sheet(item: $model.destination.taskDetail) { TaskDetailView(model: $0) }
+    .sheet(item: $model.destination.habitDetail) { HabitDetailView(model: $0) }
     .alert($model.destination.alert) { action in
       await model.alertButtonTapped(action)
+    }
+  }
+
+  private var subtitle: String {
+    guard model.place == .today, let book = model.book else { return "" }
+    return book.today.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+  }
+}
+
+struct Banner<Accessory: View>: View {
+  let text: String
+  let systemImage: String
+  @ViewBuilder var accessory: Accessory
+
+  var body: some View {
+    HStack {
+      Label(text, systemImage: systemImage)
+      accessory
+    }
+    .font(.callout)
+    .foregroundStyle(.secondary)
+    .frame(maxWidth: .infinity)
+    .padding(8)
+    .background(.bar)
+  }
+}
+
+extension Banner where Accessory == EmptyView {
+  init(text: String, systemImage: String) {
+    self.init(text: text, systemImage: systemImage) { EmptyView() }
+  }
+}
+
+/// Narrows every place to one context. Only shown once some open task has a context.
+struct ContextFilter: View {
+  @Bindable var model: MainModel
+
+  var body: some View {
+    if !model.activeContexts.isEmpty {
+      Menu(model.contextFilter.map { "@\($0)" } ?? "@ All") {
+        Button("All") { model.contextFilter = nil }
+        Divider()
+        ForEach(model.activeContexts, id: \.self) { context in
+          Toggle("@\(context)", isOn: Binding(get: { model.contextFilter == context }, set: { _ in model.contextFilter = context }))
+        }
+      }
+      .help("Show one context")
     }
   }
 }
@@ -69,24 +129,59 @@ extension MainModel.Place {
     case .habits: "arrow.triangle.2.circlepath"
     }
   }
+
+  var shortcut: KeyEquivalent {
+    switch self {
+    case .inbox: "1"
+    case .today: "2"
+    case .later: "3"
+    case .habits: "4"
+    }
+  }
 }
 
-/// The one place to add a task. It asks nothing and files to the Inbox; the field keeps focus.
+/// The one place to add a task. It asks nothing and files to the Inbox; the field keeps focus. The line above it
+/// says what was captured or decided, with Do today or Undo, and leaves by itself.
 struct CaptureBar: View {
   @Bindable var model: MainModel
   @FocusState private var focused: Bool
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      if let task = model.capturedTask {
+      if model.place != .today, let timer = model.timer, let task = model.book?.tasks.first(where: { $0.id == timer.id }) {
+        Button { model.go(to: .today) } label: {
+          HStack {
+            TimerText(endsAt: timer.endsAt).font(.callout.monospacedDigit().bold()).foregroundStyle(.tint)
+            Text(task.title).lineLimit(1)
+            Spacer()
+            Text("Open").foregroundStyle(.tint)
+          }
+        }
+        .buttonStyle(.plain)
+        .help("Now: \(task.title). Open Today.")
+      }
+      switch model.line {
+      case .captured(_, let title, let onToday):
         HStack(spacing: 6) {
-          Text("“\(task.title)” is in the Inbox.").foregroundStyle(.secondary).lineLimit(1)
-          Button("Do today") { Task { await model.doTodayButtonTapped() } }
-            .buttonStyle(.link)
+          Text(onToday ? "On Today" : "Added to Inbox").bold()
+          Text(title).foregroundStyle(.secondary).lineLimit(1)
+          if !onToday, model.capturedTask != nil {
+            Button("Do today") { Task { await model.doTodayButtonTapped() } }.buttonStyle(.link)
+          }
         }
         .font(.callout)
+      case .offer(let offer):
+        HStack(spacing: 6) {
+          Text(offer.text).lineLimit(1)
+          Button("Undo") { Task { await model.undoButtonTapped() } }
+            .buttonStyle(.link)
+            .keyboardShortcut("z")
+        }
+        .font(.callout)
+      case nil:
+        EmptyView()
       }
-      TextField("Capture anything", text: $model.captureText, prompt: Text("Capture anything… end with @context to tag it"))
+      TextField("Capture anything", text: $model.captureText, prompt: Text("Capture to Inbox… end with @context to tag it"))
         .textFieldStyle(.roundedBorder)
         .focused($focused)
         .onSubmit { Task { await model.captureSubmitted() } }
@@ -94,5 +189,18 @@ struct CaptureBar: View {
     .padding(12)
     .background(.bar)
     .bind($model.isCaptureFocused, to: $focused)
+  }
+}
+
+/// "9:41" counting down to `endsAt`, then "Time's up".
+struct TimerText: View {
+  let endsAt: Date
+
+  var body: some View {
+    TimelineView(.periodic(from: .now, by: 0.5)) { context in
+      let left = max(0, endsAt.timeIntervalSince(context.date))
+      let seconds = Int(left.rounded(.up))
+      Text(left > 0 ? "\(seconds / 60):\(String(format: "%02d", seconds % 60))" : "Time's up")
+    }
   }
 }

@@ -7,15 +7,6 @@ import WhatDoClient
 import WhatDoCore
 import WhatDoFeatures
 
-/// What the models asked the server to do, in order.
-enum Call: Equatable {
-  case add(String, context: String?, Placement?)
-  case rename(Todo.ID, String)
-  case notes(Todo.ID, String?)
-  case context(Todo.ID, String?)
-  case move(Todo.ID, Placement)
-}
-
 /// The device as the models see it: a book the test changes, sent to the model as a snapshot each time.
 final class FakeDevice: Sendable {
   let book: LockIsolated<TaskBook>
@@ -66,21 +57,27 @@ struct MainModelTests {
     return task
   }
 
-  @Test func captureFilesToTheInboxWithItsContextAndOffersDoToday() async {
-    let calls = LockIsolated<[Call]>([])
-    let device = FakeDevice()
+  /// A model whose writes apply to a fake device's book, recorded in order.
+  func model(_ book: TaskBook = TaskBook(), written: LockIsolated<[TaskEvent]>) -> (MainModel, FakeDevice) {
+    let device = FakeDevice(book)
     let model = withDependencies {
       onToday(&$0)
+      $0.uuid = .incrementing
+      $0.defaultAppStorage = UserDefaults(suiteName: UUID().uuidString)!
       $0.whatDo.updates = device.updates
-      $0.whatDo.addTask = { title, context, placement in
-        calls.withValue { $0.append(.add(title, context: context, placement)) }
-        device.change { $0.tasks.append(Todo(id: "new", title: title, placement: .inbox, context: context)) }
-        return "new"
+      $0.whatDo.write = { events in
+        written.withValue { $0 += events }
+        device.change { book in for event in events { book.apply(Recorded(event, at: 0)) } }
       }
-      $0.whatDo.moveTask = { id, to in calls.withValue { $0.append(.move(id, to)) } }
     } operation: {
       MainModel()
     }
+    return (model, device)
+  }
+
+  @Test func captureFilesToTheInboxWithItsContextAndOffersDoToday() async {
+    let written = LockIsolated<[TaskEvent]>([])
+    let (model, _) = model(written: written)
     let task = await start(model)
     defer { task.cancel() }
 
@@ -92,39 +89,73 @@ struct MainModelTests {
     #expect(model.capturedTask?.title == "Buy milk")
 
     await model.doTodayButtonTapped()
+    let id = Todo.ID(rawValue: "00000000-0000-0000-0000-000000000000")
     expectNoDifference(
-      calls.value,
-      [.add("Buy milk", context: "errands", nil), .move("new", .scheduled(today))])
+      written.value,
+      [
+        .taskCreated(id: id, title: "Buy milk", placement: .inbox, context: "errands"),
+        .taskMoved(id: id, to: .scheduled(today)),
+      ])
     #expect(model.capturedTask == nil)
   }
 
-  @Test func sheetSavesOnlyWhatChangedBeforeMoving() async throws {
-    let calls = LockIsolated<[Call]>([])
+  @Test func undoTakesAMoveBackWithoutCountingItAsPutOff() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let task = Todo(id: "t1", title: "Taxes", placement: .scheduled(today), firstPlanned: today)
+    let (model, device) = model(TaskBook(tasks: [task]), written: written)
+    let running = await start(model)
+    defer { running.cancel() }
+
+    await model.move(task, .tomorrow)
+    await settle { model.book?.tasks.first?.deferrals == 1 }
+    guard case .offer(let offer) = model.line else { Issue.record("no undo offered"); return }
+    #expect(offer.text == "Taxes → Tomorrow")
+    await model.undoButtonTapped()
+    await settle { model.book?.tasks.first?.placement == .scheduled(today) }
+    #expect(device.book.value.tasks == [task])
+    #expect(model.line == nil)
+  }
+
+  @Test func theSheetSavesAsItGoesAndAMoveClosesIt() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
     let task = Todo(id: "t1", title: "Call", placement: .inbox, context: "calls", notes: "555-0100")
-    let model = withDependencies {
-      onToday(&$0)
-      $0.whatDo.updates = FakeDevice(TaskBook(tasks: [task])).updates
-      $0.whatDo.renameTask = { id, title in calls.withValue { $0.append(.rename(id, title)) } }
-      $0.whatDo.setNotes = { id, notes in calls.withValue { $0.append(.notes(id, notes)) } }
-      $0.whatDo.setContext = { id, context in calls.withValue { $0.append(.context(id, context)) } }
-      $0.whatDo.moveTask = { id, to in calls.withValue { $0.append(.move(id, to)) } }
-    } operation: {
-      MainModel()
-    }
+    let (model, _) = model(TaskBook(tasks: [task]), written: written)
     let running = await start(model)
     defer { running.cancel() }
 
     model.taskTapped(task)
     let sheet = try #require(model.destination?[case: \.taskDetail])
     sheet.title = " Call the dentist "
-    sheet.context = "@Calls"
+    await sheet.titleCommitted()
+    #expect(written.value == [.taskRenamed(id: "t1", title: "Call the dentist")])
     sheet.notes = "555-0100\n"
-    await sheet.moveButtonTapped(.tomorrow)
-
+    await sheet.notesCommitted()
+    #expect(written.value.count == 1)
+    await sheet.move(to: .backlog)
     #expect(model.destination == nil)
-    expectNoDifference(
-      calls.value,
-      [.rename("t1", "Call the dentist"), .move("t1", .scheduled(LocalDate(year: 2026, month: 2, day: 1)))])
+    #expect(written.value.last == .taskMoved(id: "t1", to: .backlog))
+  }
+
+  @Test func theInboxGoesOneCardAtATimeAndADecidedCardStaysUntilNext() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let a = Todo(id: "a", title: "A", placement: .inbox), b = Todo(id: "b", title: "B", placement: .inbox)
+    let (model, _) = model(TaskBook(tasks: [a, b]), written: written)
+    let running = await start(model)
+    defer { running.cancel() }
+
+    #expect(model.sortQueue.current == .task(a))
+    #expect(model.sortQueue.progress == "1 of 2")
+    await model.cardMove(a, to: .backlog)
+    await settle { model.book?.tasks.first?.placement == .backlog }
+    guard case .task(let kept) = model.sortQueue.current else { Issue.record("no card"); return }
+    #expect(kept.id == "a")
+    model.nextCardTapped()
+    #expect(model.sortQueue.current == .task(b))
+    #expect(model.sortQueue.progress == "2 of 2")
+
+    await model.cardSkipped(b)
+    await settle { model.book?.tasks.last?.skips == 1 }
+    #expect(model.sortQueue.current == .allSkipped(count: 1))
   }
 
   @Test func todayIsTheMacsOwnDay() async {
@@ -139,12 +170,14 @@ struct MainModelTests {
     #expect(model.book?.today == today)
   }
 
-  @Test func beingOfflineShowsAProblemAndAFailedChangeAlerts() async {
+  @Test func beingOfflineShowsAProblemAndAFailedChangeShowsANotice() async {
     let device = FakeDevice()
     let model = withDependencies {
       onToday(&$0)
+      $0.defaultAppStorage = UserDefaults(suiteName: UUID().uuidString)!
       $0.whatDo.updates = device.updates
-      $0.whatDo.addTask = { _, _, _ in throw WhatDoError.rejected("Title too long") }
+      $0.uuid = .incrementing
+      $0.whatDo.write = { _ in throw WhatDoError.rejected("Title too long") }
     } operation: {
       MainModel()
     }
@@ -155,11 +188,10 @@ struct MainModelTests {
     device.change(.offline)
     await settle { model.connectionProblem != nil }
     #expect(model.connectionProblem != nil)
-    #expect(model.destination == nil)
 
     model.captureText = "Something"
     await model.captureSubmitted()
-    #expect(model.destination?.is(\.alert) == true)
+    #expect(model.notice == "Title too long")
     #expect(model.captureText == "Something")
 
     device.change(.upToDate)

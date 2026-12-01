@@ -1,68 +1,92 @@
-import Dependencies
 import Foundation
 import Observation
 import WhatDoCore
 
-/// A task's sheet: drafts of its title, notes and context, and where to move it. It only collects the changes; the
-/// presenter makes them, so failures surface in one place.
+/// A task's sheet. Like the web's, it saves as it goes: the title when it's committed, notes when they're left, and
+/// every chip at once. A move closes the sheet and can be undone from the line above the capture field.
 @MainActor
 @Observable
 public final class TaskDetailModel: Identifiable {
-  public enum Change: Equatable, Sendable {
-    case rename(String)
-    case notes(String?)
-    case context(String?)
-    case move(Placement)
-  }
-
-  public let task: Todo
-  public let today: LocalDate
+  public let id: Todo.ID
   public var title: String
   public var notes: String
-  public var context: String
-  /// The day "Pick day" moves the task to.
-  public var pickedDay: Date
+  /// Waiting asks when to check back before it moves anything.
+  public var holding: Bool
+  public var newContext = ""
+  public var newProject = ""
+  @ObservationIgnored public internal(set) weak var main: MainModel?
 
-  @ObservationIgnored public var onFinish: @MainActor ([Change]) async -> Void = unimplemented(
-    "TaskDetailModel.onFinish")
-  @ObservationIgnored @Dependency(\.calendar) private var calendar
-
-  public init(task: Todo, today: LocalDate) {
-    @Dependency(\.calendar) var calendar
-    self.task = task
-    self.today = today
+  public init(task: Todo) {
+    id = task.id
     title = task.title
     notes = task.notes ?? ""
-    context = task.context.map { "@\($0)" } ?? ""
-    pickedDay = today.adding(days: 1).date(in: calendar)
+    holding = task.placement.waitingDay != nil
   }
 
-  /// What differs from the task. An emptied title keeps the old one; a context that can't be one is ignored.
-  public var changes: [Change] {
-    var changes: [Change] = []
-    let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !title.isEmpty, title != task.title { changes.append(.rename(title)) }
-    let notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-    if (notes.isEmpty ? nil : notes) != task.notes { changes.append(.notes(notes.isEmpty ? nil : notes)) }
-    let typed = context.trimmingCharacters(in: .whitespacesAndNewlines)
-    let context = typed.isEmpty ? nil : Context.normalize(typed) ?? task.context
-    if context != task.context { changes.append(.context(context)) }
-    return changes
+  /// The task as the book has it now, so the sheet follows changes from anywhere.
+  public var task: Todo? { main?.book?.tasks.first { $0.id == id } }
+  public var today: LocalDate? { main?.book?.today }
+
+  /// The project's next action, when this task could take its place.
+  public var canBeNextAction: Bool {
+    guard let task, let first = main?.book?.projectSteps(task.project)?.steps.first else { return false }
+    return first.id != task.id
   }
 
-  public func saveButtonTapped() async {
-    await onFinish(changes)
+  public func titleCommitted() async {
+    guard let task else { return }
+    let typed = title.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
+    guard !typed.isEmpty, typed != task.title else { return title = task.title }
+    await main?.perform([.taskRenamed(id: id, title: typed)])
   }
 
-  public func cancelButtonTapped() async {
-    await onFinish([])
+  public func notesCommitted() async {
+    guard let task else { return }
+    let typed = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard typed != (task.notes ?? "") else { return }
+    await main?.perform([.taskNotesSet(id: id, notes: typed.isEmpty ? nil : typed)])
   }
 
-  public func moveButtonTapped(_ move: Move) async {
-    await onFinish(changes + [.move(move.placement(today: today))])
+  /// Moves the task and closes the sheet, after saving what's being typed.
+  public func move(to placement: Placement) async {
+    guard let task, let main else { return }
+    await titleCommitted()
+    await notesCommitted()
+    main.destination = nil
+    await main.move(task, to: placement)
   }
 
-  public func pickDayButtonTapped() async {
-    await moveButtonTapped(.day(LocalDate(pickedDay, in: calendar)))
+  public func contextTapped(_ context: String) async {
+    guard let task else { return }
+    await main?.setContext(task, task.context == context ? nil : context)
+  }
+
+  public func newContextSubmitted() async {
+    guard let task, let context = Context.normalize(newContext) else { return }
+    newContext = ""
+    await main?.setContext(task, context)
+  }
+
+  public func projectTapped(_ project: Project.ID?) async {
+    guard let task else { return }
+    await main?.setProject(task, project)
+  }
+
+  public func newProjectSubmitted() async {
+    guard let task else { return }
+    let name = newProject
+    newProject = ""
+    await main?.startProject(name, with: task)
+  }
+
+  public func makeNextActionTapped() async {
+    guard let task else { return }
+    await main?.makeNextAction(task)
+  }
+
+  public func closeTapped() async {
+    await titleCommitted()
+    await notesCommitted()
+    main?.destination = nil
   }
 }
