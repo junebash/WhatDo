@@ -206,16 +206,19 @@ The cutover, each step on its own say-so:
 
 1. Deploy with Bun still running and `WHATDO_BUILD_SWIFT=1`, which builds the Swift server into the release. Open the
    app once on each device.
-2. Back up, on the box: `DB=… WHATDO_ACCOUNT_USER=… APP_PORT=… bash deploy/backup.sh <dir>`. It copies both databases
-   and exports the journal from the running server, then proves the copy restores: a second Bun server started on it
-   exports the same journal.
-3. Import: `LD_LIBRARY_PATH=bin/lib DB_SWIFT=<data dir>/whatdo-swift.db bin/whatdo-server import <dir>/live/journal.ndjson --from $DB --expect
+2. Stop the service, so nothing writes to Bun from here on. Devices keep working offline and send what they wrote once
+   the Swift server is up.
+3. Back up, on the box, with a Bun server running on loopback only: `DB=… WHATDO_ACCOUNT_USER=… APP_PORT=… bash
+   deploy/backup.sh <dir>`. It copies both databases and exports the journal from the running server, then proves the
+   copy restores: a second Bun server started on it exports the same journal.
+4. Import: `LD_LIBRARY_PATH=bin/lib DB_SWIFT=<data dir>/whatdo-swift.db bin/whatdo-server import <dir>/live/journal.ndjson --from <dir>/whatdo.db --expect
    <dir>/live/book.json`. It loads only into an empty database, copies the account key and OAuth grants (so Claude and
    the Mac stay connected), and refuses unless the events make the same book here as on the Bun server.
-4. Set `WHATDO_SERVER=swift` and redeploy.
+5. Switch and start the service: on an Amp box, write `swift` to `whatdo-server` in the data directory
+   (`deploy/box-start.sh` reads it over `WHATDO_SERVER`); elsewhere, set `WHATDO_SERVER=swift`.
 
-To switch back, unset `WHATDO_SERVER` and redeploy: Bun finds its database as it was, and devices go back to their
-Effect journal. Changes made on the Swift server in between stay only in `whatdo-swift.db`.
+To switch back, write `bun` there (or unset `WHATDO_SERVER`) and restart: Bun finds its database as it was, and devices
+go back to their Effect journal. Changes made on the Swift server in between stay only in `whatdo-swift.db`.
 
 ## MCP (Claude and other LLMs)
 
