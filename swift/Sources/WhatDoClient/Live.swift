@@ -4,55 +4,82 @@ import WhatDoCore
 
 extension WhatDoClient: DependencyKey {
   public static let liveValue: WhatDoClient = {
-    let connection = Connection(storage: .keychain)
+    let account = Account(connection: Connection(storage: .keychain))
     return WhatDoClient(
       server: { Connection.Storage.keychain.load()?.server },
-      signIn: { server in try await connection.signIn(to: server, authenticate: WebAuthenticator.authenticate) },
-      signOut: { await connection.signOut() },
-      book: {
-        let open = try await connection.query("list_tasks", as: TaskList.self)
-        let today = JSON.encoded(open.today)
-        async let done = connection.query(
-          "list_tasks", ["placements": ["Done"], "from": today, "to": today], as: TaskList.self)
-        async let habits = connection.query("list_habits", as: HabitList.self)
-        return try await Book(
-          today: open.today, tasks: open.tasks + done.tasks, projects: open.projects, habits: habits.habits)
-      },
+      signIn: { server in try await account.signIn(to: server) },
+      signOut: { await account.signOut() },
+      updates: { await account.updates() },
       addTask: { title, context, placement in
-        var arguments: [String: JSON] = ["title": .string(title)]
-        if let context { arguments["context"] = .string(context) }
-        if let placement { arguments["placement"] = .encoded(placement) }
-        return Todo.ID(rawValue: try await connection.perform("add_task", arguments))
+        let id = Todo.ID(rawValue: UUID().uuidString.lowercased())
+        try await account.write(.taskCreated(id: id, title: title, placement: placement ?? .inbox, context: context))
+        return id
       },
-      renameTask: { id, title in
-        try await connection.perform("rename_task", ["id": .string(id.rawValue), "title": .string(title)])
-      },
-      moveTask: { id, placement in
-        try await connection.perform("move_task", ["id": .string(id.rawValue), "to": .encoded(placement)])
-      },
-      setNotes: { id, notes in
-        try await connection.perform("set_task_notes", ["id": .string(id.rawValue), "notes": notes.map(JSON.string) ?? .null])
-      },
-      setContext: { id, context in
-        try await connection.perform(
-          "set_task_context", ["id": .string(id.rawValue), "context": context.map(JSON.string) ?? .null])
-      },
-      logHabit: { id, date, undone in
-        try await connection.perform(
-          "log_habit", ["habit": .string(id.rawValue), "date": .encoded(date), "undone": .bool(undone)])
-      }
+      renameTask: { id, title in try await account.write(.taskRenamed(id: id, title: title)) },
+      moveTask: { id, placement in try await account.write(.taskMoved(id: id, to: placement)) },
+      setNotes: { id, notes in try await account.write(.taskNotesSet(id: id, notes: notes)) },
+      setContext: { id, context in try await account.write(.taskContextSet(id: id, context: context)) },
+      logHabit: { id, date, undone in try await account.write(.habitLogged(id: id, date: date, undone: undone)) }
     )
   }()
 }
 
-/// What list_tasks returns.
-private struct TaskList: Decodable, Sendable {
-  var today: LocalDate
-  var tasks: [Todo]
-  var projects: [Project]
-}
+/// The signed-in account and this Mac's device for it, started on first use and forgotten on signing out.
+private actor Account {
+  let connection: Connection
+  private var device: Device?
 
-/// What list_habits returns.
-private struct HabitList: Decodable, Sendable {
-  var habits: [Habit]
+  init(connection: Connection) {
+    self.connection = connection
+  }
+
+  func signIn(to server: URL) async throws {
+    try await connection.signIn(to: server, authenticate: WebAuthenticator.authenticate)
+  }
+
+  func signOut() async {
+    await device?.stop()
+    device = nil
+    await connection.signOut()
+    try? FileManager.default.removeItem(at: Self.directory)
+  }
+
+  func updates() async -> AsyncStream<Snapshot> {
+    do {
+      return await (try current()).updates()
+    } catch {
+      let signedOut = (error as? WhatDoError) == .signedOut
+      return AsyncStream {
+        if signedOut { $0.yield(Snapshot(sync: .signedOut)) }
+        $0.finish()
+      }
+    }
+  }
+
+  func write(_ event: TaskEvent) async throws {
+    try await current().write(event)
+  }
+
+  private func current() throws -> Device {
+    if let device { return device }
+    guard let server = Connection.Storage.keychain.load()?.server else { throw WhatDoError.signedOut }
+    let connection = connection
+    let created = try Device(disk: try Disk(path: try Self.file(for: server).path), open: { try await connection.openSync() })
+    device = created
+    Task { await created.start() }
+    return created
+  }
+
+  /// Application Support/Sync, in the app's container. Signing out removes it.
+  private static var directory: URL {
+    URL.applicationSupportDirectory.appending(path: "Sync")
+  }
+
+  /// One file per server, so signing in to another one never mixes their tasks.
+  private static func file(for server: URL) throws -> URL {
+    let directory = Self.directory
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let name = [server.host() ?? "server", server.port.map(String.init)].compactMap { $0 }.joined(separator: "-")
+    return directory.appending(path: "\(name).sqlite")
+  }
 }

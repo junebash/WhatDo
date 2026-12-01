@@ -30,13 +30,24 @@ public final class MainModel {
   public var captureText = ""
   /// Bound to the capture field's focus, so the model can put the cursor there.
   public var isCaptureFocused = false
-  public private(set) var book: Book?
-  /// Why the last refresh failed, shown until one works. Mutations that fail alert instead.
+  /// What this Mac has, read on its own today. Nil until the device has loaded.
+  public var book: Book? {
+    contents.map { contents in
+      var book = Book(today: today)
+      book.contents = contents
+      return book
+    }
+  }
+  /// Why changes aren't reaching the server, shown while it lasts. Changes that fail alert instead.
   public private(set) var connectionProblem: String?
+  private var contents: TaskBook?
+  private var today = LocalDate(year: 1970, month: 1, day: 1)
   private var capturedID: Todo.ID?
 
   @ObservationIgnored public var onSignedOut: @MainActor () -> Void = unimplemented("MainModel.onSignedOut")
+  @ObservationIgnored @Dependency(\.calendar) private var calendar
   @ObservationIgnored @Dependency(\.continuousClock) private var clock
+  @ObservationIgnored @Dependency(\.date.now) private var now
   @ObservationIgnored @Dependency(\.whatDo) private var whatDo
 
   public init() {}
@@ -54,21 +65,25 @@ public final class MainModel {
     }
   }
 
-  /// Loads, then keeps up with other devices. The server doesn't push to MCP clients, so it asks every 30 seconds.
+  /// Shows what this Mac has and keeps up with it as changes arrive from here and from other devices, and with the
+  /// day as it turns.
   public func task() async {
-    await refresh()
-    while !Task.isCancelled {
-      try? await clock.sleep(for: .seconds(30))
-      await refresh()
+    today = LocalDate(now, in: calendar)
+    let dayTurns = Task { [weak self] in
+      while !Task.isCancelled {
+        try? await self?.clock.sleep(for: .seconds(60))
+        guard let self else { return }
+        let day = LocalDate(now, in: calendar)
+        if day != today { today = day }
+      }
     }
-  }
-
-  public func refresh() async {
-    do {
-      book = try await whatDo.book()
-      connectionProblem = nil
-    } catch {
-      handle(error, quietly: true)
+    defer { dayTurns.cancel() }
+    let updates = await whatDo.updates()
+    for await snapshot in updates {
+      guard snapshot.sync != .signedOut else { return onSignedOut() }
+      contents = snapshot.book
+      connectionProblem =
+        snapshot.sync == .offline ? "Can't reach the server. Changes are kept on this Mac and sync once it's back." : nil
     }
   }
 
@@ -87,9 +102,8 @@ public final class MainModel {
       capturedID = try await whatDo.addTask(title, context, nil)
     } catch {
       if captureText.isEmpty { captureText = typed }
-      return handle(error)
+      handle(error)
     }
-    await refresh()
   }
 
   public func doTodayButtonTapped() async {
@@ -159,21 +173,19 @@ public final class MainModel {
     }
   }
 
-  /// Runs a change, then reloads, also after a failure, since part of it may have gone through.
+  /// Runs a change. The book follows from the device's next snapshot.
   private func perform(_ work: () async throws -> Void) async {
     do {
       try await work()
     } catch {
       handle(error)
     }
-    await refresh()
   }
 
-  private func handle(_ error: any Error, quietly: Bool = false) {
+  private func handle(_ error: any Error) {
     switch error {
     case WhatDoError.signedOut: onSignedOut()
     case is CancellationError: break
-    case _ where quietly: connectionProblem = error.localizedDescription
     default: destination = .alert(.failed(error))
     }
   }
@@ -187,7 +199,7 @@ extension AlertState where Action == MainModel.AlertAction {
       ButtonState(role: .destructive, action: .confirmSignOut) { TextState("Sign Out") }
       ButtonState(role: .cancel) { TextState("Cancel") }
     } message: {
-      TextState("Your tasks stay on the server and your other devices.")
+      TextState("Your tasks stay on the server and your other devices, and come back when you sign in again.")
     }
   }
 

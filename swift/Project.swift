@@ -66,14 +66,20 @@ let project = Project(
       .external(name: "Sharing"),
       .external(name: "SwiftNavigation"),
     ]),
-    // The server as a dependency: OAuth sign-in and MCP tool calls.
+    // The account as a dependency: OAuth sign-in, and this Mac as a device (WhatDoSync's store in SQLite, synced
+    // over the server's socket).
     module("WhatDoClient", dependencies: [
       .target(name: "WhatDoCore"),
+      .target(name: "WhatDoSync"),
+      .sdk(name: "sqlite3", type: .library),
       .external(name: "Dependencies"),
       .external(name: "DependenciesMacros"),
     ]),
     // Tasks, habits and the queries over them. Pure values.
     module("WhatDoCore", dependencies: []),
+    // The device store and the sync protocol, and the events' JSON, shared with the web module and the server.
+    module("WhatDoSync", dependencies: [.target(name: "WhatDoCore"), .target(name: "WhatDoWire")]),
+    module("WhatDoWire", dependencies: [.target(name: "WhatDoCore")]),
     .target(
       name: "WhatDoTests",
       destinations: .macOS,
@@ -88,6 +94,7 @@ let project = Project(
         .target(name: "WhatDoClient"),
         .target(name: "WhatDoCore"),
         .target(name: "WhatDoFeatures"),
+        .target(name: "WhatDoSync"),
         .external(name: "CustomDump"),
         .external(name: "Dependencies"),
       ]

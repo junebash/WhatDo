@@ -24,13 +24,21 @@ struct MainView: View {
           case .later: LaterView(model: model, book: book)
           case .habits: HabitsView(model: model, book: book)
           }
-        } else if let problem = model.connectionProblem {
-          ContentUnavailableView("Can't reach WhatDo", systemImage: "wifi.slash", description: Text(problem))
         } else {
           ProgressView()
         }
       }
       .navigationTitle((model.place ?? .today).title)
+      .safeAreaInset(edge: .top, spacing: 0) {
+        if let problem = model.connectionProblem {
+          Label(problem, systemImage: "wifi.slash")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(8)
+            .background(.bar)
+        }
+      }
       .safeAreaInset(edge: .bottom, spacing: 0) { CaptureBar(model: model) }
     }
     .task { await model.task() }

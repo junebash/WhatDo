@@ -1,15 +1,18 @@
 # WhatDo for Mac
 
-A native Mac client for the WhatDo server. It signs in like any MCP client
-(the server's OAuth at `/authorize`, see the root README's MCP section) and
-reads and changes tasks through the server's `/mcp` tools, so it's one more of
-the account's devices. It needs a server with `WHATDO_ACCOUNT_USER` set.
+A native Mac client for the WhatDo server, and one of the account's devices. It
+signs in with the server's OAuth (`/authorize`, see the root README's MCP
+section), keeps the account's events in SQLite with the same device store as
+the web app (`WhatDoSync`), and syncs them live over the Swift server's
+`/api/v1/device-sync` socket with its access token. It needs the Swift server
+(`swift/Server`) with `WHATDO_ACCOUNT_USER` set.
 
 It has the Inbox, Today (with the day's three and "If there's time"), Later
 and Habits. The capture field under them (⌘N) files to the Inbox, `@context`
 included, with "Do today" for the task just captured. Clicking a task opens its
-sheet: rename it, edit its notes or context, or move it. It refreshes every 30
-seconds and on ⌘R, since the server doesn't push to MCP clients.
+sheet: rename it, edit its notes or context, or move it. Changes apply and save
+on the Mac at once and go up whenever the server is reachable; other devices'
+changes arrive as they're made. "Today" is the Mac's own day.
 
 ```sh
 cd swift
@@ -35,12 +38,18 @@ Sources/WhatDoCore      The domain, ported from src/domain: tasks, placements, h
                         and their status, events and TaskBook (the reducer and its
                         queries), Context. Book is the server's snapshot read as the
                         app's places (todayPlan, inbox, later, habitGroups)
-Sources/WhatDoClient    WhatDoClient, a swift-dependencies client; live, an actor
-                        that does OAuth (PKCE, rotating refresh tokens) and MCP calls
+Sources/WhatDoWire      Events and records as JSON, shared with the web module and
+                        the server
+Sources/WhatDoSync      The device store (a state machine with no I/O) and the sync
+                        protocol, shared with the web module and the server
+Sources/WhatDoClient    WhatDoClient, a swift-dependencies client; live, Connection
+                        (OAuth: PKCE, rotating refresh tokens) and Device, which
+                        runs WhatDoSync's store on a SQLite file (Disk) and the
+                        sync socket
 Sources/WhatDoFeatures  @Observable models: AppModel, SignInModel, MainModel,
                         TaskDetailModel. Every decision the app makes, no SwiftUI
 Sources/WhatDo          SwiftUI views that render a model and call its methods
-Tests/WhatDoTests       Swift Testing: queries, server JSON, token refresh, models,
+Tests/WhatDoTests       Swift Testing: queries, the device (store, SQLite, socket), token refresh, models,
                         and the shared vectors (/vectors)
 Tests/Vectors           The vector checks, Foundation-free so Embedded runs them too
 Embedded                WhatDoCore built with Embedded Swift for Wasm (build.sh):
@@ -72,8 +81,13 @@ Embedded                WhatDoCore built with Embedded Swift for Wasm (build.sh)
   `withDependencies(from: self)`.
 - **The server is a dependency.** Tests override `WhatDoClient`'s endpoints with
   `withDependencies`; any endpoint a test doesn't override fails it.
-- **The server decides what today is**, in its time zone: queries and moves use
-  `Book.today`, never the Mac's clock.
+- **The Mac decides what today is**, in its time zone: `MainModel` reads it
+  from the `date` and `calendar` dependencies, and queries and moves use
+  `Book.today`.
+- **The device is the source of truth.** `WhatDoClient.updates` streams
+  snapshots (the book and the sync state); a change is one event written to
+  the store, and the book follows from the next snapshot. Signing out deletes
+  the local file.
 
 Run the tests with ⌘U in Xcode, or:
 

@@ -16,11 +16,6 @@ struct WhatDoApp: App {
           .keyboardShortcut("n")
           .disabled(model.main == nil)
       }
-      CommandGroup(after: .sidebar) {
-        Button("Refresh") { Task { await model.main?.refresh() } }
-          .keyboardShortcut("r")
-          .disabled(model.main == nil)
-      }
       CommandGroup(after: .appSettings) {
         Button("Sign Out…") { model.main?.signOutButtonTapped() }
           .disabled(model.main == nil)

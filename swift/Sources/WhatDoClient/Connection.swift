@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// The app's line to a WhatDo server: OAuth for its MCP endpoint (server/oauth.ts), then MCP tool calls over HTTP.
+/// The app's line to a WhatDo server: its OAuth (PKCE, rotating refresh tokens), then the sync socket with the token.
 ///
 /// An actor so that an expired token is refreshed once, however many calls find it expired: refresh tokens rotate,
 /// and the server ends the whole connection when a used one comes back.
@@ -15,16 +15,12 @@ actor Connection {
   /// A reverse-domain private-use scheme (RFC 8252 §7.1), which the server accepts for native apps.
   static let callbackScheme = "com.junebash.whatdo"
   static let redirectURI = "\(callbackScheme):/oauth"
-  static let protocolVersion = "2025-06-18"
 
   private let http: URLSession
   private let storage: Storage
   private let now: @Sendable () -> Date
   private var session: Session?
   private var refreshing: Task<Session, any Error>?
-  private var mcpSessionID: String?
-  private var initializing: Task<String, any Error>?
-  private var lastRequestID = 0
 
   init(http: URLSession = .shared, storage: Storage, now: @escaping @Sendable () -> Date = { Date() }) {
     self.http = http
@@ -41,8 +37,8 @@ actor Connection {
     var register = URLRequest(url: metadata.registrationEndpoint)
     register.httpMethod = "POST"
     register.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    register.httpBody = try JSONEncoder().encode(
-      ["redirect_uris": [.string(Self.redirectURI)], "client_name": "WhatDo for Mac"] as JSON)
+    register.httpBody = try JSONSerialization.data(
+      withJSONObject: ["redirect_uris": [Self.redirectURI], "client_name": "WhatDo for Mac"])
     let client = try await fetch(Registration.self, register)
 
     let verifier = Self.randomToken()
@@ -71,7 +67,6 @@ actor Connection {
           "grant_type": "authorization_code", "code": code, "client_id": client.clientId,
           "redirect_uri": Self.redirectURI, "code_verifier": verifier,
         ]))
-    mcpSessionID = nil
     adopt(
       Session(
         server: server, tokenEndpoint: metadata.tokenEndpoint, revocationEndpoint: metadata.revocationEndpoint,
@@ -87,105 +82,47 @@ actor Connection {
     end()
   }
 
-  // MARK: Calling tools
+  // MARK: Syncing
 
-  /// Calls a tool and decodes its structured result.
-  func query<Output: Decodable & Sendable>(
-    _ tool: String, _ arguments: [String: JSON] = [:], as _: Output.Type
-  ) async throws -> Output {
-    let result: ToolResult<Output> = try await callTool(tool, arguments)
-    guard let output = result.structuredContent else { throw WhatDoError.server("\(tool) returned nothing.") }
-    return output
-  }
-
-  /// Calls a tool for its effect, returning its text, such as a new task's id.
-  @discardableResult
-  func perform(_ tool: String, _ arguments: [String: JSON]) async throws -> String {
-    let result: ToolResult<Nothing> = try await callTool(tool, arguments)
-    return result.text
-  }
-
-  private func callTool<Output>(_ tool: String, _ arguments: [String: JSON]) async throws -> ToolResult<Output> {
-    let result: ToolResult<Output> = try await rpc("tools/call", ["name": .string(tool), "arguments": .object(arguments)])
-    if result.isError == true { throw Self.refusal(result.text) }
-    return result
-  }
-
-  private func rpc<Result: Decodable & Sendable>(_ method: String, _ params: JSON) async throws -> Result {
-    let sessionID = try await mcpSession()
-    let (data, response) = try await post(method, params, sessionID: sessionID)
-    // The server forgets MCP sessions when it restarts: start a new one and ask once more.
-    guard response.statusCode == 404 else { return try Self.decode(data, response) }
-    if mcpSessionID == sessionID { mcpSessionID = nil }
-    let (retryData, retryResponse) = try await post(method, params, sessionID: try await mcpSession())
-    return try Self.decode(retryData, retryResponse)
-  }
-
-  private func mcpSession() async throws -> String {
-    if let mcpSessionID { return mcpSessionID }
-    if let initializing { return try await initializing.value }
-    let task = Task { try await initialize() }
-    initializing = task
-    defer { initializing = nil }
-    let id = try await task.value
-    mcpSessionID = id
-    return id
-  }
-
-  private func initialize() async throws -> String {
-    let params: JSON = [
-      "protocolVersion": .string(Self.protocolVersion), "capabilities": [:],
-      "clientInfo": ["name": "WhatDo for Mac", "version": "0.1.0"],
-    ]
-    let (data, response) = try await post("initialize", params, sessionID: nil)
-    let _: Nothing = try Self.decode(data, response)
-    guard let id = response.value(forHTTPHeaderField: "mcp-session-id") else {
-      throw WhatDoError.server("The server didn't start an MCP session.")
-    }
-    _ = try await post("notifications/initialized", nil, sessionID: id)
-    return id
-  }
-
-  /// Sends a JSON-RPC message to /mcp; without params it's a notification, which gets no reply.
-  private func post(_ method: String, _ params: JSON?, sessionID: String?) async throws -> (Data, HTTPURLResponse) {
-    var message: [String: JSON] = ["jsonrpc": "2.0", "method": .string(method)]
-    if let params {
-      lastRequestID += 1
-      message["id"] = .int(lastRequestID)
-      message["params"] = params
-    }
-    let body = try JSONEncoder().encode(JSON.object(message))
-    return try await authorized { session in
-      var request = URLRequest(url: session.server.appending(path: "mcp"))
-      request.httpMethod = "POST"
-      request.httpBody = body
-      request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
-      if let sessionID {
-        request.setValue(sessionID, forHTTPHeaderField: "mcp-session-id")
-        request.setValue(Self.protocolVersion, forHTTPHeaderField: "mcp-protocol-version")
+  /// Opens the account's sync socket (/api/v1/device-sync) with the access token, refreshing it first when it's about
+  /// to expire, or once when the server turns it down.
+  func openSync() async throws -> SyncSocket {
+    var current = try await freshSession()
+    for attempt in 0..<2 {
+      var url = URLComponents(url: current.server.appending(path: "api/v1/device-sync"), resolvingAgainstBaseURL: false)!
+      url.scheme = url.scheme == "http" ? "ws" : "wss"
+      var request = URLRequest(url: url.url!)
+      request.setValue("Bearer \(current.accessToken)", forHTTPHeaderField: "Authorization")
+      let task = http.webSocketTask(with: request)
+      task.maximumMessageSize = 16 << 20
+      task.resume()
+      do {
+        // Answered once the upgrade has gone through, so a refused token shows up here.
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+          task.sendPing { error in
+            if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+          }
+        }
+        return SyncSocket(task)
+      } catch {
+        task.cancel()
+        // Hummingbird answers a refused upgrade with 400. Only the token endpoint decides that the sign-in has
+        // ended (refreshing throws signedOut then), so a refusal after a good refresh is just a failed attempt.
+        let status = (task.response as? HTTPURLResponse)?.statusCode
+        guard attempt == 0, status == 400 || status == 401 else { throw error }
+        current = try await refreshed(from: current)
       }
-      return request
     }
+    throw WhatDoError.server("The server refused the sync connection.")
   }
 
   // MARK: Tokens
 
-  /// Sends a request with the access token, refreshing it first when it's about to expire, or once when the
-  /// server turns it down.
-  private func authorized(_ request: (Session) -> URLRequest) async throws -> (Data, HTTPURLResponse) {
-    guard var current = session else { throw WhatDoError.signedOut }
-    if current.expiresAt < now().addingTimeInterval(60) { current = try await refreshed(from: current) }
-    for attempt in 0..<2 {
-      var authorizedRequest = request(current)
-      authorizedRequest.setValue("Bearer \(current.accessToken)", forHTTPHeaderField: "Authorization")
-      let (data, response) = try await http.data(for: authorizedRequest)
-      guard let response = response as? HTTPURLResponse else { throw WhatDoError.server("No HTTP response.") }
-      if response.statusCode != 401 { return (data, response) }
-      if attempt == 0 { current = try await refreshed(from: current) }
-    }
-    end()
-    throw WhatDoError.signedOut
+  /// The session, its access token refreshed first when it's about to expire.
+  func freshSession() async throws -> Session {
+    guard let current = session else { throw WhatDoError.signedOut }
+    if current.expiresAt < now().addingTimeInterval(60) { return try await refreshed(from: current) }
+    return current
   }
 
   /// The session after `stale`'s refresh token is redeemed: by this call, by one already under way, or by one that
@@ -231,7 +168,6 @@ actor Connection {
 
   private func end() {
     session = nil
-    mcpSessionID = nil
     storage.save(nil)
   }
 
@@ -251,43 +187,6 @@ actor Connection {
     decoder.keyDecodingStrategy = .convertFromSnakeCase
     return decoder
   }()
-
-  private static func decode<Result: Decodable>(_ data: Data, _ response: HTTPURLResponse) throws -> Result {
-    guard (200..<300).contains(response.statusCode) else {
-      throw WhatDoError.server("The server answered \(response.statusCode).")
-    }
-    var body = data
-    // Streamed replies carry the JSON-RPC response as the data of their last event.
-    if response.value(forHTTPHeaderField: "Content-Type")?.contains("text/event-stream") == true,
-      let event = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).last(where: {
-        $0.hasPrefix("data:")
-      })
-    {
-      body = Data(event.dropFirst(5).utf8)
-    }
-    let envelope = try JSONDecoder().decode(Envelope<Result>.self, from: body)
-    if let error = envelope.error { throw WhatDoError.server(error.message) }
-    guard let result = envelope.result else { throw WhatDoError.server("The server sent an empty reply.") }
-    return result
-  }
-
-  /// A failed tool's text is its error as JSON, such as {"_tag":"Rejected","message":"…"}.
-  private static func refusal(_ text: String) -> WhatDoError {
-    struct Refusal: Decodable {
-      var tag: String
-      var message: String?
-      enum CodingKeys: String, CodingKey {
-        case tag = "_tag"
-        case message
-      }
-    }
-    guard let refusal = try? JSONDecoder().decode(Refusal.self, from: Data(text.utf8)) else { return .rejected(text) }
-    switch refusal.tag {
-    case "TaskNotFound": return .rejected("That task is gone. It may have been deleted on another device.")
-    case "StorageError": return .server("The server couldn't save that. Try again.")
-    default: return .rejected(refusal.message ?? refusal.tag)
-    }
-  }
 
   private static func form(_ url: URL, _ fields: [String: String]) -> URLRequest {
     var allowed = CharacterSet.alphanumerics
@@ -309,7 +208,7 @@ actor Connection {
   }
 }
 
-/// A signed-in server and the tokens for its /mcp.
+/// A signed-in server and its tokens.
 struct Session: Codable, Equatable, Sendable {
   var server: URL
   var tokenEndpoint: URL
@@ -336,24 +235,3 @@ private struct Tokens: Decodable {
   var refreshToken: String
   var expiresIn: TimeInterval
 }
-
-private struct Envelope<Result: Decodable>: Decodable {
-  struct Failure: Decodable {
-    var message: String
-  }
-  var result: Result?
-  var error: Failure?
-}
-
-struct ToolResult<Structured: Decodable & Sendable>: Decodable, Sendable {
-  struct Content: Decodable, Sendable {
-    var text: String?
-  }
-  var content: [Content]
-  var structuredContent: Structured?
-  var isError: Bool?
-
-  var text: String { content.compactMap(\.text).joined() }
-}
-
-struct Nothing: Decodable, Sendable {}
