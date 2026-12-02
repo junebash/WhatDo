@@ -205,7 +205,11 @@ struct CaptureBar<Tabs: View>: View {
       TextField("Capture anything", text: $model.captureText, prompt: Text("Capture to Inbox… end with @context to tag it"))
         .textFieldStyle(.roundedBorder)
         .focused($focused)
-        .onSubmit { Task { await model.captureSubmitted() } }
+        .onSubmit {
+          Task { await model.captureSubmitted() }
+          // Return puts the keyboard away on the iPhone; the next entry should find it still up.
+          focused = true
+        }
     }
     .padding(12)
     .background(Palette.bg)
