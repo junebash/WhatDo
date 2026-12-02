@@ -8,6 +8,11 @@ struct TaskDetailView: View {
   @Bindable var model: TaskDetailModel
   @FocusState private var focus: Field?
 
+  @State private var pickingDay = false
+  @State private var namingContext = false
+  @State private var namingProject = false
+  @Environment(\.calendar) private var calendar
+
   enum Field { case title, notes }
 
   var body: some View {
@@ -18,65 +23,80 @@ struct TaskDetailView: View {
           .labelsHidden()
           .focused($focus, equals: .title)
           .onSubmit { Task { await model.titleCommitted() } }
-        Section("Notes") {
-          TextEditor(text: $model.notes)
-            .font(.body)
-            .frame(minHeight: 80)
-            .focused($focus, equals: .notes)
-        }
+        TextField("Notes", text: $model.notes, axis: .vertical)
+          .lineLimit(2...8)
+          .focused($focus, equals: .notes)
         if task.placement.isOpen {
-          Section("When") {
-            let tomorrow = today.adding(days: 1)
-            let day = task.placement.scheduledDay
-            let picked = day.flatMap { $0 > tomorrow ? $0 : nil }
-            ChoiceRow {
-              Button("Today") { move(.scheduled(today)) }.marked(day == today)
-              Button("Tomorrow") { move(.scheduled(tomorrow)) }.marked(day == tomorrow)
-              DayPickerButton(title: picked?.label(today: today) ?? "Pick day", today: today, selected: day, marked: picked != nil) {
-                move(.scheduled($0))
+          Section {
+            LabeledContent("When") {
+              Menu(whenLabel(task.placement, today)) {
+                Button("Today", systemImage: "sun.max") { move(.scheduled(today)) }
+                Button("Tomorrow", systemImage: "arrow.right") { move(.scheduled(today.adding(days: 1))) }
+                Button("Pick Day…", systemImage: "calendar") { pickingDay = true }
+                Button("Backlog", systemImage: "tray") { move(.backlog) }
+                Button("Waiting…", systemImage: "hourglass") { model.holding = true }
               }
-              Button("Backlog") { move(.backlog) }.marked(task.placement == .backlog)
-              Button("Waiting") { model.holding.toggle() }.marked(task.placement.waitingDay != nil)
+              .fixedSize()
+              .popover(isPresented: $pickingDay) {
+                DatePicker(
+                  "Pick a day",
+                  selection: Binding(
+                    get: { (task.placement.scheduledDay ?? today.adding(days: 1)).date(in: calendar) },
+                    set: {
+                      pickingDay = false
+                      move(.scheduled(LocalDate($0, in: calendar)))
+                    }),
+                  in: today.adding(days: 1).date(in: calendar)..., displayedComponents: .date
+                )
+                .datePickerStyle(.graphical)
+                .labelsHidden()
+                .padding()
+              }
             }
             if model.holding {
-              ChoiceRow {
-                Text("Check back").foregroundStyle(.secondary)
-                CheckBackButtons(today: today, current: task.placement.waitingDay) { move(.waiting($0)) }
+              LabeledContent("Check back") {
+                HStack { CheckBackButtons(today: today, current: task.placement.waitingDay) { move(.waiting($0)) } }
               }
             }
-          }
-          Section("Where") {
-            FlowChips {
-              ForEach(model.main?.recentContexts ?? [], id: \.self) { context in
-                Button("@\(context)") { Task { await model.contextTapped(context) } }.marked(task.context == context)
+            LabeledContent("Where") {
+              WhereMenu(contexts: model.main?.recentContexts ?? [], current: task.context, naming: $namingContext, icon: false) { context in
+                // Tapping the context it has takes it off, so only a change is sent.
+                if context != task.context, let context = context ?? task.context { Task { await model.contextTapped(context) } }
               }
-              TextField("+ New context", text: $model.newContext)
-                .frame(width: 120)
-                .onSubmit { Task { await model.newContextSubmitted() } }
+            }
+            LabeledContent("Project") {
+              let projects = model.main?.book?.contents.openProjects ?? []
+              Menu(projects.first { $0.project.id == task.project }?.project.name ?? "None") {
+                Picker("Project", selection: Binding(get: { task.project }, set: { id in Task { await model.projectTapped(id) } })) {
+                  Text("None").tag(Project.ID?.none)
+                  ForEach(projects, id: \.project.id) { Text($0.project.name).tag(Project.ID?.some($0.project.id)) }
+                }
+                .pickerStyle(.inline)
+                Divider()
+                Button("New Project…", systemImage: "plus") { namingProject = true }
+              }
+              .fixedSize()
             }
           }
-          Section("Project") {
-            FlowChips {
-              Button("No project") { Task { await model.projectTapped(nil) } }.marked(task.project == nil)
-              ForEach(model.main?.book?.contents.openProjects ?? [], id: \.project.id) { entry in
-                Button(entry.project.name) { Task { await model.projectTapped(entry.project.id) } }
-                  .marked(task.project == entry.project.id)
-              }
-              TextField("+ New project", text: $model.newProject)
-                .frame(width: 120)
-                .onSubmit { Task { await model.newProjectSubmitted() } }
-            }
-          }
-          HStack {
+          Section {
             if model.canBeNextAction {
-              Button("Make next action") { Task { await model.makeNextActionTapped() } }
+              Button("Make Next Action", systemImage: "arrow.up.forward") { Task { await model.makeNextActionTapped() } }
             }
-            Spacer()
-            Button("Mark done") { move(.done(today)) }
-            Button("Drop", role: .destructive) { move(.canceled) }
+            Button("Complete", systemImage: "checkmark.circle") { move(.done(today)) }
+            Button("Drop", systemImage: "trash", role: .destructive) { move(.canceled) }
           }
         }
       }
+    }
+    .alert("New Context", isPresented: $namingContext) {
+      TextField("Name", text: $model.newContext)
+      Button("Add") { Task { await model.newContextSubmitted() } }
+      Button("Cancel", role: .cancel) { model.newContext = "" }
+    }
+    .alert("New Project", isPresented: $namingProject) {
+      TextField("Name", text: $model.newProject)
+      Button("Add") { Task { await model.newProjectSubmitted() } }
+      Button("Cancel", role: .cancel) { model.newProject = "" }
     }
     .formStyle(.grouped)
     .onChange(of: focus) { old, _ in
@@ -85,7 +105,7 @@ struct TaskDetailView: View {
     }
     .toolbar {
       ToolbarItem(placement: .confirmationAction) {
-        Button("Close") { Task { await model.closeTapped() } }.keyboardShortcut(.cancelAction)
+        Button("Done") { Task { await model.closeTapped() } }.keyboardShortcut(.cancelAction)
       }
     }
     .detailSheet()
@@ -93,6 +113,12 @@ struct TaskDetailView: View {
 
   private func move(_ placement: Placement) {
     Task { await model.move(to: placement) }
+  }
+
+  private func whenLabel(_ placement: Placement, _ today: LocalDate) -> String {
+    if let day = placement.scheduledDay { return day.label(today: today) }
+    if let day = placement.waitingDay { return "Waiting · \(day.label(today: today))" }
+    return placement == .backlog ? "Backlog" : "Inbox"
   }
 }
 
@@ -102,7 +128,7 @@ extension View {
     #if os(macOS)
       frame(width: 520)
     #else
-      NavigationStack { self.navigationBarTitleDisplayMode(.inline) }
+      NavigationStack { self.navigationBarTitleDisplayMode(.inline) }.presentationDetents([.medium, .large])
     #endif
   }
 }

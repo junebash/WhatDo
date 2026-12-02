@@ -13,6 +13,8 @@ struct TaskRow<Actions: View>: View {
   var inProject = false
   /// Listed among what comes after today, so it offers to pull the task in.
   var pull = false
+  /// On Today under the Now card, so its menu can put it on the card.
+  var upNow = false
   @ViewBuilder var actions: Actions
 
   var body: some View {
@@ -42,13 +44,7 @@ struct TaskRow<Actions: View>: View {
         }
       }
       Spacer()
-      Group {
-        actions
-        if pull, isOpen, task.placement != .scheduled(book.today) {
-          Button(task.placement.waitingDay != nil ? "Ready" : "Today") { Task { await model.move(task, .today) } }
-        }
-      }
-      .controlSize(.small)
+      actions.controlSize(.small)
     }
     .padding(.vertical, 2)
     .contentShape(Rectangle())
@@ -56,14 +52,28 @@ struct TaskRow<Actions: View>: View {
     .accessibilityAction(named: "Details") { model.taskTapped(task) }
     .contextMenu {
       if isOpen {
-        Button("Today") { Task { await model.move(task, .today) } }
-        Button("Tomorrow") { Task { await model.move(task, .tomorrow) } }
-        Button("Backlog") { Task { await model.move(task, .backlog) } }
+        if upNow { Button("Up Now", systemImage: "arrow.up.to.line") { Task { await model.upNow(task) } } }
+        if task.placement != .scheduled(book.today) {
+          Button(task.placement.waitingDay != nil ? "Ready" : "Today", systemImage: "sun.max") { Task { await model.move(task, .today) } }
+        }
+        Button("Tomorrow", systemImage: "arrow.right") { Task { await model.move(task, .tomorrow) } }
+        Button("Backlog", systemImage: "tray") { Task { await model.move(task, .backlog) } }
         Divider()
       }
-      Button("Details…") { model.taskTapped(task) }
+      Button("Details…", systemImage: "info.circle") { model.taskTapped(task) }
       if isOpen {
-        Button("Drop", role: .destructive) { Task { await model.move(task, .drop) } }
+        Button("Drop", systemImage: "trash", role: .destructive) { Task { await model.move(task, .drop) } }
+      }
+    }
+    .swipeActions(edge: .leading) {
+      if isOpen, task.placement != .scheduled(book.today) {
+        Button("Today", systemImage: "sun.max") { Task { await model.move(task, .today) } }.tint(Palette.accent)
+      }
+    }
+    .swipeActions(edge: .trailing) {
+      if isOpen {
+        Button("Drop", systemImage: "trash", role: .destructive) { Task { await model.move(task, .drop) } }
+        Button("Tomorrow", systemImage: "arrow.right") { Task { await model.move(task, .tomorrow) } }
       }
     }
   }
@@ -77,8 +87,8 @@ struct TaskRow<Actions: View>: View {
 }
 
 extension TaskRow where Actions == EmptyView {
-  init(model: MainModel, book: Book, task: Todo, meta: String? = nil, inProject: Bool = false, pull: Bool = false) {
-    self.init(model: model, book: book, task: task, meta: meta, inProject: inProject, pull: pull) { EmptyView() }
+  init(model: MainModel, book: Book, task: Todo, meta: String? = nil, inProject: Bool = false, pull: Bool = false, upNow: Bool = false) {
+    self.init(model: model, book: book, task: task, meta: meta, inProject: inProject, pull: pull, upNow: upNow) { EmptyView() }
   }
 }
 
@@ -153,7 +163,7 @@ struct AddHere: View {
         }
         .onChange(of: focused) { if !focused, text.isEmpty { open = false } }
     } else {
-      Button("+ \(label)") { open = true }.buttonStyle(.accentLink)
+      Button(label, systemImage: "plus") { open = true }.buttonStyle(.accentLink)
     }
   }
 }

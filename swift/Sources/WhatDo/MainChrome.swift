@@ -93,6 +93,16 @@ struct MoreMenu: View {
 
   var body: some View {
     Menu {
+      // What used to sit on the places themselves: the daily three on Today, sending the whole Inbox to the Backlog.
+      if model.place ?? .today == .today, model.todayScreen?.asking == true, model.picks == nil {
+        Button("Pick Three", systemImage: "star") { model.pickButtonTapped() }
+        Button("Not Today", systemImage: "star.slash") { model.notNowPickingButtonTapped() }
+        Divider()
+      }
+      if model.place == .inbox, model.sortQueue.queued.count > 1 {
+        Button("All to Backlog", systemImage: "tray.and.arrow.down") { Task { await model.allToBacklog(model.sortQueue.queued) } }
+        Divider()
+      }
       Toggle("Inbox as a List", isOn: Binding(model.$sortAsList))
     } label: {
       Image(systemName: "ellipsis.circle")
@@ -203,7 +213,7 @@ struct CaptureBar<Tabs: View>: View {
         EmptyView()
       }
       if !typing { tabs }
-      TextField("Capture anything", text: $model.captureText, prompt: Text("Capture to Inbox… end with @context to tag it"))
+      TextField("Capture", text: $model.captureText, prompt: Text("Capture"))
         .textFieldStyle(.roundedBorder)
         .focused($focused)
         .onSubmit {
