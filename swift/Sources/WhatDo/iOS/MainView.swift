@@ -64,6 +64,7 @@ private struct Tabs: View {
               }
             }
             .font(.caption)
+            .lineLimit(1)
           }
           .foregroundStyle(current ? Palette.accent : Palette.textMuted)
           .fontWeight(current ? .semibold : .regular)
@@ -74,5 +75,7 @@ private struct Tabs: View {
         .accessibilityAddTraits(current ? .isSelected : [])
       }
     }
+    // Like the system tab bar, the tabs stop growing with the text size: a word split across lines is no label.
+    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
   }
 }
