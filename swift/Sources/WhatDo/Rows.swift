@@ -92,6 +92,32 @@ extension TaskRow where Actions == EmptyView {
   }
 }
 
+/// A button that sits in a list as a row: its icon in the column the checkboxes use and its title where their titles
+/// start, so it lines up with the rows around it. It takes a task row's height, and reads as quiet text unless it's
+/// the way to add something or go somewhere.
+struct ListRowButton: View {
+  let title: String
+  let systemImage: String
+  var accent = false
+  let action: () -> Void
+
+  var body: some View {
+    Button(action: action) {
+      HStack(alignment: .firstTextBaseline, spacing: 8) {
+        // The checkbox's own image, unseen, so the icon is centered in exactly the space it takes.
+        Image(systemName: "circle").hidden().overlay { Image(systemName: systemImage).imageScale(.small) }
+          .accessibilityHidden(true)
+        Text(title)
+        Spacer()
+      }
+      .foregroundStyle(accent ? Palette.accent : Color.secondary)
+      .padding(.vertical, 2)
+      .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+  }
+}
+
 struct Badge: View {
   let text: String
   var accent = false
@@ -163,7 +189,7 @@ struct AddHere: View {
         }
         .onChange(of: focused) { if !focused, text.isEmpty { open = false } }
     } else {
-      Button(label, systemImage: "plus") { open = true }.buttonStyle(.accentLink)
+      ListRowButton(title: label, systemImage: "plus", accent: true) { open = true }
     }
   }
 }

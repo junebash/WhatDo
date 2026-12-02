@@ -39,11 +39,9 @@ struct TodayView: View {
             NowCardView(model: model, book: book, screen: screen, task: running, position: "")
             let rest = plan.planned.filter { $0.id != running.id }
             if !rest.isEmpty {
-              Button { model.restShown.toggle() } label: {
-                Label("\(rest.count) more", systemImage: model.restShown ? "chevron.down" : "chevron.right")
+              ListRowButton(title: "\(rest.count) more", systemImage: model.restShown ? "chevron.down" : "chevron.right") {
+                model.restShown.toggle()
               }
-              .buttonStyle(.accentLink)
-              .foregroundStyle(.secondary)
               if model.restShown {
                 ForEach(rest) { TaskRow(model: model, book: book, task: $0) }
               }
@@ -101,12 +99,9 @@ struct TodayView: View {
         }
       }
       if !habitsDue.isEmpty {
-        Button {
+        ListRowButton(title: "\(habitsDue.count) due", systemImage: "arrow.triangle.2.circlepath", accent: true) {
           model.habitsDueButtonTapped()
-        } label: {
-          Label("\(habitsDue.count) due", systemImage: "arrow.triangle.2.circlepath")
         }
-        .buttonStyle(.accentLink)
       }
       if !plan.done.isEmpty || !plan.habitsDone.isEmpty {
         Section("Done today · \(plan.done.count + plan.habitsDone.count)") {
@@ -145,11 +140,9 @@ struct FoldToggle: View {
   let screen: MainModel.TodayScreen
 
   var body: some View {
-    Button { model.foldButtonTapped() } label: {
-      Label("\(screen.underTheLine) more", systemImage: screen.folded ? "chevron.right" : "chevron.down")
+    ListRowButton(title: "\(screen.underTheLine) more", systemImage: screen.folded ? "chevron.right" : "chevron.down") {
+      model.foldButtonTapped()
     }
-      .buttonStyle(.accentLink)
-      .foregroundStyle(.secondary)
   }
 }
 
@@ -223,6 +216,8 @@ struct NowCardView: View {
     .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border))
     .padding(.vertical, 4)
+    // The card has its own border; a rule under it would start at a different inset from the rows' rules.
+    .listRowSeparator(.hidden, edges: .bottom)
     .contextMenu {
       if running == nil, !fromLater {
         Button("Done", systemImage: "checkmark") { Task { await model.nowMove(task, to: .done(today)) } }
@@ -315,8 +310,10 @@ struct DoneLog: View {
   var body: some View {
     let days = book.contents.doneBefore(book.today)
     if !days.isEmpty {
-      Button(model.doneLogShown > 0 ? "Hide earlier days" : "Show earlier days") { model.showEarlierDaysTapped() }
-        .buttonStyle(.accentLink)
+      ListRowButton(
+        title: model.doneLogShown > 0 ? "Hide earlier days" : "Show earlier days",
+        systemImage: model.doneLogShown > 0 ? "chevron.down" : "chevron.right"
+      ) { model.showEarlierDaysTapped() }
       ForEach(days.prefix(model.doneLogShown), id: \.date) { day in
         Section("\(day.date.past(today: book.today)) · \(day.tasks.count + day.habits.count)") {
           ForEach(day.tasks) { TaskRow(model: model, book: book, task: $0) }
@@ -324,7 +321,7 @@ struct DoneLog: View {
         }
       }
       if model.doneLogShown > 0, days.count > model.doneLogShown {
-        Button("Show more days") { model.showMoreDaysTapped() }.buttonStyle(.accentLink)
+        ListRowButton(title: "Show more days", systemImage: "chevron.down") { model.showMoreDaysTapped() }
       }
     }
   }
