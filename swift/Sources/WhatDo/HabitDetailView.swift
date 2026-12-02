@@ -33,11 +33,7 @@ struct HabitDetailView: View {
         }
         if status.isDue || status.isReady {
           Section("Not yet, ask again in") {
-            FlowChips {
-              ForEach(Habit.notYet, id: \.0) { days, label in
-                Button(label) { Task { await model.notYetTapped(days: days) } }
-              }
-            }
+            NotYetPicker { days in Task { await model.notYetTapped(days: days) } }
           }
         }
         if case .putOff = status {

@@ -897,12 +897,9 @@ struct HabitRow: View {
       if asking, status.isDue {
         ChoiceRow {
           Text("Ask again in").font(.caption).foregroundStyle(.secondary)
-          ForEach(Habit.notYet, id: \.0) { days, label in
-            Button(label) {
-              asking = false
-              Task { await model.notYet(habit, days: days) }
-            }
-            .controlSize(.small)
+          NotYetPicker(controlSize: .small) { days in
+            asking = false
+            Task { await model.notYet(habit, days: days) }
           }
         }
       }

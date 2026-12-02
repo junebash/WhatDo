@@ -428,6 +428,16 @@ a.chip {
   font-size: 0.85rem;
 }
 
+.notyet-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.notyet-days {
+  width: 72px;
+}
+
 .connected-app {
   display: flex;
   align-items: center;

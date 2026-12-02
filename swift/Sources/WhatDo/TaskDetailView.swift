@@ -116,6 +116,32 @@ struct FlowChips<Content: View>: View {
   }
 }
 
+/// "Not yet": a day count, typed or stepped, and Put off, so a habit can wait any number of days.
+struct NotYetPicker: View {
+  var controlSize: ControlSize = .regular
+  var putOff: (Int) -> Void
+  @State private var days = 3
+
+  var body: some View {
+    HStack(spacing: 8) {
+      TextField("Days", value: $days, format: .number)
+        .frame(width: 56)
+        .multilineTextAlignment(.trailing)
+        .textFieldStyle(.roundedBorder)
+        #if os(iOS)
+          .keyboardType(.numberPad)
+        #endif
+        .onSubmit { if days >= 1 { putOff(days) } }
+      Stepper("Days", value: $days, in: 1...3650)
+      Text(days == 1 ? "day" : "days")
+      Button("Put off") { putOff(days) }.disabled(days < 1)
+    }
+    .labelsHidden()
+    .fixedSize()
+    .controlSize(controlSize)
+  }
+}
+
 /// A row of choices: one line on a Mac; on a phone they wrap onto as many lines as they need, each at its own width.
 struct ChoiceRow<Content: View>: View {
   @ViewBuilder var content: Content

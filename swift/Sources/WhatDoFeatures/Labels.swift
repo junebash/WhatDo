@@ -121,8 +121,6 @@ extension Habit {
   public static let spans = [1, 2, 3, 4, 5, 7, 10, 14, 21, 30, 45, 60, 90, 120, 180, 365]
 
   /// "Not yet" choices, in days.
-  public static let notYet: [(Int, String)] = [(2, "2 days"), (4, "4 days"), (7, "A week"), (14, "2 weeks")]
-
   public static func span(_ days: Int) -> String {
     let (n, unit) =
       days % 365 == 0 ? (days / 365, "year")

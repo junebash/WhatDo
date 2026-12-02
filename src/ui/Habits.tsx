@@ -117,25 +117,33 @@ function StatusText(props: { readonly status: Habit.Status; readonly today: Loca
   )
 }
 
-const notYetChoices: ReadonlyArray<readonly [number, string]> = [[2, "2 days"], [4, "4 days"], [7, "A week"], [14, "2 weeks"]]
-
-/** "Not yet" choices, one tap each. */
-function NotYetChips(props: { readonly habit: Habit.Habit; readonly today: LocalDate.LocalDate; readonly class?: string; readonly onPick?: () => void }) {
+/** "Not yet": puts the habit off for any number of days. Enter or Put off submits. */
+function NotYetPicker(props: { readonly habit: Habit.Habit; readonly today: LocalDate.LocalDate; readonly small?: boolean; readonly onPick?: () => void }) {
   const putOff = useAtomSet(() => putOffHabit)
+  const [days, setDays] = createSignal(3)
+  const valid = () => Number.isInteger(days()) && days() >= 1
   return (
-    <For each={notYetChoices}>
-      {([days, label]) => (
-        <button
-          class={props.class ?? "chip"}
-          onClick={() => {
-            putOff({ habit: props.habit, days, today: props.today })
-            props.onPick?.()
-          }}
-        >
-          {label}
-        </button>
-      )}
-    </For>
+    <form
+      class="notyet-picker"
+      onSubmit={(e) => {
+        e.preventDefault()
+        if (!valid()) return
+        putOff({ habit: props.habit, days: days(), today: props.today })
+        props.onPick?.()
+      }}
+    >
+      <input
+        class="chip-input notyet-days"
+        type="number"
+        inputmode="numeric"
+        min="1"
+        aria-label="Days"
+        value={days()}
+        onInput={(e) => setDays(e.currentTarget.valueAsNumber)}
+      />
+      <span class="meta">{days() === 1 ? "day" : "days"}</span>
+      <button type="submit" class={props.small ? "chip sm" : "chip"} disabled={!valid()}>Put off</button>
+    </form>
   )
 }
 
@@ -189,7 +197,7 @@ function HabitRow(props: { readonly entry: Entry; readonly today: LocalDate.Loca
       <Show when={asking() && Habit.isDue(props.entry.status)}>
         <div class="chips habit-notyet" role="group" aria-label={`Ask about "${habit().name}" again in`}>
           <span class="meta">Ask again in</span>
-          <NotYetChips habit={habit()} today={props.today} class="chip sm" onPick={() => setAsking(false)} />
+          <NotYetPicker habit={habit()} today={props.today} small onPick={() => setAsking(false)} />
         </div>
       </Show>
     </li>
@@ -422,7 +430,7 @@ function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: Loca
         <div role="group" aria-label="Not yet">
           <span class="sheet-label">Not yet, ask again in</span>
           <div class="chips">
-            <NotYetChips habit={props.habit} today={props.today} onPick={props.close} />
+            <NotYetPicker habit={props.habit} today={props.today} onPick={props.close} />
           </div>
         </div>
       </Show>
