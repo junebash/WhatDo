@@ -58,17 +58,23 @@ struct TodayView: View {
               }
             }
           } else if let now = screen.now {
+            // Tasks are dragged by their rows, on the Mac and the iPhone alike: onto the card to put one up now, or
+            // onto a row to put it there. The card's own task is dragged down into the list the same way.
             NowCardView(model: model, book: book, screen: screen, task: now, position: screen.position)
+              .draggable(now.id.rawValue)
+              .dropDestination(for: String.self) { ids, _ in
+                guard let task = dragged(ids, in: plan) else { return false }
+                Task { await model.droppedOnNowCard(task) }
+                return true
+              }
             let listed = Array(screen.shown.dropFirst())
             ForEach(Array(listed.enumerated()), id: \.element.id) { i, task in
               if screen.lineAt.map({ $0 - 1 }) == i { FoldToggle(model: model, screen: screen) }
               TaskRow(model: model, book: book, task: task) {
                 Button("Up now") { Task { await model.upNow(task) } }.help("Put it on the Now card")
               }
-            }
-            .onMove { from, to in
-              guard let first = from.first else { return }
-              Task { await model.reorder(in: listed, from: first, to: to) }
+              .draggable(task.id.rawValue)
+              .dropDestination(for: String.self) { ids, _ in drop(ids, before: task, in: plan) }
             }
             if screen.folded { FoldToggle(model: model, screen: screen) }
           } else if let task = screen.fromLater {
@@ -101,6 +107,8 @@ struct TodayView: View {
             if added { model.addedToToday() }
             return added
           }
+          // Below the last row, a drop puts the task last.
+          .dropDestination(for: String.self) { ids, _ in drop(ids, before: nil, in: plan) }
         }
       }
       if !habitsDue.isEmpty {
@@ -126,6 +134,16 @@ struct TodayView: View {
 }
 
 extension TodayView {
+  private func dragged(_ ids: [String], in plan: Book.TodayPlan) -> Todo? {
+    ids.first.flatMap { id in plan.planned.first { $0.id.rawValue == id } }
+  }
+
+  private func drop(_ ids: [String], before anchor: Todo?, in plan: Book.TodayPlan) -> Bool {
+    guard let task = dragged(ids, in: plan) else { return false }
+    Task { await model.dropped(task, before: anchor) }
+    return true
+  }
+
   @ViewBuilder private var pickFrom: some View {
     Button("Inbox") { model.go(to: .inbox) }.buttonStyle(.accentLink)
     Text("or").foregroundStyle(.secondary)

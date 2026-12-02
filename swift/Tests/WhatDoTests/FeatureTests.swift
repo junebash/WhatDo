@@ -116,6 +116,54 @@ struct MainModelTests {
     #expect(model.line == nil)
   }
 
+  @Test func todaysTopTaskCanBeDraggedDownAndAnotherDraggedOntoTheNowCard() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let tasks = ["a", "b", "c", "d"].map {
+      Todo(id: Todo.ID(rawValue: $0), title: $0, placement: .scheduled(today), firstPlanned: today)
+    }
+    let (model, _) = model(TaskBook(tasks: tasks), written: written)
+    let running = await start(model)
+    defer { running.cancel() }
+    func listed() -> [Todo] { model.todayScreen?.plan.planned ?? [] }
+    func order() -> [String] { listed().map(\.id.rawValue) }
+    let (a, c, d) = (tasks[0], tasks[2], tasks[3])
+    #expect(model.todayScreen?.now?.id == "a")
+
+    // The Now card's task, dropped before c, moves down there and b is up now.
+    await model.dropped(a, before: c)
+    await settle { order() == ["b", "a", "c", "d"] }
+    #expect(order() == ["b", "a", "c", "d"])
+    guard case .offer(let offer) = model.line else { Issue.record("no undo offered"); return }
+    #expect(offer.text == "a moved down. Up now: b")
+    await model.undoButtonTapped()
+    await settle { order() == ["a", "b", "c", "d"] }
+    #expect(order() == ["a", "b", "c", "d"])
+
+    // Dropped below the last row, it goes last.
+    await model.dropped(a, before: nil)
+    await settle { order() == ["b", "c", "d", "a"] }
+    #expect(order() == ["b", "c", "d", "a"])
+
+    // Dropped where it already is, or onto itself, nothing is written.
+    let before = written.value.count
+    await model.dropped(listed()[0], before: listed()[1])
+    await model.dropped(d, before: d)
+    #expect(written.value.count == before)
+
+    // Another task dropped on the card is up now; the card's own task dropped on it stays.
+    await model.droppedOnNowCard(d)
+    await settle { order() == ["d", "b", "c", "a"] }
+    #expect(order() == ["d", "b", "c", "a"])
+    let count = written.value.count
+    await model.droppedOnNowCard(d)
+    #expect(written.value.count == count)
+
+    // A task of the list dropped before another takes its place; the card's task stays.
+    await model.dropped(listed()[3], before: listed()[1])
+    await settle { order() == ["d", "a", "b", "c"] }
+    #expect(order() == ["d", "a", "b", "c"])
+  }
+
   @Test func theSheetSavesAsItGoesAndAMoveClosesIt() async throws {
     let written = LockIsolated<[TaskEvent]>([])
     let task = Todo(id: "t1", title: "Call", placement: .inbox, context: "calls", notes: "555-0100")

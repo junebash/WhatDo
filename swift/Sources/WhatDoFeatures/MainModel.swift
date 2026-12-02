@@ -609,6 +609,33 @@ extension MainModel {
     await perform(.putUpNow(task, in: planned))
   }
 
+  /// A task dragged onto the Now card goes up now, as on the web. The card's own task dropped on it stays.
+  public func droppedOnNowCard(_ task: Todo) async {
+    guard let planned = todayScreen?.plan.planned, task.id != planned.first?.id else { return }
+    await upNow(task)
+  }
+
+  /// A task of Today dropped right before `anchor` in its list, or last without one. The Now card's task is the first
+  /// of the day, so dropping it lower moves it down, with Undo, and the next is up now.
+  public func dropped(_ task: Todo, before anchor: Todo?) async {
+    guard let planned = todayScreen?.plan.planned, planned.contains(where: { $0.id == task.id }), task.id != anchor?.id
+    else { return }
+    if task.id == planned.first?.id {
+      let rest = Array(planned.dropFirst())
+      var at = rest.count
+      if let anchor {
+        guard let found = rest.firstIndex(where: { $0.id == anchor.id }) else { return }
+        at = found
+      }
+      guard at > 0, let decision = Decision.putLaterToday(planned, at: at) else { return }
+      await perform(decision)
+    } else if let anchor {
+      await reorder(task, .before, anchor)
+    } else if let last = planned.last {
+      await reorder(task, .after, last)
+    }
+  }
+
   public func saveStepButtonTapped(_ task: Todo) async {
     guard let decision = Decision.addFirstStep(task, step: nowCard.firstStep) else { return }
     if await perform(decision) {
