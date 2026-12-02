@@ -1,4 +1,3 @@
-import AppKit
 import AuthenticationServices
 import Foundation
 import Security
@@ -34,7 +33,7 @@ private var keychainItem: [CFString: Any] {
 }
 
 /// Opens the server's sign-in page in a browser sheet and waits for it to come back to the app's scheme. It shares
-/// Safari's cookies, so a Mac already signed in to WhatDo in Safari goes straight to Allow.
+/// Safari's cookies, so a device already signed in to WhatDo in Safari goes straight to Allow.
 @MainActor
 final class WebAuthenticator: NSObject, ASWebAuthenticationPresentationContextProviding {
   private var session: ASWebAuthenticationSession?
@@ -63,6 +62,22 @@ final class WebAuthenticator: NSObject, ASWebAuthenticationPresentationContextPr
   }
 
   func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-    NSApp.keyWindow ?? NSApp.windows.first ?? ASPresentationAnchor()
+    #if os(macOS)
+      NSApp.keyWindow ?? NSApp.windows.first ?? ASPresentationAnchor()
+    #else
+      let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+      return windows.first(where: \.isKeyWindow) ?? windows.first ?? ASPresentationAnchor()
+    #endif
   }
 }
+
+#if os(macOS)
+  import AppKit
+
+  /// How the server's consent page and Connected apps name this app.
+  let clientName = "WhatDo for Mac"
+#else
+  import UIKit
+
+  let clientName = "WhatDo for iPhone"
+#endif

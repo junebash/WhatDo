@@ -120,5 +120,5 @@ private let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 struct DiskError: Error, LocalizedError {
   var message: String
-  var errorDescription: String? { "This Mac couldn't save your tasks: \(message)" }
+  var errorDescription: String? { "This device couldn't save your tasks: \(message)" }
 }

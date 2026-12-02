@@ -1,0 +1,6 @@
+<!-- The web app's icon (public/favicon.svg) full bleed, since iOS masks the corners itself. Resources/Assets.xcassets/
+     AppIcon.appiconset/icon_ios_1024.png is the same drawing at 2x, with no alpha as App Store Connect requires. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#1f6f5c"/>
+  <path d="M148 266l72 72 148-164" fill="none" stroke="#faf9f6" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

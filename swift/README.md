@@ -1,6 +1,11 @@
-# WhatDo for Mac
+# WhatDo for Mac and iPhone
 
-A native Mac client for the WhatDo server, and one of the account's devices. It
+Native Mac and iPhone clients for the WhatDo server, each one of the account's devices. They share everything below
+the views and most of the views too; only each app's shell differs (`Sources/WhatDo/Mac`, `Sources/WhatDo/iOS`). The
+iPhone app (scheme `WhatDoPhone`) lays the places out as the web app does on a phone: the place's title at the top,
+and at the bottom the Now strip, the tabs and the capture field.
+
+The Mac app is described below; the iPhone app works the same way. It
 signs in with the server's OAuth (`/authorize`, see the root README's MCP
 section), keeps the account's events in SQLite with the same device store as
 the web app (`WhatDoSync`), and syncs them live over the Swift server's
@@ -48,8 +53,9 @@ Sources/WhatDoClient    WhatDoClient, a swift-dependencies client; live, Connect
                         sync socket
 Sources/WhatDoFeatures  @Observable models: AppModel, SignInModel, MainModel,
                         TaskDetailModel. Every decision the app makes, no SwiftUI
-Sources/WhatDo          SwiftUI views that render a model and call its methods
-Tests/WhatDoTests       Swift Testing: queries, the device (store, SQLite, socket), token refresh, models,
+Sources/WhatDo          SwiftUI views that render a model and call its methods, for both apps;
+                        Mac/ and iOS/ hold each app and its MainView (sidebar or tabs)
+Tests/WhatDoTests       Swift Testing, on macOS and the iOS Simulator: queries, the device (store, SQLite, socket), token refresh, models,
                         and the shared vectors (/vectors)
 Tests/Vectors           The vector checks, Foundation-free so Embedded runs them too
 Embedded                WhatDoCore built with Embedded Swift for Wasm (build.sh):

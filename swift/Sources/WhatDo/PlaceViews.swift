@@ -20,7 +20,7 @@ struct TodayView: View {
             Text("Welcome back.").font(.title3.bold())
             Text("\(pile.count) \(pile.count == 1 ? "thing" : "things") piled up while you were away. Nothing is lost: send them all to the Backlog and start fresh, or go through them now.")
               .foregroundStyle(.secondary)
-            HStack {
+            ChoiceRow {
               Button("All to backlog") { Task { await model.allToBacklog(pile) } }.buttonStyle(.borderedProminent)
               Button("Go through them") { model.goThroughThemTapped() }
             }
@@ -37,7 +37,7 @@ struct TodayView: View {
               Text("\(plan.planned.count) on Today. Which \(matter(plan.places))?").font(.headline)
               Text((plan.places == 3 ? "Three is a day you can finish." : "What's done today counts toward the three.") + " The rest stay on Today, below them.")
                 .foregroundStyle(.secondary)
-              HStack {
+              ChoiceRow {
                 Button("Pick \(counted(plan.places))") { model.pickButtonTapped() }
                 Button("Not now") { model.notNowPickingButtonTapped() }
               }
@@ -80,11 +80,19 @@ struct TodayView: View {
             } else if !plan.done.isEmpty {
               Text("All done for today.").foregroundStyle(.secondary)
             } else {
-              HStack(spacing: 4) {
-                Text("Nothing planned yet. Pick something from").foregroundStyle(.secondary)
-                Button("Inbox") { model.go(to: .inbox) }.buttonStyle(.accentLink)
-                Text("or").foregroundStyle(.secondary)
-                Button("Later") { model.go(to: .later) }.buttonStyle(.accentLink)
+              // One line where it fits, as on a Mac; on a phone the links go on their own line.
+              ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                  Text("Nothing planned yet. Pick something from").foregroundStyle(.secondary)
+                  pickFrom
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                  Text("Nothing planned yet.").foregroundStyle(.secondary)
+                  HStack(spacing: 4) {
+                    Text("Pick something from").foregroundStyle(.secondary)
+                    pickFrom
+                  }
+                }
               }
             }
           }
@@ -114,6 +122,14 @@ struct TodayView: View {
       }
       DoneLog(model: model, book: book)
     }
+  }
+}
+
+extension TodayView {
+  @ViewBuilder private var pickFrom: some View {
+    Button("Inbox") { model.go(to: .inbox) }.buttonStyle(.accentLink)
+    Text("or").foregroundStyle(.secondary)
+    Button("Later") { model.go(to: .later) }.buttonStyle(.accentLink)
   }
 }
 
@@ -190,7 +206,7 @@ struct NowCardView: View {
       if let running {
         TimerText(endsAt: running.endsAt).font(.system(size: 40, weight: .semibold).monospacedDigit())
         if ended { Text("Ten minutes. Keep going? Stopping is fine. It stays up next.").foregroundStyle(.secondary) }
-        HStack {
+        ChoiceRow {
           Button("Done") { Task { await model.nowMove(task, to: .done(today)) } }.buttonStyle(.borderedProminent)
           if ended { Button("10 more") { Task { await model.startButtonTapped(task) } } }
           Button(ended ? "Stop here" : "Stop") { model.stopButtonTapped() }
@@ -212,7 +228,7 @@ struct NowCardView: View {
   private func modeView(_ today: LocalDate) -> some View {
     switch model.nowMode(for: task) {
     case .quick:
-      HStack {
+      ChoiceRow {
         Button("Start 10 min") { Task { await model.startButtonTapped(task) } }.buttonStyle(.borderedProminent)
         Button("Too big") { model.setNowMode(.tooBig, for: task) }
         Button("Not now") { model.notNowButtonTapped(task) }
@@ -220,7 +236,7 @@ struct NowCardView: View {
         Button("Already did it") { Task { await model.nowMove(task, to: .done(today)) } }.buttonStyle(.accentLink)
       }
     case .tooBig:
-      HStack {
+      ChoiceRow {
         Text("Under two minutes? Just do it.").foregroundStyle(.secondary)
         Button("Did it") { Task { await model.nowMove(task, to: .done(today)) } }
       }
@@ -229,13 +245,13 @@ struct NowCardView: View {
         .textFieldStyle(.roundedBorder)
         .onSubmit { Task { await model.saveStepButtonTapped(task) } }
       Text("It goes first in the task's notes.").font(.callout).foregroundStyle(.secondary)
-      HStack {
+      ChoiceRow {
         Button("Back") { model.setNowMode(.quick, for: task) }
         Button("Save step") { Task { await model.saveStepButtonTapped(task) } }.buttonStyle(.borderedProminent)
       }
     case .notNow:
       Text("When, then?").font(.headline)
-      HStack {
+      ChoiceRow {
         laterToday
         Button("Tomorrow") { Task { await model.nowMove(task, to: .scheduled(today.adding(days: 1))) } }
         DayPickerButton(title: "Pick day", today: today) { day in Task { await model.nowMove(task, to: .scheduled(day)) } }
@@ -244,7 +260,7 @@ struct NowCardView: View {
       back
     case .stuck:
       Text("Put off \(task.daysPutOff(today: today)) days. What's in the way?").font(.headline)
-      HStack {
+      ChoiceRow {
         Button("Too big") { model.setNowMode(.tooBig, for: task) }
         DayPickerButton(title: "Wrong day", today: today) { day in Task { await model.nowMove(task, to: .scheduled(day)) } }
         Button("Not happening", role: .destructive) { Task { await model.nowMove(task, to: .canceled) } }
@@ -253,7 +269,7 @@ struct NowCardView: View {
       back
     case .wait:
       Text("Check back when?").font(.headline)
-      HStack {
+      ChoiceRow {
         CheckBackButtons(today: today, current: task.placement.waitingDay) { day in
           Task { await model.nowMove(task, to: .waiting(day)) }
         }
@@ -397,7 +413,7 @@ struct SortCard: View {
       Text(meta(today, decided: decided)).font(.callout).foregroundStyle(.secondary)
       if queue.isStuck(task, today: today) {
         Text("Skipped \(task.skips) times. What’s in the way?").font(.headline)
-        HStack {
+        ChoiceRow {
           Button("Too big") { model.sortQueue.mode = .firstStep }
           DayPickerButton(title: "Wrong day", today: today) { day in move(.scheduled(day)) }
           Button("Not now, Backlog") { move(.backlog) }
@@ -439,7 +455,7 @@ struct SortCard: View {
       if queue.wasWaiting { Text("Can you do it now?").font(.headline) }
       Button { move(.done(today)) } label: { Label("Done", systemImage: "checkmark").frame(maxWidth: .infinity) }
         .buttonStyle(.borderedProminent).controlSize(.large)
-      HStack {
+      ChoiceRow {
         when(today)
         Button(queue.wasWaiting ? "Still waiting" : "Waiting") { model.sortQueue.mode = .wait }
         Button("Drop", role: .destructive) { move(.canceled) }
@@ -451,12 +467,12 @@ struct SortCard: View {
       WhereChips(model: model, task: task)
     case .want:
       Text("Step 1 of 3: Still want to do this?").font(.headline)
-      HStack {
+      ChoiceRow {
         Button("Yes") { model.sortQueue.mode = .firstStep }
         Button("No, drop it", role: .destructive) { move(.canceled) }
       }
     case .firstStep:
-      HStack {
+      ChoiceRow {
         Text("Under two minutes? Do it now.").foregroundStyle(.secondary)
         Button("Did it") { move(.done(today)) }
       }
@@ -470,7 +486,7 @@ struct SortCard: View {
       Button("Next") { Task { await model.takeFirstStepTapped(task) } }.buttonStyle(.borderedProminent)
     case .when:
       Text("Step 3 of 3: When will you do it?").font(.headline)
-      HStack {
+      ChoiceRow {
         when(today)
         Button("Waiting") { model.sortQueue.mode = .wait }
       }
@@ -519,7 +535,7 @@ struct ProjectCard: View {
       Text(project.name).font(.title2.bold())
       Text("No next action").foregroundStyle(.secondary)
       AddHere(prompt: "What's the next action?", label: "Next action") { await model.add($0, to: .backlog, project: project.id) }
-      HStack {
+      ChoiceRow {
         Button("Project is finished") { Task { await model.closeProject(project) } }
         Spacer()
         Button("Skip for now") { model.projectSkipped(project) }
@@ -656,7 +672,7 @@ struct AddWaiting: View {
       VStack(alignment: .leading, spacing: 6) {
         Text("Check back when?").font(.headline)
         Text("“\(title)” stays off every day until then.").foregroundStyle(.secondary)
-        HStack {
+        ChoiceRow {
           CheckBackButtons(today: today) { day in
             asking = nil
             Task { await model.add(title, to: .waiting(day)) }
@@ -867,7 +883,7 @@ struct HabitRow: View {
         }
       }
       if asking, status.isDue {
-        HStack {
+        ChoiceRow {
           Text("Ask again in").font(.caption).foregroundStyle(.secondary)
           ForEach(Habit.notYet, id: \.0) { days, label in
             Button(label) {

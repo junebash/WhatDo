@@ -32,14 +32,3 @@ struct WhatDoApp: App {
     }
   }
 }
-
-struct RootView: View {
-  let model: AppModel
-
-  var body: some View {
-    switch model.root {
-    case .signIn(let model): SignInView(model: model)
-    case .main(let model): MainView(model: model)
-    }
-  }
-}

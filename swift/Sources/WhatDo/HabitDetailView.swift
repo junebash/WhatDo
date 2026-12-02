@@ -84,13 +84,13 @@ struct HabitDetailView: View {
       }
     }
     .formStyle(.grouped)
-    .frame(width: 520)
     .onChange(of: naming) { if !naming { Task { await model.nameCommitted() } } }
     .toolbar {
       ToolbarItem(placement: .confirmationAction) {
         Button("Close") { Task { await model.closeTapped() } }.keyboardShortcut(.cancelAction)
       }
     }
+    .detailSheet()
   }
 
   private func summary(_ habit: Habit, _ status: Habit.Status, _ today: LocalDate) -> String {

@@ -147,7 +147,7 @@ public final class MainModel {
       guard snapshot.sync != .signedOut else { return onSignedOut() }
       contents = snapshot.book
       connectionProblem =
-        snapshot.sync == .offline ? "Can't reach the server. Changes are kept on this Mac and sync once it's back." : nil
+        snapshot.sync == .offline ? "Can't reach the server. Changes are kept on this device and sync once it's back." : nil
       bookChanged()
     }
   }

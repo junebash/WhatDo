@@ -147,7 +147,10 @@ struct AddHere: View {
           Task { if !(await add(typed)), text.isEmpty { text = typed } }
           focused = true
         }
-        .onExitCommand { open = false }
+        .onKeyPress(.escape) {
+          open = false
+          return .handled
+        }
         .onChange(of: focused) { if !focused, text.isEmpty { open = false } }
     } else {
       Button("+ \(label)") { open = true }.buttonStyle(.accentLink)

@@ -38,7 +38,7 @@ actor Connection {
     register.httpMethod = "POST"
     register.setValue("application/json", forHTTPHeaderField: "Content-Type")
     register.httpBody = try JSONSerialization.data(
-      withJSONObject: ["redirect_uris": [Self.redirectURI], "client_name": "WhatDo for Mac"])
+      withJSONObject: ["redirect_uris": [Self.redirectURI], "client_name": clientName])
     let client = try await fetch(Registration.self, register)
 
     let verifier = Self.randomToken()

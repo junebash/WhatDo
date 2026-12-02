@@ -4,46 +4,20 @@ import SwiftUINavigation
 import WhatDoCore
 import WhatDoFeatures
 
-struct MainView: View {
-  @Bindable var model: MainModel
+extension View {
+  /// What both apps put around the places: the banners above, the capture bar below, the sheets and alerts, and the
+  /// model's task. `bottom` is what goes under the capture field's line, such as the iPhone's tabs.
+  func mainChrome<Bottom: View>(_ model: MainModel, @ViewBuilder bottom: () -> Bottom) -> some View {
+    modifier(MainChrome(model: model, bottom: bottom()))
+  }
+}
 
-  var body: some View {
-    NavigationSplitView {
-      List(selection: $model.place) {
-        ForEach(MainModel.Place.allCases) { place in
-          Label { Text(place.title) } icon: { Image(systemName: place.systemImage).foregroundStyle(Palette.accent) }
-            .badge(model.badge(for: place))
-        }
-      }
-      .navigationSplitViewColumnWidth(min: 150, ideal: 170)
-    } detail: {
-      Group {
-        if let book = model.book {
-          switch model.place ?? .today {
-          case .inbox: InboxView(model: model, book: book)
-          case .today: TodayView(model: model, book: book)
-          case .later: LaterView(model: model, book: book)
-          case .habits: HabitsView(model: model, book: book)
-          }
-        } else {
-          ProgressView()
-        }
-      }
-      .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background(Palette.bg)
-      .navigationTitle((model.place ?? .today).title)
-      .navigationSubtitle(subtitle)
-      .toolbar {
-        ToolbarItem { ContextFilter(model: model) }
-        ToolbarItem {
-          Menu {
-            Toggle("Inbox as a List", isOn: Binding(model.$sortAsList))
-          } label: {
-            Image(systemName: "ellipsis.circle")
-          }
-          .help("More")
-        }
-      }
+private struct MainChrome<Bottom: View>: ViewModifier {
+  @Bindable var model: MainModel
+  let bottom: Bottom
+
+  func body(content: Content) -> some View {
+    content
       .safeAreaInset(edge: .top, spacing: 0) {
         VStack(spacing: 0) {
           if let problem = model.connectionProblem {
@@ -56,19 +30,35 @@ struct MainView: View {
           }
         }
       }
-      .safeAreaInset(edge: .bottom, spacing: 0) { CaptureBar(model: model) }
-    }
-    .task { await model.task() }
-    .sheet(item: $model.destination.taskDetail) { TaskDetailView(model: $0) }
-    .sheet(item: $model.destination.habitDetail) { HabitDetailView(model: $0) }
-    .alert($model.destination.alert) { action in
-      await model.alertButtonTapped(action)
-    }
+      .safeAreaInset(edge: .bottom, spacing: 0) { CaptureBar(model: model) { bottom } }
+      .task { await model.task() }
+      .sheet(item: $model.destination.taskDetail) { TaskDetailView(model: $0) }
+      .sheet(item: $model.destination.habitDetail) { HabitDetailView(model: $0) }
+      .alert($model.destination.alert) { action in
+        await model.alertButtonTapped(action)
+      }
   }
+}
 
-  private var subtitle: String {
-    guard model.place == .today, let book = model.book else { return "" }
-    return book.today.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+/// The place open now, or a spinner until the device has loaded.
+struct PlaceView: View {
+  let model: MainModel
+
+  var body: some View {
+    Group {
+      if let book = model.book {
+        switch model.place ?? .today {
+        case .inbox: InboxView(model: model, book: book)
+        case .today: TodayView(model: model, book: book)
+        case .later: LaterView(model: model, book: book)
+        case .habits: HabitsView(model: model, book: book)
+        }
+      } else {
+        ProgressView()
+      }
+    }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Palette.bg)
   }
 }
 
@@ -94,6 +84,28 @@ struct Banner<Accessory: View>: View {
 extension Banner where Accessory == EmptyView {
   init(text: String, systemImage: String) {
     self.init(text: text, systemImage: systemImage) { EmptyView() }
+  }
+}
+
+/// The ⋯ menu of the web's header.
+struct MoreMenu: View {
+  let model: MainModel
+
+  var body: some View {
+    Menu {
+      Toggle("Inbox as a List", isOn: Binding(model.$sortAsList))
+    } label: {
+      Image(systemName: "ellipsis.circle")
+    }
+    .help("More")
+  }
+}
+
+extension MainModel {
+  /// Today's date beside its title, as the web's header shows it.
+  var dateSubtitle: String {
+    guard place == .today, let book else { return "" }
+    return book.today.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
   }
 }
 
@@ -146,13 +158,17 @@ extension MainModel.Place {
 
 /// The one place to add a task. It asks nothing and files to the Inbox; the field keeps focus. The line above it
 /// says what was captured or decided, with Do today or Undo, and leaves by itself.
-struct CaptureBar: View {
+///
+/// `tabs` go between that line and the field, as on the web's phone layout; like the Now strip, they're put away while
+/// the keyboard is up.
+struct CaptureBar<Tabs: View>: View {
   @Bindable var model: MainModel
+  @ViewBuilder var tabs: Tabs
   @FocusState private var focused: Bool
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      if model.place != .today, let timer = model.timer, let task = model.book?.tasks.first(where: { $0.id == timer.id }) {
+      if !typing, model.place != .today, let timer = model.timer, let task = model.book?.tasks.first(where: { $0.id == timer.id }) {
         Button { model.go(to: .today) } label: {
           HStack {
             TimerText(endsAt: timer.endsAt).font(.callout.monospacedDigit().bold()).foregroundStyle(.tint)
@@ -185,6 +201,7 @@ struct CaptureBar: View {
       case nil:
         EmptyView()
       }
+      if !typing { tabs }
       TextField("Capture anything", text: $model.captureText, prompt: Text("Capture to Inbox… end with @context to tag it"))
         .textFieldStyle(.roundedBorder)
         .focused($focused)
@@ -193,6 +210,15 @@ struct CaptureBar: View {
     .padding(12)
     .background(Palette.bg)
     .bind($model.isCaptureFocused, to: $focused)
+  }
+
+  /// The iPhone's keyboard is up for the field. A Mac's field keeps focus and has no keyboard to make room for.
+  private var typing: Bool {
+    #if os(iOS)
+      focused
+    #else
+      false
+    #endif
   }
 }
 

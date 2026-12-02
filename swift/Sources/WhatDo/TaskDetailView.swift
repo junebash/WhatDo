@@ -29,7 +29,7 @@ struct TaskDetailView: View {
             let tomorrow = today.adding(days: 1)
             let day = task.placement.scheduledDay
             let picked = day.flatMap { $0 > tomorrow ? $0 : nil }
-            HStack {
+            ChoiceRow {
               Button("Today") { move(.scheduled(today)) }.marked(day == today)
               Button("Tomorrow") { move(.scheduled(tomorrow)) }.marked(day == tomorrow)
               DayPickerButton(title: picked?.label(today: today) ?? "Pick day", today: today, selected: day, marked: picked != nil) {
@@ -39,7 +39,7 @@ struct TaskDetailView: View {
               Button("Waiting") { model.holding.toggle() }.marked(task.placement.waitingDay != nil)
             }
             if model.holding {
-              HStack {
+              ChoiceRow {
                 Text("Check back").foregroundStyle(.secondary)
                 CheckBackButtons(today: today, current: task.placement.waitingDay) { move(.waiting($0)) }
               }
@@ -79,7 +79,6 @@ struct TaskDetailView: View {
       }
     }
     .formStyle(.grouped)
-    .frame(width: 520)
     .onChange(of: focus) { old, _ in
       if old == .title { Task { await model.titleCommitted() } }
       if old == .notes { Task { await model.notesCommitted() } }
@@ -89,10 +88,22 @@ struct TaskDetailView: View {
         Button("Close") { Task { await model.closeTapped() } }.keyboardShortcut(.cancelAction)
       }
     }
+    .detailSheet()
   }
 
   private func move(_ placement: Placement) {
     Task { await model.move(to: placement) }
+  }
+}
+
+extension View {
+  /// A task's or habit's sheet: a fixed width over a Mac window; on a phone, the whole screen with its bar for Close.
+  func detailSheet() -> some View {
+    #if os(macOS)
+      frame(width: 520)
+    #else
+      NavigationStack { self.navigationBarTitleDisplayMode(.inline) }
+    #endif
   }
 }
 
@@ -105,6 +116,19 @@ struct FlowChips<Content: View>: View {
   }
 }
 
+/// A row of choices: one line on a Mac; on a phone they wrap onto as many lines as they need, each at its own width.
+struct ChoiceRow<Content: View>: View {
+  @ViewBuilder var content: Content
+
+  var body: some View {
+    #if os(iOS)
+      FlowLayout(spacing: 8) { content }
+    #else
+      HStack { content }
+    #endif
+  }
+}
+
 struct FlowLayout: Layout {
   var spacing: CGFloat
 
@@ -113,16 +137,23 @@ struct FlowLayout: Layout {
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    for (point, subview) in zip(arrange(bounds.width, subviews).points, subviews) {
-      subview.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+    let arranged = arrange(bounds.width, subviews)
+    for (i, subview) in subviews.enumerated() {
+      let point = arranged.points[i]
+      subview.place(
+        at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: ProposedViewSize(arranged.sizes[i]))
     }
   }
 
-  private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (points: [CGPoint], size: CGSize) {
+  /// Each subview at its own width, or the line's when it's wider than that, such as a long sentence.
+  private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (points: [CGPoint], sizes: [CGSize], size: CGSize) {
     var points: [CGPoint] = []
+    var sizes: [CGSize] = []
     var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
     for subview in subviews {
-      let size = subview.sizeThatFits(.unspecified)
+      var size = subview.sizeThatFits(.unspecified)
+      if size.width > width { size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+      sizes.append(size)
       if x > 0, x + size.width > width {
         x = 0
         y += line + spacing
@@ -133,6 +164,6 @@ struct FlowLayout: Layout {
       line = max(line, size.height)
       widest = max(widest, x - spacing)
     }
-    return (points, CGSize(width: widest, height: y + line))
+    return (points, sizes, CGSize(width: widest, height: y + line))
   }
 }
