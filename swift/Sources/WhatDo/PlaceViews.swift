@@ -858,28 +858,22 @@ struct HabitRow: View {
   let habit: Habit
   let today: LocalDate
   @State private var asking = false
+  @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     let status = habit.status(today: today)
     VStack(alignment: .leading, spacing: 4) {
-      HStack {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(habit.name)
-          HStack(spacing: 8) {
-            if let label = status.label(today: today) {
-              if status.isDue { Badge(text: label, warn: true) } else { Label(label, systemImage: "calendar") }
-            }
-            Label(habit.lastDone(today: today), systemImage: "checkmark.circle")
-            if let rhythm = habit.rhythmLabel { Label(rhythm, systemImage: "arrow.triangle.2.circlepath") }
-          }
-          .font(.caption).foregroundStyle(.secondary)
+      // At accessibility sizes the buttons go under the name: beside it they'd leave the facts no width.
+      if typeSize.isAccessibilitySize {
+        VStack(alignment: .leading, spacing: 6) {
+          info(status)
+          HStack { buttons(status) }
         }
-        Spacer()
-        if habit.days.contains(today) {
-          Button("✓ Today") { Task { await model.log(habit, done: false) } }.help("Undo today").controlSize(.small)
-        } else {
-          if status.isDue { Button("Not yet") { asking.toggle() }.controlSize(.small) }
-          Button("Did it") { Task { await model.log(habit) } }.controlSize(.small)
+      } else {
+        HStack {
+          info(status)
+          Spacer()
+          buttons(status)
         }
       }
       if asking, status.isDue {
@@ -898,5 +892,30 @@ struct HabitRow: View {
     .contentShape(Rectangle())
     .onTapGesture { model.habitTapped(habit) }
     .accessibilityAction(named: "Details") { model.habitTapped(habit) }
+  }
+
+  private func info(_ status: Habit.Status) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(habit.name)
+      // One fact to a line, as on the web: side by side they wrap mid-word in the width the buttons leave.
+      VStack(alignment: .leading, spacing: 2) {
+        if let label = status.label(today: today) {
+          if status.isDue { Badge(text: label, warn: true) } else { Label(label, systemImage: "calendar") }
+        }
+        Label(habit.lastDone(today: today), systemImage: "checkmark.circle")
+        if let rhythm = habit.rhythmLabel { Label(rhythm, systemImage: "arrow.triangle.2.circlepath") }
+      }
+      .font(.caption).foregroundStyle(.secondary)
+    }
+  }
+
+  @ViewBuilder
+  private func buttons(_ status: Habit.Status) -> some View {
+    if habit.days.contains(today) {
+      Button("✓ Today") { Task { await model.log(habit, done: false) } }.help("Undo today").controlSize(.small)
+    } else {
+      if status.isDue { Button("Not yet") { asking.toggle() }.controlSize(.small) }
+      Button("Did it") { Task { await model.log(habit) } }.controlSize(.small)
+    }
   }
 }
