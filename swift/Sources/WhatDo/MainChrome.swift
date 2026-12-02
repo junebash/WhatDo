@@ -192,7 +192,8 @@ struct CaptureBar<Tabs: View>: View {
         .font(.callout)
       case .offer(let offer):
         HStack(spacing: 6) {
-          Text(offer.text).lineLimit(1)
+          // Two lines, so a long title doesn't push the "→ Tomorrow" it ends with out of view.
+          Text(offer.text).lineLimit(2)
           Button("Undo") { Task { await model.undoButtonTapped() } }
             .buttonStyle(.accentLink)
             .keyboardShortcut("z")
