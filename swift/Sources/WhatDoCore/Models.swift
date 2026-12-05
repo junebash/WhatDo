@@ -191,12 +191,14 @@ public struct Habit: Identifiable, Hashable, Sendable {
   public var putOff: PutOff?
   /// No longer kept track of. Hidden everywhere, history included.
   public var archived: Bool
+  /// The day it was put on Today, which it's on only that day (`TaskBook.habitsOnToday`).
+  public var plannedFor: LocalDate?
   /// When it was created, in milliseconds since 1970.
   public var createdAt: Int64
 
   public init(
     id: ID, name: String, rhythm: Rhythm? = nil, days: [LocalDate] = [], putOff: PutOff? = nil,
-    archived: Bool = false, createdAt: Int64 = 0
+    archived: Bool = false, plannedFor: LocalDate? = nil, createdAt: Int64 = 0
   ) {
     self.id = id
     self.name = name
@@ -204,8 +206,12 @@ public struct Habit: Identifiable, Hashable, Sendable {
     self.days = days
     self.putOff = putOff
     self.archived = archived
+    self.plannedFor = plannedFor
     self.createdAt = createdAt
   }
+
+  /// Whether it's on Today: put there for this very day.
+  public func isPlanned(today: LocalDate) -> Bool { plannedFor == today }
 
   public func status(today: LocalDate) -> Status {
     guard let rhythm else { return .whenever }

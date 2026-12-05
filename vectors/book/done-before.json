@@ -391,6 +391,7 @@
       "habitsDoneOn": [
         "cello"
       ],
+      "habitsOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-20",
@@ -467,6 +468,7 @@
         "cello"
       ],
       "habitsDoneOn": [],
+      "habitsOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-21",

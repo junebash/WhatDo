@@ -30,7 +30,7 @@ public func isKnownEventTag(_ tag: String) -> Bool {
   switch tag {
   case "TaskCreated", "TaskRenamed", "TaskMoved", "TaskReordered", "TaskContextSet", "TaskProjectSet", "TaskNotesSet",
     "TaskSkipped", "TaskSkipUndone", "TaskRestarted", "ProjectCreated", "ProjectClosed", "HabitCreated", "HabitRenamed",
-    "HabitRhythmSet", "HabitLogged", "HabitPutOff", "HabitArchived":
+    "HabitRhythmSet", "HabitLogged", "HabitPutOff", "HabitArchived", "HabitPlanned":
     true
   default: false
   }
@@ -92,6 +92,13 @@ public func decodeEvent(_ json: JSON) -> TaskEvent? {
     return .habitPutOff(id: .init(rawValue: id), putOff: putOff)
   case "HabitArchived":
     return payload["archived"]?.bool.map { .habitArchived(id: .init(rawValue: id), archived: $0) }
+  case "HabitPlanned":
+    var planned: LocalDate?
+    if let json = payload["date"] {
+      guard let decoded = date(json) else { return nil }
+      planned = decoded
+    }
+    return .habitPlanned(id: .init(rawValue: id), date: planned)
   default:
     return nil
   }
@@ -152,7 +159,8 @@ public func decodeHabit(_ json: JSON) -> Habit? {
   return Habit(
     id: .init(rawValue: json["id"]?.string ?? ""), name: json["name"]?.string ?? "",
     rhythm: json["rhythm"].flatMap(decodeRhythm), days: days, putOff: putOff,
-    archived: json["archived"]?.bool ?? false, createdAt: json["createdAt"]?.int64 ?? 0)
+    archived: json["archived"]?.bool ?? false, plannedFor: date(json["plannedFor"]),
+    createdAt: json["createdAt"]?.int64 ?? 0)
 }
 
 public func decodeBook(_ json: JSON) -> TaskBook? {
@@ -266,6 +274,10 @@ extension JSONWriter {
     }
     key("archived")
     bool(habit.archived)
+    if let plannedFor = habit.plannedFor {
+      key("plannedFor")
+      date(plannedFor)
+    }
     key("createdAt")
     int(habit.createdAt)
     endObject()
@@ -434,6 +446,14 @@ extension JSONWriter {
       payload(id.rawValue) {
         $0.key("archived")
         $0.bool(archived)
+      }
+    case let .habitPlanned(id, date):
+      string("HabitPlanned")
+      payload(id.rawValue) {
+        if let date {
+          $0.key("date")
+          $0.date(date)
+        }
       }
     }
     endObject()

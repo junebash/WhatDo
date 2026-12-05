@@ -287,6 +287,7 @@
       "habits": [],
       "habitsByLateness": [],
       "habitsDoneOn": [],
+      "habitsOnToday": [],
       "doneBefore": [],
       "daysPutOff": {
         "d": 0,

@@ -1,0 +1,718 @@
+{
+  "description": "A habit put on Today is on it that day only, whatever its status (Repot is resting), until it's done that day (Water plants). The day after, it's off again, done or not (Run, put on yesterday; nothing on the 22nd). The latest plan wins (Yoga), one without a date takes it off (Walk), archived habits leave (Old), and planning a habit not seen yet changes nothing. Those on Today are the latest against their rhythm first, like habitsByLateness. The record keeps the day as plannedFor; one never planned leaves it out.",
+  "events": [
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "nobody",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "stretch",
+          "name": "Stretch"
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "read",
+          "name": "Read",
+          "rhythm": {
+            "min": 1,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "floss",
+          "name": "Floss",
+          "rhythm": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "run",
+          "name": "Run",
+          "rhythm": {
+            "min": 2,
+            "max": 2
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "water",
+          "name": "Water plants",
+          "rhythm": {
+            "min": 2,
+            "max": 2
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "plants",
+          "name": "Repot",
+          "rhythm": {
+            "min": 7,
+            "max": 7
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "walk",
+          "name": "Walk",
+          "rhythm": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "dentist",
+          "name": "Dentist",
+          "rhythm": {
+            "min": 180,
+            "max": 180
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "old",
+          "name": "Old",
+          "rhythm": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "yoga",
+          "name": "Yoga",
+          "rhythm": {
+            "min": 3,
+            "max": 3
+          }
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "read",
+          "date": "2026-10-19"
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "floss",
+          "date": "2026-10-20"
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-15"
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "water",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790871360000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "plants",
+          "date": "2026-10-17"
+        }
+      }
+    },
+    {
+      "at": 1790871420000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "floss",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790871480000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "read",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790871540000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "stretch",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790871600000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "plants",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790871660000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "water",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790871720000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "walk",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790871780000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "old",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790871840000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-20"
+        }
+      }
+    },
+    {
+      "at": 1790871900000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "yoga",
+          "date": "2026-10-19"
+        }
+      }
+    },
+    {
+      "at": 1790871960000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "yoga",
+          "date": "2026-10-21"
+        }
+      }
+    },
+    {
+      "at": 1790872020000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "walk"
+        }
+      }
+    },
+    {
+      "at": 1790872080000,
+      "event": {
+        "_tag": "HabitArchived",
+        "payload": {
+          "id": "old",
+          "archived": true
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [],
+    "projects": [],
+    "habits": [
+      {
+        "id": "stretch",
+        "name": "Stretch",
+        "days": [],
+        "archived": false,
+        "plannedFor": "2026-10-21",
+        "createdAt": 1790870520000
+      },
+      {
+        "id": "read",
+        "name": "Read",
+        "rhythm": {
+          "min": 1,
+          "max": 7
+        },
+        "days": [
+          "2026-10-19"
+        ],
+        "archived": false,
+        "plannedFor": "2026-10-21",
+        "createdAt": 1790870580000
+      },
+      {
+        "id": "floss",
+        "name": "Floss",
+        "rhythm": {
+          "min": 1,
+          "max": 1
+        },
+        "days": [
+          "2026-10-20"
+        ],
+        "archived": false,
+        "plannedFor": "2026-10-21",
+        "createdAt": 1790870640000
+      },
+      {
+        "id": "run",
+        "name": "Run",
+        "rhythm": {
+          "min": 2,
+          "max": 2
+        },
+        "days": [
+          "2026-10-15"
+        ],
+        "archived": false,
+        "plannedFor": "2026-10-20",
+        "createdAt": 1790870700000
+      },
+      {
+        "id": "water",
+        "name": "Water plants",
+        "rhythm": {
+          "min": 2,
+          "max": 2
+        },
+        "days": [
+          "2026-10-21"
+        ],
+        "archived": false,
+        "plannedFor": "2026-10-21",
+        "createdAt": 1790870760000
+      },
+      {
+        "id": "plants",
+        "name": "Repot",
+        "rhythm": {
+          "min": 7,
+          "max": 7
+        },
+        "days": [
+          "2026-10-17"
+        ],
+        "archived": false,
+        "plannedFor": "2026-10-21",
+        "createdAt": 1790870820000
+      },
+      {
+        "id": "walk",
+        "name": "Walk",
+        "rhythm": {
+          "min": 1,
+          "max": 1
+        },
+        "days": [],
+        "archived": false,
+        "createdAt": 1790870880000
+      },
+      {
+        "id": "dentist",
+        "name": "Dentist",
+        "rhythm": {
+          "min": 180,
+          "max": 180
+        },
+        "days": [],
+        "archived": false,
+        "createdAt": 1790870940000
+      },
+      {
+        "id": "old",
+        "name": "Old",
+        "rhythm": {
+          "min": 1,
+          "max": 1
+        },
+        "days": [],
+        "archived": true,
+        "plannedFor": "2026-10-21",
+        "createdAt": 1790871000000
+      },
+      {
+        "id": "yoga",
+        "name": "Yoga",
+        "rhythm": {
+          "min": 3,
+          "max": 3
+        },
+        "days": [],
+        "archived": false,
+        "plannedFor": "2026-10-21",
+        "createdAt": 1790871060000
+      }
+    ]
+  },
+  "views": [
+    {
+      "today": "2026-10-21",
+      "since": "2026-09-21",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [
+        {
+          "id": "stretch",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "read",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-10-26"
+          },
+          "lateness": -0.7142857142857143
+        },
+        {
+          "id": "floss",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "run",
+          "status": {
+            "_tag": "Late",
+            "days": 4
+          },
+          "lateness": 2
+        },
+        {
+          "id": "water",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-23"
+          }
+        },
+        {
+          "id": "plants",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-24"
+          }
+        },
+        {
+          "id": "walk",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "dentist",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "yoga",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        }
+      ],
+      "habitsByLateness": [
+        "run",
+        "floss",
+        "walk",
+        "dentist",
+        "yoga",
+        "read",
+        "stretch",
+        "water",
+        "plants"
+      ],
+      "habitsDoneOn": [
+        "water"
+      ],
+      "habitsOnToday": [
+        "floss",
+        "yoga",
+        "read",
+        "stretch",
+        "plants"
+      ],
+      "doneBefore": [
+        {
+          "date": "2026-10-20",
+          "tasks": [],
+          "habits": [
+            "floss"
+          ]
+        },
+        {
+          "date": "2026-10-19",
+          "tasks": [],
+          "habits": [
+            "read"
+          ]
+        },
+        {
+          "date": "2026-10-17",
+          "tasks": [],
+          "habits": [
+            "plants"
+          ]
+        },
+        {
+          "date": "2026-10-15",
+          "tasks": [],
+          "habits": [
+            "run"
+          ]
+        }
+      ],
+      "daysPutOff": {}
+    },
+    {
+      "today": "2026-10-22",
+      "since": "2026-09-22",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "habits": [
+        {
+          "id": "stretch",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "read",
+          "status": {
+            "_tag": "Ready",
+            "dueBy": "2026-10-26"
+          },
+          "lateness": -0.5714285714285714
+        },
+        {
+          "id": "floss",
+          "status": {
+            "_tag": "Late",
+            "days": 1
+          },
+          "lateness": 1
+        },
+        {
+          "id": "run",
+          "status": {
+            "_tag": "Late",
+            "days": 5
+          },
+          "lateness": 2.5
+        },
+        {
+          "id": "water",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-23"
+          }
+        },
+        {
+          "id": "plants",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-24"
+          }
+        },
+        {
+          "id": "walk",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "dentist",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "yoga",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        }
+      ],
+      "habitsByLateness": [
+        "run",
+        "floss",
+        "walk",
+        "dentist",
+        "yoga",
+        "read",
+        "stretch",
+        "water",
+        "plants"
+      ],
+      "habitsDoneOn": [],
+      "habitsOnToday": [],
+      "doneBefore": [
+        {
+          "date": "2026-10-21",
+          "tasks": [],
+          "habits": [
+            "water"
+          ]
+        },
+        {
+          "date": "2026-10-20",
+          "tasks": [],
+          "habits": [
+            "floss"
+          ]
+        },
+        {
+          "date": "2026-10-19",
+          "tasks": [],
+          "habits": [
+            "read"
+          ]
+        },
+        {
+          "date": "2026-10-17",
+          "tasks": [],
+          "habits": [
+            "plants"
+          ]
+        },
+        {
+          "date": "2026-10-15",
+          "tasks": [],
+          "habits": [
+            "run"
+          ]
+        }
+      ],
+      "daysPutOff": {}
+    }
+  ]
+}

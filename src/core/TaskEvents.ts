@@ -146,5 +146,12 @@ export const TaskEvents = EventGroup.empty
     primaryKey: (p) => p.id,
     payload: Schema.Struct({ id: HabitId, archived: Schema.Boolean })
   })
+  .add({
+    tag: "HabitPlanned",
+    primaryKey: (p) => p.id,
+    // Puts the habit on Today for `date`, that day only; no `date` takes it back off. A build from before it has no
+    // handler for it and skips it, so the habit just isn't on Today there.
+    payload: Schema.Struct({ id: HabitId, date: Schema.optionalKey(LocalDate) })
+  })
 
 export type TaskEvent = Event.TaggedPayload<EventGroup.Events<typeof TaskEvents>>

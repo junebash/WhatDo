@@ -59,6 +59,7 @@ const views = (book: TaskBook.TaskBook, today: LocalDate.LocalDate, since: Local
     })),
     habitsByLateness: ids([...habits].sort(Habit.byLateness(today))),
     habitsDoneOn: ids(TaskBook.habitsDoneOn(book, today)),
+    habitsOnToday: ids(TaskBook.habitsOnToday(book, today)),
     doneBefore: TaskBook.doneBefore(book, today).map((day) => ({
       date: day.date,
       tasks: ids(day.tasks),

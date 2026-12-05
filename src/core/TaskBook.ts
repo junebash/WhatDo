@@ -114,6 +114,13 @@ export const habits = (book: TaskBook): Array<Habit> => habitsIn(book, Core.quer
 export const habitsDoneOn = (book: TaskBook, date: LocalDate): Array<Habit> =>
   habitsIn(book, Core.query(handle(book), Core.Query.habitsDoneOn, date))
 
+/**
+ * Habits put on Today for `today` and not done yet that day, the latest against its rhythm first. One put on an
+ * earlier day is off Today again, done or not.
+ */
+export const habitsOnToday = (book: TaskBook, today: LocalDate): Array<Habit> =>
+  habitsIn(book, Core.query(handle(book), Core.Query.habitsOnToday, today))
+
 /** Open tasks from days already past. These wait for the user to decide their fate. */
 export const leftovers = (book: TaskBook, today: LocalDate) => tasks(book, Core.Query.leftovers, today)
 

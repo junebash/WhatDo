@@ -19,7 +19,7 @@ import {
   todayAtom
 } from "./atoms.ts"
 import { Board, useRoomForBoard } from "./Board.tsx"
-import { HabitDoneRow, HabitSheet, HabitsDue, HabitsView } from "./Habits.tsx"
+import { HabitDoneRow, HabitSheet, HabitsDue, HabitsToday, HabitsView } from "./Habits.tsx"
 import { ConnectedApps, ConnectedAppsItem } from "./ConnectedApps.tsx"
 import { sortViewAtom } from "./device.ts"
 import { Menu } from "./Menu.tsx"
@@ -290,6 +290,7 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
   const planned = createMemo(() => inContext(TaskBook.scheduledOn(props.book, props.today), filter()))
   const finished = createMemo(() => TaskBook.doneOn(props.book, props.today))
   const habitsDone = createMemo(() => TaskBook.habitsDoneOn(props.book, props.today))
+  const habits = createMemo(() => TaskBook.habitsOnToday(props.book, props.today))
   const { line, setLine, places, split, folded, shown, lineAt, toggle, landing, reveal } = useTodayLine(
     planned,
     finished
@@ -438,7 +439,9 @@ function TodayView(props: ViewProps & { readonly go: (place: Place) => void }) {
         </Show>
       </section>
 
-      <HabitsDue onOpen={() => props.go("habits")} />
+      <HabitsToday habits={habits()} today={props.today} />
+
+      <HabitsDue today={props.today} onOpen={() => props.go("habits")} />
 
       <Show when={finished().length + habitsDone().length > 0}>
         <section aria-labelledby="done-heading">

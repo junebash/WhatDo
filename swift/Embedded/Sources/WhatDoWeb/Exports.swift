@@ -91,7 +91,7 @@ func coreRelease(_ handle: Int32) {
 /// The queries over a book, numbered as src/core/wasm.ts numbers them.
 private enum Query: Int32 {
   case scheduledOn, doneOn, leftovers, upcoming, backlog, waiting, checkBack, inbox, contexts, projects, habits,
-    habitsDoneOn, doneBefore
+    habitsDoneOn, doneBefore, habitsOnToday
 }
 
 /// Answers a query on the book `handle` holds as JSON in the output: tasks and habits by id. `since` is 0 for none.
@@ -133,6 +133,7 @@ func coreQuery(_ handle: Int32, _ query: Int32, _ today: Int32, _ since: Int32) 
     writer.endArray()
   case .habits: ids(book.activeHabits)
   case .habitsDoneOn: ids(book.habitsDoneOn(today))
+  case .habitsOnToday: ids(book.habitsOnToday(today))
   case .doneBefore:
     writer.beginArray()
     for day in book.doneBefore(today) {

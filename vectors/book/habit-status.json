@@ -840,6 +840,7 @@
         "same day",
         "thrice"
       ],
+      "habitsOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-14",
@@ -1063,6 +1064,7 @@
       "habitsDoneOn": [
         "thrice"
       ],
+      "habitsOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-19",
@@ -1316,6 +1318,7 @@
       "habitsDoneOn": [
         "twice so far"
       ],
+      "habitsOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-20",
@@ -1577,6 +1580,7 @@
         "ahead"
       ],
       "habitsDoneOn": [],
+      "habitsOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-23",
@@ -1854,6 +1858,7 @@
         "open"
       ],
       "habitsDoneOn": [],
+      "habitsOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-23",

@@ -529,6 +529,7 @@
       "habits": [],
       "habitsByLateness": [],
       "habitsDoneOn": [],
+      "habitsOnToday": [],
       "doneBefore": [],
       "daysPutOff": {
         "old": 2,
@@ -590,6 +591,7 @@
       "habits": [],
       "habitsByLateness": [],
       "habitsDoneOn": [],
+      "habitsOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-20",
@@ -657,6 +659,7 @@
       "habits": [],
       "habitsByLateness": [],
       "habitsDoneOn": [],
+      "habitsOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-21",
@@ -729,6 +732,7 @@
       "habits": [],
       "habitsByLateness": [],
       "habitsDoneOn": [],
+      "habitsOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-21",

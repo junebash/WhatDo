@@ -75,6 +75,8 @@ export class TaskStore extends Context.Service<TaskStore, {
   readonly putOffHabit: (id: HabitId, putOff: PutOff | undefined) => Effect.Effect<void, StorageError>
   /** Stops keeping track of a habit, or with `archived` false takes it back. */
   readonly archiveHabit: (id: HabitId, archived?: boolean) => Effect.Effect<void, StorageError>
+  /** Puts a habit on Today for `date`, that day only, or with `undefined` takes it back off. */
+  readonly planHabit: (id: HabitId, date: LocalDate | undefined) => Effect.Effect<void, StorageError>
 }>()("whatdo/store/TaskStore") {}
 
 /**
@@ -180,6 +182,9 @@ export const makeTaskStore = (
     }),
     archiveHabit: Effect.fn("TaskStore.archiveHabit")(function*(id: HabitId, archived = true) {
       yield* recordAlways({ _tag: "HabitArchived", payload: { id, archived } })
+    }),
+    planHabit: Effect.fn("TaskStore.planHabit")(function*(id: HabitId, date: LocalDate | undefined) {
+      yield* recordAlways({ _tag: "HabitPlanned", payload: { id, ...given("date", date) } })
     })
   })
 }

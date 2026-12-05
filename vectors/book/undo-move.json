@@ -346,6 +346,7 @@
       "habits": [],
       "habitsByLateness": [],
       "habitsDoneOn": [],
+      "habitsOnToday": [],
       "doneBefore": [],
       "daysPutOff": {
         "carried": 11,

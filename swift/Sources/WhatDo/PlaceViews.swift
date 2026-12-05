@@ -12,7 +12,8 @@ struct TodayView: View {
   var body: some View {
     let screen = model.todayScreen!
     let plan = screen.plan
-    let habitsDue = book.habitGroups.due
+    // Those on Today are listed there, so the line only names the others.
+    let habitsDue = book.habitGroups.due.filter { !$0.isPlanned(today: book.today) }
     List {
       if let pile = model.welcomeBack {
         Section {
@@ -96,6 +97,11 @@ struct TodayView: View {
           }
           // Below the last row, a drop puts the task last.
           .dropDestination(for: String.self) { ids, _ in drop(ids, before: nil, in: plan) }
+        }
+      }
+      if !plan.habits.isEmpty {
+        Section("Habits · \(plan.habits.count)") {
+          ForEach(plan.habits) { HabitRow(model: model, habit: $0, today: book.today) }
         }
       }
       if !habitsDue.isEmpty {
@@ -928,8 +934,17 @@ struct HabitRow: View {
     .onTapGesture { model.habitTapped(habit) }
     .accessibilityAction(named: "Details") { model.habitTapped(habit) }
     .contextMenu {
-      if status.isDue, !habit.days.contains(today) {
-        Button("Not Yet…", systemImage: "clock") { asking = true }
+      if !habit.days.contains(today) {
+        if habit.isPlanned(today: today) {
+          Button("Not Today", systemImage: "sun.min") {
+            Task { await model.planToday(habit, false) }
+          }
+        } else if status.backOn == nil {
+          Button("Do Today", systemImage: "sun.max") { Task { await model.planToday(habit, true) } }
+        }
+        if status.isDue, !habit.isPlanned(today: today) {
+          Button("Not Yet…", systemImage: "clock") { asking = true }
+        }
       }
       Button("Details…", systemImage: "info.circle") { model.habitTapped(habit) }
     }
@@ -944,6 +959,7 @@ struct HabitRow: View {
           if status.isDue { Badge(text: label, warn: true) } else { Label(label, systemImage: "calendar") }
         }
         Text(habit.lastDone(today: today))
+        if habit.isPlanned(today: today), !habit.days.contains(today) { Label("On Today", systemImage: "sun.max") }
       }
       .font(.caption).foregroundStyle(.secondary)
     }

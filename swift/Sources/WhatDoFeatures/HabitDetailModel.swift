@@ -3,7 +3,7 @@ import Observation
 import WhatDoCore
 
 /// A habit's sheet, ported from the web's HabitSheet: rename, log any of the last days or earlier, rhythm presets
-/// and a window, past times, Not yet or Ask now, Stop tracking. Saves as it goes.
+/// and a window, Put on Today, past times, Not yet or Ask now, Stop tracking. Saves as it goes.
 @MainActor
 @Observable
 public final class HabitDetailModel: Identifiable {
@@ -60,6 +60,11 @@ public final class HabitDetailModel: Identifiable {
 
   public func windowChanged(min: Int, max: Int?) async {
     await main?.perform([.habitRhythmSet(id: id, rhythm: .init(min: min, max: max.map { Swift.max($0, min) }))])
+  }
+
+  public func onTodayTapped() async {
+    guard let habit, let today else { return }
+    await main?.planToday(habit, !habit.isPlanned(today: today))
   }
 
   public func notYetTapped(days: Int) async {

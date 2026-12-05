@@ -2,7 +2,8 @@ import SwiftUI
 import WhatDoCore
 import WhatDoFeatures
 
-/// A habit's sheet: rename, log the last days or earlier, Not yet or Ask now, rhythm, past times, Stop tracking.
+/// A habit's sheet: rename, log the last days or earlier, Not yet or Ask now, rhythm, Put on Today, past times, Stop
+/// tracking.
 struct HabitDetailView: View {
   @Bindable var model: HabitDetailModel
   @FocusState private var naming: Bool
@@ -60,6 +61,16 @@ struct HabitDetailView: View {
               ForEach(Habit.spans.filter { $0 >= rhythm.min }, id: \.self) { Text(Habit.span($0)).tag(Optional($0)) }
               Text("No limit").tag(Int?.none)
             }
+          }
+        }
+        if !habit.days.contains(today) {
+          Section {
+            Button(habit.isPlanned(today: today) ? "On Today" : "Put on Today") { Task { await model.onTodayTapped() } }
+              .marked(habit.isPlanned(today: today))
+          } header: {
+            Text("Today")
+          } footer: {
+            Text("Just for today. Tomorrow it's off Today again, done or not.")
           }
         }
         if !habit.days.isEmpty {

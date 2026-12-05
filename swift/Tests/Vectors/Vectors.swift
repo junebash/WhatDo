@@ -93,6 +93,9 @@ public enum Vectors {
       return .habitPutOff(id: .init(rawValue: id), putOff: putOff)
     case "HabitArchived":
       return payload["archived"]?.bool.map { .habitArchived(id: .init(rawValue: id), archived: $0) }
+    case "HabitPlanned":
+      if payload["date"] != nil, date("date") == nil { return nil }
+      return .habitPlanned(id: .init(rawValue: id), date: date("date"))
     default:
       return nil
     }
@@ -188,7 +191,8 @@ public enum Vectors {
               ),
               ("days", .array(habit.days.map { .string($0.description) })),
               ("putOff", habit.putOff.map { object([("until", day($0.until)), ("on", day($0.on))]) }),
-              ("archived", .bool(habit.archived)), ("createdAt", .number(Double(habit.createdAt))),
+              ("archived", .bool(habit.archived)), ("plannedFor", day(habit.plannedFor)),
+              ("createdAt", .number(Double(habit.createdAt))),
             ])
           })
       ),
@@ -228,6 +232,7 @@ public enum Vectors {
       ),
       ("habitsByLateness", ids(Habit.byLateness(habits, today: today))),
       ("habitsDoneOn", ids(book.habitsDoneOn(today))),
+      ("habitsOnToday", ids(book.habitsOnToday(today))),
       (
         "doneBefore",
         .array(

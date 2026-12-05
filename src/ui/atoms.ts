@@ -277,6 +277,13 @@ export const setRhythm = runtime.fn(
   { concurrent: true }
 )
 
+/** Puts a habit on Today for `date`, that day only, or with `undefined` takes it back off. */
+export const planHabit = runtime.fn(
+  (input: { readonly id: Habit.HabitId; readonly date: LocalDate.LocalDate | undefined }, get) =>
+    TaskStore.use((store) => store.planHabit(input.id, input.date)).pipe(Effect.tapError(reportFailure(get))),
+  { concurrent: true }
+)
+
 /** Logs a habit on `date`, or takes the day back off with `done` false. Undo does the opposite. */
 export const logHabit = runtime.fn(
   (input: { readonly habit: Habit.Habit; readonly date: LocalDate.LocalDate; readonly done: boolean; readonly today: LocalDate.LocalDate }, get) =>

@@ -32,6 +32,8 @@ public enum TaskEvent: Hashable, Sendable {
   /// No put-off asks again now.
   case habitPutOff(id: Habit.ID, putOff: Habit.PutOff?)
   case habitArchived(id: Habit.ID, archived: Bool)
+  /// Puts the habit on Today for `date`, that day only. No date takes it back off.
+  case habitPlanned(id: Habit.ID, date: LocalDate?)
 
   public struct Restore: Hashable, Sendable {
     public var deferrals: Int

@@ -74,9 +74,14 @@ Above its field, the bar has tabs for the app's three places, and Habits:
   late, and a Ready habit nearer the end of its window comes first. A due habit offers **Not
   yet**, which asks again in 2 days to 2 weeks without logging it. Tapping a
   habit opens its sheet: log any of the last seven days or an earlier day, set
-  its rhythm, see and remove past times, or stop tracking it. Habits are never
-  planned, never in the Inbox and have no streaks; while any is due, Today shows
-  one line ("2 habits due") that opens Habits. Done today and "Show earlier
+  its rhythm, see and remove past times, or stop tracking it. A habit that's due,
+  ready or has no rhythm offers **Do today** (in its menu on the Mac and
+  iPhone), as does any habit's sheet. It puts the habit on Today for that day
+  only: it's listed there under Habits, with Did it and Not today, until it's done. The
+  next day it's off Today again, done or not, so a habit is planned one day at a
+  time and never counts toward the three. Habits are never in the Inbox and have
+  no streaks. While any habit not on Today is due, Today shows one line ("2
+  habits due") that opens Habits. Done today and "Show earlier
   days" list habits done that day with a ↺ instead of a checkbox, and the ↺
   takes the day back off, with Undo.
 
@@ -255,7 +260,7 @@ swift        the Swift core (Sources/WhatDoCore, WhatDoWire, WhatDoSync) and wha
 - **Every change is an event** (`TaskCreated`, `TaskRenamed`, `TaskMoved`,
   `TaskSkipped`, `TaskSkipUndone`, `TaskRestarted`, `TaskReordered`,
   `TaskContextSet`, `TaskProjectSet`, `TaskNotesSet`, `ProjectCreated`, `ProjectClosed`, and for habits
-  `HabitCreated`, `HabitRenamed`, `HabitRhythmSet`, `HabitLogged`, `HabitPutOff`, `HabitArchived`) in a
+  `HabitCreated`, `HabitRenamed`, `HabitRhythmSet`, `HabitLogged`, `HabitPutOff`, `HabitArchived`, `HabitPlanned`) in a
   local journal (IndexedDB, kept by the Swift store, `src/store/SwiftStore.ts`). The task list you see is
   a projection of that journal, rebuilt on startup.
 - **A task's state is its placement**: `Inbox`, `Scheduled(date)`, `Backlog`,

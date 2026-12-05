@@ -94,6 +94,8 @@ extension TaskBook {
       updateHabit(id) { $0.putOff = putOff }
     case let .habitArchived(id, archived):
       updateHabit(id) { $0.archived = archived }
+    case let .habitPlanned(id, date):
+      updateHabit(id) { $0.plannedFor = date }
     }
   }
 
@@ -194,6 +196,12 @@ extension TaskBook {
   /// Habits done on `date`, by name.
   public func habitsDoneOn(_ date: LocalDate) -> [Habit] {
     Habit.byName(activeHabits.filter { $0.days.contains(date) })
+  }
+
+  /// Habits put on Today for `today` and not done yet that day, the latest against its rhythm first. One put on an
+  /// earlier day is off Today again, done or not.
+  public func habitsOnToday(_ today: LocalDate) -> [Habit] {
+    Habit.byLateness(activeHabits.filter { $0.plannedFor == today && !$0.days.contains(today) }, today: today)
   }
 
   public struct DoneDay: Hashable, Sendable {

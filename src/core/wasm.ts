@@ -109,7 +109,8 @@ export const Query = {
   projects: 9,
   habits: 10,
   habitsDoneOn: 11,
-  doneBefore: 12
+  doneBefore: 12,
+  habitsOnToday: 13
 } as const
 
 export const query = (book: number, which: number, today?: string, since?: string): unknown => {

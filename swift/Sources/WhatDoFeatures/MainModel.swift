@@ -390,6 +390,11 @@ public final class MainModel {
     await perform(.putOff(habit, days: days, today: today))
   }
 
+  /// Puts a habit on Today, for today only, or takes it back off.
+  public func planToday(_ habit: Habit, _ planned: Bool) async {
+    await perform([.habitPlanned(id: habit.id, date: planned ? today : nil)])
+  }
+
   public func habitTapped(_ habit: Habit) {
     let model = withDependencies(from: self) { HabitDetailModel(habit: habit) }
     model.main = self

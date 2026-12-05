@@ -40,6 +40,8 @@ export interface Habit {
   readonly putOff: PutOff | undefined
   /** No longer kept track of. Hidden everywhere, history included. */
   readonly archived: boolean
+  /** The day it was put on Today, which it's on only that day. */
+  readonly plannedFor?: LocalDate
   readonly createdAt: number
 }
 

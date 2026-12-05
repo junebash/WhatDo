@@ -11,6 +11,7 @@ import {
   logHabit,
   openHabitAtom,
   planAtom,
+  planHabit,
   putOffHabit,
   renameHabit,
   setRhythm
@@ -147,12 +148,22 @@ function NotYetPicker(props: { readonly habit: Habit.Habit; readonly today: Loca
   )
 }
 
-function HabitRow(props: { readonly entry: Entry; readonly today: LocalDate.LocalDate }) {
+/** Whether a habit is on Today for `today`. */
+const onToday = (habit: Habit.Habit, today: LocalDate.LocalDate) => habit.plannedFor === today
+
+/**
+ * A habit with Did it. On Habits, one worth doing now also offers Do today, which puts it on Today for the day; on Today
+ * (`onTodayList`), Not today takes it back off.
+ */
+function HabitRow(props: { readonly entry: Entry; readonly today: LocalDate.LocalDate; readonly onTodayList?: boolean }) {
   const open = useAtomSet(() => openHabitAtom)
   const log = useAtomSet(() => logHabit)
+  const plan = useAtomSet(() => planHabit)
   const [asking, setAsking] = createSignal(false)
   const habit = () => props.entry.habit
   const doneToday = () => habit().days.includes(props.today)
+  const planned = () => onToday(habit(), props.today)
+  const worthDoing = () => !["Resting", "PutOff"].includes(props.entry.status._tag)
   const last = () => lastDay(habit(), props.today)
   return (
     <li class="habit">
@@ -179,10 +190,33 @@ function HabitRow(props: { readonly entry: Entry; readonly today: LocalDate.Loca
               </button>
             }
           >
-            <Show when={Habit.isDue(props.entry.status)}>
-              <button class="chip sm ghost-chip" aria-expanded={asking()} onClick={() => setAsking(!asking())}>
-                Not yet
-              </button>
+            <Show
+              when={!props.onTodayList}
+              fallback={
+                <button
+                  class="chip sm ghost-chip"
+                  aria-label={`Take "${habit().name}" off Today`}
+                  onClick={() => plan({ id: habit().id, date: undefined })}
+                >
+                  Not today
+                </button>
+              }
+            >
+              <Show when={Habit.isDue(props.entry.status) && !planned()}>
+                <button class="chip sm ghost-chip" aria-expanded={asking()} onClick={() => setAsking(!asking())}>
+                  Not yet
+                </button>
+              </Show>
+              <Show when={worthDoing() || planned()}>
+                <button
+                  class="chip sm"
+                  aria-pressed={planned()}
+                  aria-label={planned() ? `Take "${habit().name}" off Today` : `Put "${habit().name}" on Today`}
+                  onClick={() => plan({ id: habit().id, date: planned() ? undefined : props.today })}
+                >
+                  {planned() ? "✓ On Today" : "Do today"}
+                </button>
+              </Show>
             </Show>
             <button
               class="chip sm"
@@ -264,10 +298,33 @@ export function HabitsView(props: { readonly today: LocalDate.LocalDate }) {
   )
 }
 
-/** One line on Today while any habit is due. It names them and opens Habits. */
-export function HabitsDue(props: { readonly onOpen: () => void }) {
+/** The habits put on Today and not done yet. Done, one moves to Done today; tomorrow, done or not, it's gone. */
+export function HabitsToday(props: { readonly habits: ReadonlyArray<Habit.Habit>; readonly today: LocalDate.LocalDate }) {
+  return (
+    <Show when={props.habits.length > 0}>
+      <section aria-labelledby="habits-today-heading">
+        <h2 id="habits-today-heading" class="subtle">Habits <span class="n">{props.habits.length}</span></h2>
+        <ul class="list">
+          {/* By id, so a row keeps its place, and its focus, as its habit changes. */}
+          <For each={props.habits.map((habit) => habit.id)}>
+            {(id) => (
+              <Show when={props.habits.find((habit) => habit.id === id)}>
+                {(habit) => (
+                  <HabitRow entry={{ habit: habit(), status: Habit.status(habit(), props.today) }} today={props.today} onTodayList />
+                )}
+              </Show>
+            )}
+          </For>
+        </ul>
+      </section>
+    </Show>
+  )
+}
+
+/** One line on Today while any habit not on it is due. It names them and opens Habits. */
+export function HabitsDue(props: { readonly today: LocalDate.LocalDate; readonly onOpen: () => void }) {
   const plan = useAtomValue(() => planAtom)
-  const due = () => plan().habits.filter((e) => Habit.isDue(e.status))
+  const due = () => plan().habits.filter((e) => Habit.isDue(e.status) && !onToday(e.habit, props.today))
   return (
     <Show when={due().length > 0}>
       <button class="habits-due" onClick={props.onOpen}>
@@ -328,6 +385,7 @@ function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: Loca
   const log = useAtomSet(() => logHabit)
   const archive = useAtomSet(() => archiveHabit)
   const clear = useAtomSet(() => clearPutOff)
+  const plan = useAtomSet(() => planHabit)
   const status = () => Habit.status(props.habit, props.today)
   const rhythm = () => props.habit.rhythm
   // A window that isn't one of the presets, or one being set up.
@@ -502,6 +560,22 @@ function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: Loca
           )}
         </Show>
       </div>
+
+      <Show when={!props.habit.days.includes(props.today)}>
+        <div role="group" aria-label="Today">
+          <span class="sheet-label">Today</span>
+          <div class="chips">
+            <button
+              class="chip"
+              aria-pressed={onToday(props.habit, props.today)}
+              onClick={() => plan({ id: props.habit.id, date: onToday(props.habit, props.today) ? undefined : props.today })}
+            >
+              {onToday(props.habit, props.today) ? "✓ On Today" : "Put on Today"}
+            </button>
+          </div>
+          <p class="hint">Just for today. Tomorrow it's off Today again, done or not.</p>
+        </div>
+      </Show>
 
       <Show when={props.habit.days.length > 0}>
         <div role="group" aria-label="Times">

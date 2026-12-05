@@ -133,6 +133,7 @@ struct StoreTests {
       .habitLogged(id: "h", date: LocalDate(year: 2026, month: 2, day: 28), undone: true),
       .habitPutOff(id: "h", putOff: .init(until: LocalDate(year: 2026, month: 3, day: 1), on: LocalDate(year: 2026, month: 2, day: 27))),
       .habitPutOff(id: "h", putOff: nil), .habitArchived(id: "h", archived: false),
+      .habitPlanned(id: "h", date: LocalDate(year: 2026, month: 3, day: 2)), .habitPlanned(id: "h", date: nil),
     ]
     let sent = all.enumerated().map { entry("id\($0.offset)", Int64($0.offset), $0.element) }
     let read = try #require(Message(Message.push(sent).text))

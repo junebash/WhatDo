@@ -514,6 +514,7 @@
       "habits": [],
       "habitsByLateness": [],
       "habitsDoneOn": [],
+      "habitsOnToday": [],
       "doneBefore": [],
       "daysPutOff": {
         "carried": 11,
@@ -562,6 +563,7 @@
       "habits": [],
       "habitsByLateness": [],
       "habitsDoneOn": [],
+      "habitsOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-21",

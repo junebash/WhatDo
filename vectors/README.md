@@ -71,6 +71,7 @@ id.
 | `habits` | `TaskBook.habits` (unarchived, creation order), each with `Habit.status` and `Habit.lateness` (left out when undefined) |
 | `habitsByLateness` | the same habits stably sorted by `Habit.byLateness`, so ties keep creation order |
 | `habitsDoneOn` | `TaskBook.habitsDoneOn` for `today`, by name |
+| `habitsOnToday` | `TaskBook.habitsOnToday` for `today`: habits whose `plannedFor` is `today` and weren't done `today`, sorted as `habitsByLateness` |
 | `doneBefore` | `TaskBook.doneBefore` for `today`: one entry per day, latest first, with tasks in list order and habits by name |
 | `daysPutOff` | `Task.daysPutOff` for every task in the book, keyed by id |
 

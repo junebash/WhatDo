@@ -43,6 +43,8 @@ extension Book {
     /// Everything planned for today, in list order, narrowed to the context when there is one.
     public var planned: [Todo]
     public var done: [Todo]
+    /// Habits put on Today and not done yet, the latest first. They never count toward the three.
+    public var habits: [Habit]
     /// Habits done today, by name.
     public var habitsDone: [Habit]
     /// How many of the three are still open: three, less what's done today.
@@ -70,6 +72,7 @@ extension Book {
     return TodayPlan(
       planned: planned,
       done: done,
+      habits: contents.habitsOnToday(today),
       habitsDone: contents.habitsDoneOn(today),
       places: places,
       split: context == nil && counted > Self.lineAfter,
