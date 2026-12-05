@@ -9,7 +9,7 @@ import WhatDoSync
 public struct Configuration: Sendable {
   public var host = "0.0.0.0"
   public var port = 3000
-  /// Its own file, never the Bun server's, so switching back leaves that one as it was.
+  /// DB_SWIFT. Not DB, which named the retired Bun server's file.
   public var database = "whatdo-swift.db"
   /// The built PWA.
   public var dist = "dist"

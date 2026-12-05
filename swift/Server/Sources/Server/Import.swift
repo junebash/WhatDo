@@ -7,13 +7,14 @@ import WhatDoWire
 
 /// `whatdo-server import <journal.ndjson> --from <old.db> [--expect <book.json>]`
 ///
-/// Loads the journal that server/export-journal.ts wrote from the Bun server (one `{"id","at","event"}` per line) into
-/// this server's database, which must have no events yet, and copies the account's key and OAuth grants from the old
-/// database, opened read-only, so connected clients keep working. With `--expect`, the book the old server reported
+/// Loads an exported journal (one `{"id","at","event"}` per line: `whatdo-server export`'s, or the retired Bun
+/// server's) into this server's database, which must have no events yet, and copies the account's key and OAuth
+/// grants from the old database, opened read-only, so connected clients keep working. With `--expect`, the book the old server reported
 /// must equal the one these events make here, or nothing is written.
 public enum Import {
   public struct Failure: Error, CustomStringConvertible {
     public var description: String
+    public init(description: String) { self.description = description }
   }
 
   public static func run(_ arguments: [String], config: Configuration) throws {

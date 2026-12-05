@@ -137,42 +137,18 @@ describe("SwiftStore", () => {
       yield* d.close
     }))
 
-  it.effect("refuses to change a task it doesn't have, writing nothing", () =>
+  it.effect("refuses a blank title or a task it doesn't have, writing nothing", () =>
     Effect.gen(function*() {
       const disk = SwiftStore.memoryDisk()
       const d = yield* device({ disk })
       const missing = Task.TaskId.make("nope")
       const result = yield* d.run(TaskStore.use((s) => s.rename(missing, "x"))).pipe(Effect.flip)
       assert.strictEqual(result._tag, "TaskNotFound")
+      const blank = yield* d.run(TaskStore.use((s) => s.add("   ", Task.backlog))).pipe(Effect.flip)
+      assert.strictEqual(blank._tag, "InvalidTitle")
       // Habits and projects name nothing that has to exist.
       yield* d.run(TaskStore.use((s) => s.addHabit("Run")))
       assert.strictEqual(disk.entries.size, 1)
       yield* d.close
-    }))
-
-  it.effect("copies the journal from before it in once, and pushes it", () =>
-    Effect.gen(function*() {
-      const server = makeServer()
-      const disk = SwiftStore.memoryDisk()
-      const old: Array<SwiftStore.Entry> = [{
-        id: "01a22e12-4677-7000-a3f5-9be0118b8691",
-        at: 1_790_000_000_000,
-        event: { _tag: "TaskCreated", payload: { id: "t", title: "From before", placement: { _tag: "Inbox" } } }
-      }]
-      let reads = 0
-      const legacy = Effect.sync(() => {
-        reads++
-        return old
-      })
-      const first = yield* device({ disk, legacy, url: "ws://x", WebSocket: server.Socket })
-      yield* settle
-      assert.strictEqual((yield* first.run(current)).tasks.get(Task.TaskId.make("t"))?.createdAt, 1_790_000_000_000)
-      assert.deepStrictEqual(server.log.map((e) => e.id), [old[0]!.id])
-      yield* first.close
-      const second = yield* device({ disk, legacy, url: "ws://x", WebSocket: server.Socket })
-      yield* settle
-      assert.strictEqual(reads, 1)
-      assert.strictEqual(server.log.length, 1)
-      yield* second.close
     }))
 })

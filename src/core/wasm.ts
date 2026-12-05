@@ -30,8 +30,8 @@ interface Exports {
 
 const url = new URL("./whatdo-core.wasm", import.meta.url)
 
-// In the browser Vite makes the URL an asset of the build, which the service worker precaches. On the server (Bun)
-// and in tests (Node) it's the file next to this one, which fetch can't read in Node.
+// In the browser Vite makes the URL an asset of the build, which the service worker precaches. In tests (Node)
+// it's the file next to this one, which fetch can't read in Node.
 const bytes = url.protocol === "file:"
   ? process.getBuiltinModule("node:fs").readFileSync(url)
   : await (await fetch(url)).arrayBuffer()

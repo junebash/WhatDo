@@ -5,16 +5,9 @@ trap 'kill 0' INT TERM
 : "${WHATDO_ACCOUNT_USER:?must name the one GitHub login to admit}"
 # deploy/oauth2-proxy.yaml reads both ports.
 export PORT=${PORT:-8080} APP_PORT=${APP_PORT:-3001}
-# Which server runs: bun (server/main.ts, Effect's encrypted sync) or swift (swift/Server, step 4). Each keeps its own
-# database, so switching back to bun finds its database as it was before the switch.
-case "${WHATDO_SERVER:-bun}" in
-  bun) HOST=127.0.0.1 PORT=$APP_PORT bun server/main.ts & ;;
-  swift)
-    # The release carries its SQLite library (deploy/box-build.sh).
-    export LD_LIBRARY_PATH="$PWD/bin/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-    DB_SWIFT=${DB_SWIFT:-$(dirname "${DB:-whatdo.db}")/whatdo-swift.db} HOST=127.0.0.1 PORT=$APP_PORT whatdo-server & ;;
-  *) echo "WHATDO_SERVER must be bun or swift" >&2; exit 1 ;;
-esac
+# The release carries its SQLite library (deploy/box-build.sh).
+export LD_LIBRARY_PATH="$PWD/bin/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+HOST=127.0.0.1 PORT=$APP_PORT whatdo-server &
 app=$!
 # Hosts such as Fly hold requests until the port listens, so starting the proxy only once the app is up turns a
 # cold start's 502s (the machine stops when idle) into a short wait.

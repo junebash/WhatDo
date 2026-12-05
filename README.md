@@ -119,23 +119,17 @@ npm install
 npm run dev        # http://localhost:5173
 npm test           # includes the shared vectors (vectors/) through the Swift core
 npm run build      # typecheck + production build with service worker
-npm run server     # sync server on :3000 (bun); `npm run dev` proxies /sync to it
-npm start          # build, then serve the app and sync from one process
 ```
 
 ## Running the server
 
-`bun server/main.ts` is the whole backend: one process that serves `dist/` and a
-websocket at `/sync`, storing everything in one SQLite file. Run it anywhere
-Bun runs (a headless Mac, a small VPS, a Fly machine with a volume). Put it
-behind HTTPS (e.g. Tailscale Serve or Caddy) so the PWA can install.
+`swift/Server` (Hummingbird) is the whole backend: one process that serves `dist/`, sync at `/api/v1/sync`, and
+(with an account) OAuth and MCP, storing everything in one SQLite file. Build it with
+`cd swift/Server && swift build -c release --product whatdo-server`. Put it behind HTTPS so the PWA can install.
 
-- `PORT` (default `3000`), `DB` (SQLite path, default `whatdo.db`)
-- Back up by copying the `DB` file.
+- `PORT` (default `3000`), `DB_SWIFT` (SQLite path, default `whatdo-swift.db`), `DIST` (default `dist`)
 - `HOST` (default `0.0.0.0`) to bind only to loopback behind a proxy.
-- Entries are encrypted with a sync key before they leave a device; the sync
-  store can't be read without it. It does accept a new store from anyone who can
-  reach it, so keep it on a private network or behind auth.
+- Without an account, sync is open to anyone who can reach it: keep it on a private network.
 - `WHATDO_ACCOUNT_USER`: the GitHub login of the one account (see Production). Unset,
   each device keeps its own key and store.
 
@@ -146,16 +140,9 @@ Production runs behind oauth2-proxy, with GitHub sign-in as the auth gate.
 public listener, admitting only the GitHub login in `WHATDO_ACCOUNT_USER`
 (`deploy/oauth2-proxy.yaml`); it refuses to start without it.
 
-Sign in with GitHub on any device and you see the same tasks. The server makes
-one sync key for `WHATDO_ACCOUNT_USER` on first start and keeps it in SQLite.
-oauth2-proxy passes the signed-in login as `X-Forwarded-User`, and
-`GET /sync-key` returns the key only to that login. On launch the app fetches
-it. If it differs from the device's key, the app copies the device's tasks into
-the account's store and reloads, so tasks made before signing in come along
-too. If the session expires, the app shows a "Sign in" banner. Never set
-`WHATDO_ACCOUNT_USER` on a server reachable without the proxy: anyone could
-send that header. The key sits in the same database as the encrypted entries,
-so treat the `DB` file (and its backups) as readable tasks.
+Sign in with GitHub on any device and you see the same tasks: oauth2-proxy passes the signed-in login as
+`X-Forwarded-User`, and the server opens sync only to that login. Never set `WHATDO_ACCOUNT_USER` on a server
+reachable without the proxy: anyone could send that header.
 
 `deploy/start.sh` reads:
 
@@ -166,22 +153,22 @@ so treat the `DB` file (and its backups) as readable tasks.
 - `OAUTH2_PROXY_COOKIE_SECRET`: 32 random bytes, e.g.
   `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`.
 - `OAUTH2_PROXY_REDIRECT_URL`: that callback URL.
-- `PORT` (public, default `8080`), `APP_PORT` (loopback, default `3001`), `DB`.
+- `PORT` (public, default `8080`), `APP_PORT` (loopback, default `3001`), `DB_SWIFT`.
 
 The `Dockerfile` builds an image that runs it, for hosts like Fly.io (mount a
-volume and point `DB` at it).
+volume at `/data`).
 
 ### Deploying to an Amp box
 
-`deploy/box-build.sh` builds a release with bun and oauth2-proxy in its `bin/`,
+`deploy/box-build.sh` builds a release with the server and oauth2-proxy in its `bin/`,
 and `deploy/box-start.sh` runs `deploy/start.sh` with the box's port, its data
-directory for `DB`, and a GitHub callback on the deployment URL. A
+directory for `DB_SWIFT`, and a GitHub callback on the deployment URL. A
 `.amp/box.yaml` for it looks like:
 
 ```yaml
 build: bash deploy/box-build.sh
 source: false
-artifacts: [bin, deploy, dist, node_modules, package.json, server, src]
+artifacts: [bin, deploy, dist]
 services:
   web:
     command: bash deploy/box-start.sh
@@ -193,32 +180,12 @@ services:
 Set the `OAUTH2_PROXY_*` values above (except the redirect URL) as deployment
 secrets, then run `amp boxes deploy`.
 
-### Switching to the Swift server
+### Backing up
 
-`swift/Server` is the backend rewritten in Swift (Hummingbird): the same app, OAuth and MCP, with sync over its own
-protocol (`swift/Sources/WhatDoSync`) instead of Effect's encrypted event log, and its own database (`whatdo-swift.db`
-next to `DB`, or `DB_SWIFT`). `deploy/start.sh` runs it when `WHATDO_SERVER=swift`, and Bun otherwise. The app asks
-`GET /api/v1/hello` at startup and runs the store that matches the server it finds, so one build works with either,
-and switching the server switches every device on its next start. A device that switches copies in, once, the journal
-it kept before, which brings along anything it never synced.
-
-The cutover, each step on its own say-so:
-
-1. Deploy with Bun still running and `WHATDO_BUILD_SWIFT=1`, which builds the Swift server into the release. Open the
-   app once on each device.
-2. Stop the service, so nothing writes to Bun from here on. Devices keep working offline and send what they wrote once
-   the Swift server is up.
-3. Back up, on the box, with a Bun server running on loopback only: `DB=… WHATDO_ACCOUNT_USER=… APP_PORT=… bash
-   deploy/backup.sh <dir>`. It copies both databases and exports the journal from the running server, then proves the
-   copy restores: a second Bun server started on it exports the same journal.
-4. Import: `LD_LIBRARY_PATH=bin/lib DB_SWIFT=<data dir>/whatdo-swift.db bin/whatdo-server import <dir>/live/journal.ndjson --from <dir>/whatdo.db --expect
-   <dir>/live/book.json`. It loads only into an empty database, copies the account key and OAuth grants (so Claude and
-   the Mac stay connected), and refuses unless the events make the same book here as on the Bun server.
-5. Switch and start the service: on an Amp box, write `swift` to `whatdo-server` in the data directory
-   (`deploy/box-start.sh` reads it over `WHATDO_SERVER`); elsewhere, set `WHATDO_SERVER=swift`.
-
-To switch back, write `bun` there (or unset `WHATDO_SERVER`) and restart: Bun finds its database as it was, and devices
-go back to their Effect journal. Changes made on the Swift server in between stay only in `whatdo-swift.db`.
+On the box, from the release, while it runs: `DB_SWIFT=<data dir>/whatdo-swift.db bash deploy/backup.sh <dir>`. It
+copies the database consistently, exports its journal and book, and proves the copy restores: a server started on a
+scratch copy answers, and its database exports the same journal and book. `whatdo-server import` loads such a journal
+into an empty database.
 
 ## MCP (Claude and other LLMs)
 
@@ -289,7 +256,7 @@ swift        the Swift core (Sources/WhatDoCore, WhatDoWire, WhatDoSync) and wha
   `TaskSkipped`, `TaskSkipUndone`, `TaskRestarted`, `TaskReordered`,
   `TaskContextSet`, `TaskProjectSet`, `TaskNotesSet`, `ProjectCreated`, `ProjectClosed`, and for habits
   `HabitCreated`, `HabitRenamed`, `HabitRhythmSet`, `HabitLogged`, `HabitPutOff`, `HabitArchived`) in a
-  local journal (IndexedDB, via Effect's `eventlog`). The task list you see is
+  local journal (IndexedDB, kept by the Swift store, `src/store/SwiftStore.ts`). The task list you see is
   a projection of that journal, rebuilt on startup.
 - **A task's state is its placement**: `Inbox`, `Scheduled(date)`, `Backlog`,
   `Waiting(date)`, `Done(date)`, or `Canceled`. The inbox is stored as
@@ -324,12 +291,9 @@ swift        the Swift core (Sources/WhatDoCore, WhatDoWire, WhatDoSync) and wha
 - **Sync** works like Linear's: writes apply locally first, then upload; the
   server gives each entry a sequence number and pushes new entries to every
   connected device, and a device that was away resumes from the last sequence
-  it saw. It's Effect's `EventLogRemote` + `EventLogServerEncrypted`, wired up
-  in `src/store/Storage.ts` and `server/main.ts`. Concurrent edits resolve by
+  it saw. It's the Swift sync protocol (`swift/Sources/WhatDoSync`), run by the web core in
+  `src/store/SwiftStore.ts` and by `swift/Server`. Concurrent edits resolve by
   replaying in timestamp order, so the newest edit wins on every device.
-- **The sync key is the account.** Every device holding the same key shares a
-  store. Signed-in devices get the account's key from the server
-  (`server/account.ts`, `Storage.adoptAccountKey`).
 
 ## Extending
 

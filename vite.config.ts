@@ -29,7 +29,7 @@ export default defineConfig({
             plugins: [{
               cacheWillUpdate: async () => null,
               // A page from the browser's HTTP cache (the preload honours it) can be an earlier deploy's, whose bundle
-              // is gone: Bun sent index.html with no Cache-Control, so browsers keep it a while by heuristic. A page
+              // is gone: the old server sent index.html with no Cache-Control, so browsers keep it a while by heuristic. A page
               // whose bundle this build didn't precache gets this build's shell instead.
               handlerWillRespond: async ({ response }) => {
                 if (!response?.headers.get("content-type")?.includes("html")) return response
@@ -71,10 +71,8 @@ export default defineConfig({
   // The dev server sends the app as one bundle instead of a request per module, which is what makes a page
   // load slow over a link with latency. Only `vite` reads this; `vite build` is unaffected.
   experimental: { bundledDev: true },
-  // `npm run server` serves sync on :3000; the dev server forwards to it.
-  server: { proxy: { "/sync": { target: "ws://localhost:3000", ws: true } } },
   test: {
-    include: ["src/**/*.test.ts", "server/**/*.test.ts"],
+    include: ["src/**/*.test.ts"],
     environment: "node"
   }
 })

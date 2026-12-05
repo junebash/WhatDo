@@ -29,15 +29,11 @@ type Command =
 export interface Disk {
   readonly load: () => Promise<{ entries: Array<Entry>; pending: Array<string>; cursor: number }>
   readonly run: (command: Exclude<Command, { type: "send" }>) => Promise<void>
-  /** Whether the journal from before the Swift store was already copied in, and marking it done. */
-  readonly imported: () => Promise<boolean>
-  readonly markImported: () => Promise<void>
 }
 
 export const memoryDisk = (): Disk & { readonly entries: Map<string, Entry & { pending: boolean }> } => {
   const entries = new Map<string, Entry & { pending: boolean }>()
   let cursor = 0
-  let imported = false
   return {
     entries,
     load: async () => ({
@@ -49,9 +45,7 @@ export const memoryDisk = (): Disk & { readonly entries: Map<string, Entry & { p
       if (command.type === "save") for (const e of command.entries) entries.set(e.id, { ...e, pending: command.pending })
       if (command.type === "acked") for (const id of command.ids) entries.get(id)!.pending = false
       if (command.type === "cursor") cursor = command.seq
-    },
-    imported: async () => imported,
-    markImported: async () => void (imported = true)
+    }
   }
 }
 
@@ -61,7 +55,7 @@ const request = <T>(r: IDBRequest<T>) =>
     r.onerror = () => reject(r.error)
   })
 
-/** IndexedDB, in its own database: the Effect journal's stays as it was, for switching back. */
+/** IndexedDB. */
 export const indexedDbDisk = (name = "whatdo-store-v1"): Disk => {
   const open = new Promise<IDBDatabase>((resolve, reject) => {
     const r = indexedDB.open(name, 1)
@@ -110,9 +104,7 @@ export const indexedDbDisk = (name = "whatdo-store-v1"): Disk => {
       } else {
         await tx("readwrite", (_, meta) => meta.put(command.seq, "cursor"))
       }
-    },
-    imported: async () => (await meta("imported")) === true,
-    markImported: () => tx("readwrite", (_, meta) => meta.put(true, "imported"))
+    }
   }
 }
 
@@ -137,8 +129,6 @@ export interface Options {
   readonly disk: Disk
   /** The sync socket's URL; without one the store stays offline. */
   readonly url?: string | undefined
-  /** Entries recorded before the Swift store (the Effect journal), copied in once. */
-  readonly legacy?: Effect.Effect<ReadonlyArray<Entry>> | undefined
   readonly WebSocket?: typeof globalThis.WebSocket
 }
 
@@ -172,13 +162,6 @@ export const layer = (options: Options): Layer.Layer<TaskStore> =>
 
       const stored = yield* Effect.promise(() => options.disk.load())
       yield* Effect.promise(() => feed({ type: "loaded", ...stored }))
-      if (options.legacy && !(yield* Effect.promise(() => options.disk.imported()))) {
-        const entries = yield* options.legacy
-        yield* Effect.promise(async () => {
-          if (entries.length > 0) await feed({ type: "imported", entries })
-          await options.disk.markImported()
-        })
-      }
 
       const url = options.url
       if (url !== undefined) {

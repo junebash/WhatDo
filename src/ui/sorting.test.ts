@@ -3,7 +3,7 @@ import { Effect, Layer, Stream } from "effect"
 import { LocalDate } from "../core/LocalDate.ts"
 import * as Task from "../core/Task.ts"
 import * as TaskBook from "../core/TaskBook.ts"
-import * as Storage from "../store/Storage.ts"
+import * as SwiftStore from "../store/SwiftStore.ts"
 import { TaskStore } from "../store/TaskStore.ts"
 import * as Sorting from "./sorting.ts"
 
@@ -18,7 +18,7 @@ const book = TaskStore.use((store) => store.changes.pipe(Stream.runHead)).pipe(
 const taskNow = (id: Task.TaskId) =>
   Effect.map(book, (book) => book.tasks.get(id) ?? assert.fail(`no task ${id}`))
 
-const TestStore = TaskStore.layer.pipe(Layer.provide(Storage.memory))
+const TestStore = Layer.suspend(() => SwiftStore.layer({ disk: SwiftStore.memoryDisk() }))
 
 describe("sorting", () => {
   it.effect("says where a task went, and undo puts it back as it was", () =>

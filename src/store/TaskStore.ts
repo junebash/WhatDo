@@ -1,13 +1,11 @@
-import { Context, Effect, Layer, Schema, Semaphore, Stream, SubscriptionRef } from "effect"
-import * as EventJournal from "effect/eventlog/EventJournal"
-import * as EventLog from "effect/eventlog/EventLog"
+import { Context, Effect, Schema, Stream } from "effect"
 import type { Context as TaskContext } from "../core/Context.ts"
 import { HabitId, type PutOff, type Rhythm } from "../core/Habit.ts"
 import type { LocalDate } from "../core/LocalDate.ts"
 import { ProjectId } from "../core/Project.ts"
 import { Notes, type Placement, type Task, TaskId, TaskNotFound, Title } from "../core/Task.ts"
 import * as TaskBook from "../core/TaskBook.ts"
-import { type TaskEvent, TaskEvents } from "../core/TaskEvents.ts"
+import type { TaskEvent } from "../core/TaskEvents.ts"
 
 export class InvalidTitle extends Schema.TaggedError<InvalidTitle>()("InvalidTitle", {
   message: Schema.String
@@ -21,113 +19,6 @@ export class StorageError extends Schema.TaggedError<StorageError>()("StorageErr
   cause: Schema.Defect()
 }) {}
 
-export const decodeEntry = (entry: EventJournal.Entry): Effect.Effect<TaskBook.Recorded | undefined> => {
-  const event = TaskEvents.events[entry.event]
-  // Entries this version doesn't know (e.g. written by a newer client) are skipped, not fatal.
-  if (event === undefined) return Effect.succeed(undefined)
-  return Schema.decodeUnknownEffect(event.payloadSchemaBinary)(entry.payload).pipe(
-    Effect.map((payload) => ({ event: { _tag: entry.event, payload } as TaskEvent, at: entry.createdAtMillis })),
-    Effect.catch((error) =>
-      Effect.as(Effect.logWarning("Skipping unreadable journal entry", entry.idString, error), undefined)
-    )
-  )
-}
-
-const loadHistory = (journal: EventJournal.EventJournal["Service"]) =>
-  journal.entries.pipe(
-    Effect.flatMap((entries) => Effect.forEach(entries, decodeEntry)),
-    Effect.map((decoded) => decoded.filter((r) => r !== undefined))
-  )
-
-/** The in-memory projection, shared by the store and the event handlers. */
-class Book extends Context.Service<Book, SubscriptionRef.SubscriptionRef<TaskBook.TaskBook>>()(
-  "whatdo/store/TaskStore/Book"
-) {
-  static readonly layer = Layer.effect(
-    Book,
-    Effect.gen(function*() {
-      const journal = yield* EventJournal.EventJournal
-      const history = yield* loadHistory(journal).pipe(Effect.orDie)
-      return yield* SubscriptionRef.make(TaskBook.replay(history))
-    })
-  )
-}
-
-const rebuild = Effect.gen(function*() {
-  const book = yield* Book
-  const journal = yield* EventJournal.EventJournal
-  const history = yield* loadHistory(journal)
-  yield* SubscriptionRef.set(book, TaskBook.replay(history))
-})
-
-// A synced entry with conflicts is older than entries already applied for the same task, so it
-// can't simply be applied on top. Replay the journal instead, once the batch it arrived in has
-// committed: the replay waits for the journal lock that the sync write holds.
-const replayLater = Effect.gen(function*() {
-  const journal = yield* EventJournal.EventJournal
-  const storeId = yield* EventLog.CurrentStoreId
-  yield* journal.withLock(storeId)(rebuild).pipe(Effect.ignore, Effect.forkDetach)
-})
-
-const record = (recorded: TaskBook.Recorded, conflicts: ReadonlyArray<unknown>) =>
-  Effect.gen(function*() {
-    if (conflicts.length > 0) return yield* replayLater
-    const book = yield* Book
-    yield* SubscriptionRef.update(book, (current) => TaskBook.apply(current, recorded))
-  })
-
-const recordFor = (ids: ReadonlyArray<TaskId>, recorded: TaskBook.Recorded, conflicts: ReadonlyArray<unknown>) =>
-  Effect.gen(function*() {
-    const book = yield* SubscriptionRef.get(yield* Book)
-    const missing = ids.find((id) => !book.tasks.has(id))
-    if (missing !== undefined) return yield* new TaskNotFound({ id: missing })
-    yield* record(recorded, conflicts)
-  })
-
-const Handlers = EventLog.group(TaskEvents, (handlers) =>
-  handlers
-    .handle("TaskCreated", ({ payload, entry, conflicts }) =>
-      record({ event: { _tag: "TaskCreated", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("TaskRenamed", ({ payload, entry, conflicts }) =>
-      recordFor([payload.id], { event: { _tag: "TaskRenamed", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("TaskMoved", ({ payload, entry, conflicts }) =>
-      recordFor([payload.id], { event: { _tag: "TaskMoved", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("TaskReordered", ({ payload, entry, conflicts }) =>
-      recordFor(
-        [payload.id, payload.anchor],
-        { event: { _tag: "TaskReordered", payload }, at: entry.createdAtMillis },
-        conflicts
-      ))
-    .handle("TaskContextSet", ({ payload, entry, conflicts }) =>
-      recordFor([payload.id], { event: { _tag: "TaskContextSet", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("TaskProjectSet", ({ payload, entry, conflicts }) =>
-      recordFor([payload.id], { event: { _tag: "TaskProjectSet", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("TaskNotesSet", ({ payload, entry, conflicts }) =>
-      recordFor([payload.id], { event: { _tag: "TaskNotesSet", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("TaskSkipped", ({ payload, entry, conflicts }) =>
-      recordFor([payload.id], { event: { _tag: "TaskSkipped", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("TaskSkipUndone", ({ payload, entry, conflicts }) =>
-      recordFor([payload.id], { event: { _tag: "TaskSkipUndone", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("TaskRestarted", ({ payload, entry, conflicts }) =>
-      recordFor([payload.id], { event: { _tag: "TaskRestarted", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("ProjectCreated", ({ payload, entry, conflicts }) =>
-      record({ event: { _tag: "ProjectCreated", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("ProjectClosed", ({ payload, entry, conflicts }) =>
-      record({ event: { _tag: "ProjectClosed", payload }, at: entry.createdAtMillis }, conflicts))
-    // A habit event for a habit not seen yet is kept and skipped by the book, so these never fail.
-    .handle("HabitCreated", ({ payload, entry, conflicts }) =>
-      record({ event: { _tag: "HabitCreated", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("HabitRenamed", ({ payload, entry, conflicts }) =>
-      record({ event: { _tag: "HabitRenamed", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("HabitRhythmSet", ({ payload, entry, conflicts }) =>
-      record({ event: { _tag: "HabitRhythmSet", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("HabitLogged", ({ payload, entry, conflicts }) =>
-      record({ event: { _tag: "HabitLogged", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("HabitPutOff", ({ payload, entry, conflicts }) =>
-      record({ event: { _tag: "HabitPutOff", payload }, at: entry.createdAtMillis }, conflicts))
-    .handle("HabitArchived", ({ payload, entry, conflicts }) =>
-      record({ event: { _tag: "HabitArchived", payload }, at: entry.createdAtMillis }, conflicts)))
-
 // For payload keys that are left out rather than set to undefined.
 const given = <K extends string, V>(key: K, value: V | undefined): { readonly [P in K]?: V } =>
   value === undefined ? {} : { [key]: value } as { readonly [P in K]: V }
@@ -135,9 +26,7 @@ const given = <K extends string, V>(key: K, value: V | undefined): { readonly [P
 /**
  * The app's single entry point for reading and changing tasks.
  *
- * Backed by Effect's event log: every change is an event in a local journal,
- * and the in-memory `TaskBook` is a projection of that journal. The same
- * handlers apply local writes and events synced from other devices.
+ * Backed by the Swift store (SwiftStore.ts), which records each change as an event and syncs it.
  */
 export class TaskStore extends Context.Service<TaskStore, {
   /** The current book, then every change. */
@@ -186,55 +75,11 @@ export class TaskStore extends Context.Service<TaskStore, {
   readonly putOffHabit: (id: HabitId, putOff: PutOff | undefined) => Effect.Effect<void, StorageError>
   /** Stops keeping track of a habit, or with `archived` false takes it back. */
   readonly archiveHabit: (id: HabitId, archived?: boolean) => Effect.Effect<void, StorageError>
-}>()("whatdo/store/TaskStore") {
-  /** Also exposes the event log's `Registry`, which a sync remote registers with. */
-  static readonly layer: Layer.Layer<
-    TaskStore | EventLog.EventLog | EventLog.Registry,
-    never,
-    EventJournal.EventJournal | EventLog.Identity
-  > = Layer.effect(
-    TaskStore,
-    Effect.gen(function*() {
-      const book = yield* Book
-      const journal = yield* EventJournal.EventJournal
-      const write = yield* EventLog.makeClient(EventLog.schema(TaskEvents))
-
-      // A handler updates the book before the journal commits, so a failed commit leaves the book ahead of the journal.
-      const resync = rebuild.pipe(
-        Effect.provideService(Book, book),
-        Effect.provideService(EventJournal.EventJournal, journal),
-        Effect.ignore
-      )
-
-      // The journal sorts entries by UUIDv7 id, which is only millisecond-precise. Giving each write its own
-      // millisecond keeps replay order equal to write order. The wait is on the real clock because that is
-      // what the journal stamps ids with. The wait is capped so a clock that stalls or jumps backwards can't hang writes.
-      const lock = yield* Semaphore.make(1)
-      let lastWriteAt = 0
-      const commit = <A, E>(write: Effect.Effect<A, E | EventJournal.EventJournalError>) =>
-        Effect.gen(function*() {
-          for (let waits = 0; waits < 5 && Date.now() <= lastWriteAt; waits++) {
-            yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 1)))
-          }
-          return yield* write.pipe(Effect.ensuring(Effect.sync(() => (lastWriteAt = Date.now()))))
-        }).pipe(
-          Semaphore.withPermit(lock),
-          Effect.catchTag("EventJournalError", (cause) =>
-            Effect.andThen(resync, Effect.fail(new StorageError({ cause }))))
-        )
-
-      return makeTaskStore(SubscriptionRef.changes(book), (event) =>
-        commit(write({ event: event._tag, payload: event.payload } as Parameters<typeof write>[0])))
-    })
-  ).pipe(
-    Layer.provideMerge(EventLog.layer(EventLog.schema(TaskEvents), Handlers)),
-    Layer.provide(Book.layer)
-  )
-}
+}>()("whatdo/store/TaskStore") {}
 
 /**
- * The store's API over a way to record one event, which each backend provides: Effect's event log here, the Swift
- * store in SwiftStore.ts. `record` fails with TaskNotFound for an event about a task the book doesn't have.
+ * The store's API over a way to record one event, which the Swift store (SwiftStore.ts) provides. `record` fails
+ * with TaskNotFound for an event about a task the book doesn't have.
  */
 export const makeTaskStore = (
   changes: Stream.Stream<TaskBook.TaskBook>,

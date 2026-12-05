@@ -4,7 +4,7 @@ on:
     branches: [main]
   pull_request:
 jobs:
-  # The web app and server as they ship, with the committed Swift core (src/core/whatdo-core.wasm). Its tests include
+  # The web app as it ships, with the committed Swift core (src/core/whatdo-core.wasm). Its tests include
   # the shared vectors through the core and a check that the module was rebuilt after its Swift sources changed.
   ci:
     runs-on: ubuntu-latest
