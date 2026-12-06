@@ -48,21 +48,23 @@ struct TodayView: View {
               }
             }
           } else if let now = screen.now {
-            // Tasks are dragged by their rows, on the Mac and the iPhone alike: onto the card to put one up now, or
-            // onto a row to put it there. The card's own task is dragged down into the list the same way.
-            NowCardView(model: model, book: book, screen: screen, task: now, position: screen.position)
-              .draggable(now.id.rawValue)
-              .dropDestination(for: String.self) { ids, _ in
-                guard let task = dragged(ids, in: plan) else { return false }
-                Task { await model.droppedOnNowCard(task) }
-                return true
+            // The card and the rows are one reorderable list, on the Mac and the iPhone alike: a task moved to the
+            // card's place goes up now, and the card's own task moved down goes there. The list's own reordering
+            // leaves the rows' swipes working, which `.draggable` doesn't on iOS.
+            let rows = TodayRow.rows(screen)
+            ForEach(rows) { row in
+              switch row {
+              case .task(let task) where task.id == now.id:
+                NowCardView(model: model, book: book, screen: screen, task: task, position: screen.position)
+              case .task(let task):
+                TaskRow(model: model, book: book, task: task, upNow: true)
+              case .line:
+                FoldToggle(model: model, screen: screen).moveDisabled(true)
               }
-            let listed = Array(screen.shown.dropFirst())
-            ForEach(Array(listed.enumerated()), id: \.element.id) { i, task in
-              if screen.lineAt.map({ $0 - 1 }) == i { FoldToggle(model: model, screen: screen) }
-              TaskRow(model: model, book: book, task: task, upNow: true)
-                .draggable(task.id.rawValue)
-                .dropDestination(for: String.self) { ids, _ in drop(ids, before: task, in: plan) }
+            }
+            .onMove { from, to in
+              guard let from = from.first else { return }
+              Task { await moved(from: from, to: to, in: rows, screen) }
             }
             if screen.folded { FoldToggle(model: model, screen: screen) }
           } else if let task = screen.fromLater {
@@ -95,8 +97,6 @@ struct TodayView: View {
             if added { model.addedToToday() }
             return added
           }
-          // Below the last row, a drop puts the task last.
-          .dropDestination(for: String.self) { ids, _ in drop(ids, before: nil, in: plan) }
         }
       }
       if !plan.habits.isEmpty {
@@ -121,14 +121,17 @@ struct TodayView: View {
 }
 
 extension TodayView {
-  private func dragged(_ ids: [String], in plan: Book.TodayPlan) -> Todo? {
-    ids.first.flatMap { id in plan.planned.first { $0.id.rawValue == id } }
-  }
-
-  private func drop(_ ids: [String], before anchor: Todo?, in plan: Book.TodayPlan) -> Bool {
-    guard let task = dragged(ids, in: plan) else { return false }
-    Task { await model.dropped(task, before: anchor) }
-    return true
+  /// The task at `from` in `rows` moved to `to`, counted as `onMove` counts: before the row there now. Moved to the
+  /// card's place, it goes up now; anywhere else, before the next task, which may be one folded away.
+  private func moved(from: Int, to: Int, in rows: [TodayRow], _ screen: MainModel.TodayScreen) async {
+    guard let task = rows[from].task, to != from, to != from + 1 else { return }
+    let planned = screen.plan.planned
+    let anchor = rows[min(to, rows.count)...].lazy.compactMap(\.task).first ?? planned.dropFirst(screen.shown.count).first
+    if anchor?.id == planned.first?.id {
+      await model.droppedOnNowCard(task)
+    } else {
+      await model.dropped(task, before: anchor)
+    }
   }
 
   @ViewBuilder private var pickFrom: some View {
@@ -140,6 +143,28 @@ extension TodayView {
 
 private func counted(_ n: Int) -> String { ["", "one", "two", "three"][min(n, 3)] }
 private func matter(_ n: Int) -> String { "\(counted(n)) \(n == 1 ? "matters" : "matter")" }
+
+/// What Today lists under the Now card's place: its tasks, the card's first, with the line before what comes after
+/// the three.
+enum TodayRow: Identifiable {
+  case task(Todo)
+  case line
+
+  var id: String {
+    switch self {
+    case .task(let task): task.id.rawValue
+    case .line: "line"
+    }
+  }
+
+  var task: Todo? {
+    if case .task(let task) = self { task } else { nil }
+  }
+
+  static func rows(_ screen: MainModel.TodayScreen) -> [TodayRow] {
+    screen.shown.enumerated().flatMap { i, task in screen.lineAt == i ? [.line, .task(task)] : [.task(task)] }
+  }
+}
 
 struct FoldToggle: View {
   let model: MainModel
@@ -179,8 +204,8 @@ struct PickList: View {
   }
 }
 
-/// Today's first task as a card that helps start it: Start runs ten minutes, Too big asks for the first step, Not now
-/// asks when instead. Put off a week or more, Not now asks what's in the way.
+/// Today's first task as a card that helps finish it: its checkbox marks it done, Start runs ten minutes, Too big asks
+/// for the first step, Not now asks when instead. Put off a week or more, Not now asks what's in the way.
 struct NowCardView: View {
   @Bindable var model: MainModel
   let book: Book
@@ -194,10 +219,22 @@ struct NowCardView: View {
     let running = model.timer?.id == task.id ? model.timer : nil
     let ended = running.map { $0.endsAt <= .now } ?? false
     VStack(alignment: .leading, spacing: 10) {
-      Text(task.title).font(.title2.bold())
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-        .onTapGesture { model.taskTapped(task) }
+      HStack(alignment: .firstTextBaseline, spacing: 10) {
+        // Done is the card's main action: the rows' checkbox, in the accent color so it outranks Start.
+        if running == nil, !fromLater {
+          Button { Task { await model.nowMove(task, to: .done(today)) } } label: {
+            Image(systemName: "circle").foregroundStyle(Palette.accent)
+          }
+          .buttonStyle(.borderless)
+          .help("Mark done")
+          .accessibilityLabel("Done")
+        }
+        Text(task.title)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .contentShape(Rectangle())
+          .onTapGesture { model.taskTapped(task) }
+      }
+      .font(.title2.bold())
       if let notes = task.notes { Text(notes).foregroundStyle(.secondary).lineLimit(3) }
       let meta = [task.context.map { "@\($0)" }, task.putOffLabel(today: today)].compactMap { $0 }
       if running == nil, !meta.isEmpty { Text(meta.joined(separator: " · ")).font(.callout).foregroundStyle(.secondary) }
@@ -233,6 +270,22 @@ struct NowCardView: View {
       }
       Button("Details…", systemImage: "info.circle") { model.taskTapped(task) }
     }
+    #if os(iOS)
+    // Right moves the task along, left sets it aside; a full swipe takes the first button.
+    .swipeActions(edge: .leading) {
+      if running == nil, !fromLater {
+        Button("Done", systemImage: "checkmark") { Task { await model.nowMove(task, to: .done(today)) } }
+          .tint(Palette.accent)
+        Button("Start", systemImage: "play.fill") { Task { await model.startButtonTapped(task) } }.tint(.blue)
+      }
+    }
+    .swipeActions(edge: .trailing) {
+      if running == nil, !fromLater {
+        Button("Not Now…", systemImage: "clock.arrow.circlepath") { model.notNowButtonTapped(task) }.tint(.gray)
+        Button("Too Big…", systemImage: "square.split.2x2") { model.setNowMode(.tooBig, for: task) }.tint(.orange)
+      }
+    }
+    #endif
     .help(position)
   }
 
@@ -240,18 +293,17 @@ struct NowCardView: View {
   private func modeView(_ today: LocalDate) -> some View {
     switch model.nowMode(for: task) {
     case .quick:
-      // Start is the card's one action. Not Now is a split button: clicked, it asks when; its menu has the rest.
+      // The checkbox by the title is Done. Start comes second, and the ways out of the task are plain text.
       HStack {
-        Button("Start", systemImage: "play.fill") { Task { await model.startButtonTapped(task) } }.buttonStyle(.borderedProminent)
-          .foregroundStyle(Palette.accentText)
-        Menu("Not Now") {
-          Button("Done", systemImage: "checkmark") { Task { await model.nowMove(task, to: .done(today)) } }
-          Button("Too Big…", systemImage: "square.split.2x2") { model.setNowMode(.tooBig, for: task) }
-        } primaryAction: {
-          model.notNowButtonTapped(task)
+        Button("Start", systemImage: "play.fill") { Task { await model.startButtonTapped(task) } }.buttonStyle(.bordered)
+          .foregroundStyle(Palette.accent).layoutPriority(1)
+        Spacer()
+        Group {
+          Button("Not Now…") { model.notNowButtonTapped(task) }
+          Button("Too Big…") { model.setNowMode(.tooBig, for: task) }
         }
-        .menuStyle(.button)
-        .buttonStyle(.bordered)
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
         .fixedSize()
       }
     case .tooBig:
