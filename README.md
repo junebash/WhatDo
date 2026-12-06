@@ -10,7 +10,7 @@ to whatever didn't get done.
     <td align="center"><a href="docs/screenshots/inbox.png"><img src="docs/screenshots/inbox.png" width="120" alt="Sorting the Inbox one card at a time"></a><br><sub>Inbox</sub></td>
     <td align="center"><a href="docs/screenshots/later.png"><img src="docs/screenshots/later.png" width="120" alt="Later, by day"></a><br><sub>Later</sub></td>
     <td align="center"><a href="docs/screenshots/projects.png"><img src="docs/screenshots/projects.png" width="120" alt="Later, by project"></a><br><sub>Projects</sub></td>
-    <td align="center"><a href="docs/screenshots/habits.png"><img src="docs/screenshots/habits.png" width="120" alt="Habits grouped by Due and Coming up"></a><br><sub>Habits</sub></td>
+    <td align="center"><a href="docs/screenshots/routines.png"><img src="docs/screenshots/routines.png" width="120" alt="Routines grouped by Due and Coming up"></a><br><sub>Routines</sub></td>
     <td align="center"><a href="docs/screenshots/task.png"><img src="docs/screenshots/task.png" width="120" alt="A task's sheet"></a><br><sub>Task</sub></td>
   </tr>
   <tr>
@@ -27,7 +27,7 @@ type, Enter, type, Enter. On Android and desktop Chrome, the installed app's
 icon menu has a "Capture" shortcut (`/?capture`) that opens the app with the
 field focused. iOS has no manifest shortcuts.
 
-Above its field, the bar has tabs for the app's three places, and Habits:
+Above its field, the bar has tabs for the app's three places, and Routines:
 
 - **Inbox** is everything that wants a decision, as one queue: tasks left over
   from earlier days, then waiting tasks whose day to check back has come, then
@@ -63,26 +63,26 @@ Above its field, the bar has tabs for the app's three places, and Habits:
   one added to waiting asks when to check back first. Narrower, the list
   shows the coming week's days even when nothing is planned on them.
 
-- **Habits** is for things done now and then, kept for "when did I last do that?".
+- **Routines** is for things done now and then, kept for "when did I last do that?".
   Each row says how long ago it was last done, with **Did it** to log it today.
-  A habit can have a rhythm: Daily, Every other day, Every 3 days, 2× or 3× a week
+  A routine can have a rhythm: Daily, Every other day, Every 3 days, 2× or 3× a week
   (counted over any 7 days in a row), Weekly, Every 2 weeks, Monthly, or a
   window ("at least a month, at most three", or no limit). It is then grouped
   as Due, Ready, Coming up, or Whenever (no rhythm). Due and Ready put the
-  latest first, measured against each habit's rhythm rather than in days: dishes
+  latest first, measured against each routine's rhythm rather than in days: dishes
   every other day 9 days late come before a filter every other month two weeks
-  late, and a Ready habit nearer the end of its window comes first. A due habit offers **Not
+  late, and a Ready routine nearer the end of its window comes first. A due routine offers **Not
   yet**, which asks again in 2 days to 2 weeks without logging it. Tapping a
-  habit opens its sheet: log any of the last seven days or an earlier day, set
-  its rhythm, see and remove past times, or stop tracking it. A habit that's due,
+  routine opens its sheet: log any of the last seven days or an earlier day, set
+  its rhythm, see and remove past times, or stop tracking it. A routine that's due,
   ready or has no rhythm offers **Do today** (in its menu on the Mac and
-  iPhone), as does any habit's sheet. It puts the habit on Today for that day
-  only: it's listed there under Habits, with Did it and Not today, until it's done. The
-  next day it's off Today again, done or not, so a habit is planned one day at a
-  time and never counts toward the three. Habits are never in the Inbox and have
-  no streaks. While any habit not on Today is due, Today shows one line ("2
-  habits due") that opens Habits. Done today and "Show earlier
-  days" list habits done that day with a ↺ instead of a checkbox, and the ↺
+  iPhone), as does any routine's sheet. It puts the routine on Today for that day
+  only: it's listed there under Routines, with Did it and Not today, until it's done. The
+  next day it's off Today again, done or not, so a routine is planned one day at a
+  time and never counts toward the three. Routines are never in the Inbox and have
+  no streaks. While any routine not on Today is due, Today shows one line ("2
+  routines due") that opens Routines. Done today and "Show earlier
+  days" list routines done that day with a ↺ instead of a checkbox, and the ↺
   takes the day back off, with Undo.
 
 Tapping a task opens its sheet, where it is renamed, given notes, moved (Today,
@@ -210,10 +210,10 @@ these tools:
 - `create_project` and `close_project` start and finish a project.
 - `make_next_action` moves a task ahead of its project's other open tasks, like
   "Make next action" in the app.
-- `list_habits` reads habits: the days each was done, its rhythm, and where it
+- `list_routines` reads routines: the days each was done, its rhythm, and where it
   stands today (Due, Late, Ready, Resting, put off, or Whenever).
-- `log_habit` records a habit as done today or on a past day (or takes a day
-  back off with `undone`), naming it by id or name. A name no habit has is
+- `log_routine` records a routine as done today or on a past day (or takes a day
+  back off with `undone`), naming it by id or name. A name no routine has is
   refused unless `create` is true, which starts tracking it.
 
 Projects must exist and be open to take a task; asking otherwise is refused
@@ -259,9 +259,9 @@ swift        the Swift core (Sources/WhatDoCore, WhatDoWire, WhatDoSync) and wha
 
 - **Every change is an event** (`TaskCreated`, `TaskRenamed`, `TaskMoved`,
   `TaskSkipped`, `TaskSkipUndone`, `TaskRestarted`, `TaskReordered`,
-  `TaskContextSet`, `TaskProjectSet`, `TaskNotesSet`, `ProjectCreated`, `ProjectClosed`, and for habits
-  `HabitCreated`, `HabitRenamed`, `HabitRhythmSet`, `HabitLogged`, `HabitPutOff`, `HabitArchived`, `HabitPlanned`) in a
-  local journal (IndexedDB, kept by the Swift store, `src/store/SwiftStore.ts`). The task list you see is
+  `TaskContextSet`, `TaskProjectSet`, `TaskNotesSet`, `ProjectCreated`, `ProjectClosed`, and for routines
+  `HabitCreated`, `HabitRenamed`, `HabitRhythmSet`, `HabitLogged`, `HabitPutOff`, `HabitArchived`, `HabitPlanned`, named for what
+  routines were first called) in a local journal (IndexedDB, kept by the Swift store, `src/store/SwiftStore.ts`). The task list you see is
   a projection of that journal, rebuilt on startup.
 - **A task's state is its placement**: `Inbox`, `Scheduled(date)`, `Backlog`,
   `Waiting(date)`, `Done(date)`, or `Canceled`. The inbox is stored as
@@ -279,8 +279,8 @@ swift        the Swift core (Sources/WhatDoCore, WhatDoWire, WhatDoSync) and wha
   carry it (and for 30 days after the last one is done), so there is nothing to
   create or delete. A project's next action is whichever of its open tasks
   comes first in the list, so reordering is how you choose it.
-- **A habit's status is a query too** (`Habit.status` in WhatDoCore, `src/core/Habit.ts` on the web): resting, ready, due, late
-  or put off, worked out from the days it was done and its rhythm. A build from before habits has no handler for
+- **A routine's status is a query too** (`Routine.status` in WhatDoCore, `src/core/Routine.ts` on the web): resting, ready, due, late
+  or put off, worked out from the days it was done and its rhythm. A build from before routines has no handler for
   their events and skips them, so its sync keeps going.
 - **Rollover is a query, not a job.** Open tasks scheduled before today show up
   in the Inbox, marked "From earlier", until you decide. Nothing runs at midnight

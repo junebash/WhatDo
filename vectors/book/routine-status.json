@@ -1,5 +1,5 @@
 {
-  "description": "Where each habit stands, read on several days: whenever, resting, ready (with or without a last day), due on its last day, late, put off, N times in a window, never done, days logged ahead of today, max below min.",
+  "description": "Where each routine stands, read on several days: whenever, resting, ready (with or without a last day), due on its last day, late, put off, N times in a window, never done, days logged ahead of today, max below min.",
   "events": [
     {
       "at": 1790870400000,
@@ -465,7 +465,7 @@
   "book": {
     "tasks": [],
     "projects": [],
-    "habits": [
+    "routines": [
       {
         "id": "whenever",
         "name": "Whenever",
@@ -703,7 +703,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "whenever",
           "status": {
@@ -818,7 +818,7 @@
           }
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "daily",
         "never",
         "twice so far",
@@ -836,16 +836,16 @@
         "equal a",
         "equal b"
       ],
-      "habitsDoneOn": [
+      "routinesDoneOn": [
         "same day",
         "thrice"
       ],
-      "habitsOnToday": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-14",
           "tasks": [],
-          "habits": [
+          "routines": [
             "equal a",
             "fixed"
           ]
@@ -853,35 +853,35 @@
         {
           "date": "2026-10-12",
           "tasks": [],
-          "habits": [
+          "routines": [
             "daily"
           ]
         },
         {
           "date": "2026-10-10",
           "tasks": [],
-          "habits": [
+          "routines": [
             "ahead"
           ]
         },
         {
           "date": "2026-10-07",
           "tasks": [],
-          "habits": [
+          "routines": [
             "equal b"
           ]
         },
         {
           "date": "2026-10-05",
           "tasks": [],
-          "habits": [
+          "routines": [
             "inverted"
           ]
         },
         {
           "date": "2026-10-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "done since",
             "put off"
           ]
@@ -889,21 +889,21 @@
         {
           "date": "2026-09-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "window"
           ]
         },
         {
           "date": "2025-06-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "whenever"
           ]
         },
         {
           "date": "2025-01-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "open"
           ]
         }
@@ -924,7 +924,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "whenever",
           "status": {
@@ -1043,7 +1043,7 @@
           }
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "daily",
         "inverted",
         "ahead",
@@ -1061,15 +1061,15 @@
         "equal a",
         "equal b"
       ],
-      "habitsDoneOn": [
+      "routinesDoneOn": [
         "thrice"
       ],
-      "habitsOnToday": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-19",
           "tasks": [],
-          "habits": [
+          "routines": [
             "thrice",
             "twice so far"
           ]
@@ -1077,21 +1077,21 @@
         {
           "date": "2026-10-18",
           "tasks": [],
-          "habits": [
+          "routines": [
             "done since"
           ]
         },
         {
           "date": "2026-10-17",
           "tasks": [],
-          "habits": [
+          "routines": [
             "loose"
           ]
         },
         {
           "date": "2026-10-15",
           "tasks": [],
-          "habits": [
+          "routines": [
             "same day",
             "thrice"
           ]
@@ -1099,7 +1099,7 @@
         {
           "date": "2026-10-14",
           "tasks": [],
-          "habits": [
+          "routines": [
             "equal a",
             "fixed"
           ]
@@ -1107,35 +1107,35 @@
         {
           "date": "2026-10-12",
           "tasks": [],
-          "habits": [
+          "routines": [
             "daily"
           ]
         },
         {
           "date": "2026-10-10",
           "tasks": [],
-          "habits": [
+          "routines": [
             "ahead"
           ]
         },
         {
           "date": "2026-10-07",
           "tasks": [],
-          "habits": [
+          "routines": [
             "equal b"
           ]
         },
         {
           "date": "2026-10-05",
           "tasks": [],
-          "habits": [
+          "routines": [
             "inverted"
           ]
         },
         {
           "date": "2026-10-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "done since",
             "put off"
           ]
@@ -1143,21 +1143,21 @@
         {
           "date": "2026-09-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "window"
           ]
         },
         {
           "date": "2025-06-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "whenever"
           ]
         },
         {
           "date": "2025-01-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "open"
           ]
         }
@@ -1178,7 +1178,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "whenever",
           "status": {
@@ -1297,7 +1297,7 @@
           "lateness": 0
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "daily",
         "inverted",
         "ahead",
@@ -1315,22 +1315,22 @@
         "put off",
         "done since"
       ],
-      "habitsDoneOn": [
+      "routinesDoneOn": [
         "twice so far"
       ],
-      "habitsOnToday": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-20",
           "tasks": [],
-          "habits": [
+          "routines": [
             "thrice"
           ]
         },
         {
           "date": "2026-10-19",
           "tasks": [],
-          "habits": [
+          "routines": [
             "thrice",
             "twice so far"
           ]
@@ -1338,21 +1338,21 @@
         {
           "date": "2026-10-18",
           "tasks": [],
-          "habits": [
+          "routines": [
             "done since"
           ]
         },
         {
           "date": "2026-10-17",
           "tasks": [],
-          "habits": [
+          "routines": [
             "loose"
           ]
         },
         {
           "date": "2026-10-15",
           "tasks": [],
-          "habits": [
+          "routines": [
             "same day",
             "thrice"
           ]
@@ -1360,7 +1360,7 @@
         {
           "date": "2026-10-14",
           "tasks": [],
-          "habits": [
+          "routines": [
             "equal a",
             "fixed"
           ]
@@ -1368,35 +1368,35 @@
         {
           "date": "2026-10-12",
           "tasks": [],
-          "habits": [
+          "routines": [
             "daily"
           ]
         },
         {
           "date": "2026-10-10",
           "tasks": [],
-          "habits": [
+          "routines": [
             "ahead"
           ]
         },
         {
           "date": "2026-10-07",
           "tasks": [],
-          "habits": [
+          "routines": [
             "equal b"
           ]
         },
         {
           "date": "2026-10-05",
           "tasks": [],
-          "habits": [
+          "routines": [
             "inverted"
           ]
         },
         {
           "date": "2026-10-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "done since",
             "put off"
           ]
@@ -1404,21 +1404,21 @@
         {
           "date": "2026-09-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "window"
           ]
         },
         {
           "date": "2025-06-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "whenever"
           ]
         },
         {
           "date": "2025-01-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "open"
           ]
         }
@@ -1439,7 +1439,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "whenever",
           "status": {
@@ -1561,7 +1561,7 @@
           "lateness": 0.21428571428571427
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "daily",
         "put off",
         "same day",
@@ -1579,34 +1579,34 @@
         "done since",
         "ahead"
       ],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-23",
           "tasks": [],
-          "habits": [
+          "routines": [
             "ahead"
           ]
         },
         {
           "date": "2026-10-21",
           "tasks": [],
-          "habits": [
+          "routines": [
             "twice so far"
           ]
         },
         {
           "date": "2026-10-20",
           "tasks": [],
-          "habits": [
+          "routines": [
             "thrice"
           ]
         },
         {
           "date": "2026-10-19",
           "tasks": [],
-          "habits": [
+          "routines": [
             "thrice",
             "twice so far"
           ]
@@ -1614,21 +1614,21 @@
         {
           "date": "2026-10-18",
           "tasks": [],
-          "habits": [
+          "routines": [
             "done since"
           ]
         },
         {
           "date": "2026-10-17",
           "tasks": [],
-          "habits": [
+          "routines": [
             "loose"
           ]
         },
         {
           "date": "2026-10-15",
           "tasks": [],
-          "habits": [
+          "routines": [
             "same day",
             "thrice"
           ]
@@ -1636,7 +1636,7 @@
         {
           "date": "2026-10-14",
           "tasks": [],
-          "habits": [
+          "routines": [
             "equal a",
             "fixed"
           ]
@@ -1644,35 +1644,35 @@
         {
           "date": "2026-10-12",
           "tasks": [],
-          "habits": [
+          "routines": [
             "daily"
           ]
         },
         {
           "date": "2026-10-10",
           "tasks": [],
-          "habits": [
+          "routines": [
             "ahead"
           ]
         },
         {
           "date": "2026-10-07",
           "tasks": [],
-          "habits": [
+          "routines": [
             "equal b"
           ]
         },
         {
           "date": "2026-10-05",
           "tasks": [],
-          "habits": [
+          "routines": [
             "inverted"
           ]
         },
         {
           "date": "2026-10-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "done since",
             "put off"
           ]
@@ -1680,21 +1680,21 @@
         {
           "date": "2026-09-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "window"
           ]
         },
         {
           "date": "2025-06-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "whenever"
           ]
         },
         {
           "date": "2025-01-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "open"
           ]
         }
@@ -1715,7 +1715,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "whenever",
           "status": {
@@ -1839,7 +1839,7 @@
           "lateness": 2.857142857142857
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "daily",
         "thrice",
         "twice so far",
@@ -1857,34 +1857,34 @@
         "whenever",
         "open"
       ],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-23",
           "tasks": [],
-          "habits": [
+          "routines": [
             "ahead"
           ]
         },
         {
           "date": "2026-10-21",
           "tasks": [],
-          "habits": [
+          "routines": [
             "twice so far"
           ]
         },
         {
           "date": "2026-10-20",
           "tasks": [],
-          "habits": [
+          "routines": [
             "thrice"
           ]
         },
         {
           "date": "2026-10-19",
           "tasks": [],
-          "habits": [
+          "routines": [
             "thrice",
             "twice so far"
           ]
@@ -1892,21 +1892,21 @@
         {
           "date": "2026-10-18",
           "tasks": [],
-          "habits": [
+          "routines": [
             "done since"
           ]
         },
         {
           "date": "2026-10-17",
           "tasks": [],
-          "habits": [
+          "routines": [
             "loose"
           ]
         },
         {
           "date": "2026-10-15",
           "tasks": [],
-          "habits": [
+          "routines": [
             "same day",
             "thrice"
           ]
@@ -1914,7 +1914,7 @@
         {
           "date": "2026-10-14",
           "tasks": [],
-          "habits": [
+          "routines": [
             "equal a",
             "fixed"
           ]
@@ -1922,35 +1922,35 @@
         {
           "date": "2026-10-12",
           "tasks": [],
-          "habits": [
+          "routines": [
             "daily"
           ]
         },
         {
           "date": "2026-10-10",
           "tasks": [],
-          "habits": [
+          "routines": [
             "ahead"
           ]
         },
         {
           "date": "2026-10-07",
           "tasks": [],
-          "habits": [
+          "routines": [
             "equal b"
           ]
         },
         {
           "date": "2026-10-05",
           "tasks": [],
-          "habits": [
+          "routines": [
             "inverted"
           ]
         },
         {
           "date": "2026-10-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "done since",
             "put off"
           ]
@@ -1958,21 +1958,21 @@
         {
           "date": "2026-09-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "window"
           ]
         },
         {
           "date": "2025-06-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "whenever"
           ]
         },
         {
           "date": "2025-01-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "open"
           ]
         }

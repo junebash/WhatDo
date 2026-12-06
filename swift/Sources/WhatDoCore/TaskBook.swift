@@ -1,4 +1,4 @@
-/// Every task, project and habit, as the events made them. Ported from src/domain/TaskBook.ts: `apply` is its
+/// Every task, project and routine, as the events made them. Ported from src/domain/TaskBook.ts: `apply` is its
 /// reducer and the rest its queries. The book holds no clock, so queries that depend on the day take it.
 public struct TaskBook: Hashable, Sendable {
   /// In list order: creation order, as rearranged by reorders. Every query keeps it, so a task keeps its place
@@ -7,12 +7,12 @@ public struct TaskBook: Hashable, Sendable {
   /// In creation order.
   public var projects: [Project]
   /// In creation order, archived ones included.
-  public var habits: [Habit]
+  public var routines: [Routine]
 
-  public init(tasks: [Todo] = [], projects: [Project] = [], habits: [Habit] = []) {
+  public init(tasks: [Todo] = [], projects: [Project] = [], routines: [Routine] = []) {
     self.tasks = tasks
     self.projects = projects
-    self.habits = habits
+    self.routines = routines
   }
 
   public init(replaying history: some Sequence<Recorded>) {
@@ -78,24 +78,24 @@ extension TaskBook {
       projects.append(Project(id: id, name: name))
     case let .projectClosed(id):
       if let i = projects.firstIndex(where: { $0.id == id }) { projects[i].closed = true }
-    case let .habitCreated(id, name, rhythm):
-      guard !habits.contains(where: { $0.id == id }) else { return }
-      habits.append(Habit(id: id, name: name, rhythm: rhythm, createdAt: recorded.at))
-    case let .habitRenamed(id, name):
-      updateHabit(id) { $0.name = name }
-    case let .habitRhythmSet(id, rhythm):
-      updateHabit(id) { $0.rhythm = rhythm }
-    case let .habitLogged(id, date, undone):
-      updateHabit(id) { habit in
-        let others = habit.days.filter { $0 != date }
-        habit.days = undone ? others : (others + [date]).sorted(by: >)
+    case let .routineCreated(id, name, rhythm):
+      guard !routines.contains(where: { $0.id == id }) else { return }
+      routines.append(Routine(id: id, name: name, rhythm: rhythm, createdAt: recorded.at))
+    case let .routineRenamed(id, name):
+      updateRoutine(id) { $0.name = name }
+    case let .routineRhythmSet(id, rhythm):
+      updateRoutine(id) { $0.rhythm = rhythm }
+    case let .routineLogged(id, date, undone):
+      updateRoutine(id) { routine in
+        let others = routine.days.filter { $0 != date }
+        routine.days = undone ? others : (others + [date]).sorted(by: >)
       }
-    case let .habitPutOff(id, putOff):
-      updateHabit(id) { $0.putOff = putOff }
-    case let .habitArchived(id, archived):
-      updateHabit(id) { $0.archived = archived }
-    case let .habitPlanned(id, date):
-      updateHabit(id) { $0.plannedFor = date }
+    case let .routinePutOff(id, putOff):
+      updateRoutine(id) { $0.putOff = putOff }
+    case let .routineArchived(id, archived):
+      updateRoutine(id) { $0.archived = archived }
+    case let .routinePlanned(id, date):
+      updateRoutine(id) { $0.plannedFor = date }
     }
   }
 
@@ -103,8 +103,8 @@ extension TaskBook {
     if let i = tasks.firstIndex(where: { $0.id == id }) { change(&tasks[i]) }
   }
 
-  private mutating func updateHabit(_ id: Habit.ID, _ change: (inout Habit) -> Void) {
-    if let i = habits.firstIndex(where: { $0.id == id }) { change(&habits[i]) }
+  private mutating func updateRoutine(_ id: Routine.ID, _ change: (inout Routine) -> Void) {
+    if let i = routines.firstIndex(where: { $0.id == id }) { change(&routines[i]) }
   }
 }
 
@@ -188,45 +188,45 @@ extension TaskBook {
     }
   }
 
-  /// Habits still kept track of, in creation order.
-  public var activeHabits: [Habit] {
-    habits.filter { !$0.archived }
+  /// Routines still kept track of, in creation order.
+  public var activeRoutines: [Routine] {
+    routines.filter { !$0.archived }
   }
 
-  /// Habits done on `date`, by name.
-  public func habitsDoneOn(_ date: LocalDate) -> [Habit] {
-    Habit.byName(activeHabits.filter { $0.days.contains(date) })
+  /// Routines done on `date`, by name.
+  public func routinesDoneOn(_ date: LocalDate) -> [Routine] {
+    Routine.byName(activeRoutines.filter { $0.days.contains(date) })
   }
 
-  /// Habits put on Today for `today` and not done yet that day, the latest against its rhythm first. One put on an
+  /// Routines put on Today for `today` and not done yet that day, the latest against its rhythm first. One put on an
   /// earlier day is off Today again, done or not.
-  public func habitsOnToday(_ today: LocalDate) -> [Habit] {
-    Habit.byLateness(activeHabits.filter { $0.plannedFor == today && !$0.days.contains(today) }, today: today)
+  public func routinesOnToday(_ today: LocalDate) -> [Routine] {
+    Routine.byLateness(activeRoutines.filter { $0.plannedFor == today && !$0.days.contains(today) }, today: today)
   }
 
   public struct DoneDay: Hashable, Sendable {
     public var date: LocalDate
     /// In list order.
     public var tasks: [Todo]
-    /// Habits done that day, by name.
-    public var habits: [Habit]
+    /// Routines done that day, by name.
+    public var routines: [Routine]
   }
 
-  /// What got done before `date`, tasks and habits, one entry per day that has any, the latest day first.
+  /// What got done before `date`, tasks and routines, one entry per day that has any, the latest day first.
   public func doneBefore(_ date: LocalDate) -> [DoneDay] {
     var days: [LocalDate: DoneDay] = [:]
     for task in tasks {
       guard let day = task.placement.doneDay, day < date else { continue }
-      days[day, default: DoneDay(date: day, tasks: [], habits: [])].tasks.append(task)
+      days[day, default: DoneDay(date: day, tasks: [], routines: [])].tasks.append(task)
     }
-    for habit in activeHabits {
-      for day in habit.days where day < date {
-        days[day, default: DoneDay(date: day, tasks: [], habits: [])].habits.append(habit)
+    for routine in activeRoutines {
+      for day in routine.days where day < date {
+        days[day, default: DoneDay(date: day, tasks: [], routines: [])].routines.append(routine)
       }
     }
     return days.keys.sorted(by: >).map { day in
       var done = days[day]!
-      done.habits = Habit.byName(done.habits)
+      done.routines = Routine.byName(done.routines)
       return done
     }
   }

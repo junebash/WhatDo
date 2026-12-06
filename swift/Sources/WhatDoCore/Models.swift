@@ -1,4 +1,4 @@
-/// An id the server made, typed by what it names, so a task's id can't be passed where a habit's belongs.
+/// An id the server made, typed by what it names, so a task's id can't be passed where a routine's belongs.
 public struct Identifier<Owner>: RawRepresentable, Hashable, Sendable, ExpressibleByStringLiteral,
   CustomStringConvertible
 {
@@ -123,8 +123,8 @@ public struct Project: Identifiable, Hashable, Sendable {
 
 /// Something done now and then, kept for "when did I last do that?". Never planned, never on a day: its rhythm only
 /// says when it's due.
-public struct Habit: Identifiable, Hashable, Sendable {
-  public typealias ID = Identifier<Habit>
+public struct Routine: Identifiable, Hashable, Sendable {
+  public typealias ID = Identifier<Routine>
 
   /// How often it's meant to happen: again no sooner than `min` days after the last time and no later than `max`
   /// (never late without one). With `times`, counted from the `times`-th last time: three times in any 7 days.
@@ -174,7 +174,7 @@ public struct Habit: Identifiable, Hashable, Sendable {
 
     public var isReady: Bool { if case .ready = self { true } else { false } }
 
-    /// When a resting or put-off habit comes back.
+    /// When a resting or put-off routine comes back.
     public var backOn: LocalDate? {
       switch self {
       case .resting(let until), .putOff(let until): until
@@ -191,7 +191,7 @@ public struct Habit: Identifiable, Hashable, Sendable {
   public var putOff: PutOff?
   /// No longer kept track of. Hidden everywhere, history included.
   public var archived: Bool
-  /// The day it was put on Today, which it's on only that day (`TaskBook.habitsOnToday`).
+  /// The day it was put on Today, which it's on only that day (`TaskBook.routinesOnToday`).
   public var plannedFor: LocalDate?
   /// When it was created, in milliseconds since 1970.
   public var createdAt: Int64
@@ -236,8 +236,8 @@ public struct Habit: Identifiable, Hashable, Sendable {
   }
 
   /// How far past its last day it is, counted in its own gaps rather than days: 9 days late every other day is 4.5,
-  /// two weeks late every two months about 0.23. Ready habits count down to 0 the same way. Nil when it can't be
-  /// late or isn't waiting to be done. The arithmetic follows src/domain/Habit.ts step for step, so the doubles match.
+  /// two weeks late every two months about 0.23. Ready routines count down to 0 the same way. Nil when it can't be
+  /// late or isn't waiting to be done. The arithmetic follows src/domain/Routine.ts step for step, so the doubles match.
   public func lateness(today: LocalDate) -> Double? {
     guard let rhythm else { return nil }
     // The usual gap between two times: "3× a week" is a time every 7/3 days.
@@ -251,15 +251,15 @@ public struct Habit: Identifiable, Hashable, Sendable {
   }
 
   /// Latest first by `lateness`, those that can't be late last. Swift's sort is stable, so ties keep their order.
-  public static func byLateness(_ habits: [Habit], today: LocalDate) -> [Habit] {
-    habits.sorted { ($0.lateness(today: today) ?? -.infinity) > ($1.lateness(today: today) ?? -.infinity) }
+  public static func byLateness(_ routines: [Routine], today: LocalDate) -> [Routine] {
+    routines.sorted { ($0.lateness(today: today) ?? -.infinity) > ($1.lateness(today: today) ?? -.infinity) }
   }
 
   /// By name, the way JavaScript's `localeCompare` orders the names people type: letters compare ignoring case, and
   /// on a tie lowercase comes first, so "apple" < "Apple" < "Bike". Not full Unicode collation: accents and
   /// punctuation compare by code point.
-  public static func byName(_ habits: [Habit]) -> [Habit] {
-    habits.sorted { a, b in
+  public static func byName(_ routines: [Routine]) -> [Routine] {
+    routines.sorted { a, b in
       let x = a.name.lowercased(), y = b.name.lowercased()
       if x != y { return x.unicodeScalars.lexicographicallyPrecedes(y.unicodeScalars) }
       for (p, q) in zip(a.name.unicodeScalars, b.name.unicodeScalars) where p != q { return p.properties.isLowercase }

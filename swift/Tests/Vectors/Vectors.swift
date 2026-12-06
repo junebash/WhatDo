@@ -74,28 +74,28 @@ public enum Vectors {
     case "ProjectClosed": return .projectClosed(id: .init(rawValue: id))
     case "HabitCreated":
       guard let name = string("name") else { return nil }
-      return .habitCreated(id: .init(rawValue: id), name: name, rhythm: payload["rhythm"].flatMap(decodeRhythm))
-    case "HabitRenamed": return string("name").map { .habitRenamed(id: .init(rawValue: id), name: $0) }
+      return .routineCreated(id: .init(rawValue: id), name: name, rhythm: payload["rhythm"].flatMap(decodeRhythm))
+    case "HabitRenamed": return string("name").map { .routineRenamed(id: .init(rawValue: id), name: $0) }
     case "HabitRhythmSet":
-      return .habitRhythmSet(id: .init(rawValue: id), rhythm: payload["rhythm"].flatMap(decodeRhythm))
+      return .routineRhythmSet(id: .init(rawValue: id), rhythm: payload["rhythm"].flatMap(decodeRhythm))
     case "HabitLogged":
       return date("date").map {
-        .habitLogged(id: .init(rawValue: id), date: $0, undone: payload["undone"]?.bool ?? false)
+        .routineLogged(id: .init(rawValue: id), date: $0, undone: payload["undone"]?.bool ?? false)
       }
     case "HabitPutOff":
-      var putOff: Habit.PutOff?
+      var putOff: Routine.PutOff?
       if let json = payload["putOff"] {
         guard let until = json["until"]?.string.flatMap(LocalDate.init),
           let on = json["on"]?.string.flatMap(LocalDate.init)
         else { return nil }
         putOff = .init(until: until, on: on)
       }
-      return .habitPutOff(id: .init(rawValue: id), putOff: putOff)
+      return .routinePutOff(id: .init(rawValue: id), putOff: putOff)
     case "HabitArchived":
-      return payload["archived"]?.bool.map { .habitArchived(id: .init(rawValue: id), archived: $0) }
+      return payload["archived"]?.bool.map { .routineArchived(id: .init(rawValue: id), archived: $0) }
     case "HabitPlanned":
       if payload["date"] != nil, date("date") == nil { return nil }
-      return .habitPlanned(id: .init(rawValue: id), date: date("date"))
+      return .routinePlanned(id: .init(rawValue: id), date: date("date"))
     default:
       return nil
     }
@@ -114,8 +114,8 @@ public enum Vectors {
     }
   }
 
-  static func decodeRhythm(_ json: JSONValue) -> Habit.Rhythm? {
-    json["min"]?.int.map { Habit.Rhythm(min: $0, max: json["max"]?.int, times: json["times"]?.int) }
+  static func decodeRhythm(_ json: JSONValue) -> Routine.Rhythm? {
+    json["min"]?.int.map { Routine.Rhythm(min: $0, max: json["max"]?.int, times: json["times"]?.int) }
   }
 
   // MARK: Rendering, in the shapes vectors/README.md describes
@@ -145,7 +145,7 @@ public enum Vectors {
     }
   }
 
-  static func render(_ status: Habit.Status) -> JSONValue {
+  static func render(_ status: Routine.Status) -> JSONValue {
     switch status {
     case .whenever: object([("_tag", .string("Whenever"))])
     case .resting(let until): object([("_tag", .string("Resting")), ("until", day(until))])
@@ -178,21 +178,21 @@ public enum Vectors {
           })
       ),
       (
-        "habits",
+        "routines",
         .array(
-          book.habits.map { habit in
+          book.routines.map { routine in
             object([
-              ("id", string(habit.id.rawValue)), ("name", string(habit.name)),
+              ("id", string(routine.id.rawValue)), ("name", string(routine.name)),
               (
                 "rhythm",
-                habit.rhythm.map {
+                routine.rhythm.map {
                   object([("min", int($0.min)), ("max", int($0.max)), ("times", int($0.times))])
                 }
               ),
-              ("days", .array(habit.days.map { .string($0.description) })),
-              ("putOff", habit.putOff.map { object([("until", day($0.until)), ("on", day($0.on))]) }),
-              ("archived", .bool(habit.archived)), ("plannedFor", day(habit.plannedFor)),
-              ("createdAt", .number(Double(habit.createdAt))),
+              ("days", .array(routine.days.map { .string($0.description) })),
+              ("putOff", routine.putOff.map { object([("until", day($0.until)), ("on", day($0.on))]) }),
+              ("archived", .bool(routine.archived)), ("plannedFor", day(routine.plannedFor)),
+              ("createdAt", .number(Double(routine.createdAt))),
             ])
           })
       ),
@@ -200,7 +200,7 @@ public enum Vectors {
   }
 
   static func views(_ book: TaskBook, today: LocalDate, since: LocalDate) -> JSONValue {
-    let habits = book.activeHabits
+    let routines = book.activeRoutines
     var daysPutOff: [(String, JSONValue?)] = []
     for task in book.tasks { daysPutOff.append((task.id.rawValue, int(task.daysPutOff(today: today)))) }
     return object([
@@ -221,23 +221,23 @@ public enum Vectors {
         .array(book.openProjects.map { object([("id", string($0.project.id.rawValue)), ("steps", ids($0.steps))]) })
       ),
       (
-        "habits",
+        "routines",
         .array(
-          habits.map { habit in
+          routines.map { routine in
             object([
-              ("id", string(habit.id.rawValue)), ("status", render(habit.status(today: today))),
-              ("lateness", habit.lateness(today: today).map { .number($0) }),
+              ("id", string(routine.id.rawValue)), ("status", render(routine.status(today: today))),
+              ("lateness", routine.lateness(today: today).map { .number($0) }),
             ])
           })
       ),
-      ("habitsByLateness", ids(Habit.byLateness(habits, today: today))),
-      ("habitsDoneOn", ids(book.habitsDoneOn(today))),
-      ("habitsOnToday", ids(book.habitsOnToday(today))),
+      ("routinesByLateness", ids(Routine.byLateness(routines, today: today))),
+      ("routinesDoneOn", ids(book.routinesDoneOn(today))),
+      ("routinesOnToday", ids(book.routinesOnToday(today))),
       (
         "doneBefore",
         .array(
           book.doneBefore(today).map {
-            object([("date", day($0.date)), ("tasks", ids($0.tasks)), ("habits", ids($0.habits))])
+            object([("date", day($0.date)), ("tasks", ids($0.tasks)), ("routines", ids($0.routines))])
           })
       ),
       ("daysPutOff", object(daysPutOff)),

@@ -27,7 +27,7 @@ Each file is one event sequence, replayed from an empty book.
 {
   "description": "What the vector is about",
   "events": [ { "at": 1790870400000, "event": { "_tag": "TaskCreated", "payload": { ... } } }, ... ],
-  "book": { "tasks": [ ... ], "projects": [ ... ], "habits": [ ... ] },
+  "book": { "tasks": [ ... ], "projects": [ ... ], "routines": [ ... ] },
   "views": [ { "today": "2026-10-21", "since": "2026-09-21", ... }, ... ]
 }
 ```
@@ -46,18 +46,18 @@ creates. `event._tag` names an event in `src/core/TaskEvents.ts`, and `payload` 
 - A missing optional field means what the event's comment says. `TaskContextSet` without `context` clears it, and
   `HabitPutOff` without `putOff` asks again now. A `TaskMoved` with `restore` takes an earlier move back.
 
-The reducer is total. An event it can't apply, such as one for a task or habit it hasn't seen or a reorder against a
+The reducer is total. An event it can't apply, such as one for a task or routine it hasn't seen or a reorder against a
 missing anchor, changes nothing. Several vectors depend on that.
 
 ### `book`
 
 This is the state after every event, with each collection in its order: tasks in list order (creation order as
-rearranged by `TaskReordered`), and projects and habits in creation order, archived habits included. The fields match
-`Task`, `Project` and `Habit` in `src/core`.
+rearranged by `TaskReordered`), and projects and routines in creation order, archived routines included. The fields match
+`Task`, `Project` and `Routine` in `src/core`.
 
 ### `views`
 
-These are the queries over the final book, each read on the given `today`. Tasks, projects and habits are listed by
+These are the queries over the final book, each read on the given `today`. Tasks, projects and routines are listed by
 id.
 
 | Field | Query |
@@ -68,17 +68,17 @@ id.
 | `contexts` | `TaskBook.contexts(book)`, open tasks only |
 | `contextsSince` | `TaskBook.contexts(book, since)`, which adds tasks done on or after `since` |
 | `projects` | `TaskBook.projects`: open projects, each with `steps`, its open tasks in list order |
-| `habits` | `TaskBook.habits` (unarchived, creation order), each with `Habit.status` and `Habit.lateness` (left out when undefined) |
-| `habitsByLateness` | the same habits stably sorted by `Habit.byLateness`, so ties keep creation order |
-| `habitsDoneOn` | `TaskBook.habitsDoneOn` for `today`, by name |
-| `habitsOnToday` | `TaskBook.habitsOnToday` for `today`: habits whose `plannedFor` is `today` and weren't done `today`, sorted as `habitsByLateness` |
-| `doneBefore` | `TaskBook.doneBefore` for `today`: one entry per day, latest first, with tasks in list order and habits by name |
+| `routines` | `TaskBook.routines` (unarchived, creation order), each with `Routine.status` and `Routine.lateness` (left out when undefined) |
+| `routinesByLateness` | the same routines stably sorted by `Routine.byLateness`, so ties keep creation order |
+| `routinesDoneOn` | `TaskBook.routinesDoneOn` for `today`, by name |
+| `routinesOnToday` | `TaskBook.routinesOnToday` for `today`: routines whose `plannedFor` is `today` and weren't done `today`, sorted as `routinesByLateness` |
+| `doneBefore` | `TaskBook.doneBefore` for `today`: one entry per day, latest first, with tasks in list order and routines by name |
 | `daysPutOff` | `Task.daysPutOff` for every task in the book, keyed by id |
 
-Habits "by name" sort the way JavaScript's `localeCompare` does, not by code point: `apple` comes before `Bike`.
+Routines "by name" sort the way JavaScript's `localeCompare` does, not by code point: `apple` comes before `Bike`.
 `done-before.json` covers this.
 
-A status uses the shape of `Habit.Status`: `{"_tag":"Whenever"}`, `{"_tag":"Resting","until":…}`,
+A status uses the shape of `Routine.Status`: `{"_tag":"Whenever"}`, `{"_tag":"Resting","until":…}`,
 `{"_tag":"PutOff","until":…}`, `{"_tag":"Ready","dueBy":…}` (no `dueBy` when it can't be late), `{"_tag":"Due"}` or
 `{"_tag":"Late","days":…}`.
 

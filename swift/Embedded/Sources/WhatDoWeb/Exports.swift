@@ -43,7 +43,7 @@ func coreOutputSize() -> Int32 {
 // MARK: Books
 
 /// Applies the JSON array of recorded events in the input to the book `handle` holds, and answers the handle of the
-/// result, or -1 when an event doesn't decode. The output lists the result's tasks, projects and habits in order:
+/// result, or -1 when an event doesn't decode. The output lists the result's tasks, projects and routines in order:
 /// the id alone for one that's the same as in the book it started from, the whole record otherwise.
 @_expose(wasm, "core_apply")
 @_cdecl("core_apply")
@@ -63,8 +63,8 @@ func coreApply(_ handle: Int32, _ size: Int32) -> Int32 {
   writeChanged(old.tasks, book.tasks, &writer) { $0.task($1) }
   writer.key("projects")
   writeChanged(old.projects, book.projects, &writer) { $0.project($1) }
-  writer.key("habits")
-  writeChanged(old.habits, book.habits, &writer) { $0.habit($1) }
+  writer.key("routines")
+  writeChanged(old.routines, book.routines, &writer) { $0.routine($1) }
   writer.endObject()
   output = writer.bytes
   return new
@@ -90,11 +90,11 @@ func coreRelease(_ handle: Int32) {
 
 /// The queries over a book, numbered as src/core/wasm.ts numbers them.
 private enum Query: Int32 {
-  case scheduledOn, doneOn, leftovers, upcoming, backlog, waiting, checkBack, inbox, contexts, projects, habits,
-    habitsDoneOn, doneBefore, habitsOnToday
+  case scheduledOn, doneOn, leftovers, upcoming, backlog, waiting, checkBack, inbox, contexts, projects, routines,
+    routinesDoneOn, doneBefore, routinesOnToday
 }
 
-/// Answers a query on the book `handle` holds as JSON in the output: tasks and habits by id. `since` is 0 for none.
+/// Answers a query on the book `handle` holds as JSON in the output: tasks and routines by id. `since` is 0 for none.
 /// False for an unknown handle or query.
 @_expose(wasm, "core_query")
 @_cdecl("core_query")
@@ -131,9 +131,9 @@ func coreQuery(_ handle: Int32, _ query: Int32, _ today: Int32, _ since: Int32) 
       writer.endObject()
     }
     writer.endArray()
-  case .habits: ids(book.activeHabits)
-  case .habitsDoneOn: ids(book.habitsDoneOn(today))
-  case .habitsOnToday: ids(book.habitsOnToday(today))
+  case .routines: ids(book.activeRoutines)
+  case .routinesDoneOn: ids(book.routinesDoneOn(today))
+  case .routinesOnToday: ids(book.routinesOnToday(today))
   case .doneBefore:
     writer.beginArray()
     for day in book.doneBefore(today) {
@@ -142,8 +142,8 @@ func coreQuery(_ handle: Int32, _ query: Int32, _ today: Int32, _ since: Int32) 
       writer.date(day.date)
       writer.key("tasks")
       ids(day.tasks)
-      writer.key("habits")
-      ids(day.habits)
+      writer.key("routines")
+      ids(day.routines)
       writer.endObject()
     }
     writer.endArray()
@@ -152,20 +152,20 @@ func coreQuery(_ handle: Int32, _ query: Int32, _ today: Int32, _ since: Int32) 
   return true
 }
 
-// MARK: Habits and tasks
+// MARK: Routines and tasks
 
-/// A habit's status on `today` and its lateness, for the habit record in the input (only `rhythm`, `days` and
+/// A routine's status on `today` and its lateness, for the routine record in the input (only `rhythm`, `days` and
 /// `putOff` count), as `{"status":…,"lateness":…}` with no `lateness` when it has none. False when it doesn't decode.
-@_expose(wasm, "core_habit")
-@_cdecl("core_habit")
-func coreHabit(_ today: Int32, _ size: Int32) -> Bool {
-  guard let habit = request(size).flatMap(decodeHabit) else { return false }
+@_expose(wasm, "core_routine")
+@_cdecl("core_routine")
+func coreRoutine(_ today: Int32, _ size: Int32) -> Bool {
+  guard let routine = request(size).flatMap(decodeRoutine) else { return false }
   let today = LocalDate(packed: today)
   var writer = JSONWriter()
   writer.beginObject()
   writer.key("status")
-  writer.status(habit.status(today: today))
-  if let lateness = habit.lateness(today: today) {
+  writer.status(routine.status(today: today))
+  if let lateness = routine.lateness(today: today) {
     writer.key("lateness")
     writer.double(lateness)
   }

@@ -15,7 +15,7 @@ import WhatDoCore
 @Observable
 public final class MainModel {
   public enum Place: String, CaseIterable, Hashable, Identifiable, Sendable {
-    case inbox, today, later, habits
+    case inbox, today, later, routines
     public var id: Self { self }
   }
 
@@ -28,7 +28,7 @@ public final class MainModel {
   public enum Destination {
     case alert(AlertState<AlertAction>)
     case taskDetail(TaskDetailModel)
-    case habitDetail(HabitDetailModel)
+    case routineDetail(RoutineDetailModel)
   }
 
   public enum AlertAction: Equatable, Sendable {
@@ -178,7 +178,7 @@ public final class MainModel {
   public func badge(for place: Place) -> Int {
     switch place {
     case .inbox: book?.inbox.count ?? 0
-    case .habits: book?.habitGroups.due.count ?? 0
+    case .routines: book?.routineGroups.due.count ?? 0
     case .today, .later: 0
     }
   }
@@ -380,40 +380,40 @@ public final class MainModel {
     destination = .taskDetail(model)
   }
 
-  // MARK: Habits
+  // MARK: Routines
 
-  public func log(_ habit: Habit, on day: LocalDate? = nil, done: Bool = true) async {
-    await perform(.log(habit, on: day ?? today, done: done))
+  public func log(_ routine: Routine, on day: LocalDate? = nil, done: Bool = true) async {
+    await perform(.log(routine, on: day ?? today, done: done))
   }
 
-  public func notYet(_ habit: Habit, days: Int) async {
-    await perform(.putOff(habit, days: days, today: today))
+  public func notYet(_ routine: Routine, days: Int) async {
+    await perform(.putOff(routine, days: days, today: today))
   }
 
-  /// Puts a habit on Today, for today only, or takes it back off.
-  public func planToday(_ habit: Habit, _ planned: Bool) async {
-    await perform([.habitPlanned(id: habit.id, date: planned ? today : nil)])
+  /// Puts a routine on Today, for today only, or takes it back off.
+  public func planToday(_ routine: Routine, _ planned: Bool) async {
+    await perform([.routinePlanned(id: routine.id, date: planned ? today : nil)])
   }
 
-  public func habitTapped(_ habit: Habit) {
-    let model = withDependencies(from: self) { HabitDetailModel(habit: habit) }
+  public func routineTapped(_ routine: Routine) {
+    let model = withDependencies(from: self) { RoutineDetailModel(routine: routine) }
     model.main = self
-    destination = .habitDetail(model)
+    destination = .routineDetail(model)
   }
 
-  /// Starts tracking a habit and opens its sheet, where its rhythm is set.
+  /// Starts tracking a routine and opens its sheet, where its rhythm is set.
   @discardableResult
-  public func addHabit(_ name: String) async -> Bool {
+  public func addRoutine(_ name: String) async -> Bool {
     let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty else { return false }
-    let id = newID(Habit.self)
-    guard await perform([.habitCreated(id: id, name: name)]) else { return false }
-    habitTapped(Habit(id: id, name: name))
+    let id = newID(Routine.self)
+    guard await perform([.routineCreated(id: id, name: name)]) else { return false }
+    routineTapped(Routine(id: id, name: name))
     return true
   }
 
-  public func habitsDueButtonTapped() {
-    place = .habits
+  public func routinesDueButtonTapped() {
+    place = .routines
   }
 
   // MARK: Signing out

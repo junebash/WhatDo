@@ -1,5 +1,5 @@
 import type { Context } from "./Context.ts"
-import type { Habit, HabitId } from "./Habit.ts"
+import type { Routine, RoutineId } from "./Routine.ts"
 import type { LocalDate } from "./LocalDate.ts"
 import type { Project, ProjectId } from "./Project.ts"
 import type { Task, TaskId } from "./Task.ts"
@@ -20,7 +20,7 @@ export interface TaskBook {
   /** In creation order. */
   readonly projects: ReadonlyMap<ProjectId, Project>
   /** In creation order, archived ones included. */
-  readonly habits: ReadonlyMap<HabitId, Habit>
+  readonly routines: ReadonlyMap<RoutineId, Routine>
 }
 
 export interface Recorded {
@@ -38,13 +38,13 @@ const handle = (book: TaskBook): number => {
   return found
 }
 
-export const empty: TaskBook = { tasks: new Map(), projects: new Map(), habits: new Map() }
+export const empty: TaskBook = { tasks: new Map(), projects: new Map(), routines: new Map() }
 handles.set(empty, Core.emptyBook)
 
 interface Changes {
   readonly tasks: ReadonlyArray<string | Task>
   readonly projects: ReadonlyArray<string | Project>
-  readonly habits: ReadonlyArray<string | Habit>
+  readonly routines: ReadonlyArray<string | Routine>
 }
 
 /** Each record the core reports as unchanged is the very object `before` held, so views keyed on it don't rerender. */
@@ -66,7 +66,7 @@ export const adopt = (book: TaskBook, result: { readonly book: number; readonly 
   const next: TaskBook = {
     tasks: merge(book.tasks, changes.tasks),
     projects: merge(book.projects, changes.projects),
-    habits: merge(book.habits, changes.habits)
+    routines: merge(book.routines, changes.routines)
   }
   handles.set(next, result.book)
   released.register(next, result.book)
@@ -84,8 +84,8 @@ export const replay = (history: Iterable<Recorded>): TaskBook => applyAll(empty,
 const tasksIn = (book: TaskBook, ids: unknown): Array<Task> =>
   (ids as ReadonlyArray<TaskId>).map((id) => book.tasks.get(id)!)
 
-const habitsIn = (book: TaskBook, ids: unknown): Array<Habit> =>
-  (ids as ReadonlyArray<HabitId>).map((id) => book.habits.get(id)!)
+const routinesIn = (book: TaskBook, ids: unknown): Array<Routine> =>
+  (ids as ReadonlyArray<RoutineId>).map((id) => book.routines.get(id)!)
 
 const tasks = (book: TaskBook, query: number, today?: LocalDate) => tasksIn(book, Core.query(handle(book), query, today))
 
@@ -97,29 +97,29 @@ export interface DoneDay {
   readonly date: LocalDate
   /** In list order. */
   readonly tasks: ReadonlyArray<Task>
-  /** Habits done that day, by name. */
-  readonly habits: ReadonlyArray<Habit>
+  /** Routines done that day, by name. */
+  readonly routines: ReadonlyArray<Routine>
 }
 
-/** What got done before `date`, tasks and habits, one entry per day that has any, the latest day first. */
+/** What got done before `date`, tasks and routines, one entry per day that has any, the latest day first. */
 export const doneBefore = (book: TaskBook, date: LocalDate): Array<DoneDay> =>
   (Core.query(handle(book), Core.Query.doneBefore, date) as ReadonlyArray<
-    { readonly date: LocalDate; readonly tasks: unknown; readonly habits: unknown }
-  >).map((day) => ({ date: day.date, tasks: tasksIn(book, day.tasks), habits: habitsIn(book, day.habits) }))
+    { readonly date: LocalDate; readonly tasks: unknown; readonly routines: unknown }
+  >).map((day) => ({ date: day.date, tasks: tasksIn(book, day.tasks), routines: routinesIn(book, day.routines) }))
 
-/** Habits still kept track of, in creation order. */
-export const habits = (book: TaskBook): Array<Habit> => habitsIn(book, Core.query(handle(book), Core.Query.habits))
+/** Routines still kept track of, in creation order. */
+export const routines = (book: TaskBook): Array<Routine> => routinesIn(book, Core.query(handle(book), Core.Query.routines))
 
-/** Habits done on `date`, by name. */
-export const habitsDoneOn = (book: TaskBook, date: LocalDate): Array<Habit> =>
-  habitsIn(book, Core.query(handle(book), Core.Query.habitsDoneOn, date))
+/** Routines done on `date`, by name. */
+export const routinesDoneOn = (book: TaskBook, date: LocalDate): Array<Routine> =>
+  routinesIn(book, Core.query(handle(book), Core.Query.routinesDoneOn, date))
 
 /**
- * Habits put on Today for `today` and not done yet that day, the latest against its rhythm first. One put on an
+ * Routines put on Today for `today` and not done yet that day, the latest against its rhythm first. One put on an
  * earlier day is off Today again, done or not.
  */
-export const habitsOnToday = (book: TaskBook, today: LocalDate): Array<Habit> =>
-  habitsIn(book, Core.query(handle(book), Core.Query.habitsOnToday, today))
+export const routinesOnToday = (book: TaskBook, today: LocalDate): Array<Routine> =>
+  routinesIn(book, Core.query(handle(book), Core.Query.routinesOnToday, today))
 
 /** Open tasks from days already past. These wait for the user to decide their fate. */
 export const leftovers = (book: TaskBook, today: LocalDate) => tasks(book, Core.Query.leftovers, today)

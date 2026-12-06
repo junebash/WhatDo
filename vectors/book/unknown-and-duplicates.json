@@ -1,5 +1,5 @@
 {
-  "description": "Events for tasks, projects or habits that don't exist yet are skipped, and a second create with an id already taken is ignored, keeping the first one's fields and its createdAt.",
+  "description": "Events for tasks, projects or routines that don't exist yet are skipped, and a second create with an id already taken is ignored, keeping the first one's fields and its createdAt.",
   "events": [
     {
       "at": 1790870400000,
@@ -225,7 +225,7 @@
         "closed": false
       }
     ],
-    "habits": [
+    "routines": [
       {
         "id": "h",
         "name": "Stretch",
@@ -261,7 +261,7 @@
           "steps": []
         }
       ],
-      "habits": [
+      "routines": [
         {
           "id": "h",
           "status": {
@@ -269,11 +269,11 @@
           }
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "h"
       ],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [],
       "daysPutOff": {
         "a": 0

@@ -33,7 +33,7 @@ private struct MainChrome<Bottom: View>: ViewModifier {
       .safeAreaInset(edge: .bottom, spacing: 0) { CaptureBar(model: model) { bottom } }
       .task { await model.task() }
       .sheet(item: $model.destination.taskDetail) { TaskDetailView(model: $0) }
-      .sheet(item: $model.destination.habitDetail) { HabitDetailView(model: $0) }
+      .sheet(item: $model.destination.routineDetail) { RoutineDetailView(model: $0) }
       .alert($model.destination.alert) { action in
         await model.alertButtonTapped(action)
       }
@@ -51,7 +51,7 @@ struct PlaceView: View {
         case .inbox: InboxView(model: model, book: book)
         case .today: TodayView(model: model, book: book)
         case .later: LaterView(model: model, book: book)
-        case .habits: HabitsView(model: model, book: book)
+        case .routines: RoutinesView(model: model, book: book)
         }
       } else {
         ProgressView()
@@ -143,7 +143,7 @@ extension MainModel.Place {
     case .inbox: "Inbox"
     case .today: "Today"
     case .later: "Later"
-    case .habits: "Habits"
+    case .routines: "Routines"
     }
   }
 
@@ -152,7 +152,7 @@ extension MainModel.Place {
     case .inbox: "tray"
     case .today: "sun.max"
     case .later: "calendar"
-    case .habits: "arrow.triangle.2.circlepath"
+    case .routines: "arrow.triangle.2.circlepath"
     }
   }
 
@@ -161,7 +161,7 @@ extension MainModel.Place {
     case .inbox: "1"
     case .today: "2"
     case .later: "3"
-    case .habits: "4"
+    case .routines: "4"
     }
   }
 }

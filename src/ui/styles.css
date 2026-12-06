@@ -1662,9 +1662,9 @@ a.chip {
   font-size: 1.25rem;
 }
 
-/* Habits (Habits.tsx). A habit's mark is a hollow ↺ where a task has its checkbox, so the two read apart in what got
+/* Routines (Routines.tsx). A routine's mark is a hollow ↺ where a task has its checkbox, so the two read apart in what got
    done. */
-.habit-mark {
+.routine-mark {
   display: grid;
   place-items: center;
   width: 22px;
@@ -1680,12 +1680,12 @@ a.chip {
   cursor: pointer;
 }
 
-span.habit-mark {
+span.routine-mark {
   flex: none;
   cursor: inherit;
 }
 
-.habit-acts {
+.routine-acts {
   flex: none;
   align-self: flex-start;
   display: flex;
@@ -1693,14 +1693,14 @@ span.habit-mark {
   margin: 10px 0 0 8px;
 }
 
-/* A habit's facts, one to a line, each after its icon. A badge's padding hangs into the margin, so its icon and text line
+/* A routine's facts, one to a line, each after its icon. A badge's padding hangs into the margin, so its icon and text line
    up with the lines below rather than its box. */
-.habit .task-body {
+.routine .task-body {
   gap: 2px;
   padding: 9px 0 10px 2px;
 }
 
-.habit-facts {
+.routine-facts {
   flex-direction: column;
   align-items: flex-start;
   gap: 1px;
@@ -1733,18 +1733,18 @@ span.habit-mark {
   color: var(--text-muted);
 }
 
-.habit-notyet {
+.routine-notyet {
   align-items: center;
   padding: 0 0 10px;
   border-bottom: 1px solid var(--border);
 }
 
-.habit .task:has(+ .habit-notyet) {
+.routine .task:has(+ .routine-notyet) {
   border-bottom: 0;
 }
 
-/* Today's one line while habits are due. */
-.habits-due {
+/* Today's one line while routines are due. */
+.routines-due {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1758,7 +1758,7 @@ span.habit-mark {
   cursor: pointer;
 }
 
-.habits-due-text {
+.routines-due-text {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -1766,19 +1766,19 @@ span.habit-mark {
   white-space: nowrap;
 }
 
-.habits-due-text .meta {
+.routines-due-text .meta {
   display: inline;
   font-size: 0.85rem;
 }
 
 @media (hover: hover) {
-  .habits-due:hover .habits-due-text {
+  .routines-due:hover .routines-due-text {
     text-decoration: underline;
     text-underline-offset: 3px;
   }
 }
 
-.habit-last {
+.routine-last {
   margin: -4px 0 0;
 }
 
@@ -1805,12 +1805,12 @@ span.habit-mark {
   font: inherit;
 }
 
-.habit-times .task {
+.routine-times .task {
   justify-content: space-between;
   min-height: 40px;
 }
 
-.habit-times .ago {
+.routine-times .ago {
   color: var(--text-muted);
   font-size: 0.85rem;
 }

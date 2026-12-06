@@ -475,7 +475,7 @@
       }
     ],
     "projects": [],
-    "habits": []
+    "routines": []
   },
   "views": [
     {
@@ -511,10 +511,10 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [],
-      "habitsByLateness": [],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routines": [],
+      "routinesByLateness": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [],
       "daysPutOff": {
         "carried": 11,
@@ -560,17 +560,17 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [],
-      "habitsByLateness": [],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routines": [],
+      "routinesByLateness": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-21",
           "tasks": [
             "finished"
           ],
-          "habits": []
+          "routines": []
         }
       ],
       "daysPutOff": {

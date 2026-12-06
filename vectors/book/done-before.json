@@ -1,5 +1,5 @@
 {
-  "description": "What got done before a day, one entry per day with any, the latest first: tasks in list order, habits by name (compared as `localeCompare` does, so case doesn't come first). Archived habits and dropped tasks aren't in it.",
+  "description": "What got done before a day, one entry per day with any, the latest first: tasks in list order, routines by name (compared as `localeCompare` does, so case doesn't come first). Archived routines and dropped tasks aren't in it.",
   "events": [
     {
       "at": 1790870400000,
@@ -305,7 +305,7 @@
       }
     ],
     "projects": [],
-    "habits": [
+    "routines": [
       {
         "id": "bike",
         "name": "Bike",
@@ -363,7 +363,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "bike",
           "status": {
@@ -383,15 +383,15 @@
           }
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "bike",
         "apple",
         "cello"
       ],
-      "habitsDoneOn": [
+      "routinesDoneOn": [
         "cello"
       ],
-      "habitsOnToday": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-20",
@@ -399,7 +399,7 @@
             "yesterday first",
             "yesterday second"
           ],
-          "habits": [
+          "routines": [
             "apple",
             "bike",
             "cello"
@@ -410,12 +410,12 @@
           "tasks": [
             "last week"
           ],
-          "habits": []
+          "routines": []
         },
         {
           "date": "2026-10-10",
           "tasks": [],
-          "habits": [
+          "routines": [
             "apple"
           ]
         }
@@ -442,7 +442,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "bike",
           "status": {
@@ -462,20 +462,20 @@
           }
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "bike",
         "apple",
         "cello"
       ],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-21",
           "tasks": [
             "today"
           ],
-          "habits": [
+          "routines": [
             "cello"
           ]
         },
@@ -485,7 +485,7 @@
             "yesterday first",
             "yesterday second"
           ],
-          "habits": [
+          "routines": [
             "apple",
             "bike",
             "cello"
@@ -496,12 +496,12 @@
           "tasks": [
             "last week"
           ],
-          "habits": []
+          "routines": []
         },
         {
           "date": "2026-10-10",
           "tasks": [],
-          "habits": [
+          "routines": [
             "apple"
           ]
         }

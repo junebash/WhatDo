@@ -25,7 +25,7 @@ curl -s localhost:3001/api/v1/hello   # {"protocol":1}
 python3 .agents/skills/screenshotting-native-apps/scripts/seed.py
 ```
 
-`scripts/seed.py` signs in through the same OAuth endpoints and adds tasks through the MCP tools. It creates five Today tasks (the first is "Get rid of old cat tree" @home, so it is on the Now card), three Inbox tasks, one task two days out, and two habits. Edit it to get the state you need. Run it once per fresh database. To start over, stop the server, delete `/tmp/w.db*`, restart and seed it, then sign both apps in again. On the iPhone, also run `xcrun simctl keychain booted reset`: the keychain survives an uninstall, and an old session makes sign-in silently fail. Once all three of today's tasks are done, Today shows only "Your three are done." and none of the open tasks, so don't use up the seeded tasks while testing.
+`scripts/seed.py` signs in through the same OAuth endpoints and adds tasks through the MCP tools. It creates five Today tasks (the first is "Get rid of old cat tree" @home, so it is on the Now card), three Inbox tasks, one task two days out, and two routines. Edit it to get the state you need. Run it once per fresh database. To start over, stop the server, delete `/tmp/w.db*`, restart and seed it, then sign both apps in again. On the iPhone, also run `xcrun simctl keychain booted reset`: the keychain survives an uninstall, and an old session makes sign-in silently fail. Once all three of today's tasks are done, Today shows only "Your three are done." and none of the open tasks, so don't use up the seeded tasks while testing.
 
 ## 2. Build
 

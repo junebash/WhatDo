@@ -123,7 +123,7 @@ struct TaskDetailView: View {
 }
 
 extension View {
-  /// A task's or habit's sheet: a fixed width over a Mac window; on a phone, the whole screen with its bar for Close.
+  /// A task's or routine's sheet: a fixed width over a Mac window; on a phone, the whole screen with its bar for Close.
   func detailSheet() -> some View {
     #if os(macOS)
       frame(width: 520)
@@ -142,7 +142,7 @@ struct FlowChips<Content: View>: View {
   }
 }
 
-/// "Not yet": a day count, typed or stepped, and Put off, so a habit can wait any number of days.
+/// "Not yet": a day count, typed or stepped, and Put off, so a routine can wait any number of days.
 struct NotYetPicker: View {
   var controlSize: ControlSize = .regular
   var putOff: (Int) -> Void

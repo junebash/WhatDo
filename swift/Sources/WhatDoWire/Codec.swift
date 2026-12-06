@@ -1,7 +1,7 @@
 import WhatDoCore
 
 // The shapes the web app's TypeScript types have (src/core): events in the decoded form its reducer receives, and
-// tasks, projects and habits as records. Events are stored and synced in this shape too (WhatDoSync). An absent optional is a missing key, never null, as JSON.stringify writes
+// tasks, projects and routines as records. Events are stored and synced in this shape too (WhatDoSync). An absent optional is a missing key, never null, as JSON.stringify writes
 // undefined fields.
 
 // MARK: Decoding
@@ -25,7 +25,8 @@ public func decodeRecorded(_ json: JSON) -> Recorded? {
 }
 
 /// Whether this build knows the event tag. An event with another tag was written by a newer build: it's kept and
-/// passed on, not applied. One with a known tag that doesn't decode is malformed.
+/// passed on, not applied. One with a known tag that doesn't decode is malformed. Routine events keep the tags they
+/// had when routines were called habits, since stored journals hold them.
 public func isKnownEventTag(_ tag: String) -> Bool {
   switch tag {
   case "TaskCreated", "TaskRenamed", "TaskMoved", "TaskReordered", "TaskContextSet", "TaskProjectSet", "TaskNotesSet",
@@ -75,30 +76,30 @@ public func decodeEvent(_ json: JSON) -> TaskEvent? {
   case "ProjectClosed": return .projectClosed(id: .init(rawValue: id))
   case "HabitCreated":
     guard let name = string("name") else { return nil }
-    return .habitCreated(id: .init(rawValue: id), name: name, rhythm: payload["rhythm"].flatMap(decodeRhythm))
-  case "HabitRenamed": return string("name").map { .habitRenamed(id: .init(rawValue: id), name: $0) }
+    return .routineCreated(id: .init(rawValue: id), name: name, rhythm: payload["rhythm"].flatMap(decodeRhythm))
+  case "HabitRenamed": return string("name").map { .routineRenamed(id: .init(rawValue: id), name: $0) }
   case "HabitRhythmSet":
-    return .habitRhythmSet(id: .init(rawValue: id), rhythm: payload["rhythm"].flatMap(decodeRhythm))
+    return .routineRhythmSet(id: .init(rawValue: id), rhythm: payload["rhythm"].flatMap(decodeRhythm))
   case "HabitLogged":
     return date(payload["date"]).map {
-      .habitLogged(id: .init(rawValue: id), date: $0, undone: payload["undone"]?.bool ?? false)
+      .routineLogged(id: .init(rawValue: id), date: $0, undone: payload["undone"]?.bool ?? false)
     }
   case "HabitPutOff":
-    var putOff: Habit.PutOff?
+    var putOff: Routine.PutOff?
     if let json = payload["putOff"] {
       guard let decoded = decodePutOff(json) else { return nil }
       putOff = decoded
     }
-    return .habitPutOff(id: .init(rawValue: id), putOff: putOff)
+    return .routinePutOff(id: .init(rawValue: id), putOff: putOff)
   case "HabitArchived":
-    return payload["archived"]?.bool.map { .habitArchived(id: .init(rawValue: id), archived: $0) }
+    return payload["archived"]?.bool.map { .routineArchived(id: .init(rawValue: id), archived: $0) }
   case "HabitPlanned":
     var planned: LocalDate?
     if let json = payload["date"] {
       guard let decoded = date(json) else { return nil }
       planned = decoded
     }
-    return .habitPlanned(id: .init(rawValue: id), date: planned)
+    return .routinePlanned(id: .init(rawValue: id), date: planned)
   default:
     return nil
   }
@@ -117,11 +118,11 @@ public func decodePlacement(_ json: JSON) -> Placement? {
   }
 }
 
-public func decodeRhythm(_ json: JSON) -> Habit.Rhythm? {
-  json["min"]?.int.map { Habit.Rhythm(min: $0, max: json["max"]?.int, times: json["times"]?.int) }
+public func decodeRhythm(_ json: JSON) -> Routine.Rhythm? {
+  json["min"]?.int.map { Routine.Rhythm(min: $0, max: json["max"]?.int, times: json["times"]?.int) }
 }
 
-public func decodePutOff(_ json: JSON) -> Habit.PutOff? {
+public func decodePutOff(_ json: JSON) -> Routine.PutOff? {
   guard let until = date(json["until"]), let on = date(json["on"]) else { return nil }
   return .init(until: until, on: on)
 }
@@ -144,19 +145,19 @@ public func decodeProject(_ json: JSON) -> Project? {
   return Project(id: .init(rawValue: id), name: name, closed: closed)
 }
 
-/// A habit record, or just what its status depends on: `id`, `name` and `createdAt` may be left out.
-public func decodeHabit(_ json: JSON) -> Habit? {
+/// A routine record, or just what its status depends on: `id`, `name` and `createdAt` may be left out.
+public func decodeRoutine(_ json: JSON) -> Routine? {
   var days: [LocalDate] = []
   for day in json["days"]?.array ?? [] {
     guard let decoded = date(day) else { return nil }
     days.append(decoded)
   }
-  var putOff: Habit.PutOff?
+  var putOff: Routine.PutOff?
   if let json = json["putOff"] {
     guard let decoded = decodePutOff(json) else { return nil }
     putOff = decoded
   }
-  return Habit(
+  return Routine(
     id: .init(rawValue: json["id"]?.string ?? ""), name: json["name"]?.string ?? "",
     rhythm: json["rhythm"].flatMap(decodeRhythm), days: days, putOff: putOff,
     archived: json["archived"]?.bool ?? false, plannedFor: date(json["plannedFor"]),
@@ -173,9 +174,9 @@ public func decodeBook(_ json: JSON) -> TaskBook? {
     guard let decoded = decodeProject(project) else { return nil }
     book.projects.append(decoded)
   }
-  for habit in json["habits"]?.array ?? [] {
-    guard let decoded = decodeHabit(habit) else { return nil }
-    book.habits.append(decoded)
+  for routine in json["routines"]?.array ?? [] {
+    guard let decoded = decodeRoutine(routine) else { return nil }
+    book.routines.append(decoded)
   }
   return book
 }
@@ -254,36 +255,36 @@ extension JSONWriter {
     endObject()
   }
 
-  public mutating func habit(_ habit: Habit) {
+  public mutating func routine(_ routine: Routine) {
     beginObject()
     key("id")
-    string(habit.id.rawValue)
+    string(routine.id.rawValue)
     key("name")
-    string(habit.name)
-    if let rhythm = habit.rhythm {
+    string(routine.name)
+    if let rhythm = routine.rhythm {
       key("rhythm")
       self.rhythm(rhythm)
     }
     key("days")
     beginArray()
-    for day in habit.days { date(day) }
+    for day in routine.days { date(day) }
     endArray()
-    if let putOff = habit.putOff {
+    if let putOff = routine.putOff {
       key("putOff")
       self.putOff(putOff)
     }
     key("archived")
-    bool(habit.archived)
-    if let plannedFor = habit.plannedFor {
+    bool(routine.archived)
+    if let plannedFor = routine.plannedFor {
       key("plannedFor")
       date(plannedFor)
     }
     key("createdAt")
-    int(habit.createdAt)
+    int(routine.createdAt)
     endObject()
   }
 
-  public mutating func rhythm(_ rhythm: Habit.Rhythm) {
+  public mutating func rhythm(_ rhythm: Routine.Rhythm) {
     beginObject()
     key("min")
     int(rhythm.min)
@@ -298,7 +299,7 @@ extension JSONWriter {
     endObject()
   }
 
-  public mutating func putOff(_ putOff: Habit.PutOff) {
+  public mutating func putOff(_ putOff: Routine.PutOff) {
     beginObject()
     key("until")
     date(putOff.until)
@@ -307,7 +308,7 @@ extension JSONWriter {
     endObject()
   }
 
-  /// Every task, project and habit, in the book's order. The import's digest is a hash of exactly these bytes.
+  /// Every task, project and routine, in the book's order. The import's digest is a hash of exactly these bytes.
   public mutating func book(_ book: TaskBook) {
     beginObject()
     key("tasks")
@@ -318,9 +319,9 @@ extension JSONWriter {
     beginArray()
     for project in book.projects { self.project(project) }
     endArray()
-    key("habits")
+    key("routines")
     beginArray()
-    for habit in book.habits { self.habit(habit) }
+    for routine in book.routines { self.routine(routine) }
     endArray()
     endObject()
   }
@@ -399,7 +400,7 @@ extension JSONWriter {
     case let .projectClosed(id):
       string("ProjectClosed")
       payload(id.rawValue) { _ in }
-    case let .habitCreated(id, name, rhythm):
+    case let .routineCreated(id, name, rhythm):
       string("HabitCreated")
       payload(id.rawValue) {
         $0.key("name")
@@ -409,13 +410,13 @@ extension JSONWriter {
           $0.rhythm(rhythm)
         }
       }
-    case let .habitRenamed(id, name):
+    case let .routineRenamed(id, name):
       string("HabitRenamed")
       payload(id.rawValue) {
         $0.key("name")
         $0.string(name)
       }
-    case let .habitRhythmSet(id, rhythm):
+    case let .routineRhythmSet(id, rhythm):
       string("HabitRhythmSet")
       payload(id.rawValue) {
         if let rhythm {
@@ -423,7 +424,7 @@ extension JSONWriter {
           $0.rhythm(rhythm)
         }
       }
-    case let .habitLogged(id, date, undone):
+    case let .routineLogged(id, date, undone):
       string("HabitLogged")
       payload(id.rawValue) {
         $0.key("date")
@@ -433,7 +434,7 @@ extension JSONWriter {
           $0.bool(true)
         }
       }
-    case let .habitPutOff(id, putOff):
+    case let .routinePutOff(id, putOff):
       string("HabitPutOff")
       payload(id.rawValue) {
         if let putOff {
@@ -441,13 +442,13 @@ extension JSONWriter {
           $0.putOff(putOff)
         }
       }
-    case let .habitArchived(id, archived):
+    case let .routineArchived(id, archived):
       string("HabitArchived")
       payload(id.rawValue) {
         $0.key("archived")
         $0.bool(archived)
       }
-    case let .habitPlanned(id, date):
+    case let .routinePlanned(id, date):
       string("HabitPlanned")
       payload(id.rawValue) {
         if let date {
@@ -474,7 +475,7 @@ extension JSONWriter {
     string(value)
   }
 
-  public mutating func status(_ status: Habit.Status) {
+  public mutating func status(_ status: Routine.Status) {
     beginObject()
     key("_tag")
     switch status {

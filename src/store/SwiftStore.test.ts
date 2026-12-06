@@ -146,8 +146,8 @@ describe("SwiftStore", () => {
       assert.strictEqual(result._tag, "TaskNotFound")
       const blank = yield* d.run(TaskStore.use((s) => s.add("   ", Task.backlog))).pipe(Effect.flip)
       assert.strictEqual(blank._tag, "InvalidTitle")
-      // Habits and projects name nothing that has to exist.
-      yield* d.run(TaskStore.use((s) => s.addHabit("Run")))
+      // Routines and projects name nothing that has to exist.
+      yield* d.run(TaskStore.use((s) => s.addRoutine("Run")))
       assert.strictEqual(disk.entries.size, 1)
       yield* d.close
     }))

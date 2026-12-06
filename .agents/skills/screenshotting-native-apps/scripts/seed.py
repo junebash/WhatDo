@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fill a local whatdo-server with sample tasks and habits, through the proxy that signs requests in.
+"""Fill a local whatdo-server with sample tasks and routines, through the proxy that signs requests in.
 
 Usage: python3 seed.py [origin]   (default http://localhost:3001)
 Seed a fresh database: running it twice adds every task again.
@@ -65,6 +65,6 @@ for title, context in [("Get rid of old cat tree", "home"), ("Call the dentist",
 for title in ["Look into a standing desk", "Birthday gift for Sam", "Back up the photo library"]:
     tool("add_task", title=title)
 tool("add_task", title="Plan the week", placement={"_tag": "Scheduled", "date": day(2)})
-tool("log_habit", habit="Stretch", date=day(-3), create=True)
-tool("log_habit", habit="Read", date=day(-1), create=True)
+tool("log_routine", routine="Stretch", date=day(-3), create=True)
+tool("log_routine", routine="Read", date=day(-1), create=True)
 print(f"Seeded {ORIGIN} with {calls} calls.")

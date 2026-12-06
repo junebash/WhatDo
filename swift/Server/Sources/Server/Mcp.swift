@@ -259,44 +259,44 @@ struct Mcp: Sendable {
       try await write(.projectClosed(id: .init(rawValue: id)))
       return nil
 
-    case "list_habits":
+    case "list_routines":
       let search = try a.string("search")?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
       let includeArchived = try a.bool("includeArchived") ?? false
       let today = today
-      let habits = await log.book.habits.filter {
+      let routines = await log.book.routines.filter {
         (includeArchived || !$0.archived) && (search?.isEmpty ?? true || $0.name.lowercased().contains(search!))
       }
       var writer = JSONWriter()
       writer.beginObject()
       writer.key("today")
       writer.date(today)
-      writer.key("habits")
+      writer.key("routines")
       writer.beginArray()
-      for habit in habits {
+      for routine in routines {
         writer.beginObject()
         writer.key("id")
-        writer.string(habit.id.rawValue)
+        writer.string(routine.id.rawValue)
         writer.key("name")
-        writer.string(habit.name)
-        if let rhythm = habit.rhythm {
+        writer.string(routine.name)
+        if let rhythm = routine.rhythm {
           writer.key("rhythm")
           writer.rhythm(rhythm)
         }
-        if let last = habit.days.first(where: { $0 <= today }) {
+        if let last = routine.days.first(where: { $0 <= today }) {
           writer.key("lastDone")
           writer.date(last)
         }
         writer.key("days")
         writer.beginArray()
-        for day in habit.days { writer.date(day) }
+        for day in routine.days { writer.date(day) }
         writer.endArray()
         writer.key("status")
-        writer.status(habit.status(today: today))
-        if let putOff = habit.putOff {
+        writer.status(routine.status(today: today))
+        if let putOff = routine.putOff {
           writer.key("putOff")
           writer.putOff(putOff)
         }
-        if habit.archived {
+        if routine.archived {
           writer.key("archived")
           writer.bool(true)
         }
@@ -306,26 +306,26 @@ struct Mcp: Sendable {
       writer.endObject()
       return JSON.parse(String(decoding: writer.bytes, as: UTF8.self))
 
-    case "log_habit":
-      let named = try a.required(a.string("habit"), "habit")
+    case "log_routine":
+      let named = try a.required(a.string("routine"), "routine")
       let date = try a.date("date"), undone = try a.bool("undone") ?? false, create = try a.bool("create") ?? false
       let today = today
       let day = date ?? today
       guard day <= today else { throw ToolError.rejected("\(day) is after today (\(today)): log a day that has come.") }
-      let habits = await log.book.habits.filter { !$0.archived }
+      let routines = await log.book.routines.filter { !$0.archived }
       let key = named.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-      if let found = habits.first(where: { $0.id.rawValue == named }) ?? habits.first(where: { $0.name.lowercased() == key }) {
-        try await write(.habitLogged(id: found.id, date: day, undone: undone))
+      if let found = routines.first(where: { $0.id.rawValue == named }) ?? routines.first(where: { $0.name.lowercased() == key }) {
+        try await write(.routineLogged(id: found.id, date: day, undone: undone))
         return .string(found.id.rawValue)
       }
       guard create, !undone else {
-        let names = habits.isEmpty ? "none yet" : habits.map { "\"\($0.name)\"" }.joined(separator: ", ")
+        let names = routines.isEmpty ? "none yet" : routines.map { "\"\($0.name)\"" }.joined(separator: ", ")
         throw ToolError.rejected(
-          "No habit is called \"\(named)\". Habits: \(names). Pass create: true to start tracking it as a new one.")
+          "No routine is called \"\(named)\". Routines: \(names). Pass create: true to start tracking it as a new one.")
       }
-      let id = Habit.ID(rawValue: UUID().uuidString.lowercased())
-      try await write(.habitCreated(id: id, name: try parseTitle(named)))
-      try await write(.habitLogged(id: id, date: day))
+      let id = Routine.ID(rawValue: UUID().uuidString.lowercased())
+      try await write(.routineCreated(id: id, name: try parseTitle(named)))
+      try await write(.routineLogged(id: id, date: day))
       return .string(id.rawValue)
 
     case "make_next_action":

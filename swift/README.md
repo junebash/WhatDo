@@ -13,7 +13,7 @@ the web app (`WhatDoSync`), and syncs them live over the Swift server's
 (`swift/Server`) with `WHATDO_ACCOUNT_USER` set.
 
 It has the Inbox, Today (with the day's three and "If there's time"), Later
-and Habits. The capture field under them (⌘N) files to the Inbox, `@context`
+and Routines. The capture field under them (⌘N) files to the Inbox, `@context`
 included, with "Do today" for the task just captured. Clicking a task opens its
 sheet: rename it, edit its notes or context, or move it. Changes apply and save
 on the Mac at once and go up whenever the server is reachable; other devices'
@@ -39,10 +39,10 @@ sign in through, put something in front of it that sets `X-Forwarded-User` to
 ## How it fits together
 
 ```
-Sources/WhatDoCore      The domain, ported from src/domain: tasks, placements, habits
+Sources/WhatDoCore      The domain, ported from src/domain: tasks, placements, routines
                         and their status, events and TaskBook (the reducer and its
                         queries), Context. Book is the server's snapshot read as the
-                        app's places (todayPlan, inbox, later, habitGroups)
+                        app's places (todayPlan, inbox, later, routineGroups)
 Sources/WhatDoWire      Events and records as JSON, shared with the web module and
                         the server
 Sources/WhatDoSync      The device store (a state machine with no I/O) and the sync
@@ -69,7 +69,7 @@ Embedded                WhatDoCore built with Embedded Swift for Wasm (build.sh)
 - **WhatDoCore answers as the TypeScript domain does.** `VectorTests` replays
   every file in `/vectors` through `TaskBook` and compares the book and each
   query with what the TypeScript domain wrote before WhatDoCore replaced it
-  on the web; `Embedded/build.sh` runs the same checks in Wasm. Habit statuses are worked out here on the server's today, not taken
+  on the web; `Embedded/build.sh` runs the same checks in Wasm. Routine statuses are worked out here on the server's today, not taken
   from the server.
 
 - **Views stay dumb.** A view reads a model's state and calls a method named for

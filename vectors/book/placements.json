@@ -291,7 +291,7 @@
       }
     ],
     "projects": [],
-    "habits": []
+    "routines": []
   },
   "views": [
     {
@@ -318,17 +318,17 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [],
-      "habitsByLateness": [],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routines": [],
+      "routinesByLateness": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-01",
           "tasks": [
             "created done"
           ],
-          "habits": []
+          "routines": []
         }
       ],
       "daysPutOff": {

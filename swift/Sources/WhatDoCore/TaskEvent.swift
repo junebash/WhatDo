@@ -23,17 +23,17 @@ public enum TaskEvent: Hashable, Sendable {
   case taskRestarted(id: Todo.ID)
   case projectCreated(id: Project.ID, name: String)
   case projectClosed(id: Project.ID)
-  case habitCreated(id: Habit.ID, name: String, rhythm: Habit.Rhythm? = nil)
-  case habitRenamed(id: Habit.ID, name: String)
-  /// No rhythm makes it a habit that never comes due.
-  case habitRhythmSet(id: Habit.ID, rhythm: Habit.Rhythm?)
+  case routineCreated(id: Routine.ID, name: String, rhythm: Routine.Rhythm? = nil)
+  case routineRenamed(id: Routine.ID, name: String)
+  /// No rhythm makes it a routine that never comes due.
+  case routineRhythmSet(id: Routine.ID, rhythm: Routine.Rhythm?)
   /// `undone` takes the day back off.
-  case habitLogged(id: Habit.ID, date: LocalDate, undone: Bool = false)
+  case routineLogged(id: Routine.ID, date: LocalDate, undone: Bool = false)
   /// No put-off asks again now.
-  case habitPutOff(id: Habit.ID, putOff: Habit.PutOff?)
-  case habitArchived(id: Habit.ID, archived: Bool)
-  /// Puts the habit on Today for `date`, that day only. No date takes it back off.
-  case habitPlanned(id: Habit.ID, date: LocalDate?)
+  case routinePutOff(id: Routine.ID, putOff: Routine.PutOff?)
+  case routineArchived(id: Routine.ID, archived: Bool)
+  /// Puts the routine on Today for `date`, that day only. No date takes it back off.
+  case routinePlanned(id: Routine.ID, date: LocalDate?)
 
   public struct Restore: Hashable, Sendable {
     public var deferrals: Int

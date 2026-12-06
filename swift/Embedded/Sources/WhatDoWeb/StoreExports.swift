@@ -121,8 +121,8 @@ func storeInput(_ handle: Int32, _ size: Int32) -> Int32 {
     writeChanged(before.tasks, book.tasks, &writer) { $0.task($1) }
     writer.key("projects")
     writeChanged(before.projects, book.projects, &writer) { $0.project($1) }
-    writer.key("habits")
-    writeChanged(before.habits, book.habits, &writer) { $0.habit($1) }
+    writer.key("routines")
+    writeChanged(before.routines, book.routines, &writer) { $0.routine($1) }
     writer.endObject()
   }
   writer.endObject()

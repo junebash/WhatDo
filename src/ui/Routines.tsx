@@ -1,27 +1,27 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-solid"
 import { Exit } from "effect"
 import { createEffect, createMemo, createSignal, For, type JSX, on, Show } from "solid-js"
-import * as Habit from "../core/Habit.ts"
+import * as Routine from "../core/Routine.ts"
 import * as LocalDate from "../core/LocalDate.ts"
 import { AddBox } from "./AddTask.tsx"
 import {
-  addHabit,
-  archiveHabit,
+  addRoutine,
+  archiveRoutine,
   clearPutOff,
-  logHabit,
-  openHabitAtom,
+  logRoutine,
+  openRoutineAtom,
   planAtom,
-  planHabit,
-  putOffHabit,
-  renameHabit,
+  planRoutine,
+  putOffRoutine,
+  renameRoutine,
   setRhythm
 } from "./atoms.ts"
 import { DayPicker } from "./DayPicker.tsx"
 import { Sheet } from "./Sheet.tsx"
 
-type Entry = { readonly habit: Habit.Habit; readonly status: Habit.Status }
+type Entry = { readonly routine: Routine.Routine; readonly status: Routine.Status }
 
-const presets: ReadonlyArray<readonly [string, Habit.Rhythm]> = [
+const presets: ReadonlyArray<readonly [string, Routine.Rhythm]> = [
   ["Daily", { min: 1, max: 1 }],
   ["Every other day", { min: 2, max: 2 }],
   ["Every 3 days", { min: 3, max: 3 }],
@@ -31,9 +31,9 @@ const presets: ReadonlyArray<readonly [string, Habit.Rhythm]> = [
   ["Every 2 weeks", { min: 14, max: 14 }],
   ["Monthly", { min: 30, max: 30 }]
 ]
-const sameRhythm = (a: Habit.Rhythm | undefined, b: Habit.Rhythm) =>
+const sameRhythm = (a: Routine.Rhythm | undefined, b: Routine.Rhythm) =>
   a !== undefined && a.min === b.min && a.max === b.max && (a.times ?? 1) === (b.times ?? 1)
-const preset = (rhythm: Habit.Rhythm | undefined) => presets.find(([, r]) => sameRhythm(rhythm, r))?.[0]
+const preset = (rhythm: Routine.Rhythm | undefined) => presets.find(([, r]) => sameRhythm(rhythm, r))?.[0]
 
 /** Spans offered for a window's two ends, in days. */
 const spans = [1, 2, 3, 4, 5, 7, 10, 14, 21, 30, 45, 60, 90, 120, 180, 365]
@@ -48,7 +48,7 @@ const span = (days: number) => {
   return `${n} ${unit}${n === 1 ? "" : "s"}`
 }
 
-export const rhythmLabel = (rhythm: Habit.Rhythm | undefined): string | undefined => {
+export const rhythmLabel = (rhythm: Routine.Rhythm | undefined): string | undefined => {
   if (rhythm === undefined) return undefined
   const named = preset(rhythm)
   if (named !== undefined) return named
@@ -72,7 +72,7 @@ export const dayAhead = (day: LocalDate.LocalDate, today: LocalDate.LocalDate) =
   return LocalDate.daysBetween(today, day) <= 1 ? label.toLowerCase() : label
 }
 
-const lastDay = (habit: Habit.Habit, today: LocalDate.LocalDate) => habit.days.find((day) => day <= today)
+const lastDay = (routine: Routine.Routine, today: LocalDate.LocalDate) => routine.days.find((day) => day <= today)
 
 /** Each of a row's facts has its own line icon: when it's due, when it was done, and its rhythm. */
 const factIcons = {
@@ -81,7 +81,7 @@ const factIcons = {
   rhythm: "M2.5 6.2A4.6 4.6 0 0 1 10.6 3.6M11 1.6v2.6H8.4M11.5 7.8A4.6 4.6 0 0 1 3.4 10.4M3 12.4V9.8h2.6"
 }
 
-/** One line of a habit's row: an icon, then what it says. */
+/** One line of a routine's row: an icon, then what it says. */
 function Fact(props: { readonly icon: keyof typeof factIcons; readonly badge?: boolean; readonly children: JSX.Element }) {
   return (
     <span class={props.badge ? "fact badge" : "fact"}>
@@ -91,8 +91,8 @@ function Fact(props: { readonly icon: keyof typeof factIcons; readonly badge?: b
   )
 }
 
-/** Where a habit stands, the first line under its name. */
-function StatusText(props: { readonly status: Habit.Status; readonly today: LocalDate.LocalDate }) {
+/** Where a routine stands, the first line under its name. */
+function StatusText(props: { readonly status: Routine.Status; readonly today: LocalDate.LocalDate }) {
   const s = () => props.status
   const when = (day: LocalDate.LocalDate) => dayAhead(day, props.today)
   return (
@@ -118,9 +118,9 @@ function StatusText(props: { readonly status: Habit.Status; readonly today: Loca
   )
 }
 
-/** "Not yet": puts the habit off for any number of days. Enter or Put off submits. */
-function NotYetPicker(props: { readonly habit: Habit.Habit; readonly today: LocalDate.LocalDate; readonly small?: boolean; readonly onPick?: () => void }) {
-  const putOff = useAtomSet(() => putOffHabit)
+/** "Not yet": puts the routine off for any number of days. Enter or Put off submits. */
+function NotYetPicker(props: { readonly routine: Routine.Routine; readonly today: LocalDate.LocalDate; readonly small?: boolean; readonly onPick?: () => void }) {
+  const putOff = useAtomSet(() => putOffRoutine)
   const [days, setDays] = createSignal(3)
   const valid = () => Number.isInteger(days()) && days() >= 1
   return (
@@ -129,7 +129,7 @@ function NotYetPicker(props: { readonly habit: Habit.Habit; readonly today: Loca
       onSubmit={(e) => {
         e.preventDefault()
         if (!valid()) return
-        putOff({ habit: props.habit, days: days(), today: props.today })
+        putOff({ routine: props.routine, days: days(), today: props.today })
         props.onPick?.()
       }}
     >
@@ -148,43 +148,43 @@ function NotYetPicker(props: { readonly habit: Habit.Habit; readonly today: Loca
   )
 }
 
-/** Whether a habit is on Today for `today`. */
-const onToday = (habit: Habit.Habit, today: LocalDate.LocalDate) => habit.plannedFor === today
+/** Whether a routine is on Today for `today`. */
+const onToday = (routine: Routine.Routine, today: LocalDate.LocalDate) => routine.plannedFor === today
 
 /**
- * A habit with Did it. On Habits, one worth doing now also offers Do today, which puts it on Today for the day; on Today
+ * A routine with Did it. On Routines, one worth doing now also offers Do today, which puts it on Today for the day; on Today
  * (`onTodayList`), Not today takes it back off.
  */
-function HabitRow(props: { readonly entry: Entry; readonly today: LocalDate.LocalDate; readonly onTodayList?: boolean }) {
-  const open = useAtomSet(() => openHabitAtom)
-  const log = useAtomSet(() => logHabit)
-  const plan = useAtomSet(() => planHabit)
+function RoutineRow(props: { readonly entry: Entry; readonly today: LocalDate.LocalDate; readonly onTodayList?: boolean }) {
+  const open = useAtomSet(() => openRoutineAtom)
+  const log = useAtomSet(() => logRoutine)
+  const plan = useAtomSet(() => planRoutine)
   const [asking, setAsking] = createSignal(false)
-  const habit = () => props.entry.habit
-  const doneToday = () => habit().days.includes(props.today)
-  const planned = () => onToday(habit(), props.today)
+  const routine = () => props.entry.routine
+  const doneToday = () => routine().days.includes(props.today)
+  const planned = () => onToday(routine(), props.today)
   const worthDoing = () => !["Resting", "PutOff"].includes(props.entry.status._tag)
-  const last = () => lastDay(habit(), props.today)
+  const last = () => lastDay(routine(), props.today)
   return (
-    <li class="habit">
+    <li class="routine">
       <div class="task">
-        <button class="task-body" aria-haspopup="dialog" onClick={() => open(habit().id)}>
-          <span class="title">{habit().name}</span>
-          <span class="meta habit-facts">
+        <button class="task-body" aria-haspopup="dialog" onClick={() => open(routine().id)}>
+          <span class="title">{routine().name}</span>
+          <span class="meta routine-facts">
             <StatusText status={props.entry.status} today={props.today} />
             <Fact icon="done">{last() === undefined ? "Not done yet" : `Done ${since(last()!, props.today)}`}</Fact>
-            <Show when={rhythmLabel(habit().rhythm)}>{(label) => <Fact icon="rhythm">{label()}</Fact>}</Show>
+            <Show when={rhythmLabel(routine().rhythm)}>{(label) => <Fact icon="rhythm">{label()}</Fact>}</Show>
           </span>
         </button>
-        <span class="habit-acts">
+        <span class="routine-acts">
           <Show
             when={!doneToday()}
             fallback={
               <button
                 class="chip sm"
                 aria-pressed="true"
-                aria-label={`Undo "${habit().name}" today`}
-                onClick={() => log({ habit: habit(), date: props.today, done: false, today: props.today })}
+                aria-label={`Undo "${routine().name}" today`}
+                onClick={() => log({ routine: routine(), date: props.today, done: false, today: props.today })}
               >
                 ✓ Today
               </button>
@@ -195,14 +195,14 @@ function HabitRow(props: { readonly entry: Entry; readonly today: LocalDate.Loca
               fallback={
                 <button
                   class="chip sm ghost-chip"
-                  aria-label={`Take "${habit().name}" off Today`}
-                  onClick={() => plan({ id: habit().id, date: undefined })}
+                  aria-label={`Take "${routine().name}" off Today`}
+                  onClick={() => plan({ id: routine().id, date: undefined })}
                 >
                   Not today
                 </button>
               }
             >
-              <Show when={Habit.isDue(props.entry.status) && !planned()}>
+              <Show when={Routine.isDue(props.entry.status) && !planned()}>
                 <button class="chip sm ghost-chip" aria-expanded={asking()} onClick={() => setAsking(!asking())}>
                   Not yet
                 </button>
@@ -211,8 +211,8 @@ function HabitRow(props: { readonly entry: Entry; readonly today: LocalDate.Loca
                 <button
                   class="chip sm"
                   aria-pressed={planned()}
-                  aria-label={planned() ? `Take "${habit().name}" off Today` : `Put "${habit().name}" on Today`}
-                  onClick={() => plan({ id: habit().id, date: planned() ? undefined : props.today })}
+                  aria-label={planned() ? `Take "${routine().name}" off Today` : `Put "${routine().name}" on Today`}
+                  onClick={() => plan({ id: routine().id, date: planned() ? undefined : props.today })}
                 >
                   {planned() ? "✓ On Today" : "Do today"}
                 </button>
@@ -220,18 +220,18 @@ function HabitRow(props: { readonly entry: Entry; readonly today: LocalDate.Loca
             </Show>
             <button
               class="chip sm"
-              aria-label={`Did "${habit().name}" today`}
-              onClick={() => log({ habit: habit(), date: props.today, done: true, today: props.today })}
+              aria-label={`Did "${routine().name}" today`}
+              onClick={() => log({ routine: routine(), date: props.today, done: true, today: props.today })}
             >
               Did it
             </button>
           </Show>
         </span>
       </div>
-      <Show when={asking() && Habit.isDue(props.entry.status)}>
-        <div class="chips habit-notyet" role="group" aria-label={`Ask about "${habit().name}" again in`}>
+      <Show when={asking() && Routine.isDue(props.entry.status)}>
+        <div class="chips routine-notyet" role="group" aria-label={`Ask about "${routine().name}" again in`}>
           <span class="meta">Ask again in</span>
-          <NotYetPicker habit={habit()} today={props.today} small onPick={() => setAsking(false)} />
+          <NotYetPicker routine={routine()} today={props.today} small onPick={() => setAsking(false)} />
         </div>
       </Show>
     </li>
@@ -239,32 +239,32 @@ function HabitRow(props: { readonly entry: Entry; readonly today: LocalDate.Loca
 }
 
 type Sort = (a: Entry, b: Entry, today: LocalDate.LocalDate) => number
-const byLateness: Sort = (a, b, today) => Habit.byLateness(today)(a.habit, b.habit)
+const byLateness: Sort = (a, b, today) => Routine.byLateness(today)(a.routine, b.routine)
 const groups: ReadonlyArray<readonly [string, (entry: Entry) => boolean, Sort]> = [
-  ["Due", (e) => Habit.isDue(e.status), byLateness],
+  ["Due", (e) => Routine.isDue(e.status), byLateness],
   ["Ready", (e) => e.status._tag === "Ready", byLateness],
   ["Coming up", (e) => e.status._tag === "Resting" || e.status._tag === "PutOff", (a, b) => order(until(a), until(b))],
-  ["Whenever", (e) => e.status._tag === "Whenever", (a, b) => order(a.habit.days[0] ?? "", b.habit.days[0] ?? "")]
+  ["Whenever", (e) => e.status._tag === "Whenever", (a, b) => order(a.routine.days[0] ?? "", b.routine.days[0] ?? "")]
 ]
 const until = (e: Entry) => (e.status._tag === "Resting" || e.status._tag === "PutOff" ? e.status.until : "")
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
-/** Every habit, grouped by whether it's due, ready, not yet, or has no rhythm. */
-export function HabitsView(props: { readonly today: LocalDate.LocalDate }) {
+/** Every routine, grouped by whether it's due, ready, not yet, or has no rhythm. */
+export function RoutinesView(props: { readonly today: LocalDate.LocalDate }) {
   const plan = useAtomValue(() => planAtom)
-  const add = useAtomSet(() => addHabit, { mode: "promiseExit" })
-  const open = useAtomSet(() => openHabitAtom)
+  const add = useAtomSet(() => addRoutine, { mode: "promiseExit" })
+  const open = useAtomSet(() => openRoutineAtom)
   return (
     <>
-      <Show when={plan().habits.length === 0}>
+      <Show when={plan().routines.length === 0}>
         <p class="hint">
           Things you do now and then, to see when you last did them. Give one a rhythm and it says when it's due.
         </p>
       </Show>
       <For each={groups}>
         {([name, keep, sort]) => {
-          // By id, so a row keeps its place, and its focus, as its habit changes.
-          const ids = () => plan().habits.filter(keep).sort((a, b) => sort(a, b, props.today)).map((e) => e.habit.id)
+          // By id, so a row keeps its place, and its focus, as its routine changes.
+          const ids = () => plan().routines.filter(keep).sort((a, b) => sort(a, b, props.today)).map((e) => e.routine.id)
           return (
             <Show when={ids().length > 0}>
               <section aria-label={name}>
@@ -272,8 +272,8 @@ export function HabitsView(props: { readonly today: LocalDate.LocalDate }) {
                 <ul class="list">
                   <For each={ids()}>
                     {(id) => (
-                      <Show when={plan().habits.find((e) => e.habit.id === id)}>
-                        {(entry) => <HabitRow entry={entry()} today={props.today} />}
+                      <Show when={plan().routines.find((e) => e.routine.id === id)}>
+                        {(entry) => <RoutineRow entry={entry()} today={props.today} />}
                       </Show>
                     )}
                   </For>
@@ -284,8 +284,8 @@ export function HabitsView(props: { readonly today: LocalDate.LocalDate }) {
         }}
       </For>
       <AddBox
-        placeholder="New habit"
-        label="Add habit"
+        placeholder="New routine"
+        label="Add routine"
         onAdd={async (name) => {
           const exit = await add(name)
           if (Exit.isFailure(exit)) return "Couldn't save it."
@@ -298,19 +298,19 @@ export function HabitsView(props: { readonly today: LocalDate.LocalDate }) {
   )
 }
 
-/** The habits put on Today and not done yet. Done, one moves to Done today; tomorrow, done or not, it's gone. */
-export function HabitsToday(props: { readonly habits: ReadonlyArray<Habit.Habit>; readonly today: LocalDate.LocalDate }) {
+/** The routines put on Today and not done yet. Done, one moves to Done today; tomorrow, done or not, it's gone. */
+export function RoutinesToday(props: { readonly routines: ReadonlyArray<Routine.Routine>; readonly today: LocalDate.LocalDate }) {
   return (
-    <Show when={props.habits.length > 0}>
-      <section aria-labelledby="habits-today-heading">
-        <h2 id="habits-today-heading" class="subtle">Habits <span class="n">{props.habits.length}</span></h2>
+    <Show when={props.routines.length > 0}>
+      <section aria-labelledby="routines-today-heading">
+        <h2 id="routines-today-heading" class="subtle">Routines <span class="n">{props.routines.length}</span></h2>
         <ul class="list">
-          {/* By id, so a row keeps its place, and its focus, as its habit changes. */}
-          <For each={props.habits.map((habit) => habit.id)}>
+          {/* By id, so a row keeps its place, and its focus, as its routine changes. */}
+          <For each={props.routines.map((routine) => routine.id)}>
             {(id) => (
-              <Show when={props.habits.find((habit) => habit.id === id)}>
-                {(habit) => (
-                  <HabitRow entry={{ habit: habit(), status: Habit.status(habit(), props.today) }} today={props.today} onTodayList />
+              <Show when={props.routines.find((routine) => routine.id === id)}>
+                {(routine) => (
+                  <RoutineRow entry={{ routine: routine(), status: Routine.status(routine(), props.today) }} today={props.today} onTodayList />
                 )}
               </Show>
             )}
@@ -321,17 +321,17 @@ export function HabitsToday(props: { readonly habits: ReadonlyArray<Habit.Habit>
   )
 }
 
-/** One line on Today while any habit not on it is due. It names them and opens Habits. */
-export function HabitsDue(props: { readonly today: LocalDate.LocalDate; readonly onOpen: () => void }) {
+/** One line on Today while any routine not on it is due. It names them and opens Routines. */
+export function RoutinesDue(props: { readonly today: LocalDate.LocalDate; readonly onOpen: () => void }) {
   const plan = useAtomValue(() => planAtom)
-  const due = () => plan().habits.filter((e) => Habit.isDue(e.status) && !onToday(e.habit, props.today))
+  const due = () => plan().routines.filter((e) => Routine.isDue(e.status) && !onToday(e.routine, props.today))
   return (
     <Show when={due().length > 0}>
-      <button class="habits-due" onClick={props.onOpen}>
-        <span class="habit-mark" aria-hidden="true">↺</span>
-        <span class="habits-due-text">
-          {due().length} {due().length === 1 ? "habit" : "habits"} due{" "}
-          <span class="meta">{due().map((e) => e.habit.name).join(", ")}</span>
+      <button class="routines-due" onClick={props.onOpen}>
+        <span class="routine-mark" aria-hidden="true">↺</span>
+        <span class="routines-due-text">
+          {due().length} {due().length === 1 ? "routine" : "routines"} due{" "}
+          <span class="meta">{due().map((e) => e.routine.name).join(", ")}</span>
         </span>
         <span class="meta" aria-hidden="true">›</span>
       </button>
@@ -339,62 +339,62 @@ export function HabitsDue(props: { readonly today: LocalDate.LocalDate; readonly
   )
 }
 
-/** A habit done on `date`, among the tasks done that day. Its mark takes the day back off. */
-export function HabitDoneRow(props: {
-  readonly habit: Habit.Habit
+/** A routine done on `date`, among the tasks done that day. Its mark takes the day back off. */
+export function RoutineDoneRow(props: {
+  readonly routine: Routine.Routine
   readonly date: LocalDate.LocalDate
   readonly today: LocalDate.LocalDate
 }) {
-  const open = useAtomSet(() => openHabitAtom)
-  const log = useAtomSet(() => logHabit)
+  const open = useAtomSet(() => openRoutineAtom)
+  const log = useAtomSet(() => logRoutine)
   return (
     <li class="task">
       <span class="check-hit">
         <button
-          class="habit-mark"
-          aria-label={`Mark "${props.habit.name}" not done ${LocalDate.ago(props.date, props.today)}`}
-          onClick={() => log({ habit: props.habit, date: props.date, done: false, today: props.today })}
+          class="routine-mark"
+          aria-label={`Mark "${props.routine.name}" not done ${LocalDate.ago(props.date, props.today)}`}
+          onClick={() => log({ routine: props.routine, date: props.date, done: false, today: props.today })}
         >
           ↺
         </button>
       </span>
-      <button class="task-body" aria-haspopup="dialog" onClick={() => open(props.habit.id)}>
-        <span class="title">{props.habit.name}</span>
+      <button class="task-body" aria-haspopup="dialog" onClick={() => open(props.routine.id)}>
+        <span class="title">{props.routine.name}</span>
         <span class="meta">
-          <span>Habit</span>
-          <Show when={rhythmLabel(props.habit.rhythm)}>{(label) => <span>{label()}</span>}</Show>
+          <span>Routine</span>
+          <Show when={rhythmLabel(props.routine.rhythm)}>{(label) => <span>{label()}</span>}</Show>
         </span>
       </button>
     </li>
   )
 }
 
-export function HabitSheet(props: { readonly today: LocalDate.LocalDate }) {
-  const [habit, open] = useAtom(() => openHabitAtom)
+export function RoutineSheet(props: { readonly today: LocalDate.LocalDate }) {
+  const [routine, open] = useAtom(() => openRoutineAtom)
   const close = () => open(undefined)
   return (
-    <Sheet open={habit() !== undefined} label={habit()?.name ?? "Habit"} onClose={close}>
-      <Show when={habit()}>{(habit) => <HabitDetails habit={habit()} today={props.today} close={close} />}</Show>
+    <Sheet open={routine() !== undefined} label={routine()?.name ?? "Routine"} onClose={close}>
+      <Show when={routine()}>{(routine) => <RoutineDetails routine={routine()} today={props.today} close={close} />}</Show>
     </Sheet>
   )
 }
 
-function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: LocalDate.LocalDate; readonly close: () => void }) {
-  const rename = useAtomSet(() => renameHabit)
+function RoutineDetails(props: { readonly routine: Routine.Routine; readonly today: LocalDate.LocalDate; readonly close: () => void }) {
+  const rename = useAtomSet(() => renameRoutine)
   const set = useAtomSet(() => setRhythm)
-  const log = useAtomSet(() => logHabit)
-  const archive = useAtomSet(() => archiveHabit)
+  const log = useAtomSet(() => logRoutine)
+  const archive = useAtomSet(() => archiveRoutine)
   const clear = useAtomSet(() => clearPutOff)
-  const plan = useAtomSet(() => planHabit)
-  const status = () => Habit.status(props.habit, props.today)
-  const rhythm = () => props.habit.rhythm
+  const plan = useAtomSet(() => planRoutine)
+  const status = () => Routine.status(props.routine, props.today)
+  const rhythm = () => props.routine.rhythm
   // A window that isn't one of the presets, or one being set up.
   const [windowOpen, setWindowOpen] = createSignal(rhythm() !== undefined && preset(rhythm()) === undefined)
-  // A memo, so only another habit resets it: `on` reruns whenever the habit itself changes, as choosing a window does.
-  const id = createMemo(() => props.habit.id)
+  // A memo, so only another routine resets it: `on` reruns whenever the routine itself changes, as choosing a window does.
+  const id = createMemo(() => props.routine.id)
   createEffect(on(id, () => setWindowOpen(rhythm() !== undefined && preset(rhythm()) === undefined)))
-  const last = () => lastDay(props.habit, props.today)
-  const choose = (next: Habit.Rhythm | undefined) => set({ id: props.habit.id, rhythm: next })
+  const last = () => lastDay(props.routine, props.today)
+  const choose = (next: Routine.Rhythm | undefined) => set({ id: props.routine.id, rhythm: next })
   const when = (day: LocalDate.LocalDate) => dayAhead(day, props.today)
 
   const sentence = (): string => {
@@ -418,8 +418,8 @@ function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: Loca
   let name!: HTMLInputElement
   const commitName = () => {
     const typed = name.value.trim()
-    if (typed !== "" && typed !== props.habit.name) rename({ id: props.habit.id, name: typed })
-    else name.value = props.habit.name
+    if (typed !== "" && typed !== props.routine.name) rename({ id: props.routine.id, name: typed })
+    else name.value = props.routine.name
   }
   const minOf = () => rhythm()?.min ?? 30
   // Each option says whether it's chosen: a select given its value before its options would show the first.
@@ -437,19 +437,19 @@ function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: Loca
         <input
           class="sheet-title"
           ref={name}
-          value={props.habit.name}
+          value={props.routine.name}
           maxLength={500}
           aria-label="Name"
           enterkeyhint="done"
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.isComposing) name.blur()
-            if (e.key === "Escape") name.value = props.habit.name
+            if (e.key === "Escape") name.value = props.routine.name
           }}
           onChange={commitName}
         />
         <button class="chip" autofocus onClick={props.close}>Close</button>
       </div>
-      <p class="hint habit-last">
+      <p class="hint routine-last">
         {last() === undefined
           ? "Not done yet."
           : `Last time ${since(last()!, props.today)}, ${LocalDate.display(last()!, { weekday: "short", month: "short", day: "numeric" })}.`}
@@ -462,12 +462,12 @@ function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: Loca
           <For each={days}>
             {(back) => {
               const day = LocalDate.addDays(props.today, -back)
-              const done = () => props.habit.days.includes(day)
+              const done = () => props.routine.days.includes(day)
               return (
                 <button
                   class="chip"
                   aria-pressed={done()}
-                  onClick={() => log({ habit: props.habit, date: day, done: !done(), today: props.today })}
+                  onClick={() => log({ routine: props.routine, date: day, done: !done(), today: props.today })}
                 >
                   {back < 2 ? LocalDate.label(day, props.today) : LocalDate.display(day, { weekday: "short" })}
                 </button>
@@ -479,22 +479,22 @@ function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: Loca
             today={props.today}
             min={LocalDate.addDays(props.today, -3650)}
             max={LocalDate.addDays(props.today, -7)}
-            onPick={(day) => log({ habit: props.habit, date: day, done: true, today: props.today })}
+            onPick={(day) => log({ routine: props.routine, date: day, done: true, today: props.today })}
           />
         </div>
       </div>
 
-      <Show when={Habit.isDue(status()) || status()._tag === "Ready"}>
+      <Show when={Routine.isDue(status()) || status()._tag === "Ready"}>
         <div role="group" aria-label="Not yet">
           <span class="sheet-label">Not yet, ask again in</span>
           <div class="chips">
-            <NotYetPicker habit={props.habit} today={props.today} onPick={props.close} />
+            <NotYetPicker routine={props.routine} today={props.today} onPick={props.close} />
           </div>
         </div>
       </Show>
       <Show when={status()._tag === "PutOff"}>
         <div class="chips">
-          <button class="chip" onClick={() => clear(props.habit.id)}>Ask now instead</button>
+          <button class="chip" onClick={() => clear(props.routine.id)}>Ask now instead</button>
         </div>
       </Show>
 
@@ -561,27 +561,27 @@ function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: Loca
         </Show>
       </div>
 
-      <Show when={!props.habit.days.includes(props.today)}>
+      <Show when={!props.routine.days.includes(props.today)}>
         <div role="group" aria-label="Today">
           <span class="sheet-label">Today</span>
           <div class="chips">
             <button
               class="chip"
-              aria-pressed={onToday(props.habit, props.today)}
-              onClick={() => plan({ id: props.habit.id, date: onToday(props.habit, props.today) ? undefined : props.today })}
+              aria-pressed={onToday(props.routine, props.today)}
+              onClick={() => plan({ id: props.routine.id, date: onToday(props.routine, props.today) ? undefined : props.today })}
             >
-              {onToday(props.habit, props.today) ? "✓ On Today" : "Put on Today"}
+              {onToday(props.routine, props.today) ? "✓ On Today" : "Put on Today"}
             </button>
           </div>
           <p class="hint">Just for today. Tomorrow it's off Today again, done or not.</p>
         </div>
       </Show>
 
-      <Show when={props.habit.days.length > 0}>
+      <Show when={props.routine.days.length > 0}>
         <div role="group" aria-label="Times">
           <span class="sheet-label">Times</span>
-          <ul class="list habit-times">
-            <For each={props.habit.days.slice(0, 8)}>
+          <ul class="list routine-times">
+            <For each={props.routine.days.slice(0, 8)}>
               {(day) => (
                 <li class="task">
                   <span class="title">
@@ -591,7 +591,7 @@ function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: Loca
                   <button
                     class="dismiss"
                     aria-label={`Remove ${LocalDate.display(day, { month: "long", day: "numeric" })}`}
-                    onClick={() => log({ habit: props.habit, date: day, done: false, today: props.today })}
+                    onClick={() => log({ routine: props.routine, date: day, done: false, today: props.today })}
                   >
                     ×
                   </button>
@@ -606,7 +606,7 @@ function HabitDetails(props: { readonly habit: Habit.Habit; readonly today: Loca
         <button
           class="chip danger"
           onClick={() => {
-            archive(props.habit)
+            archive(props.routine)
             props.close()
           }}
         >

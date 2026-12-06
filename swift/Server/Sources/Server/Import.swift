@@ -114,7 +114,7 @@ public enum Import {
     let digest = SHA256.hash(data: Data(book.utf8)).map { String(format: "%02x", $0) }.joined()
     return """
       imported \(entries.count) events: \(replica.book.tasks.count) tasks, \(replica.book.projects.count) projects, \
-      \(replica.book.habits.count) habits
+      \(replica.book.routines.count) routines
       account rows: \(account.count), OAuth grants: \(grants.count)
       book sha256: \(digest)\(expected == nil ? "" : " (matches the old server's)")
       """

@@ -2,7 +2,7 @@ import { Effect, Stream } from "effect"
 import * as AsyncResult from "effect/reactivity/AsyncResult"
 import * as Atom from "effect/reactivity/Atom"
 import type { Context } from "../core/Context.ts"
-import * as Habit from "../core/Habit.ts"
+import * as Routine from "../core/Routine.ts"
 import * as LocalDate from "../core/LocalDate.ts"
 import type { ProjectId } from "../core/Project.ts"
 import type { Placement, Task, TaskId } from "../core/Task.ts"
@@ -47,20 +47,20 @@ export const planAtom = Atom.make((get) => {
     contexts: TaskBook.contexts(book, LocalDate.addDays(today, -30)),
     /** Contexts with something left to do, which are the ones worth filtering by. */
     activeContexts: TaskBook.contexts(book),
-    /** Habits kept track of, each with where it stands today. */
-    habits: TaskBook.habits(book).map((habit) => ({ habit, status: Habit.status(habit, today) }))
+    /** Routines kept track of, each with where it stands today. */
+    routines: TaskBook.routines(book).map((routine) => ({ routine, status: Routine.status(routine, today) }))
   }
 })
 
-const openHabitIdAtom = Atom.make<Habit.HabitId | undefined>(undefined)
+const openRoutineIdAtom = Atom.make<Routine.RoutineId | undefined>(undefined)
 
-/** The habit whose sheet is open, like `openTaskAtom`. */
-export const openHabitAtom = Atom.writable(
+/** The routine whose sheet is open, like `openTaskAtom`. */
+export const openRoutineAtom = Atom.writable(
   (get) => {
-    const id = get(openHabitIdAtom)
-    return id === undefined ? undefined : AsyncResult.getOrElse(get(bookAtom), () => TaskBook.empty).habits.get(id)
+    const id = get(openRoutineIdAtom)
+    return id === undefined ? undefined : AsyncResult.getOrElse(get(bookAtom), () => TaskBook.empty).routines.get(id)
   },
-  (ctx, id: Habit.HabitId | undefined) => ctx.set(openHabitIdAtom, id)
+  (ctx, id: Routine.RoutineId | undefined) => ctx.set(openRoutineIdAtom, id)
 )
 
 const openTaskIdAtom = Atom.make<TaskId | undefined>(undefined)
@@ -259,77 +259,77 @@ export const rewriteAsFirstStep = runtime.fn(
   { concurrent: true }
 )
 
-export const addHabit = runtime.fn(
-  (name: string) => TaskStore.use((store) => store.addHabit(name)),
+export const addRoutine = runtime.fn(
+  (name: string) => TaskStore.use((store) => store.addRoutine(name)),
   { concurrent: true }
 )
 
 // Kept alive like renameTask: a name is saved as the sheet closes.
-export const renameHabit = runtime.fn(
-  (input: { readonly id: Habit.HabitId; readonly name: string }, get) =>
-    TaskStore.use((store) => store.renameHabit(input.id, input.name)).pipe(Effect.tapError(reportFailure(get))),
+export const renameRoutine = runtime.fn(
+  (input: { readonly id: Routine.RoutineId; readonly name: string }, get) =>
+    TaskStore.use((store) => store.renameRoutine(input.id, input.name)).pipe(Effect.tapError(reportFailure(get))),
   { concurrent: true }
 ).pipe(Atom.keepAlive)
 
 export const setRhythm = runtime.fn(
-  (input: { readonly id: Habit.HabitId; readonly rhythm: Habit.Rhythm | undefined }, get) =>
+  (input: { readonly id: Routine.RoutineId; readonly rhythm: Routine.Rhythm | undefined }, get) =>
     TaskStore.use((store) => store.setRhythm(input.id, input.rhythm)).pipe(Effect.tapError(reportFailure(get))),
   { concurrent: true }
 )
 
-/** Puts a habit on Today for `date`, that day only, or with `undefined` takes it back off. */
-export const planHabit = runtime.fn(
-  (input: { readonly id: Habit.HabitId; readonly date: LocalDate.LocalDate | undefined }, get) =>
-    TaskStore.use((store) => store.planHabit(input.id, input.date)).pipe(Effect.tapError(reportFailure(get))),
+/** Puts a routine on Today for `date`, that day only, or with `undefined` takes it back off. */
+export const planRoutine = runtime.fn(
+  (input: { readonly id: Routine.RoutineId; readonly date: LocalDate.LocalDate | undefined }, get) =>
+    TaskStore.use((store) => store.planRoutine(input.id, input.date)).pipe(Effect.tapError(reportFailure(get))),
   { concurrent: true }
 )
 
-/** Logs a habit on `date`, or takes the day back off with `done` false. Undo does the opposite. */
-export const logHabit = runtime.fn(
-  (input: { readonly habit: Habit.Habit; readonly date: LocalDate.LocalDate; readonly done: boolean; readonly today: LocalDate.LocalDate }, get) =>
+/** Logs a routine on `date`, or takes the day back off with `done` false. Undo does the opposite. */
+export const logRoutine = runtime.fn(
+  (input: { readonly routine: Routine.Routine; readonly date: LocalDate.LocalDate; readonly done: boolean; readonly today: LocalDate.LocalDate }, get) =>
     offerUndo(get)(Effect.gen(function*() {
       const store = yield* TaskStore
-      const { habit, date, done } = input
-      yield* store.logHabit(habit.id, date, done)
+      const { routine, date, done } = input
+      yield* store.logRoutine(routine.id, date, done)
       // Logging clears a put-off for good, so undoing a log puts it back.
       const undo = Effect.andThen(
-        store.logHabit(habit.id, date, !done),
-        done && habit.putOff !== undefined ? store.putOffHabit(habit.id, habit.putOff) : Effect.void
+        store.logRoutine(routine.id, date, !done),
+        done && routine.putOff !== undefined ? store.putOffRoutine(routine.id, routine.putOff) : Effect.void
       )
       const when = LocalDate.ago(date, input.today)
-      return { text: done ? `${habit.name}: done ${when}` : `${habit.name}: not done ${when}`, undo }
+      return { text: done ? `${routine.name}: done ${when}` : `${routine.name}: not done ${when}`, undo }
     })),
   { concurrent: true }
 ).pipe(Atom.keepAlive)
 
-/** "Not yet": asks about a habit again in `days` days. */
-export const putOffHabit = runtime.fn(
-  (input: { readonly habit: Habit.Habit; readonly days: number; readonly today: LocalDate.LocalDate }, get) =>
+/** "Not yet": asks about a routine again in `days` days. */
+export const putOffRoutine = runtime.fn(
+  (input: { readonly routine: Routine.Routine; readonly days: number; readonly today: LocalDate.LocalDate }, get) =>
     offerUndo(get)(Effect.gen(function*() {
       const store = yield* TaskStore
       const until = LocalDate.addDays(input.today, input.days)
-      yield* store.putOffHabit(input.habit.id, { until, on: input.today })
+      yield* store.putOffRoutine(input.routine.id, { until, on: input.today })
       return {
-        text: `${input.habit.name}: asks again ${input.days === 1 ? "tomorrow" : LocalDate.label(until, input.today)}`,
-        undo: store.putOffHabit(input.habit.id, input.habit.putOff)
+        text: `${input.routine.name}: asks again ${input.days === 1 ? "tomorrow" : LocalDate.label(until, input.today)}`,
+        undo: store.putOffRoutine(input.routine.id, input.routine.putOff)
       }
     })),
   { concurrent: true }
 ).pipe(Atom.keepAlive)
 
-export const archiveHabit = runtime.fn(
-  (habit: Habit.Habit, get) =>
+export const archiveRoutine = runtime.fn(
+  (routine: Routine.Routine, get) =>
     offerUndo(get)(Effect.gen(function*() {
       const store = yield* TaskStore
-      yield* store.archiveHabit(habit.id, true)
-      return { text: `Stopped tracking ${habit.name}`, undo: store.archiveHabit(habit.id, false) }
+      yield* store.archiveRoutine(routine.id, true)
+      return { text: `Stopped tracking ${routine.name}`, undo: store.archiveRoutine(routine.id, false) }
     })),
   { concurrent: true }
 ).pipe(Atom.keepAlive)
 
-/** Takes back "Not yet": the habit asks again now. */
+/** Takes back "Not yet": the routine asks again now. */
 export const clearPutOff = runtime.fn(
-  (id: Habit.HabitId, get) =>
-    TaskStore.use((store) => store.putOffHabit(id, undefined)).pipe(Effect.tapError(reportFailure(get))),
+  (id: Routine.RoutineId, get) =>
+    TaskStore.use((store) => store.putOffRoutine(id, undefined)).pipe(Effect.tapError(reportFailure(get))),
   { concurrent: true }
 )

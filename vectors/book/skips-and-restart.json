@@ -280,7 +280,7 @@
       }
     ],
     "projects": [],
-    "habits": []
+    "routines": []
   },
   "views": [
     {
@@ -303,10 +303,10 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [],
-      "habitsByLateness": [],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routines": [],
+      "routinesByLateness": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [],
       "daysPutOff": {
         "a": 11,

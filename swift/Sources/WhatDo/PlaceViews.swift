@@ -13,7 +13,7 @@ struct TodayView: View {
     let screen = model.todayScreen!
     let plan = screen.plan
     // Those on Today are listed there, so the line only names the others.
-    let habitsDue = book.habitGroups.due.filter { !$0.isPlanned(today: book.today) }
+    let routinesDue = book.routineGroups.due.filter { !$0.isPlanned(today: book.today) }
     List {
       if let pile = model.welcomeBack {
         Section {
@@ -99,20 +99,20 @@ struct TodayView: View {
           }
         }
       }
-      if !plan.habits.isEmpty {
-        Section("Habits · \(plan.habits.count)") {
-          ForEach(plan.habits) { HabitRow(model: model, habit: $0, today: book.today) }
+      if !plan.routines.isEmpty {
+        Section("Routines · \(plan.routines.count)") {
+          ForEach(plan.routines) { RoutineRow(model: model, routine: $0, today: book.today) }
         }
       }
-      if !habitsDue.isEmpty {
-        ListRowButton(title: "\(habitsDue.count) due", systemImage: "arrow.triangle.2.circlepath", accent: true) {
-          model.habitsDueButtonTapped()
+      if !routinesDue.isEmpty {
+        ListRowButton(title: "\(routinesDue.count) due", systemImage: "arrow.triangle.2.circlepath", accent: true) {
+          model.routinesDueButtonTapped()
         }
       }
-      if !plan.done.isEmpty || !plan.habitsDone.isEmpty {
-        Section("Done today · \(plan.done.count + plan.habitsDone.count)") {
+      if !plan.done.isEmpty || !plan.routinesDone.isEmpty {
+        Section("Done today · \(plan.done.count + plan.routinesDone.count)") {
           ForEach(plan.done) { TaskRow(model: model, book: book, task: $0) }
-          ForEach(plan.habitsDone) { HabitDoneRow(model: model, habit: $0, date: book.today) }
+          ForEach(plan.routinesDone) { RoutineDoneRow(model: model, routine: $0, date: book.today) }
         }
       }
       DoneLog(model: model, book: book)
@@ -373,9 +373,9 @@ struct DoneLog: View {
         systemImage: model.doneLogShown > 0 ? "chevron.down" : "chevron.right"
       ) { model.showEarlierDaysTapped() }
       ForEach(days.prefix(model.doneLogShown), id: \.date) { day in
-        Section("\(day.date.past(today: book.today)) · \(day.tasks.count + day.habits.count)") {
+        Section("\(day.date.past(today: book.today)) · \(day.tasks.count + day.routines.count)") {
           ForEach(day.tasks) { TaskRow(model: model, book: book, task: $0) }
-          ForEach(day.habits) { HabitDoneRow(model: model, habit: $0, date: day.date) }
+          ForEach(day.routines) { RoutineDoneRow(model: model, routine: $0, date: day.date) }
         }
       }
       if model.doneLogShown > 0, days.count > model.doneLogShown {
@@ -385,27 +385,27 @@ struct DoneLog: View {
   }
 }
 
-/// A habit done on `date`; its mark takes the day back off.
-struct HabitDoneRow: View {
+/// A routine done on `date`; its mark takes the day back off.
+struct RoutineDoneRow: View {
   let model: MainModel
-  let habit: Habit
+  let routine: Routine
   let date: LocalDate
 
   var body: some View {
     HStack(spacing: 8) {
-      Button { Task { await model.log(habit, on: date, done: false) } } label: { Text("↺") }
+      Button { Task { await model.log(routine, on: date, done: false) } } label: { Text("↺") }
         .buttonStyle(.borderless)
         .help("Mark not done")
       VStack(alignment: .leading, spacing: 2) {
-        Text(habit.name)
-        Text((["Habit", habit.rhythmLabel] as [String?]).compactMap { $0 }.joined(separator: " · "))
+        Text(routine.name)
+        Text((["Routine", routine.rhythmLabel] as [String?]).compactMap { $0 }.joined(separator: " · "))
           .font(.caption).foregroundStyle(.secondary)
       }
       Spacer()
     }
     .contentShape(Rectangle())
-    .onTapGesture { model.habitTapped(habit) }
-    .accessibilityAction(named: "Details") { model.habitTapped(habit) }
+    .onTapGesture { model.routineTapped(routine) }
+    .accessibilityAction(named: "Details") { model.routineTapped(routine) }
   }
 }
 
@@ -918,14 +918,14 @@ struct ProjectSection: View {
   }
 }
 
-// MARK: Habits
+// MARK: Routines
 
-struct HabitsView: View {
+struct RoutinesView: View {
   let model: MainModel
   let book: Book
 
   var body: some View {
-    let groups = book.habitGroups
+    let groups = book.routineGroups
     List {
       if groups.isEmpty {
         Text("Things you do now and then, to see when you last did them. Give one a rhythm and it says when it's due.")
@@ -935,29 +935,29 @@ struct HabitsView: View {
       section("Ready", groups.ready)
       section("Coming up", groups.comingUp)
       section("Whenever", groups.whenever)
-      AddHere(prompt: "New habit", label: "New habit") { await model.addHabit($0) }
+      AddHere(prompt: "New routine", label: "New routine") { await model.addRoutine($0) }
     }
   }
 
   @ViewBuilder
-  private func section(_ title: String, _ habits: [Habit]) -> some View {
-    if !habits.isEmpty {
-      Section("\(title) · \(habits.count)") {
-        ForEach(habits) { HabitRow(model: model, habit: $0, today: book.today) }
+  private func section(_ title: String, _ routines: [Routine]) -> some View {
+    if !routines.isEmpty {
+      Section("\(title) · \(routines.count)") {
+        ForEach(routines) { RoutineRow(model: model, routine: $0, today: book.today) }
       }
     }
   }
 }
 
-struct HabitRow: View {
+struct RoutineRow: View {
   let model: MainModel
-  let habit: Habit
+  let routine: Routine
   let today: LocalDate
   @State private var asking = false
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    let status = habit.status(today: today)
+    let status = routine.status(today: today)
     VStack(alignment: .leading, spacing: 4) {
       // At accessibility sizes the button goes under the name: beside it it'd leave the facts no width.
       if typeSize.isAccessibilitySize {
@@ -977,50 +977,50 @@ struct HabitRow: View {
           Text("Ask again in").font(.caption).foregroundStyle(.secondary)
           NotYetPicker(controlSize: .small) { days in
             asking = false
-            Task { await model.notYet(habit, days: days) }
+            Task { await model.notYet(routine, days: days) }
           }
         }
       }
     }
     .contentShape(Rectangle())
-    .onTapGesture { model.habitTapped(habit) }
-    .accessibilityAction(named: "Details") { model.habitTapped(habit) }
+    .onTapGesture { model.routineTapped(routine) }
+    .accessibilityAction(named: "Details") { model.routineTapped(routine) }
     .contextMenu {
-      if !habit.days.contains(today) {
-        if habit.isPlanned(today: today) {
+      if !routine.days.contains(today) {
+        if routine.isPlanned(today: today) {
           Button("Not Today", systemImage: "sun.min") {
-            Task { await model.planToday(habit, false) }
+            Task { await model.planToday(routine, false) }
           }
         } else if status.backOn == nil {
-          Button("Do Today", systemImage: "sun.max") { Task { await model.planToday(habit, true) } }
+          Button("Do Today", systemImage: "sun.max") { Task { await model.planToday(routine, true) } }
         }
-        if status.isDue, !habit.isPlanned(today: today) {
+        if status.isDue, !routine.isPlanned(today: today) {
           Button("Not Yet…", systemImage: "clock") { asking = true }
         }
       }
-      Button("Details…", systemImage: "info.circle") { model.habitTapped(habit) }
+      Button("Details…", systemImage: "info.circle") { model.routineTapped(routine) }
     }
   }
 
-  private func info(_ status: Habit.Status) -> some View {
+  private func info(_ status: Routine.Status) -> some View {
     VStack(alignment: .leading, spacing: 2) {
-      Text(habit.name)
+      Text(routine.name)
       // One fact to a line, as on the web: side by side they wrap mid-word in the width the buttons leave.
       VStack(alignment: .leading, spacing: 2) {
         if let label = status.label(today: today) {
           if status.isDue { Badge(text: label, warn: true) } else { Label(label, systemImage: "calendar") }
         }
-        Text(habit.lastDone(today: today))
-        if habit.isPlanned(today: today), !habit.days.contains(today) { Label("On Today", systemImage: "sun.max") }
+        Text(routine.lastDone(today: today))
+        if routine.isPlanned(today: today), !routine.days.contains(today) { Label("On Today", systemImage: "sun.max") }
       }
       .font(.caption).foregroundStyle(.secondary)
     }
   }
 
-  private func buttons(_ status: Habit.Status) -> some View {
-    let doneToday = habit.days.contains(today)
+  private func buttons(_ status: Routine.Status) -> some View {
+    let doneToday = routine.days.contains(today)
     return Button {
-      Task { await model.log(habit, done: !doneToday) }
+      Task { await model.log(routine, done: !doneToday) }
     } label: {
       Image(systemName: doneToday ? "checkmark.circle.fill" : "checkmark.circle").font(.title3)
         .foregroundStyle(doneToday ? Palette.accent : .secondary)

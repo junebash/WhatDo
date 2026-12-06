@@ -388,7 +388,7 @@
         "closed": true
       }
     ],
-    "habits": []
+    "routines": []
   },
   "views": [
     {
@@ -437,10 +437,10 @@
           ]
         }
       ],
-      "habits": [],
-      "habitsByLateness": [],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routines": [],
+      "routinesByLateness": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [],
       "daysPutOff": {
         "book flights": 0,

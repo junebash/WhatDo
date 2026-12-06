@@ -1,13 +1,13 @@
 /// What the app shows, as the server last reported it: open tasks and those done today, open projects, and
-/// habits, read on the server's today. Its places (Today, Inbox, Later, Habits) are built from `TaskBook`'s queries.
+/// routines, read on the server's today. Its places (Today, Inbox, Later, Routines) are built from `TaskBook`'s queries.
 public struct Book: Hashable, Sendable {
   /// Today on the server, in its time zone.
   public var today: LocalDate
   public var contents: TaskBook
 
-  public init(today: LocalDate, tasks: [Todo] = [], projects: [Project] = [], habits: [Habit] = []) {
+  public init(today: LocalDate, tasks: [Todo] = [], projects: [Project] = [], routines: [Routine] = []) {
     self.today = today
-    contents = TaskBook(tasks: tasks, projects: projects, habits: habits)
+    contents = TaskBook(tasks: tasks, projects: projects, routines: routines)
   }
 
   /// In list order, which every list keeps.
@@ -21,9 +21,9 @@ public struct Book: Hashable, Sendable {
     set { contents.projects = newValue }
   }
 
-  public var habits: [Habit] {
-    get { contents.habits }
-    set { contents.habits = newValue }
+  public var routines: [Routine] {
+    get { contents.routines }
+    set { contents.routines = newValue }
   }
 
   public func project(_ id: Project.ID?) -> Project? {
@@ -43,10 +43,10 @@ extension Book {
     /// Everything planned for today, in list order, narrowed to the context when there is one.
     public var planned: [Todo]
     public var done: [Todo]
-    /// Habits put on Today and not done yet, the latest first. They never count toward the three.
-    public var habits: [Habit]
-    /// Habits done today, by name.
-    public var habitsDone: [Habit]
+    /// Routines put on Today and not done yet, the latest first. They never count toward the three.
+    public var routines: [Routine]
+    /// Routines done today, by name.
+    public var routinesDone: [Routine]
     /// How many of the three are still open: three, less what's done today.
     public var places: Int
     /// Whether there's a line under the three. Not while narrowed to a context: the first three of those aren't the
@@ -72,8 +72,8 @@ extension Book {
     return TodayPlan(
       planned: planned,
       done: done,
-      habits: contents.habitsOnToday(today),
-      habitsDone: contents.habitsDoneOn(today),
+      routines: contents.routinesOnToday(today),
+      routinesDone: contents.routinesDoneOn(today),
       places: places,
       split: context == nil && counted > Self.lineAfter,
       // Counting the one being added, which can be what draws the line.
@@ -200,32 +200,32 @@ extension Book {
   }
 }
 
-// MARK: Habits
+// MARK: Routines
 
 extension Book {
-  public struct Habits: Hashable, Sendable {
+  public struct Routines: Hashable, Sendable {
     /// Due today or late, the latest against its rhythm first.
-    public var due: [Habit]
+    public var due: [Routine]
     /// Worth doing, nearest the end of its window first.
-    public var ready: [Habit]
+    public var ready: [Routine]
     /// Resting or put off, the soonest back first.
-    public var comingUp: [Habit]
+    public var comingUp: [Routine]
     /// No rhythm, the longest since it was done first.
-    public var whenever: [Habit]
+    public var whenever: [Routine]
 
     public var isEmpty: Bool { due.isEmpty && ready.isEmpty && comingUp.isEmpty && whenever.isEmpty }
   }
 
-  public var habitGroups: Habits {
-    let habits = contents.activeHabits
-    let latest = Habit.byLateness(habits, today: today)
-    let backOn = { (habit: Habit) in habit.status(today: today).backOn }
-    return Habits(
+  public var routineGroups: Routines {
+    let routines = contents.activeRoutines
+    let latest = Routine.byLateness(routines, today: today)
+    let backOn = { (routine: Routine) in routine.status(today: today).backOn }
+    return Routines(
       due: latest.filter { $0.status(today: today).isDue },
       ready: latest.filter { $0.status(today: today).isReady },
-      comingUp: habits.filter { backOn($0) != nil }.sorted { backOn($0)! < backOn($1)! },
+      comingUp: routines.filter { backOn($0) != nil }.sorted { backOn($0)! < backOn($1)! },
       // The longest since it was done first, those never done before them.
-      whenever: habits.filter { $0.status(today: today) == .whenever }.sorted { a, b in
+      whenever: routines.filter { $0.status(today: today) == .whenever }.sorted { a, b in
         guard let x = a.days.first else { return b.days.first != nil }
         return b.days.first.map { x < $0 } ?? false
       }

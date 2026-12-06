@@ -362,7 +362,7 @@
       }
     ],
     "projects": [],
-    "habits": []
+    "routines": []
   },
   "views": [
     {
@@ -402,31 +402,31 @@
         "waiting-for"
       ],
       "projects": [],
-      "habits": [],
-      "habitsByLateness": [],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routines": [],
+      "routinesByLateness": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-20",
           "tasks": [
             "recent"
           ],
-          "habits": []
+          "routines": []
         },
         {
           "date": "2026-09-21",
           "tasks": [
             "on the edge"
           ],
-          "habits": []
+          "routines": []
         },
         {
           "date": "2026-09-20",
           "tasks": [
             "too old"
           ],
-          "habits": []
+          "routines": []
         }
       ],
       "daysPutOff": {
@@ -479,31 +479,31 @@
         "waiting-for"
       ],
       "projects": [],
-      "habits": [],
-      "habitsByLateness": [],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routines": [],
+      "routinesByLateness": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-20",
           "tasks": [
             "recent"
           ],
-          "habits": []
+          "routines": []
         },
         {
           "date": "2026-09-21",
           "tasks": [
             "on the edge"
           ],
-          "habits": []
+          "routines": []
         },
         {
           "date": "2026-09-20",
           "tasks": [
             "too old"
           ],
-          "habits": []
+          "routines": []
         }
       ],
       "daysPutOff": {

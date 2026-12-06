@@ -1,6 +1,6 @@
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Context as TaskContext } from "../core/Context.ts"
-import { HabitId, type PutOff, type Rhythm } from "../core/Habit.ts"
+import { RoutineId, type PutOff, type Rhythm } from "../core/Routine.ts"
 import type { LocalDate } from "../core/LocalDate.ts"
 import { ProjectId } from "../core/Project.ts"
 import { Notes, type Placement, type Task, TaskId, TaskNotFound, Title } from "../core/Task.ts"
@@ -65,18 +65,18 @@ export class TaskStore extends Context.Service<TaskStore, {
   readonly createProject: (name: string) => Effect.Effect<ProjectId, InvalidTitle | StorageError>
   /** Finishes or drops a project. Its tasks stay where they are. */
   readonly closeProject: (id: ProjectId) => Effect.Effect<void, StorageError>
-  readonly addHabit: (name: string, rhythm?: Rhythm) => Effect.Effect<HabitId, InvalidTitle | StorageError>
-  readonly renameHabit: (id: HabitId, name: string) => Effect.Effect<void, InvalidTitle | StorageError>
-  /** Sets how often a habit is meant to happen, or with `undefined` makes it never come due. */
-  readonly setRhythm: (id: HabitId, rhythm: Rhythm | undefined) => Effect.Effect<void, StorageError>
-  /** Records a habit as done on `date`, or with `done` false takes that day back off. */
-  readonly logHabit: (id: HabitId, date: LocalDate, done?: boolean) => Effect.Effect<void, StorageError>
-  /** "Not yet": asks about the habit again on `putOff.until`. `undefined` asks again now. */
-  readonly putOffHabit: (id: HabitId, putOff: PutOff | undefined) => Effect.Effect<void, StorageError>
-  /** Stops keeping track of a habit, or with `archived` false takes it back. */
-  readonly archiveHabit: (id: HabitId, archived?: boolean) => Effect.Effect<void, StorageError>
-  /** Puts a habit on Today for `date`, that day only, or with `undefined` takes it back off. */
-  readonly planHabit: (id: HabitId, date: LocalDate | undefined) => Effect.Effect<void, StorageError>
+  readonly addRoutine: (name: string, rhythm?: Rhythm) => Effect.Effect<RoutineId, InvalidTitle | StorageError>
+  readonly renameRoutine: (id: RoutineId, name: string) => Effect.Effect<void, InvalidTitle | StorageError>
+  /** Sets how often a routine is meant to happen, or with `undefined` makes it never come due. */
+  readonly setRhythm: (id: RoutineId, rhythm: Rhythm | undefined) => Effect.Effect<void, StorageError>
+  /** Records a routine as done on `date`, or with `done` false takes that day back off. */
+  readonly logRoutine: (id: RoutineId, date: LocalDate, done?: boolean) => Effect.Effect<void, StorageError>
+  /** "Not yet": asks about the routine again on `putOff.until`. `undefined` asks again now. */
+  readonly putOffRoutine: (id: RoutineId, putOff: PutOff | undefined) => Effect.Effect<void, StorageError>
+  /** Stops keeping track of a routine, or with `archived` false takes it back. */
+  readonly archiveRoutine: (id: RoutineId, archived?: boolean) => Effect.Effect<void, StorageError>
+  /** Puts a routine on Today for `date`, that day only, or with `undefined` takes it back off. */
+  readonly planRoutine: (id: RoutineId, date: LocalDate | undefined) => Effect.Effect<void, StorageError>
 }>()("whatdo/store/TaskStore") {}
 
 /**
@@ -161,29 +161,29 @@ export const makeTaskStore = (
     closeProject: Effect.fn("TaskStore.closeProject")(function*(id: ProjectId) {
       yield* recordAlways({ _tag: "ProjectClosed", payload: { id } })
     }),
-    addHabit: Effect.fn("TaskStore.addHabit")(function*(raw: string, rhythm?: Rhythm) {
+    addRoutine: Effect.fn("TaskStore.addRoutine")(function*(raw: string, rhythm?: Rhythm) {
       const name = yield* parseTitle(raw)
-      const id = HabitId.make(crypto.randomUUID())
+      const id = RoutineId.make(crypto.randomUUID())
       yield* recordAlways({ _tag: "HabitCreated", payload: { id, name, ...given("rhythm", rhythm) } })
       return id
     }),
-    renameHabit: Effect.fn("TaskStore.renameHabit")(function*(id: HabitId, raw: string) {
+    renameRoutine: Effect.fn("TaskStore.renameRoutine")(function*(id: RoutineId, raw: string) {
       const name = yield* parseTitle(raw)
       yield* recordAlways({ _tag: "HabitRenamed", payload: { id, name } })
     }),
-    setRhythm: Effect.fn("TaskStore.setRhythm")(function*(id: HabitId, rhythm: Rhythm | undefined) {
+    setRhythm: Effect.fn("TaskStore.setRhythm")(function*(id: RoutineId, rhythm: Rhythm | undefined) {
       yield* recordAlways({ _tag: "HabitRhythmSet", payload: { id, ...given("rhythm", rhythm) } })
     }),
-    logHabit: Effect.fn("TaskStore.logHabit")(function*(id: HabitId, date: LocalDate, done = true) {
+    logRoutine: Effect.fn("TaskStore.logRoutine")(function*(id: RoutineId, date: LocalDate, done = true) {
       yield* recordAlways({ _tag: "HabitLogged", payload: { id, date, ...(done ? {} : { undone: true }) } })
     }),
-    putOffHabit: Effect.fn("TaskStore.putOffHabit")(function*(id: HabitId, putOff: PutOff | undefined) {
+    putOffRoutine: Effect.fn("TaskStore.putOffRoutine")(function*(id: RoutineId, putOff: PutOff | undefined) {
       yield* recordAlways({ _tag: "HabitPutOff", payload: { id, ...given("putOff", putOff) } })
     }),
-    archiveHabit: Effect.fn("TaskStore.archiveHabit")(function*(id: HabitId, archived = true) {
+    archiveRoutine: Effect.fn("TaskStore.archiveRoutine")(function*(id: RoutineId, archived = true) {
       yield* recordAlways({ _tag: "HabitArchived", payload: { id, archived } })
     }),
-    planHabit: Effect.fn("TaskStore.planHabit")(function*(id: HabitId, date: LocalDate | undefined) {
+    planRoutine: Effect.fn("TaskStore.planRoutine")(function*(id: RoutineId, date: LocalDate | undefined) {
       yield* recordAlways({ _tag: "HabitPlanned", payload: { id, ...given("date", date) } })
     })
   })

@@ -1,5 +1,5 @@
 {
-  "description": "A habit keeps each day it was done once, the latest first, whatever order they were logged in. `undone` takes a day back off. Renames, rhythms, put-offs and archiving replace what it had; archived habits leave every view.",
+  "description": "A routine keeps each day it was done once, the latest first, whatever order they were logged in. `undone` takes a day back off. Renames, rhythms, put-offs and archiving replace what it had; archived routines leave every view.",
   "events": [
     {
       "at": 1790870400000,
@@ -306,7 +306,7 @@
       }
     ],
     "projects": [],
-    "habits": [
+    "routines": [
       {
         "id": "run",
         "name": "Run",
@@ -394,7 +394,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "run",
           "status": {
@@ -430,45 +430,45 @@
           "lateness": 0
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "back",
         "asked",
         "run",
         "read",
         "floss"
       ],
-      "habitsDoneOn": [
+      "routinesDoneOn": [
         "read"
       ],
-      "habitsOnToday": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-20",
           "tasks": [
             "a task"
           ],
-          "habits": [
+          "routines": [
             "run"
           ]
         },
         {
           "date": "2026-10-18",
           "tasks": [],
-          "habits": [
+          "routines": [
             "run"
           ]
         },
         {
           "date": "2026-09-30",
           "tasks": [],
-          "habits": [
+          "routines": [
             "run"
           ]
         },
         {
           "date": "2025-12-31",
           "tasks": [],
-          "habits": [
+          "routines": [
             "run"
           ]
         }

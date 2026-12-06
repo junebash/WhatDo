@@ -44,7 +44,7 @@ public enum Backup {
     try Data(writer.bytes).write(to: URL(fileURLWithPath: "\(directory)/book.json"))
     return """
       \(entries.count) events: \(replica.book.tasks.count) tasks, \(replica.book.projects.count) projects, \
-      \(replica.book.habits.count) habits
+      \(replica.book.routines.count) routines
       """
   }
 

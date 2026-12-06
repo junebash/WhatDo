@@ -107,7 +107,7 @@ let project = Project(
       .external(name: "Dependencies"),
       .external(name: "DependenciesMacros"),
     ]),
-    // Tasks, habits and the queries over them. Pure values.
+    // Tasks, routines and the queries over them. Pure values.
     module("WhatDoCore", dependencies: []),
     module("WhatDoStyle", dependencies: []),
     // The device store and the sync protocol, and the events' JSON, shared with the web module and the server.

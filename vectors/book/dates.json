@@ -1,5 +1,5 @@
 {
-  "description": "Days counted across month ends, leap days (2028 and 2000 are leap years, 2100 isn't), year ends and a daylight-saving change, in put-off days, deferrals, views and habit windows.",
+  "description": "Days counted across month ends, leap days (2028 and 2000 are leap years, 2100 isn't), year ends and a daylight-saving change, in put-off days, deferrals, views and routine windows.",
   "events": [
     {
       "at": 1790870400000,
@@ -272,7 +272,7 @@
       }
     ],
     "projects": [],
-    "habits": [
+    "routines": [
       {
         "id": "monthly",
         "name": "Monthly",
@@ -338,7 +338,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "monthly",
           "status": {
@@ -361,18 +361,18 @@
           "lateness": 0
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "monthly",
         "yearly",
         "new year"
       ],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-12-30",
           "tasks": [],
-          "habits": [
+          "routines": [
             "new year"
           ]
         }
@@ -409,7 +409,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "monthly",
           "status": {
@@ -434,32 +434,32 @@
           "lateness": 140.66666666666666
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "new year",
         "monthly",
         "yearly"
       ],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2028-01-31",
           "tasks": [],
-          "habits": [
+          "routines": [
             "monthly"
           ]
         },
         {
           "date": "2027-03-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "yearly"
           ]
         },
         {
           "date": "2026-12-30",
           "tasks": [],
-          "habits": [
+          "routines": [
             "new year"
           ]
         }
@@ -497,7 +497,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "monthly",
           "status": {
@@ -523,32 +523,32 @@
           "lateness": 141
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "new year",
         "yearly",
         "monthly"
       ],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2028-01-31",
           "tasks": [],
-          "habits": [
+          "routines": [
             "monthly"
           ]
         },
         {
           "date": "2027-03-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "yearly"
           ]
         },
         {
           "date": "2026-12-30",
           "tasks": [],
-          "habits": [
+          "routines": [
             "new year"
           ]
         }
@@ -585,7 +585,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "monthly",
           "status": {
@@ -610,32 +610,32 @@
           "lateness": 141.33333333333334
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "new year",
         "yearly",
         "monthly"
       ],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2028-01-31",
           "tasks": [],
-          "habits": [
+          "routines": [
             "monthly"
           ]
         },
         {
           "date": "2027-03-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "yearly"
           ]
         },
         {
           "date": "2026-12-30",
           "tasks": [],
-          "habits": [
+          "routines": [
             "new year"
           ]
         }
@@ -672,7 +672,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "monthly",
           "status": {
@@ -698,32 +698,32 @@
           "lateness": 8907
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "new year",
         "monthly",
         "yearly"
       ],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2028-01-31",
           "tasks": [],
-          "habits": [
+          "routines": [
             "monthly"
           ]
         },
         {
           "date": "2027-03-01",
           "tasks": [],
-          "habits": [
+          "routines": [
             "yearly"
           ]
         },
         {
           "date": "2026-12-30",
           "tasks": [],
-          "habits": [
+          "routines": [
             "new year"
           ]
         }

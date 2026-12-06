@@ -10,7 +10,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as Context from "./Context.ts"
-import * as Habit from "./Habit.ts"
+import * as Routine from "./Routine.ts"
 import * as LocalDate from "./LocalDate.ts"
 import * as Task from "./Task.ts"
 import * as TaskBook from "./TaskBook.ts"
@@ -37,7 +37,7 @@ const decodeEvent = (json: unknown): TaskEvent => {
 const ids = (items: ReadonlyArray<{ readonly id: string }>) => items.map((item) => item.id)
 
 const views = (book: TaskBook.TaskBook, today: LocalDate.LocalDate, since: LocalDate.LocalDate) => {
-  const habits = TaskBook.habits(book)
+  const routines = TaskBook.routines(book)
   return {
     today,
     since,
@@ -52,18 +52,18 @@ const views = (book: TaskBook.TaskBook, today: LocalDate.LocalDate, since: Local
     contexts: TaskBook.contexts(book),
     contextsSince: TaskBook.contexts(book, since),
     projects: TaskBook.projects(book).map(({ project, steps }) => ({ id: project.id, steps: ids(steps) })),
-    habits: habits.map((habit) => ({
-      id: habit.id,
-      status: Habit.status(habit, today),
-      lateness: Habit.lateness(habit, today)
+    routines: routines.map((routine) => ({
+      id: routine.id,
+      status: Routine.status(routine, today),
+      lateness: Routine.lateness(routine, today)
     })),
-    habitsByLateness: ids([...habits].sort(Habit.byLateness(today))),
-    habitsDoneOn: ids(TaskBook.habitsDoneOn(book, today)),
-    habitsOnToday: ids(TaskBook.habitsOnToday(book, today)),
+    routinesByLateness: ids([...routines].sort(Routine.byLateness(today))),
+    routinesDoneOn: ids(TaskBook.routinesDoneOn(book, today)),
+    routinesOnToday: ids(TaskBook.routinesOnToday(book, today)),
     doneBefore: TaskBook.doneBefore(book, today).map((day) => ({
       date: day.date,
       tasks: ids(day.tasks),
-      habits: ids(day.habits)
+      routines: ids(day.routines)
     })),
     daysPutOff: Object.fromEntries(Array.from(book.tasks.values(), (task) => [task.id, Task.daysPutOff(task, today)]))
   }
@@ -89,7 +89,7 @@ const reproduceBook = (file: BookFile): unknown => {
     book: {
       tasks: Array.from(book.tasks.values()),
       projects: Array.from(book.projects.values()),
-      habits: Array.from(book.habits.values())
+      routines: Array.from(book.routines.values())
     },
     views: file.views.map(({ today, since }) => views(book, day(today), day(since)))
   })
@@ -149,7 +149,7 @@ describe("shared test vectors, through the Swift core", () => {
     const stepped = events.reduce(TaskBook.apply, TaskBook.empty)
     expect([...stepped.tasks.values()]).toEqual([...all.tasks.values()])
     expect([...stepped.projects.values()]).toEqual([...all.projects.values()])
-    expect([...stepped.habits.values()]).toEqual([...all.habits.values()])
+    expect([...stepped.routines.values()]).toEqual([...all.routines.values()])
     for (const view of (read(path) as unknown as BookFile).views) {
       expect(views(stepped, day(view.today), day(view.since))).toEqual(views(all, day(view.today), day(view.since)))
     }

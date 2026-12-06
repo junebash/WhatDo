@@ -1,8 +1,8 @@
 import Foundation
 import WhatDoCore
 
-// How the app writes days, tasks, habits and decisions out, ported from the web's labels (src/core/LocalDate.ts,
-// src/ui/TaskRow.tsx, src/ui/Habits.tsx, src/ui/sorting.ts), so the Mac says the same things.
+// How the app writes days, tasks, routines and decisions out, ported from the web's labels (src/core/LocalDate.ts,
+// src/ui/TaskRow.tsx, src/ui/Routines.tsx, src/ui/sorting.ts), so the Mac says the same things.
 
 extension LocalDate {
   /// The day written out for the user's locale.
@@ -105,7 +105,7 @@ extension Todo {
   }
 }
 
-extension Habit {
+extension Routine {
   public static let presets: [(String, Rhythm)] = [
     ("Daily", Rhythm(min: 1, max: 1)),
     ("Every other day", Rhythm(min: 2, max: 2)),
@@ -161,8 +161,8 @@ extension Habit {
   }
 }
 
-extension Habit.Status {
-  /// Where a habit stands, the first fact on its row; nil without a rhythm.
+extension Routine.Status {
+  /// Where a routine stands, the first fact on its row; nil without a rhythm.
   public func label(today: LocalDate) -> String? {
     switch self {
     case .late(let days): "\(days) \(days == 1 ? "day" : "days") late"
@@ -197,10 +197,10 @@ extension Decision.Summary {
     case .upNow(let title): return "Up now: \(brief(title))"
     case .movedDown(let title, let upNow): return "\(brief(title)) moved down. Up now: \(brief(upNow))"
     case .firstStep(let step): return "First step: \(brief(step))"
-    case .habitLogged(let name, let date, let done): return "\(name): \(done ? "done" : "not done") \(date.ago(today: today))"
-    case .habitPutOff(let name, let until):
+    case .routineLogged(let name, let date, let done): return "\(name): \(done ? "done" : "not done") \(date.ago(today: today))"
+    case .routinePutOff(let name, let until):
       return "\(name): asks again \(today.days(until: until) == 1 ? "tomorrow" : until.label(today: today))"
-    case .habitArchived(let name): return "Stopped tracking \(name)"
+    case .routineArchived(let name): return "Stopped tracking \(name)"
     }
   }
 }

@@ -128,12 +128,12 @@ struct StoreTests {
       .taskContextSet(id: "t", context: nil), .taskProjectSet(id: "t", project: "p"), .taskNotesSet(id: "t", notes: nil),
       .taskSkipped(id: "t"), .taskSkipUndone(id: "t"), .taskRestarted(id: "t"),
       .projectCreated(id: "p", name: "P"), .projectClosed(id: "p"),
-      .habitCreated(id: "h", name: "H", rhythm: .init(min: 7, max: 7, times: 3)),
-      .habitRenamed(id: "h", name: "I"), .habitRhythmSet(id: "h", rhythm: nil),
-      .habitLogged(id: "h", date: LocalDate(year: 2026, month: 2, day: 28), undone: true),
-      .habitPutOff(id: "h", putOff: .init(until: LocalDate(year: 2026, month: 3, day: 1), on: LocalDate(year: 2026, month: 2, day: 27))),
-      .habitPutOff(id: "h", putOff: nil), .habitArchived(id: "h", archived: false),
-      .habitPlanned(id: "h", date: LocalDate(year: 2026, month: 3, day: 2)), .habitPlanned(id: "h", date: nil),
+      .routineCreated(id: "h", name: "H", rhythm: .init(min: 7, max: 7, times: 3)),
+      .routineRenamed(id: "h", name: "I"), .routineRhythmSet(id: "h", rhythm: nil),
+      .routineLogged(id: "h", date: LocalDate(year: 2026, month: 2, day: 28), undone: true),
+      .routinePutOff(id: "h", putOff: .init(until: LocalDate(year: 2026, month: 3, day: 1), on: LocalDate(year: 2026, month: 2, day: 27))),
+      .routinePutOff(id: "h", putOff: nil), .routineArchived(id: "h", archived: false),
+      .routinePlanned(id: "h", date: LocalDate(year: 2026, month: 3, day: 2)), .routinePlanned(id: "h", date: nil),
     ]
     let sent = all.enumerated().map { entry("id\($0.offset)", Int64($0.offset), $0.element) }
     let read = try #require(Message(Message.push(sent).text))

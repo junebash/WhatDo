@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Context } from "./Context.ts"
-import { HabitId } from "./Habit.ts"
+import { RoutineId } from "./Routine.ts"
 import { LocalDate } from "./LocalDate.ts"
 import { ProjectId } from "./Project.ts"
 import * as Task from "./Task.ts"
@@ -330,14 +330,14 @@ describe("TaskBook", () => {
     expect(TaskBook.projects(book).map((p) => p.steps.map((t) => t.id))).toEqual([["a"]])
   })
 
-  it("logs habit days once each, takes them back, and lists them with the day's tasks", () => {
-    const h = HabitId.make("run")
-    const habitEvent = (event: TaskBook.Recorded["event"]): TaskBook.Recorded => ({ event, at: 0 })
+  it("logs routine days once each, takes them back, and lists them with the day's tasks", () => {
+    const h = RoutineId.make("run")
+    const routineEvent = (event: TaskBook.Recorded["event"]): TaskBook.Recorded => ({ event, at: 0 })
     const logged = (date: LocalDate, undone?: boolean) =>
-      habitEvent({ _tag: "HabitLogged", payload: { id: h, date, ...(undone ? { undone } : {}) } })
+      routineEvent({ _tag: "HabitLogged", payload: { id: h, date, ...(undone ? { undone } : {}) } })
     const book = TaskBook.replay([
-      logged(yesterday), // before the habit exists on this device: skipped
-      habitEvent({ _tag: "HabitCreated", payload: { id: h, name: title("Run") } }),
+      logged(yesterday), // before the routine exists on this device: skipped
+      routineEvent({ _tag: "HabitCreated", payload: { id: h, name: title("Run") } }),
       logged(day("2026-10-18")),
       logged(yesterday),
       logged(day("2026-10-19")),
@@ -345,11 +345,11 @@ describe("TaskBook", () => {
       logged(day("2026-10-19"), true),
       created("a", Task.done(yesterday))
     ])
-    expect(book.habits.get(h)?.days).toEqual([yesterday, day("2026-10-18")])
-    expect(TaskBook.doneBefore(book, today).map((d) => [d.date, d.tasks.length, d.habits.map((x) => x.name)]))
+    expect(book.routines.get(h)?.days).toEqual([yesterday, day("2026-10-18")])
+    expect(TaskBook.doneBefore(book, today).map((d) => [d.date, d.tasks.length, d.routines.map((x) => x.name)]))
       .toEqual([[yesterday, 1, ["Run"]], [day("2026-10-18"), 0, ["Run"]]])
-    const archived = TaskBook.apply(book, habitEvent({ _tag: "HabitArchived", payload: { id: h, archived: true } }))
-    expect(TaskBook.doneBefore(archived, today).map((d) => d.habits.length)).toEqual([0])
+    const archived = TaskBook.apply(book, routineEvent({ _tag: "HabitArchived", payload: { id: h, archived: true } }))
+    expect(TaskBook.doneBefore(archived, today).map((d) => d.routines.length)).toEqual([0])
   })
 
   it("apply leaves the previous book untouched", () => {

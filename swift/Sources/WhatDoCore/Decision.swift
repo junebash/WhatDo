@@ -15,9 +15,9 @@ public struct Decision: Hashable, Sendable {
     /// The task up now moved down Today, and another is up now.
     case movedDown(title: String, upNow: String)
     case firstStep(String)
-    case habitLogged(name: String, date: LocalDate, done: Bool)
-    case habitPutOff(name: String, until: LocalDate)
-    case habitArchived(name: String)
+    case routineLogged(name: String, date: LocalDate, done: Bool)
+    case routinePutOff(name: String, until: LocalDate)
+    case routineArchived(name: String)
   }
 
   public var summary: Summary
@@ -118,35 +118,35 @@ extension Decision {
   }
 }
 
-// MARK: Habits
+// MARK: Routines
 
 extension Decision {
-  /// Logs a habit on `date`, or takes the day back off when not `done`. Undo does the opposite; logging clears a
+  /// Logs a routine on `date`, or takes the day back off when not `done`. Undo does the opposite; logging clears a
   /// put-off for good, so undoing a log puts it back.
-  public static func log(_ habit: Habit, on date: LocalDate, done: Bool) -> Decision {
-    var undo: [TaskEvent] = [.habitLogged(id: habit.id, date: date, undone: done)]
-    if done, let putOff = habit.putOff { undo.append(.habitPutOff(id: habit.id, putOff: putOff)) }
+  public static func log(_ routine: Routine, on date: LocalDate, done: Bool) -> Decision {
+    var undo: [TaskEvent] = [.routineLogged(id: routine.id, date: date, undone: done)]
+    if done, let putOff = routine.putOff { undo.append(.routinePutOff(id: routine.id, putOff: putOff)) }
     return Decision(
-      summary: .habitLogged(name: habit.name, date: date, done: done),
-      events: [.habitLogged(id: habit.id, date: date, undone: !done)],
+      summary: .routineLogged(name: routine.name, date: date, done: done),
+      events: [.routineLogged(id: routine.id, date: date, undone: !done)],
       undo: undo)
   }
 
-  /// "Not yet": asks about a habit again in `days` days.
-  public static func putOff(_ habit: Habit, days: Int, today: LocalDate) -> Decision {
+  /// "Not yet": asks about a routine again in `days` days.
+  public static func putOff(_ routine: Routine, days: Int, today: LocalDate) -> Decision {
     let until = today.adding(days: days)
     return Decision(
-      summary: .habitPutOff(name: habit.name, until: until),
-      events: [.habitPutOff(id: habit.id, putOff: Habit.PutOff(until: until, on: today))],
-      undo: [.habitPutOff(id: habit.id, putOff: habit.putOff)])
+      summary: .routinePutOff(name: routine.name, until: until),
+      events: [.routinePutOff(id: routine.id, putOff: Routine.PutOff(until: until, on: today))],
+      undo: [.routinePutOff(id: routine.id, putOff: routine.putOff)])
   }
 
-  /// Stops tracking a habit. Undo tracks it again.
-  public static func archive(_ habit: Habit) -> Decision {
+  /// Stops tracking a routine. Undo tracks it again.
+  public static func archive(_ routine: Routine) -> Decision {
     Decision(
-      summary: .habitArchived(name: habit.name),
-      events: [.habitArchived(id: habit.id, archived: true)],
-      undo: [.habitArchived(id: habit.id, archived: false)])
+      summary: .routineArchived(name: routine.name),
+      events: [.routineArchived(id: routine.id, archived: true)],
+      undo: [.routineArchived(id: routine.id, archived: false)])
   }
 }
 

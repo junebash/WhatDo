@@ -30,7 +30,7 @@ struct LocalDateCalendarParityTests {
   }
 
   /// Foundation's Gregorian calendar switches to the Julian calendar before 15 October 1582, while LocalDate is
-  /// proleptic Gregorian, so parity holds from 1583 on. Nobody does a habit in the sixteenth century.
+  /// proleptic Gregorian, so parity holds from 1583 on. Nobody does a routine in the sixteenth century.
   private static let first = LocalDate(year: 1583, month: 1, day: 1)
   private static let last = LocalDate(year: 2600, month: 12, day: 31)
 

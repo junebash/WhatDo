@@ -19,17 +19,17 @@ func probe() -> Int32 {
       Todo(id: "e", title: "Later", placement: Move.waiting(days: 3).placement(today: today)),
       Todo(id: "f", title: "Done", placement: Move.done.placement(today: today)),
     ],
-    habits: [
+    routines: [
       // Late by 3, resting until tomorrow, and ready, due by tomorrow.
-      Habit(id: "h", name: "Run", rhythm: .init(min: 2, max: 4), days: [today.adding(days: -7)]),
-      Habit(id: "i", name: "Read", rhythm: .init(min: 2), days: [today.adding(days: -1)]),
-      Habit(id: "j", name: "Floss", rhythm: .init(min: 1, max: 2), days: [today.adding(days: -1)]),
+      Routine(id: "h", name: "Run", rhythm: .init(min: 2, max: 4), days: [today.adding(days: -7)]),
+      Routine(id: "i", name: "Read", rhythm: .init(min: 2), days: [today.adding(days: -1)]),
+      Routine(id: "j", name: "Floss", rhythm: .init(min: 1, max: 2), days: [today.adding(days: -1)]),
     ])
-  let plan = book.todayPlan, inbox = book.inbox, later = book.later, habits = book.habitGroups
+  let plan = book.todayPlan, inbox = book.inbox, later = book.later, routines = book.routineGroups
   let leapDay = later.days.first?.date == LocalDate(year: 2028, month: 2, day: 29)
   let digits = [
     plan.three.count, plan.done.count, inbox.leftovers.count, inbox.checkBack.count, later.days.count,
-    later.waiting.count, habits.due.count, habits.ready.count, habits.comingUp.count,
+    later.waiting.count, routines.due.count, routines.ready.count, routines.comingUp.count,
     (context == "errands" && title == "Buy milk" && leapDay && decides(book)) ? 1 : 0,
   ]
   return Int32(digits.reduce(0) { $0 * 10 + $1 })
@@ -41,7 +41,7 @@ private func decides(_ book: Book) -> Bool {
   let moved = Decision.move(first, to: .backlog), later = Decision.putLaterToday(book.todayPlan.planned, at: 1)
   return plan.planned.count == 1 && book.inbox(in: nil).stalled.isEmpty && book.later.listed.count == 7
     && moved.undo.count == 1 && later != nil && book.boardDays.count == 14
-    && Decision.log(book.habits[0], on: book.today, done: true).events.count == 1
+    && Decision.log(book.routines[0], on: book.today, done: true).events.count == 1
 }
 
 // The shared vectors, checked in Wasm: check.mjs writes a vector's bytes into `vectorBuffer(size)`, calls

@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import * as Event from "effect/eventlog/Event"
 import * as EventGroup from "effect/eventlog/EventGroup"
 import { Context } from "./Context.ts"
-import { HabitId, Rhythm } from "./Habit.ts"
+import { RoutineId, Rhythm } from "./Routine.ts"
 import { LocalDate } from "./LocalDate.ts"
 import { ProjectId } from "./Project.ts"
 import { Notes, Placement, TaskId, TaskNotFound, Title } from "./Task.ts"
@@ -108,50 +108,51 @@ export const TaskEvents = EventGroup.empty
     primaryKey: (p) => p.id,
     payload: Schema.Struct({ id: ProjectId })
   })
-  // Habits. Builds from before them have no handler for these, and skip them both in the journal and from sync.
+  // Routines. Builds from before them have no handler for these, and skip them both in the journal and from sync.
+  // Their tags keep the name routines had before, Habits: journals on every device and the server hold them.
   .add({
     tag: "HabitCreated",
     primaryKey: (p) => p.id,
-    payload: Schema.Struct({ id: HabitId, name: Title, rhythm: Schema.optionalKey(Rhythm) })
+    payload: Schema.Struct({ id: RoutineId, name: Title, rhythm: Schema.optionalKey(Rhythm) })
   })
   .add({
     tag: "HabitRenamed",
     primaryKey: (p) => p.id,
-    payload: Schema.Struct({ id: HabitId, name: Title })
+    payload: Schema.Struct({ id: RoutineId, name: Title })
   })
   .add({
     tag: "HabitRhythmSet",
     primaryKey: (p) => p.id,
-    // No `rhythm` makes it a habit that never comes due.
-    payload: Schema.Struct({ id: HabitId, rhythm: Schema.optionalKey(Rhythm) })
+    // No `rhythm` makes it a routine that never comes due.
+    payload: Schema.Struct({ id: RoutineId, rhythm: Schema.optionalKey(Rhythm) })
   })
   .add({
     tag: "HabitLogged",
     // Per day, so logging and unlogging the same day on two devices replay in order.
     primaryKey: (p) => `${p.id}/${p.date}`,
     // `undone` takes the day back off.
-    payload: Schema.Struct({ id: HabitId, date: LocalDate, undone: Schema.optionalKey(Schema.Boolean) })
+    payload: Schema.Struct({ id: RoutineId, date: LocalDate, undone: Schema.optionalKey(Schema.Boolean) })
   })
   .add({
     tag: "HabitPutOff",
     primaryKey: (p) => p.id,
     // No `putOff` asks again now.
     payload: Schema.Struct({
-      id: HabitId,
+      id: RoutineId,
       putOff: Schema.optionalKey(Schema.Struct({ until: LocalDate, on: LocalDate }))
     })
   })
   .add({
     tag: "HabitArchived",
     primaryKey: (p) => p.id,
-    payload: Schema.Struct({ id: HabitId, archived: Schema.Boolean })
+    payload: Schema.Struct({ id: RoutineId, archived: Schema.Boolean })
   })
   .add({
     tag: "HabitPlanned",
     primaryKey: (p) => p.id,
-    // Puts the habit on Today for `date`, that day only; no `date` takes it back off. A build from before it has no
-    // handler for it and skips it, so the habit just isn't on Today there.
-    payload: Schema.Struct({ id: HabitId, date: Schema.optionalKey(LocalDate) })
+    // Puts the routine on Today for `date`, that day only; no `date` takes it back off. A build from before it has no
+    // handler for it and skips it, so the routine just isn't on Today there.
+    payload: Schema.Struct({ id: RoutineId, date: Schema.optionalKey(LocalDate) })
   })
 
 export type TaskEvent = Event.TaggedPayload<EventGroup.Events<typeof TaskEvents>>

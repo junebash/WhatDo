@@ -68,12 +68,12 @@ struct BookTests {
     expectNoDifference(book.later.waiting.map(\.id), ["still-waiting"])
   }
 
-  @Test func ranksDueHabitsByLatenessAgainstTheirRhythmNotByDays() {
+  @Test func ranksDueRoutinesByLatenessAgainstTheirRhythmNotByDays() {
     // README: dishes every other day 9 days late come before a filter every other month two weeks late.
-    let filter = Habit(id: "filter", name: "Filter", rhythm: .init(min: 60, max: 60), days: [today.adding(days: -74)])
-    let dishes = Habit(id: "dishes", name: "Dishes", rhythm: .init(min: 2, max: 2), days: [today.adding(days: -11)])
-    let due = Habit(id: "laundry", name: "Laundry", rhythm: .init(min: 7, max: 7), days: [today.adding(days: -7)])
-    let groups = Book(today: today, habits: [filter, due, dishes]).habitGroups
+    let filter = Routine(id: "filter", name: "Filter", rhythm: .init(min: 60, max: 60), days: [today.adding(days: -74)])
+    let dishes = Routine(id: "dishes", name: "Dishes", rhythm: .init(min: 2, max: 2), days: [today.adding(days: -11)])
+    let due = Routine(id: "laundry", name: "Laundry", rhythm: .init(min: 7, max: 7), days: [today.adding(days: -7)])
+    let groups = Book(today: today, routines: [filter, due, dishes]).routineGroups
     expectNoDifference(groups.due.map(\.id), ["dishes", "filter", "laundry"])
   }
 }
@@ -144,13 +144,13 @@ struct DecisionTests {
   }
 
   @Test func undoingALogPutsBackTheNotYetItCleared() {
-    let putOff = Habit.PutOff(until: today.adding(days: 3), on: today.adding(days: -1))
-    let habit = Habit(id: "h", name: "Run", rhythm: .init(min: 2, max: 2), putOff: putOff)
-    let book = TaskBook(habits: [habit])
-    let decision = Decision.log(habit, on: today, done: true)
+    let putOff = Routine.PutOff(until: today.adding(days: 3), on: today.adding(days: -1))
+    let routine = Routine(id: "h", name: "Run", rhythm: .init(min: 2, max: 2), putOff: putOff)
+    let book = TaskBook(routines: [routine])
+    let decision = Decision.log(routine, on: today, done: true)
     let logged = replay(book, decision.events)
-    #expect(logged.habits[0].days == [today])
-    #expect(replay(logged, decision.undo).habits[0] == habit)
+    #expect(logged.routines[0].days == [today])
+    #expect(replay(logged, decision.undo).routines[0] == routine)
   }
 
   @Test func aFirstStepGoesAboveTheNotesAndUndoPutsThemBack() throws {

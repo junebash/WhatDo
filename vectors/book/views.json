@@ -486,7 +486,7 @@
       }
     ],
     "projects": [],
-    "habits": []
+    "routines": []
   },
   "views": [
     {
@@ -526,10 +526,10 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [],
-      "habitsByLateness": [],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routines": [],
+      "routinesByLateness": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [],
       "daysPutOff": {
         "old": 2,
@@ -588,17 +588,17 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [],
-      "habitsByLateness": [],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routines": [],
+      "routinesByLateness": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-20",
           "tasks": [
             "finished early"
           ],
-          "habits": []
+          "routines": []
         }
       ],
       "daysPutOff": {
@@ -656,24 +656,24 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [],
-      "habitsByLateness": [],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routines": [],
+      "routinesByLateness": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-21",
           "tasks": [
             "finished"
           ],
-          "habits": []
+          "routines": []
         },
         {
           "date": "2026-10-20",
           "tasks": [
             "finished early"
           ],
-          "habits": []
+          "routines": []
         }
       ],
       "daysPutOff": {
@@ -729,24 +729,24 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [],
-      "habitsByLateness": [],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routines": [],
+      "routinesByLateness": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-21",
           "tasks": [
             "finished"
           ],
-          "habits": []
+          "routines": []
         },
         {
           "date": "2026-10-20",
           "tasks": [
             "finished early"
           ],
-          "habits": []
+          "routines": []
         }
       ],
       "daysPutOff": {

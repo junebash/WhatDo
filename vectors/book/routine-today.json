@@ -1,5 +1,5 @@
 {
-  "description": "A habit put on Today is on it that day only, whatever its status (Repot is resting), until it's done that day (Water plants). The day after, it's off again, done or not (Run, put on yesterday; nothing on the 22nd). The latest plan wins (Yoga), one without a date takes it off (Walk), archived habits leave (Old), and planning a habit not seen yet changes nothing. Those on Today are the latest against their rhythm first, like habitsByLateness. The record keeps the day as plannedFor; one never planned leaves it out.",
+  "description": "A routine put on Today is on it that day only, whatever its status (Repot is resting), until it's done that day (Water plants). The day after, it's off again, done or not (Run, put on yesterday; nothing on the 22nd). The latest plan wins (Yoga), one without a date takes it off (Walk), archived routines leave (Old), and planning a routine not seen yet changes nothing. Those on Today are the latest against their rhythm first, like routinesByLateness. The record keeps the day as plannedFor; one never planned leaves it out.",
   "events": [
     {
       "at": 1790870460000,
@@ -320,7 +320,7 @@
   "book": {
     "tasks": [],
     "projects": [],
-    "habits": [
+    "routines": [
       {
         "id": "stretch",
         "name": "Stretch",
@@ -462,7 +462,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "stretch",
           "status": {
@@ -528,7 +528,7 @@
           "lateness": 0
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "run",
         "floss",
         "walk",
@@ -539,10 +539,10 @@
         "water",
         "plants"
       ],
-      "habitsDoneOn": [
+      "routinesDoneOn": [
         "water"
       ],
-      "habitsOnToday": [
+      "routinesOnToday": [
         "floss",
         "yoga",
         "read",
@@ -553,28 +553,28 @@
         {
           "date": "2026-10-20",
           "tasks": [],
-          "habits": [
+          "routines": [
             "floss"
           ]
         },
         {
           "date": "2026-10-19",
           "tasks": [],
-          "habits": [
+          "routines": [
             "read"
           ]
         },
         {
           "date": "2026-10-17",
           "tasks": [],
-          "habits": [
+          "routines": [
             "plants"
           ]
         },
         {
           "date": "2026-10-15",
           "tasks": [],
-          "habits": [
+          "routines": [
             "run"
           ]
         }
@@ -595,7 +595,7 @@
       "contexts": [],
       "contextsSince": [],
       "projects": [],
-      "habits": [
+      "routines": [
         {
           "id": "stretch",
           "status": {
@@ -662,7 +662,7 @@
           "lateness": 0
         }
       ],
-      "habitsByLateness": [
+      "routinesByLateness": [
         "run",
         "floss",
         "walk",
@@ -673,41 +673,41 @@
         "water",
         "plants"
       ],
-      "habitsDoneOn": [],
-      "habitsOnToday": [],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
       "doneBefore": [
         {
           "date": "2026-10-21",
           "tasks": [],
-          "habits": [
+          "routines": [
             "water"
           ]
         },
         {
           "date": "2026-10-20",
           "tasks": [],
-          "habits": [
+          "routines": [
             "floss"
           ]
         },
         {
           "date": "2026-10-19",
           "tasks": [],
-          "habits": [
+          "routines": [
             "read"
           ]
         },
         {
           "date": "2026-10-17",
           "tasks": [],
-          "habits": [
+          "routines": [
             "plants"
           ]
         },
         {
           "date": "2026-10-15",
           "tasks": [],
-          "habits": [
+          "routines": [
             "run"
           ]
         }

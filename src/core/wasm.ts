@@ -15,7 +15,7 @@ interface Exports {
   readonly core_apply: (book: number, size: number) => number
   readonly core_release: (book: number) => void
   readonly core_query: (book: number, query: number, today: number, since: number) => number
-  readonly core_habit: (today: number, size: number) => number
+  readonly core_routine: (today: number, size: number) => number
   readonly core_days_put_off: (firstPlanned: number, scheduled: number, today: number) => number
   readonly core_add_days: (date: number, days: number) => number
   readonly core_days_between: (from: number, to: number) => number
@@ -85,7 +85,7 @@ export const emptyBook = 0
 
 /**
  * Applies events (in their decoded shape, as JSON) to a book and answers the new book's handle, along with its
- * tasks, projects and habits in order: an id alone for one that didn't change, the whole record otherwise.
+ * tasks, projects and routines in order: an id alone for one that didn't change, the whole record otherwise.
  */
 export const apply = (book: number, events: ReadonlyArray<unknown>): { readonly book: number; readonly changes: unknown } => {
   const next = core.core_apply(book, send(JSON.stringify(events)))
@@ -107,10 +107,10 @@ export const Query = {
   inbox: 7,
   contexts: 8,
   projects: 9,
-  habits: 10,
-  habitsDoneOn: 11,
+  routines: 10,
+  routinesDoneOn: 11,
   doneBefore: 12,
-  habitsOnToday: 13
+  routinesOnToday: 13
 } as const
 
 export const query = (book: number, which: number, today?: string, since?: string): unknown => {
@@ -120,9 +120,9 @@ export const query = (book: number, which: number, today?: string, since?: strin
   return JSON.parse(received())
 }
 
-/** A habit's status on `today` and its lateness, from its rhythm, days and put-off. */
-export const habit = (record: unknown, today: string): { readonly status: unknown; readonly lateness?: number } => {
-  if (!core.core_habit(pack(today), send(JSON.stringify(record)))) fail("a habit")
+/** A routine's status on `today` and its lateness, from its rhythm, days and put-off. */
+export const routine = (record: unknown, today: string): { readonly status: unknown; readonly lateness?: number } => {
+  if (!core.core_routine(pack(today), send(JSON.stringify(record)))) fail("a routine")
   return JSON.parse(received())
 }
 
