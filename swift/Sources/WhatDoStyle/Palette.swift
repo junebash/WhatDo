@@ -54,13 +54,14 @@ extension Color {
   }
 #endif
 
-/// A text button in the accent, as the web's links are; the system link style draws in the system's blue.
-public struct AccentLinkButtonStyle: ButtonStyle {
+/// A text button in the text color. The accent is kept for the next thing to do, so a link doesn't compete with it;
+/// the system link style draws in the system's blue.
+public struct TextLinkButtonStyle: ButtonStyle {
   public func makeBody(configuration: Configuration) -> some View {
-    configuration.label.foregroundStyle(Palette.accent).opacity(configuration.isPressed ? 0.6 : 1)
+    configuration.label.foregroundStyle(Palette.text).underline().opacity(configuration.isPressed ? 0.6 : 1)
   }
 }
 
-extension ButtonStyle where Self == AccentLinkButtonStyle {
-  public static var accentLink: Self { .init() }
+extension ButtonStyle where Self == TextLinkButtonStyle {
+  public static var textLink: Self { .init() }
 }

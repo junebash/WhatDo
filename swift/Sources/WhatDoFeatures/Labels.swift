@@ -71,6 +71,44 @@ extension Todo {
 
   public var skippedLabel: String? { skips > 0 ? "skipped \(skips)×" : nil }
 
+  /// The task's story in one line, from what the book records: "Captured Monday, put off 9 days, skipped once."
+  public func history(today: LocalDate, calendar: Calendar) -> String? {
+    var parts: [String] = []
+    if createdAt > 0 {
+      let captured = LocalDate(Date(timeIntervalSince1970: Double(createdAt) / 1000), in: calendar)
+      parts.append("captured \(captured.ago(today: today))")
+    }
+    let days = daysPutOff(today: today)
+    if days > 0 { parts.append("put off \(days) \(days == 1 ? "day" : "days")") }
+    if skips > 0 { parts.append("skipped \(skips == 1 ? "once" : "\(skips) times")") }
+    guard !parts.isEmpty else { return nil }
+    let line = parts.joined(separator: ", ")
+    return line.prefix(1).uppercased() + line.dropFirst() + "."
+  }
+
+  /// What a task's checkbox says about it before it's ticked, so a row needs no chip to show it.
+  public enum Mark: Equatable, Sendable {
+    case open, done, waiting, fromEarlier, putOff
+  }
+
+  public func mark(today: LocalDate) -> Mark {
+    switch placement {
+    case .done, .canceled: .done
+    case .waiting: .waiting
+    case .scheduled(let day) where day < today: .fromEarlier
+    default: daysPutOff(today: today) >= Self.putOffFromDays ? .putOff : .open
+    }
+  }
+
+  /// What the Inbox asks about a task, by why it's there.
+  public func sortQuestion(today: LocalDate) -> String {
+    switch placement {
+    case .waiting: "Can you do it now?"
+    case .scheduled(let day) where day < today: "Planned for \(day.ago(today: today)), didn't happen. When now?"
+    default: "When will you look at this?"
+    }
+  }
+
   /// Where an open task sits, for lists that mix days and the backlog.
   public func whenLabel(today: LocalDate) -> String? {
     switch placement {

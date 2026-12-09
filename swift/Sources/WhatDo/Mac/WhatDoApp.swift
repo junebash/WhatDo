@@ -9,7 +9,7 @@ struct WhatDoApp: App {
   var body: some Scene {
     WindowGroup {
       RootView(model: model)
-        .tint(Palette.accent)
+        .tint(Palette.text)
         .frame(minWidth: 680, minHeight: 440)
     }
     .commands {

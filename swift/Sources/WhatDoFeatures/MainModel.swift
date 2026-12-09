@@ -15,13 +15,13 @@ import WhatDoCore
 @Observable
 public final class MainModel {
   public enum Place: String, CaseIterable, Hashable, Identifiable, Sendable {
-    case inbox, today, later, routines
+    case inbox, today, later
     public var id: Self { self }
   }
 
-  /// Later lists the same tasks under the day they're on, or under the project they belong to.
-  public enum Grouping: Hashable, Sendable {
-    case day, project
+  /// Later's segments: the days ahead, projects, the backlog and what's waiting, and routines.
+  public enum Grouping: Hashable, CaseIterable, Sendable {
+    case day, project, someday, routines
   }
 
   @CasePathable
@@ -51,6 +51,7 @@ public final class MainModel {
     enum Local: Equatable {
       case timer(NowTimer?)
       case todayLine(TodayLine)
+      case context(String?)
     }
   }
 
@@ -72,6 +73,8 @@ public final class MainModel {
   public static let startDuration: TimeInterval = 10 * 60
   /// Days without opening the app on this Mac before "Welcome back" offers to clear what piled up.
   public static let welcomeBackAfterDays = 7
+  /// From this hour on this Mac's clock, Today wraps up the day.
+  public static let wrapUpFromHour = 18
   /// Days the done log adds each time it's asked for more.
   public static let doneLogPage = 7
   /// How long the line above the capture field stays.
@@ -88,8 +91,8 @@ public final class MainModel {
   public var notice: String?
   /// Why changes aren't reaching the server, shown while it lasts.
   public private(set) var connectionProblem: String?
-  /// Today's "Pick three": the picks so far, in order, while picking.
-  public private(set) var picks: [Todo.ID]?
+  /// Today's "Pick three": the picks so far, in order.
+  public private(set) var picks: [Todo.ID] = []
   /// While the Now timer runs, whether the rest of Today shows under the card.
   public var restShown = false
   /// How many days of the done log show; none while it's folded.
@@ -110,6 +113,8 @@ public final class MainModel {
   private var today = LocalDate(year: 1970, month: 1, day: 1)
   private var chosenContext: String?
   private var welcomeAnswered = false
+  /// Past `wrapUpFromHour` on this Mac's clock, kept in step by the minute.
+  private var evening = false
   @ObservationIgnored private var lineTimer: Task<Void, Never>?
 
   @ObservationIgnored @Shared(.appStorage("sortAsList")) public var sortAsList = false
@@ -117,6 +122,7 @@ public final class MainModel {
   @ObservationIgnored @Shared(.appStorage("nowTimer")) private var storedNowTimer = ""
   @ObservationIgnored @Shared(.appStorage("lastOpened")) private var lastOpened = ""
   @ObservationIgnored @Shared(.appStorage("welcomeBack")) private var welcomeBackDay = ""
+  @ObservationIgnored @Shared(.appStorage("dayPhase")) private var storedPhase = ""
 
   @ObservationIgnored public var onSignedOut: @MainActor () -> Void = unimplemented("MainModel.onSignedOut")
   @ObservationIgnored @Dependency(\.calendar) public var calendar
@@ -139,6 +145,7 @@ public final class MainModel {
         guard let self else { return }
         let day = LocalDate(date.now, in: calendar)
         if day != today { dayTurned(to: day) }
+        clockTicked()
       }
     }
     defer { dayTurns.cancel() }
@@ -159,7 +166,13 @@ public final class MainModel {
       $welcomeBackDay.withLock { $0 = day.description }
     }
     $lastOpened.withLock { $0 = day.description }
+    clockTicked()
     bookChanged()
+  }
+
+  private func clockTicked() {
+    let isEvening = calendar.component(.hour, from: date.now) >= Self.wrapUpFromHour
+    if evening != isEvening { evening = isEvening }
   }
 
   /// Keeps what's derived from the book in step with it: the Now timer stops once its task is no longer on today,
@@ -178,7 +191,6 @@ public final class MainModel {
   public func badge(for place: Place) -> Int {
     switch place {
     case .inbox: book?.inbox.count ?? 0
-    case .routines: book?.routineGroups.due.count ?? 0
     case .today, .later: 0
     }
   }
@@ -212,6 +224,7 @@ public final class MainModel {
     // The field keeps focus, so a brain dump is type, Return, type, Return.
     isCaptureFocused = true
     let typed = captureText
+    if narrow(to: typed.trimmingCharacters(in: .whitespacesAndNewlines)) { return }
     let (title, context) = Context.extract(typed.trimmingCharacters(in: .whitespacesAndNewlines))
     guard !title.isEmpty else { return }
     captureText = ""
@@ -221,6 +234,28 @@ public final class MainModel {
     } else if captureText.isEmpty {
       captureText = typed
     }
+  }
+
+  /// A lone "@errands" typed into the capture field narrows every place to that context, and "@" or "@all" shows
+  /// everything again, with Undo. Anything else is a task to capture.
+  private func narrow(to typed: String) -> Bool {
+    guard typed.hasPrefix("@"), !typed.contains(where: \.isWhitespace) else { return false }
+    let name = Context.normalize(String(typed.dropFirst()))
+    let before = contextFilter
+    if name == nil || name == "all" {
+      contextFilter = nil
+      captureText = ""
+      if before != nil { show(.offer(Offer(text: "Showing everything", local: .context(before)))) }
+      return true
+    }
+    guard let name, activeContexts.contains(name) else {
+      notice = "Nothing open is at @\(name ?? "")."
+      return true
+    }
+    contextFilter = name
+    captureText = ""
+    show(.offer(Offer(text: "Showing only @\(name)", local: .context(before))))
+    return true
   }
 
   /// The task captured last, offered "Do today" while it's still in the Inbox.
@@ -243,6 +278,7 @@ public final class MainModel {
     switch offer.local {
     case .timer(let timer): setTimer(timer)
     case .todayLine(let line): todayLine = line
+    case .context(let context): contextFilter = context
     case nil: break
     }
   }
@@ -413,7 +449,8 @@ public final class MainModel {
   }
 
   public func routinesDueButtonTapped() {
-    place = .routines
+    place = .later
+    grouping = .routines
   }
 
   // MARK: Signing out
@@ -487,21 +524,14 @@ extension MainModel {
     todayLine.folded.toggle()
   }
 
-  public func pickButtonTapped() {
-    picks = []
-  }
-
-  public func cancelPickingButtonTapped() {
-    picks = nil
-  }
-
   /// Picks or unpicks a task. Picking the last of the three puts the picks first, folds the rest away, and offers
   /// Undo, which asks again.
   public func pickTapped(_ task: Todo) async {
-    guard var picked = picks, let screen = todayScreen else { return }
+    guard let screen = todayScreen else { return }
+    var picked = picks
     if let i = picked.firstIndex(of: task.id) { picked.remove(at: i) } else { picked.append(task.id) }
     guard picked.count >= screen.plan.places else { return picks = picked }
-    picks = nil
+    picks = []
     todayLine = TodayLine(answered: true, folded: true)
     let tasks = picked.compactMap { id in screen.plan.planned.first { $0.id == id } }
     let decision = Decision.putFirst(tasks, in: screen.plan.planned)
@@ -527,6 +557,47 @@ extension MainModel {
 
   public func showMoreDaysTapped() {
     doneLogShown += Self.doneLogPage
+  }
+
+  // MARK: Phases
+
+  /// Today's three layouts. Plan decides what's left from earlier, what's due and which three matter; Do is the Now
+  /// card and the list; Wrap up shows what got done and asks about the rest.
+  public enum DayPhase: String, CaseIterable, Hashable, Identifiable, Sendable {
+    case plan, doing, wrapUp
+    public var id: Self { self }
+  }
+
+  /// The phase the day is in by itself: Do while a timer runs, Wrap up in the evening, Plan while something is left
+  /// to decide before the day can start, and Do otherwise.
+  public var automaticPhase: DayPhase {
+    guard let book, let screen = todayScreen else { return .doing }
+    if screen.running != nil { return .doing }
+    if evening { return .wrapUp }
+    if welcomeBack != nil || !book.inbox(in: contextFilter).leftovers.isEmpty || screen.asking { return .plan }
+    return .doing
+  }
+
+  /// The phase Today shows: the one chosen by hand, until the day moves on to another phase by itself.
+  public var phase: DayPhase {
+    let automatic = automaticPhase
+    let parts = storedPhase.split(separator: " ")
+    guard parts.count == 3, parts[0] == today.description[...], parts[1] == automatic.rawValue[...],
+      let chosen = DayPhase(rawValue: String(parts[2]))
+    else { return automatic }
+    return chosen
+  }
+
+  public func phaseTapped(_ phase: DayPhase) {
+    $storedPhase.withLock { $0 = "\(today) \(automaticPhase.rawValue) \(phase.rawValue)" }
+  }
+
+  /// Wrap up's "All to tomorrow", with Undo.
+  public func allToTomorrow(_ tasks: [Todo]) async {
+    guard !tasks.isEmpty else { return }
+    let moves = tasks.map { Decision.move($0, to: .scheduled(today.adding(days: 1))) }
+    guard await perform(moves.flatMap(\.events)) else { return }
+    show(.offer(Offer(text: "\(tasks.count) moved to Tomorrow", undo: moves.flatMap(\.undo))))
   }
 
   // MARK: Welcome back

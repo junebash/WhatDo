@@ -27,16 +27,22 @@ struct TaskDetailView: View {
           .lineLimit(2...8)
           .focused($focus, equals: .notes)
         if task.placement.isOpen {
+          if let history = task.history(today: today, calendar: calendar) {
+            Text(history).font(.callout).foregroundStyle(.secondary)
+          }
+          // The task as one sentence: each part shows what's set and opens its own choices.
           Section {
-            LabeledContent("When") {
-              Menu(whenLabel(task.placement, today)) {
-                Button("Today", systemImage: "sun.max") { move(.scheduled(today)) }
-                Button("Tomorrow", systemImage: "arrow.right") { move(.scheduled(today.adding(days: 1))) }
-                Button("Pick Day…", systemImage: "calendar") { pickingDay = true }
-                Button("Backlog", systemImage: "tray") { move(.backlog) }
-                Button("Waiting…", systemImage: "hourglass") { model.holding = true }
+            FlowLayout(spacing: 6) {
+              let when = whenPhrase(task.placement, today)
+              Text(when.lead)
+              Menu(when.token) {
+                Button("Today", systemImage: Move.today.symbol) { move(.scheduled(today)) }
+                Button("Tomorrow", systemImage: Move.tomorrow.symbol) { move(.scheduled(today.adding(days: 1))) }
+                Button("Pick Day…", systemImage: Move.day(today).symbol) { pickingDay = true }
+                Button("Backlog", systemImage: Move.backlog.symbol) { move(.backlog) }
+                Button("Waiting…", systemImage: Move.waiting(days: 0).symbol) { model.holding = true }
               }
-              .fixedSize()
+              .sentenceToken(set: true)
               .popover(isPresented: $pickingDay) {
                 DatePicker(
                   "Pick a day",
@@ -52,21 +58,16 @@ struct TaskDetailView: View {
                 .labelsHidden()
                 .padding()
               }
-            }
-            if model.holding {
-              LabeledContent("Check back") {
-                HStack { CheckBackButtons(today: today, current: task.placement.waitingDay) { move(.waiting($0)) } }
-              }
-            }
-            LabeledContent("Where") {
+              Text("at")
               WhereMenu(contexts: model.main?.recentContexts ?? [], current: task.context, naming: $namingContext, icon: false) { context in
                 // Tapping the context it has takes it off, so only a change is sent.
                 if context != task.context, let context = context ?? task.context { Task { await model.contextTapped(context) } }
               }
-            }
-            LabeledContent("Project") {
+              .sentenceToken(set: task.context != nil)
+              Text("for")
               let projects = model.main?.book?.contents.openProjects ?? []
-              Menu(projects.first { $0.project.id == task.project }?.project.name ?? "None") {
+              let project = projects.first { $0.project.id == task.project }?.project.name
+              Menu(project ?? "no project") {
                 Picker("Project", selection: Binding(get: { task.project }, set: { id in Task { await model.projectTapped(id) } })) {
                   Text("None").tag(Project.ID?.none)
                   ForEach(projects, id: \.project.id) { Text($0.project.name).tag(Project.ID?.some($0.project.id)) }
@@ -75,15 +76,21 @@ struct TaskDetailView: View {
                 Divider()
                 Button("New Project…", systemImage: "plus") { namingProject = true }
               }
-              .fixedSize()
+              .sentenceToken(set: project != nil)
+            }
+            .padding(.vertical, 4)
+            if model.holding {
+              LabeledContent("Check back") {
+                HStack { CheckBackButtons(today: today, current: task.placement.waitingDay) { move(.waiting($0)) } }
+              }
             }
           }
           Section {
             if model.canBeNextAction {
               Button("Make Next Action", systemImage: "arrow.up.forward") { Task { await model.makeNextActionTapped() } }
             }
-            Button("Complete", systemImage: "checkmark.circle") { move(.done(today)) }
-            Button("Drop", systemImage: "trash", role: .destructive) { move(.canceled) }
+            Button("Done", systemImage: Move.done.symbol) { move(.done(today)) }
+            Button("Drop", systemImage: Move.drop.symbol, role: .destructive) { move(.canceled) }
           }
         }
       }
@@ -105,7 +112,8 @@ struct TaskDetailView: View {
     }
     .toolbar {
       ToolbarItem(placement: .confirmationAction) {
-        Button("Done") { Task { await model.closeTapped() } }.keyboardShortcut(.cancelAction)
+        // "Close", since Done finishes the task.
+        Button("Close") { Task { await model.closeTapped() } }.keyboardShortcut(.cancelAction)
       }
     }
     .detailSheet()
@@ -115,10 +123,21 @@ struct TaskDetailView: View {
     Task { await model.move(to: placement) }
   }
 
-  private func whenLabel(_ placement: Placement, _ today: LocalDate) -> String {
-    if let day = placement.scheduledDay { return day.label(today: today) }
-    if let day = placement.waitingDay { return "Waiting · \(day.label(today: today))" }
-    return placement == .backlog ? "Backlog" : "Inbox"
+  /// Where the task is, as the start of its sentence: "On" Today, "In" the Backlog, "Waiting till" Monday.
+  private func whenPhrase(_ placement: Placement, _ today: LocalDate) -> (lead: String, token: String) {
+    if let day = placement.scheduledDay { return ("On", day.label(today: today)) }
+    if let day = placement.waitingDay { return ("Waiting till", day.label(today: today)) }
+    return ("In", placement == .backlog ? "the Backlog" : "the Inbox")
+  }
+}
+
+extension View {
+  /// A part of a task's sentence: a menu that reads as a word, muted while nothing is set.
+  func sentenceToken(set: Bool) -> some View {
+    menuStyle(.button)
+      .buttonStyle(.bordered)
+      .foregroundStyle(set ? Color.primary : Color.secondary)
+      .fixedSize()
   }
 }
 

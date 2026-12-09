@@ -19,8 +19,6 @@ struct MainView: View {
               Text(model.dateSubtitle).font(.subheadline).foregroundStyle(.secondary)
             }
           }
-          ToolbarItem(placement: .topBarTrailing) { ContextFilter(model: model) }
-          ToolbarItem(placement: .topBarTrailing) { MoreMenu(model: model) }
           // Every field keeps the keyboard for the next entry, as on the web, so this is the way to put it away.
           ToolbarItemGroup(placement: .keyboard) {
             Spacer()
@@ -66,7 +64,7 @@ private struct Tabs: View {
             .font(.caption)
             .lineLimit(1)
           }
-          .foregroundStyle(current ? Palette.accent : Palette.textMuted)
+          .foregroundStyle(current ? Palette.text : Palette.textMuted)
           .fontWeight(current ? .semibold : .regular)
           .frame(maxWidth: .infinity, minHeight: 44)
           .contentShape(Rectangle())

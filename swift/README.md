@@ -12,9 +12,12 @@ the web app (`WhatDoSync`), and syncs them live over the Swift server's
 `/api/v1/device-sync` socket with its access token. It needs the Swift server
 (`swift/Server`) with `WHATDO_ACCOUNT_USER` set.
 
-It has the Inbox, Today (with the day's three and "If there's time"), Later
-and Routines. The capture field under them (⌘N) files to the Inbox, `@context`
-included, with "Do today" for the task just captured. Clicking a task opens its
+It has three places, unlike the web's four. The Inbox asks one question per card. Today moves
+through Plan (leftovers, routines due, the day's three), Do (the Now card and the list) and Wrap up (what got
+done, then what didn't), on its own from the clock and what's left, or by hand. Later holds Days, Projects,
+Someday (the backlog, oldest first, and what's waiting) and Routines. The capture field under them (⌘N) files to the
+Inbox, `@context` included, with "Do today" for the task just captured. A lone `@errands` narrows every place to
+that context instead, and `@` shows everything again. Clicking a task opens its
 sheet: rename it, edit its notes or context, or move it. Changes apply and save
 on the Mac at once and go up whenever the server is reachable; other devices'
 changes arrive as they're made. "Today" is the Mac's own day.

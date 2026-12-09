@@ -21,8 +21,10 @@ struct TaskRow<Actions: View>: View {
     let isOpen = task.placement.isOpen
     HStack(alignment: .firstTextBaseline, spacing: 8) {
       Button { Task { await model.checkboxTapped(task) } } label: {
-        Image(systemName: isOpen ? "circle" : "checkmark.circle.fill")
-          .foregroundStyle(isOpen ? .secondary : Palette.accent)
+        let mark = task.mark(today: book.today)
+        Image(systemName: mark.symbol)
+          .foregroundStyle(mark == .putOff || mark == .fromEarlier ? Palette.text : Color.secondary)
+          .accessibilityLabel(mark.label)
       }
       .buttonStyle(.borderless)
       .help(isOpen ? "Mark done" : "Mark not done")
@@ -32,7 +34,9 @@ struct TaskRow<Actions: View>: View {
           Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(1)
         }
         let facts = [meta, task.context.map { "@\($0)" }].compactMap { $0 }
-        let badges = [projectBadge, task.putOffLabel(today: book.today), isOpen ? task.skippedLabel : nil].compactMap { $0 }
+        // Being put off shows in the checkbox; the count comes back once it has gone on for weeks.
+        let longPutOff = task.daysPutOff(today: book.today) >= 3 * Todo.putOffFromDays ? task.putOffLabel(today: book.today) : nil
+        let badges = [projectBadge, longPutOff, isOpen ? task.skippedLabel : nil].compactMap { $0 }
         if !facts.isEmpty || !badges.isEmpty {
           HStack(spacing: 6) {
             if !facts.isEmpty { Text(facts.joined(separator: " · ")) }
@@ -54,10 +58,10 @@ struct TaskRow<Actions: View>: View {
       if isOpen {
         if upNow { Button("Up Now", systemImage: "arrow.up.to.line") { Task { await model.upNow(task) } } }
         if task.placement != .scheduled(book.today) {
-          Button(task.placement.waitingDay != nil ? "Ready" : "Today", systemImage: "sun.max") { Task { await model.move(task, .today) } }
+          Button("Today", systemImage: Move.today.symbol) { Task { await model.move(task, .today) } }
         }
-        Button("Tomorrow", systemImage: "arrow.right") { Task { await model.move(task, .tomorrow) } }
-        Button("Backlog", systemImage: "tray") { Task { await model.move(task, .backlog) } }
+        Button("Tomorrow", systemImage: Move.tomorrow.symbol) { Task { await model.move(task, .tomorrow) } }
+        Button("Backlog", systemImage: Move.backlog.symbol) { Task { await model.move(task, .backlog) } }
         Divider()
       }
       Button("Details…", systemImage: "info.circle") { model.taskTapped(task) }
@@ -86,6 +90,43 @@ struct TaskRow<Actions: View>: View {
   }
 }
 
+extension Todo.Mark {
+  var symbol: String {
+    switch self {
+    case .open: "circle"
+    case .done: "checkmark.circle.fill"
+    case .waiting: "hourglass.circle"
+    case .fromEarlier: "arrow.uturn.backward.circle"
+    case .putOff: "circle.dashed"
+    }
+  }
+
+  var label: String {
+    switch self {
+    case .open: "Not done"
+    case .done: "Done"
+    case .waiting: "Waiting"
+    case .fromEarlier: "From earlier"
+    case .putOff: "Put off a week or more"
+    }
+  }
+}
+
+extension Move {
+  /// Each place's one glyph, wherever a task is sent there: rows, cards, the sheet and the Now card.
+  var symbol: String {
+    switch self {
+    case .today: "sun.max"
+    case .tomorrow: "arrow.right"
+    case .backlog: "tray"
+    case .day: "calendar"
+    case .waiting: "hourglass"
+    case .done: "checkmark"
+    case .drop: "trash"
+    }
+  }
+}
+
 extension TaskRow where Actions == EmptyView {
   init(model: MainModel, book: Book, task: Todo, meta: String? = nil, inProject: Bool = false, pull: Bool = false, upNow: Bool = false) {
     self.init(model: model, book: book, task: task, meta: meta, inProject: inProject, pull: pull, upNow: upNow) { EmptyView() }
@@ -94,7 +135,7 @@ extension TaskRow where Actions == EmptyView {
 
 /// A button that sits in a list as a row: its icon in the column the checkboxes use and its title where their titles
 /// start, so it lines up with the rows around it. It takes a task row's height, and reads as quiet text unless it's
-/// the way to add something or go somewhere.
+/// the way to add something or go somewhere, which reads as text.
 struct ListRowButton: View {
   let title: String
   let systemImage: String
@@ -110,7 +151,7 @@ struct ListRowButton: View {
         Text(title)
         Spacer()
       }
-      .foregroundStyle(accent ? Palette.accent : Color.secondary)
+      .foregroundStyle(accent ? Palette.text : Color.secondary)
       .padding(.vertical, 2)
       .contentShape(Rectangle())
     }
@@ -128,9 +169,9 @@ struct Badge: View {
     Text(text)
       .padding(.horizontal, 6)
       .padding(.vertical, 1)
-      .background(warn ? Palette.review : accent ? Palette.accent.opacity(0.16) : Palette.surfaceMuted, in: Capsule())
+      .background(warn ? Palette.review : Palette.surfaceMuted, in: Capsule())
       .overlay { if warn { Capsule().strokeBorder(Palette.reviewBorder) } }
-      .foregroundStyle(warn ? Palette.text : accent ? Palette.accent : Palette.textMuted)
+      .foregroundStyle(warn || accent ? Palette.text : Palette.textMuted)
   }
 }
 
@@ -252,6 +293,6 @@ struct DayPickerButton: View {
 extension View {
   /// Marks the choice that says where things are now.
   func marked(_ on: Bool) -> some View {
-    tint(on ? Palette.accent : nil).buttonStyle(.bordered).fontWeight(on ? .semibold : .regular)
+    tint(on ? Palette.text : nil).buttonStyle(.bordered).fontWeight(on ? .semibold : .regular)
   }
 }

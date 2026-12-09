@@ -58,10 +58,11 @@ struct MainModelTests {
   }
 
   /// A model whose writes apply to a fake device's book, recorded in order.
-  func model(_ book: TaskBook = TaskBook(), written: LockIsolated<[TaskEvent]>) -> (MainModel, FakeDevice) {
+  func model(_ book: TaskBook = TaskBook(), at hour: Double = 12, written: LockIsolated<[TaskEvent]>) -> (MainModel, FakeDevice) {
     let device = FakeDevice(book)
     let model = withDependencies {
       onToday(&$0)
+      $0.date.now = today.date(in: $0.calendar).addingTimeInterval(hour * 3600)
       $0.uuid = .incrementing
       $0.defaultAppStorage = UserDefaults(suiteName: UUID().uuidString)!
       $0.whatDo.updates = device.updates
@@ -97,6 +98,19 @@ struct MainModelTests {
         .taskMoved(id: id, to: .scheduled(today)),
       ])
     #expect(model.capturedTask == nil)
+
+    // A lone @context narrows every place instead of capturing a task, and Undo shows everything again.
+    let count = written.value.count
+    model.captureText = "@Errands"
+    await model.captureSubmitted()
+    #expect(model.contextFilter == "errands")
+    #expect(model.captureText == "")
+    await model.undoButtonTapped()
+    #expect(model.contextFilter == nil)
+    model.captureText = "@nowhere"
+    await model.captureSubmitted()
+    #expect(model.contextFilter == nil)
+    #expect(written.value.count == count)
   }
 
   @Test func undoTakesAMoveBackWithoutCountingItAsPutOff() async throws {
@@ -162,6 +176,40 @@ struct MainModelTests {
     await model.dropped(listed()[3], before: listed()[1])
     await settle { order() == ["d", "a", "b", "c"] }
     #expect(order() == ["d", "a", "b", "c"])
+  }
+
+  @Test func todayMovesThroughItsPhasesAndAChosenPhaseHoldsUntilTheDayMovesOn() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let yesterday = today.adding(days: -1)
+    let leftover = Todo(id: "old", title: "Old", placement: .scheduled(yesterday), firstPlanned: yesterday)
+    let planned = Todo(id: "new", title: "New", placement: .scheduled(today), firstPlanned: today)
+    let (model, device) = model(TaskBook(tasks: [leftover, planned]), written: written)
+    let running = await start(model)
+    defer { running.cancel() }
+
+    // Something left from yesterday to decide: the day starts with Plan, and choosing Do holds.
+    #expect(model.phase == .plan)
+    model.phaseTapped(.doing)
+    #expect(model.phase == .doing)
+
+    // Once it's decided, the day is in Do by itself, and Plan chosen now holds in turn.
+    await model.move(leftover, to: .backlog)
+    await settle { model.automaticPhase == .doing }
+    model.phaseTapped(.plan)
+    #expect(model.phase == .plan)
+
+    // All to tomorrow moves what didn't happen, and Undo puts it back as it was.
+    await model.allToTomorrow([planned])
+    await settle { device.book.value.tasks.first { $0.id == "new" }?.placement == .scheduled(today.adding(days: 1)) }
+    await model.undoButtonTapped()
+    await settle { device.book.value.tasks.first { $0.id == "new" }?.placement == .scheduled(today) }
+    #expect(device.book.value.tasks.first { $0.id == "new" } == planned)
+
+    // In the evening the day wraps up, even with a leftover still undecided.
+    let (evening, _) = self.model(TaskBook(tasks: [leftover, planned]), at: 19, written: written)
+    let wrapping = await start(evening)
+    defer { wrapping.cancel() }
+    #expect(evening.phase == .wrapUp)
   }
 
   @Test func theSheetSavesAsItGoesAndAMoveClosesIt() async throws {

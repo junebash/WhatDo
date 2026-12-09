@@ -37,6 +37,8 @@ public struct SortQueue: Equatable, Sendable {
   public var keepAsProject = true
   /// Read when the card came up: a card stays with its task after it's decided.
   public internal(set) var origin = ""
+  /// The card's headline: what it asks, by why the task is in the Inbox.
+  public internal(set) var question = ""
   public internal(set) var wasWaiting = false
   var cardID: Todo.ID?
 
@@ -63,6 +65,7 @@ public struct SortQueue: Equatable, Sendable {
       firstStep = task.title
       keepAsProject = true
       origin = task.origin
+      question = task.sortQuestion(today: book.today)
       wasWaiting = task.placement.waitingDay != nil
     }
     current = next

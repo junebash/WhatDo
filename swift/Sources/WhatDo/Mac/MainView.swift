@@ -10,7 +10,7 @@ struct MainView: View {
     NavigationSplitView {
       List(selection: $model.place) {
         ForEach(MainModel.Place.allCases) { place in
-          Label { Text(place.title) } icon: { Image(systemName: place.systemImage).foregroundStyle(Palette.accent) }
+          Label(place.title, systemImage: place.systemImage)
             .badge(model.badge(for: place))
         }
       }
@@ -19,10 +19,6 @@ struct MainView: View {
       PlaceView(model: model)
         .navigationTitle((model.place ?? .today).title)
         .navigationSubtitle(model.dateSubtitle)
-        .toolbar {
-          ToolbarItem { ContextFilter(model: model) }
-          ToolbarItem { MoreMenu(model: model) }
-        }
         .mainChrome(model) { EmptyView() }
     }
   }

@@ -25,7 +25,7 @@ private struct MainChrome<Bottom: View>: ViewModifier {
           }
           if let notice = model.notice {
             Banner(text: notice, systemImage: "exclamationmark.triangle") {
-              Button("Dismiss") { model.notice = nil }.buttonStyle(.accentLink)
+              Button("Dismiss") { model.notice = nil }.buttonStyle(.textLink)
             }
           }
         }
@@ -51,7 +51,6 @@ struct PlaceView: View {
         case .inbox: InboxView(model: model, book: book)
         case .today: TodayView(model: model, book: book)
         case .later: LaterView(model: model, book: book)
-        case .routines: RoutinesView(model: model, book: book)
         }
       } else {
         ProgressView()
@@ -87,30 +86,6 @@ extension Banner where Accessory == EmptyView {
   }
 }
 
-/// The ⋯ menu of the web's header.
-struct MoreMenu: View {
-  let model: MainModel
-
-  var body: some View {
-    Menu {
-      // What used to sit on the places themselves: the daily three on Today, sending the whole Inbox to the Backlog.
-      if model.place ?? .today == .today, model.todayScreen?.asking == true, model.picks == nil {
-        Button("Pick Three", systemImage: "star") { model.pickButtonTapped() }
-        Button("Not Today", systemImage: "star.slash") { model.notNowPickingButtonTapped() }
-        Divider()
-      }
-      if model.place == .inbox, model.sortQueue.queued.count > 1 {
-        Button("All to Backlog", systemImage: "tray.and.arrow.down") { Task { await model.allToBacklog(model.sortQueue.queued) } }
-        Divider()
-      }
-      Toggle("Inbox as a List", isOn: Binding(model.$sortAsList))
-    } label: {
-      Image(systemName: "ellipsis.circle")
-    }
-    .help("More")
-  }
-}
-
 extension MainModel {
   /// Today's date beside its title, as the web's header shows it.
   var dateSubtitle: String {
@@ -119,20 +94,18 @@ extension MainModel {
   }
 }
 
-/// Narrows every place to one context. Only shown once some open task has a context.
-struct ContextFilter: View {
-  @Bindable var model: MainModel
+/// The context every place is narrowed to, shown above the capture field that narrowed it, with a way back to all.
+struct NarrowedChip: View {
+  let model: MainModel
 
   var body: some View {
-    if !model.activeContexts.isEmpty {
-      Menu(model.contextFilter.map { "@\($0)" } ?? "@ All") {
-        Button("All") { model.contextFilter = nil }
-        Divider()
-        ForEach(model.activeContexts, id: \.self) { context in
-          Toggle("@\(context)", isOn: Binding(get: { model.contextFilter == context }, set: { _ in model.contextFilter = context }))
-        }
+    if let context = model.contextFilter {
+      Button { model.contextFilter = nil } label: {
+        Label("@\(context)", systemImage: "xmark.circle.fill").font(.callout)
       }
-      .help("Show one context")
+      .buttonStyle(.bordered)
+      .help("Show every context")
+      .accessibilityLabel("Showing only @\(context). Show everything")
     }
   }
 }
@@ -143,7 +116,6 @@ extension MainModel.Place {
     case .inbox: "Inbox"
     case .today: "Today"
     case .later: "Later"
-    case .routines: "Routines"
     }
   }
 
@@ -152,7 +124,6 @@ extension MainModel.Place {
     case .inbox: "tray"
     case .today: "sun.max"
     case .later: "calendar"
-    case .routines: "arrow.triangle.2.circlepath"
     }
   }
 
@@ -161,7 +132,6 @@ extension MainModel.Place {
     case .inbox: "1"
     case .today: "2"
     case .later: "3"
-    case .routines: "4"
     }
   }
 }
@@ -196,7 +166,7 @@ struct CaptureBar<Tabs: View>: View {
           Text(onToday ? "On Today" : "Added to Inbox").bold()
           Text(title).foregroundStyle(.secondary).lineLimit(1)
           if !onToday, model.capturedTask != nil {
-            Button("Do today") { Task { await model.doTodayButtonTapped() } }.buttonStyle(.accentLink)
+            Button("Do today") { Task { await model.doTodayButtonTapped() } }.buttonStyle(.textLink)
           }
         }
         .font(.callout)
@@ -205,7 +175,7 @@ struct CaptureBar<Tabs: View>: View {
           // Two lines, so a long title doesn't push the "→ Tomorrow" it ends with out of view.
           Text(offer.text).lineLimit(2)
           Button("Undo") { Task { await model.undoButtonTapped() } }
-            .buttonStyle(.accentLink)
+            .buttonStyle(.textLink)
             .keyboardShortcut("z")
         }
         .font(.callout)
@@ -213,7 +183,8 @@ struct CaptureBar<Tabs: View>: View {
         EmptyView()
       }
       if !typing { tabs }
-      TextField("Capture", text: $model.captureText, prompt: Text("Capture"))
+      NarrowedChip(model: model)
+      TextField("Capture", text: $model.captureText, prompt: Text(model.activeContexts.isEmpty ? "Capture" : "Capture, or @ to narrow"))
         .textFieldStyle(.roundedBorder)
         .focused($focused)
         .onSubmit {
