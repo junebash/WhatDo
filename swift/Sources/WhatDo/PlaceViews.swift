@@ -219,14 +219,12 @@ struct WrapUpPhase: View {
 
   var body: some View {
     let done = plan.done.count + plan.routinesDone.count
-    Section(done == 0 ? "Nothing done today" : "You did \(done) today") {
-      if done == 0 { Text("That happens. Tomorrow starts fresh.").foregroundStyle(.secondary) }
+    Section("Done today · \(done)") {
       ForEach(plan.done) { TaskRow(model: model, book: book, task: $0) }
       ForEach(plan.routinesDone) { RoutineDoneRow(model: model, routine: $0, date: book.today) }
     }
     if !plan.planned.isEmpty {
-      Section("Didn't happen · \(plan.planned.count)") {
-        Text("The morning asks about these. Or move them now.").foregroundStyle(.secondary)
+      Section("Unfinished · \(plan.planned.count)") {
         ForEach(plan.planned) { TaskRow(model: model, book: book, task: $0) }
         ChoiceRow {
           Button("All to Tomorrow") { Task { await model.allToTomorrow(plan.planned) } }
