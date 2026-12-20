@@ -18,8 +18,10 @@ struct MainView: View {
     } detail: {
       PlaceView(model: model)
         .navigationTitle((model.place ?? .today).title)
-        .navigationSubtitle(model.dateSubtitle)
-        .mainChrome(model) { EmptyView() }
+        .navigationSubtitle(model.place == .today ? model.dateSubtitle : "")
+        .problemBanners(model)
+        .safeAreaInset(edge: .bottom, spacing: 0) { CaptureBar(model: model) }
+        .mainChrome(model)
     }
   }
 }

@@ -5,32 +5,33 @@ import WhatDoCore
 import WhatDoFeatures
 
 extension View {
-  /// What both apps put around the places: the banners above, the capture bar below, the sheets and alerts, and the
-  /// model's task. `bottom` is what goes under the capture field's line, such as the iPhone's tabs.
-  func mainChrome<Bottom: View>(_ model: MainModel, @ViewBuilder bottom: () -> Bottom) -> some View {
-    modifier(MainChrome(model: model, bottom: bottom()))
+  /// What both apps put around all the places, once: the sheets and alerts, and the model's task.
+  func mainChrome(_ model: MainModel) -> some View {
+    modifier(MainChrome(model: model))
   }
-}
 
-private struct MainChrome<Bottom: View>: ViewModifier {
-  @Bindable var model: MainModel
-  let bottom: Bottom
-
-  func body(content: Content) -> some View {
-    content
-      .safeAreaInset(edge: .top, spacing: 0) {
-        VStack(spacing: 0) {
-          if let problem = model.connectionProblem {
-            Banner(text: problem, systemImage: "wifi.slash")
-          }
-          if let notice = model.notice {
-            Banner(text: notice, systemImage: "exclamationmark.triangle") {
-              Button("Dismiss") { model.notice = nil }.buttonStyle(.textLink)
-            }
+  /// What went wrong, above one place's content and under its bar.
+  func problemBanners(_ model: MainModel) -> some View {
+    safeAreaInset(edge: .top, spacing: 0) {
+      VStack(spacing: 0) {
+        if let problem = model.connectionProblem {
+          Banner(text: problem, systemImage: "wifi.slash")
+        }
+        if let notice = model.notice {
+          Banner(text: notice, systemImage: "exclamationmark.triangle") {
+            Button("Dismiss") { model.notice = nil }.buttonStyle(.textLink)
           }
         }
       }
-      .safeAreaInset(edge: .bottom, spacing: 0) { CaptureBar(model: model) { bottom } }
+    }
+  }
+}
+
+private struct MainChrome: ViewModifier {
+  @Bindable var model: MainModel
+
+  func body(content: Content) -> some View {
+    content
       .task { await model.task() }
       .sheet(item: $model.destination.taskDetail) { TaskDetailView(model: $0) }
       .sheet(item: $model.destination.routineDetail) { RoutineDetailView(model: $0) }
@@ -40,14 +41,15 @@ private struct MainChrome<Bottom: View>: ViewModifier {
   }
 }
 
-/// The place open now, or a spinner until the device has loaded.
+/// A place, the one open now unless named, or a spinner until the device has loaded.
 struct PlaceView: View {
   let model: MainModel
+  var place: MainModel.Place? = nil
 
   var body: some View {
     Group {
       if let book = model.book {
-        switch model.place ?? .today {
+        switch place ?? model.place ?? .today {
         case .inbox: InboxView(model: model, book: book)
         case .today: TodayView(model: model, book: book)
         case .later: LaterView(model: model, book: book)
@@ -57,7 +59,27 @@ struct PlaceView: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
-    .background(Palette.bg)
+    .background(Color.groupedBackground)
+  }
+}
+
+extension Color {
+  /// The system's grouped background, which Today's lists already sit on, for every place, so no screen changes color.
+  static var groupedBackground: Color {
+    #if os(iOS)
+      Color(uiColor: .systemGroupedBackground)
+    #else
+      Color(nsColor: .windowBackgroundColor)
+    #endif
+  }
+
+  /// What a list's rows sit on, for a card or a column that isn't in a list.
+  static var rowBackground: Color {
+    #if os(iOS)
+      Color(uiColor: .secondarySystemGroupedBackground)
+    #else
+      Color(nsColor: .controlBackgroundColor)
+    #endif
   }
 }
 
@@ -89,7 +111,7 @@ extension Banner where Accessory == EmptyView {
 extension MainModel {
   /// Today's date beside its title, as the web's header shows it.
   var dateSubtitle: String {
-    guard place == .today, let book else { return "" }
+    guard let book else { return "" }
     return book.today.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
   }
 }
@@ -138,17 +160,38 @@ extension MainModel.Place {
 
 /// The one place to add a task. It asks nothing and files to the Inbox; the field keeps focus. The line above it
 /// says what was captured or decided, with Do today or Undo, and leaves by itself.
-///
-/// `tabs` go between that line and the field, as on the web's phone layout; like the Now strip, they're put away while
-/// the keyboard is up.
-struct CaptureBar<Tabs: View>: View {
+struct CaptureBar: View {
   @Bindable var model: MainModel
-  @ViewBuilder var tabs: Tabs
-  @FocusState private var focused: Bool
+  /// An iPhone's keyboard is up, for this field or another, so the bar offers Done to put it away.
+  var typing = false
+  var done: () -> Void = {}
 
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
-      if !typing, model.place != .today, let timer = model.timer, let task = model.book?.tasks.first(where: { $0.id == timer.id }) {
+      CaptureStatus(model: model)
+      NarrowedChip(model: model)
+      HStack(spacing: 12) {
+        CaptureField(model: model).textFieldStyle(.roundedBorder)
+        if typing { Button("Done", action: done).fontWeight(.semibold) }
+      }
+    }
+    .padding(12)
+    .background(Color.groupedBackground)
+  }
+}
+
+/// Above the capture field: the running Now task from other places, and the line saying what was just captured or
+/// decided. Put away while the iPhone's keyboard is up.
+struct CaptureStatus: View {
+  @Bindable var model: MainModel
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    // Side by side at accessibility sizes, each part would be left a few letters.
+    let large = typeSize.isAccessibilitySize
+    let parts = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+    if !typing {
+      if model.place != .today, let timer = model.timer, let task = model.book?.tasks.first(where: { $0.id == timer.id }) {
         Button { model.go(to: .today) } label: {
           HStack {
             TimerText(endsAt: timer.endsAt).font(.callout.monospacedDigit().bold()).foregroundStyle(.tint)
@@ -160,51 +203,57 @@ struct CaptureBar<Tabs: View>: View {
         .buttonStyle(.plain)
         .help("Now: \(task.title). Open Today.")
       }
-      switch model.line {
-      case .captured(_, let title, let onToday):
-        HStack(spacing: 6) {
-          Text(onToday ? "On Today" : "Added to Inbox").bold()
-          Text(title).foregroundStyle(.secondary).lineLimit(1)
-          if !onToday, model.capturedTask != nil {
-            Button("Do today") { Task { await model.doTodayButtonTapped() } }.buttonStyle(.textLink)
-          }
-        }
-        .font(.callout)
-      case .offer(let offer):
-        HStack(spacing: 6) {
-          // Two lines, so a long title doesn't push the "→ Tomorrow" it ends with out of view.
-          Text(offer.text).lineLimit(2)
-          Button("Undo") { Task { await model.undoButtonTapped() } }
-            .buttonStyle(.textLink)
-            .keyboardShortcut("z")
-        }
-        .font(.callout)
-      case nil:
-        EmptyView()
-      }
-      if !typing { tabs }
-      NarrowedChip(model: model)
-      TextField("Capture", text: $model.captureText, prompt: Text(model.activeContexts.isEmpty ? "Capture" : "Capture, or @ to narrow"))
-        .textFieldStyle(.roundedBorder)
-        .focused($focused)
-        .onSubmit {
-          Task { await model.captureSubmitted() }
-          // Return puts the keyboard away on the iPhone; the next entry should find it still up.
-          focused = true
-        }
     }
-    .padding(12)
-    .background(Palette.bg)
-    .bind($model.isCaptureFocused, to: $focused)
+    switch model.line {
+    case .captured(_, let title, let onToday):
+      parts {
+        Text(onToday ? "On Today" : "Added to Inbox").bold()
+        Text(title).foregroundStyle(.secondary).lineLimit(large ? 2 : 1)
+        if !onToday, model.capturedTask != nil {
+          Button("Do today") { Task { await model.doTodayButtonTapped() } }.buttonStyle(.textLink)
+        }
+      }
+      .font(.callout)
+    case .offer(let offer):
+      parts {
+        // Two lines, so a long title doesn't push the "→ Tomorrow" it ends with out of view.
+        Text(offer.text).lineLimit(large ? 4 : 2)
+        Button("Undo") { Task { await model.undoButtonTapped() } }
+          .buttonStyle(.textLink)
+          .keyboardShortcut("z")
+      }
+      .font(.callout)
+    case nil:
+      EmptyView()
+    }
   }
+
+  var isEmpty: Bool { model.line == nil && (typing || model.place == .today || model.timer == nil) }
 
   /// The iPhone's keyboard is up for the field. A Mac's field keeps focus and has no keyboard to make room for.
   private var typing: Bool {
     #if os(iOS)
-      focused
+      model.isCaptureFocused
     #else
       false
     #endif
+  }
+}
+
+/// The capture field itself; its style is the window's to choose.
+struct CaptureField: View {
+  @Bindable var model: MainModel
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    TextField("Capture", text: $model.captureText, prompt: Text(model.activeContexts.isEmpty ? "Capture" : "Capture, or @ to narrow"))
+      .focused($focused)
+      .onSubmit {
+        Task { await model.captureSubmitted() }
+        // Return puts the keyboard away on the iPhone; the next entry should find it still up.
+        focused = true
+      }
+      .bind($model.isCaptureFocused, to: $focused)
   }
 }
 

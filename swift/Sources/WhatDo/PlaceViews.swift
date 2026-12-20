@@ -26,19 +26,20 @@ struct TodayView: View {
   @ViewBuilder
   private func doing(_ screen: MainModel.TodayScreen) -> some View {
     let plan = screen.plan
+    let three = Set(plan.split ? plan.three.map(\.id) : [])
     Section {
       if plan.split, plan.places == 0, !plan.planned.isEmpty {
         Text("Your three are done.").foregroundStyle(.secondary)
       }
       if let running = screen.running {
-        NowCardView(model: model, book: book, screen: screen, task: running, position: "")
+        NowCardView(model: model, book: book, screen: screen, task: running, position: "", matters: three.contains(running.id))
         let rest = plan.planned.filter { $0.id != running.id }
         if !rest.isEmpty {
           ListRowButton(title: "\(rest.count) more", systemImage: model.restShown ? "chevron.down" : "chevron.right") {
             model.restShown.toggle()
           }
           if model.restShown {
-            ForEach(rest) { TaskRow(model: model, book: book, task: $0) }
+            ForEach(rest) { TaskRow(model: model, book: book, task: $0, matters: three.contains($0.id)) }
           }
         }
       } else if let now = screen.now {
@@ -49,9 +50,11 @@ struct TodayView: View {
         ForEach(rows) { row in
           switch row {
           case .task(let task) where task.id == now.id:
-            NowCardView(model: model, book: book, screen: screen, task: task, position: screen.position)
+            NowCardView(
+              model: model, book: book, screen: screen, task: task, position: screen.position,
+              matters: three.contains(task.id))
           case .task(let task):
-            TaskRow(model: model, book: book, task: task, upNow: true)
+            TaskRow(model: model, book: book, task: task, upNow: true, matters: three.contains(task.id))
           case .line:
             FoldToggle(model: model, screen: screen).moveDisabled(true)
           }
@@ -113,8 +116,7 @@ struct PhasePicker: View {
     Picker("Phase of the day", selection: Binding(get: { phase }, set: { model.phaseTapped($0) })) {
       ForEach(MainModel.DayPhase.allCases) { Text($0.title).tag($0) }
     }
-    .pickerStyle(.segmented)
-    .labelsHidden()
+    .segments()
     .listRowSeparator(.hidden)
     .listRowBackground(Color.clear)
     .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
@@ -172,13 +174,18 @@ struct PlanPhase: View {
         .padding(.vertical, 4)
       }
     } else if !leftovers.isEmpty {
-      Section("From earlier · \(leftovers.count)") {
-        Text("Decide these first. They wait in the Inbox until you do.").foregroundStyle(.secondary)
-        ChoiceRow {
-          Button("Go Through Them") { model.go(to: .inbox) }.buttonStyle(.borderedProminent).tint(Palette.accent)
-            .foregroundStyle(Palette.accentText)
-          Button("All to Backlog") { Task { await model.allToBacklog(leftovers) } }
-        }
+      // Migration, as the journal does it each morning: each leftover comes into today, goes to another day, or is
+      // dropped, from its own row here or one at a time in the Inbox, which asks about each.
+      Section {
+        ForEach(leftovers) { TaskRow(model: model, book: book, task: $0) }
+        ListRowButton(title: "Go Through Them", systemImage: "rectangle.stack", accent: true) { model.go(to: .inbox) }
+        ListRowButton(title: "All to Backlog", systemImage: Move.backlog.symbol) { Task { await model.allToBacklog(leftovers) } }
+      } header: {
+        Text("From earlier · \(leftovers.count)")
+      } footer: {
+        #if os(iOS)
+          Text("Swipe right to bring one into today, left to put it off or drop it. Hold it for more.")
+        #endif
       }
     }
     if !routinesDue.isEmpty {
@@ -192,7 +199,7 @@ struct PlanPhase: View {
       } else if plan.planned.isEmpty {
         Text("Nothing planned yet.").foregroundStyle(.secondary)
       } else {
-        ForEach(plan.three) { TaskRow(model: model, book: book, task: $0) }
+        ForEach(plan.three) { TaskRow(model: model, book: book, task: $0, matters: plan.split) }
         if !plan.ifThereIsTime.isEmpty {
           Text("If there's time").font(.callout).foregroundStyle(.secondary)
           ForEach(plan.ifThereIsTime) { TaskRow(model: model, book: book, task: $0) }
@@ -220,7 +227,7 @@ struct WrapUpPhase: View {
   var body: some View {
     let done = plan.done.count + plan.routinesDone.count
     Section("Done today · \(done)") {
-      ForEach(plan.done) { TaskRow(model: model, book: book, task: $0) }
+      ForEach(plan.done) { TaskRow(model: model, book: book, task: $0, stateInHeader: true) }
       ForEach(plan.routinesDone) { RoutineDoneRow(model: model, routine: $0, date: book.today) }
     }
     if !plan.planned.isEmpty {
@@ -330,26 +337,25 @@ struct NowCardView: View {
   let task: Todo
   let position: String
   var fromLater = false
+  /// One of the day's three, which carries the journal's priority star as its row would.
+  var matters = false
 
   var body: some View {
     let today = book.today
     let running = model.timer?.id == task.id ? model.timer : nil
     let ended = running.map { $0.endsAt <= .now } ?? false
     VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .firstTextBaseline, spacing: 10) {
+      HStack(alignment: .firstTextBaseline, spacing: SignifierBadge.gap) {
         // Done is the card's main action: the rows' checkbox, in the accent color so it outranks Start.
         if running == nil, !fromLater {
-          Button { Task { await model.nowMove(task, to: .done(today)) } } label: {
-            Image(systemName: "circle").foregroundStyle(Palette.accent)
-          }
-          .buttonStyle(.borderless)
-          .help("Mark done")
-          .accessibilityLabel("Done")
+          SignButton(kind: Signifier(task, today: today).kind) { await model.nowMove(task, to: .done(today)) }
         }
-        Text(task.title)
+        (matters ? Text.starred(task.title) : Text(task.title))
+          .fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
           .contentShape(Rectangle())
           .onTapGesture { model.taskTapped(task) }
+          .accessibilityAction(named: "Details") { model.taskTapped(task) }
       }
       .font(.title2.bold())
       if let notes = task.notes { Text(notes).foregroundStyle(.secondary).lineLimit(3) }
@@ -372,12 +378,9 @@ struct NowCardView: View {
         modeView(today)
       }
     }
-    .padding(14)
-    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 10))
-    .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border))
-    .padding(.vertical, 4)
-    // The card has its own border; a rule under it would start at a different inset from the rows' rules.
-    .listRowSeparator(.hidden, edges: .bottom)
+    .padding(.vertical, 8)
+    // Washed in the accent, so the card stands apart from the rows it shares a reorderable list with.
+    .listRowBackground(Color.rowBackground.overlay(Palette.accent.opacity(0.08)))
     .contextMenu {
       if running == nil, !fromLater {
         Button("Done", systemImage: "checkmark") { Task { await model.nowMove(task, to: .done(today)) } }
@@ -392,14 +395,14 @@ struct NowCardView: View {
     .swipeActions(edge: .leading) {
       if running == nil, !fromLater {
         Button("Done", systemImage: "checkmark") { Task { await model.nowMove(task, to: .done(today)) } }
-          .tint(Palette.accent)
-        Button("Start", systemImage: "play.fill") { Task { await model.startButtonTapped(task) } }.tint(.blue)
+          .tint(Palette.Fill.accent)
+        Button("Start", systemImage: "play.fill") { Task { await model.startButtonTapped(task) } }.tint(Palette.Fill.ahead)
       }
     }
     .swipeActions(edge: .trailing) {
       if running == nil, !fromLater {
-        Button("Not Now…", systemImage: "clock.arrow.circlepath") { model.notNowButtonTapped(task) }.tint(.gray)
-        Button("Too Big…", systemImage: "square.split.2x2") { model.setNowMode(.tooBig, for: task) }.tint(.orange)
+        Button("Not Now…", systemImage: "clock.arrow.circlepath") { model.notNowButtonTapped(task) }.tint(Palette.Fill.neutral)
+        Button("Too Big…", systemImage: "square.split.2x2") { model.setNowMode(.tooBig, for: task) }.tint(Palette.Fill.attention)
       }
     }
     #endif
@@ -493,7 +496,7 @@ struct DoneLog: View {
       ) { model.showEarlierDaysTapped() }
       ForEach(days.prefix(model.doneLogShown), id: \.date) { day in
         Section("\(day.date.past(today: book.today)) · \(day.tasks.count + day.routines.count)") {
-          ForEach(day.tasks) { TaskRow(model: model, book: book, task: $0) }
+          ForEach(day.tasks) { TaskRow(model: model, book: book, task: $0, stateInHeader: true) }
           ForEach(day.routines) { RoutineDoneRow(model: model, routine: $0, date: day.date) }
         }
       }
@@ -511,10 +514,8 @@ struct RoutineDoneRow: View {
   let date: LocalDate
 
   var body: some View {
-    HStack(spacing: 8) {
-      Button { Task { await model.log(routine, on: date, done: false) } } label: { Text("↺") }
-        .buttonStyle(.borderless)
-        .help("Mark not done")
+    HStack(alignment: .firstTextBaseline, spacing: SignifierBadge.gap) {
+      SignButton(kind: .done) { await model.log(routine, on: date, done: false) }
       VStack(alignment: .leading, spacing: 2) {
         Text(routine.name)
         Text((["Routine", routine.rhythmLabel] as [String?]).compactMap { $0 }.joined(separator: " · "))
@@ -545,8 +546,7 @@ struct InboxView: View {
             Text("One at a Time").tag(false)
             Text("List").tag(true)
           }
-          .pickerStyle(.segmented)
-          .labelsHidden()
+          .segments()
           .fixedSize()
           Spacer()
           if queue.queued.count > 1 {
@@ -648,8 +648,10 @@ struct SortCard: View {
       }
     }
     .padding(16)
-    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.border))
+    .background(Color.rowBackground, in: RoundedRectangle(cornerRadius: 12))
+    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
+    // The choices are quiet, so the one already made and the way on stand out.
+    .tint(Palette.text)
   }
 
   @ViewBuilder
@@ -755,8 +757,10 @@ struct ProjectCard: View {
       }
     }
     .padding(16)
-    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 12))
-    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.border))
+    .background(Color.rowBackground, in: RoundedRectangle(cornerRadius: 12))
+    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
+    // The choices are quiet, so the one already made and the way on stand out.
+    .tint(Palette.text)
   }
 }
 
@@ -848,8 +852,7 @@ struct LaterView: View {
       Picker("List", selection: $model.grouping) {
         ForEach(MainModel.Grouping.allCases, id: \.self) { Text($0.title).tag($0) }
       }
-      .pickerStyle(.segmented)
-      .labelsHidden()
+      .segments()
       .frame(maxWidth: 420)
       .padding(8)
       switch model.grouping {
@@ -904,7 +907,7 @@ struct ByDayView: View {
           Text("Nothing planned this week. Tap a day to add to it.").foregroundStyle(.secondary)
         }
         ForEach(shown) { day in
-          TaskSection(model: model, book: book, tasks: day.tasks, pull: true) {
+          TaskSection(model: model, book: book, tasks: day.tasks, stateInHeader: true) {
             Text("\(day.date.label(today: book.today)) \(day.tasks.isEmpty ? "" : "· \(day.tasks.count)")")
           } footer: {
             AddHere(prompt: "Add to \(day.date.label(today: book.today))") { await model.add($0, to: .scheduled(day.date)) }
@@ -918,7 +921,7 @@ struct ByDayView: View {
             }
             if open {
               ForEach(month.tasks) { task in
-                TaskRow(model: model, book: book, task: task, meta: task.whenLabel(today: book.today), pull: true)
+                TaskRow(model: model, book: book, task: task)
               }
             }
           }
@@ -971,8 +974,11 @@ struct WeekStrip: View {
           }
           .frame(maxWidth: .infinity)
           .padding(.vertical, 6)
-          .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
-          .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Palette.text : Palette.border, lineWidth: on ? 1.5 : 1))
+          .background(Color.rowBackground, in: RoundedRectangle(cornerRadius: 8))
+          .overlay {
+            RoundedRectangle(cornerRadius: 8)
+              .strokeBorder(on ? AnyShapeStyle(Palette.text) : AnyShapeStyle(.separator), lineWidth: on ? 1.5 : 1)
+          }
           .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -993,17 +999,13 @@ struct SomedayView: View {
     let oldest = later.backlog.sorted { $0.createdAt < $1.createdAt }
     List {
       TaskSection(
-        model: model, book: book, tasks: oldest, meta: { $0.since(today: book.today, calendar: model.calendar) }, pull: true,
-        reorderable: false
+        model: model, book: book, tasks: oldest, stateInHeader: true, reorderable: false
       ) {
         Text("Backlog, oldest first \(oldest.isEmpty ? "" : "· \(oldest.count)")")
       } footer: {
         AddHere(prompt: "Add to Backlog") { await model.add($0, to: .backlog) }
       }
-      TaskSection(
-        model: model, book: book, tasks: later.waiting, meta: { $0.whenLabel(today: book.today) }, pull: true,
-        reorderable: false
-      ) {
+      TaskSection(model: model, book: book, tasks: later.waiting, reorderable: false) {
         Text("Waiting \(later.waiting.isEmpty ? "" : "· \(later.waiting.count)")")
       } footer: {
         AddWaiting(model: model, today: book.today)
@@ -1082,7 +1084,7 @@ struct BoardView: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 2) {
           ForEach(tasks) { task in
-            TaskRow(model: model, book: book, task: task, meta: placement == nil ? task.whenLabel(today: book.today) : nil)
+            TaskRow(model: model, book: book, task: task, stateInHeader: true)
               .draggable(task.id.rawValue)
               .dropDestination(for: String.self) { ids, _ in drop(ids, onto: task, in: placement) }
           }
@@ -1094,8 +1096,8 @@ struct BoardView: View {
     .frame(width: 240, alignment: .topLeading)
     .frame(maxHeight: .infinity, alignment: .top)
     .padding(8)
-    .background(Palette.surface, in: RoundedRectangle(cornerRadius: 8))
-    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.border))
+    .background(Color.rowBackground, in: RoundedRectangle(cornerRadius: 8))
+    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
     .dropDestination(for: String.self) { ids, _ in drop(ids, onto: nil, in: placement) }
   }
 
@@ -1151,7 +1153,7 @@ struct ProjectSection: View {
   var body: some View {
     let steps = entry.steps
     let shown = model.contextFilter.map { c in steps.filter { $0.context == c } } ?? (unfolded ? steps : Array(steps.prefix(1)))
-    TaskSection(model: model, book: book, tasks: shown, meta: { $0.whenLabel(today: book.today) }, inProject: true, pull: true) {
+    TaskSection(model: model, book: book, tasks: shown, meta: { $0.whenLabel(today: book.today) }, inProject: true) {
       HStack {
         Text(entry.project.name)
         if steps.isEmpty {

@@ -130,6 +130,24 @@ struct MainModelTests {
     #expect(model.line == nil)
   }
 
+  @Test func reopeningATaskCanBeUndoneAndADroppedOneIsNotFinished() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let done = Todo(id: "done", title: "Taxes", placement: .done(today), firstPlanned: today)
+    let dropped = Todo(id: "dropped", title: "Gym", placement: .canceled)
+    let (model, device) = model(TaskBook(tasks: [done, dropped]), written: written)
+    let running = await start(model)
+    defer { running.cancel() }
+    func placement(_ id: Todo.ID) -> Placement? { device.book.value.tasks.first { $0.id == id }?.placement }
+
+    await model.checkboxTapped(done)
+    #expect(placement("done") == .scheduled(today))
+    await model.undoButtonTapped()
+    #expect(device.book.value.tasks.first { $0.id == "done" } == done)
+
+    await model.checkboxTapped(dropped)
+    #expect(placement("dropped") == .backlog)
+  }
+
   @Test func todaysTopTaskCanBeDraggedDownAndAnotherDraggedOntoTheNowCard() async throws {
     let written = LockIsolated<[TaskEvent]>([])
     let tasks = ["a", "b", "c", "d"].map {

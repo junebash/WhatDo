@@ -21,6 +21,26 @@ public enum Palette {
   public static let review = Color(light: 0xfff6e0, dark: 0x2a2617)
   public static let reviewBorder = Color(light: 0xf0d999, dark: 0x4d4425)
   public static let danger = Color(light: 0xb4372f, dark: 0xe0756b)
+
+  // The signs' colors. Each reads as caption text, at 4.5:1 or more, on a list row and on a tint of itself.
+  /// Something that wants a look now: left from earlier, due, put off.
+  public static let attention = Color(light: 0x9a4a00, dark: 0xffb35c)
+  public static let ahead = Color(light: 0x1f5fb8, dark: 0x8ab8ff)
+  public static let backlog = Color(light: 0x7a3fb0, dark: 0xcfa6ff)
+  /// The rust of the journal's priority star, for the day's three.
+  public static let star = Color(light: 0xb03a0a, dark: 0xff8f66)
+
+  /// Fills the system draws white on in both appearances, such as swipe actions and a Mac's selected segment, so
+  /// they stay dark where the colors above turn light.
+  public enum Fill {
+    /// AccentColor in the asset catalog is the same color; keep the two in step.
+    public static let accent = Color(light: 0x1f6f5c, dark: 0x2b7f6a)
+    public static let ahead = Color(light: 0x1f5fb8, dark: 0x1f5fb8)
+    public static let backlog = Color(light: 0x7a3fb0, dark: 0x7a3fb0)
+    public static let attention = Color(light: 0x9a4a00, dark: 0x9a4a00)
+    public static let neutral = Color(light: 0x636366, dark: 0x636366)
+    public static let danger = Color(light: 0xb4372f, dark: 0xb4372f)
+  }
 }
 
 extension Color {

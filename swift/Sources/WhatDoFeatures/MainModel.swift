@@ -334,14 +334,15 @@ public final class MainModel {
     await self.move(task, to: move.placement(today: today))
   }
 
-  /// Finishing a task takes it out of the list in front of the user, so it can be undone. Unchecking one finished
-  /// today puts it back on that day with no undo, next to the checkbox that brought it there; one finished on a day
-  /// gone by goes to the Backlog, not back on that day where it would wait as a leftover.
+  /// Finishing a task, or reopening one, takes it out of the list in front of the user, so either can be undone. One
+  /// finished today goes back on today; one finished on a day gone by goes to the Backlog, not back on that day where
+  /// it would wait as a leftover, and so does a dropped one.
   public func checkboxTapped(_ task: Todo) async {
     switch task.placement {
     case .done(let day) where day < today: await move(task, to: .backlog)
-    case .done(let day): await perform([.taskMoved(id: task.id, to: .scheduled(day))])
-    default: await move(task, to: .done(today))
+    case .done(let day): await move(task, to: .scheduled(day))
+    case .canceled: await move(task, to: .backlog)
+    case .inbox, .scheduled, .waiting, .backlog: await move(task, to: .done(today))
     }
   }
 

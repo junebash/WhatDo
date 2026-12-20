@@ -54,8 +54,10 @@ extension LocalDate {
     return days > 1 && days < 7 ? formatted(.dateTime.weekday(.wide)) : label(today: today)
   }
 
-  /// "Check back tomorrow", "Check back Saturday".
-  public func checkBack(today: LocalDate) -> String { "Check back \(ahead(today: today))" }
+  /// "Check back tomorrow", "Check back Saturday", and once it's past, "Check back was Monday".
+  public func checkBack(today: LocalDate) -> String {
+    self < today ? "Check back was \(ago(today: today))" : "Check back \(ahead(today: today))"
+  }
 }
 
 extension Todo {
@@ -86,20 +88,6 @@ extension Todo {
     return line.prefix(1).uppercased() + line.dropFirst() + "."
   }
 
-  /// What a task's checkbox says about it before it's ticked, so a row needs no chip to show it.
-  public enum Mark: Equatable, Sendable {
-    case open, done, waiting, fromEarlier, putOff
-  }
-
-  public func mark(today: LocalDate) -> Mark {
-    switch placement {
-    case .done, .canceled: .done
-    case .waiting: .waiting
-    case .scheduled(let day) where day < today: .fromEarlier
-    default: daysPutOff(today: today) >= Self.putOffFromDays ? .putOff : .open
-    }
-  }
-
   /// What the Inbox asks about a task, by why it's there.
   public func sortQuestion(today: LocalDate) -> String {
     switch placement {
@@ -127,8 +115,7 @@ extension Todo {
     case .inbox:
       let captured = LocalDate(Date(timeIntervalSince1970: Double(createdAt) / 1000), in: calendar)
       return "Captured \(captured.ago(today: today))"
-    case .waiting(let day):
-      return day < today ? "Check back was \(day.ago(today: today))" : "Check back today"
+    case .waiting(let day): return day.checkBack(today: today)
     default: return nil
     }
   }
