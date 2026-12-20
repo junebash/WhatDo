@@ -1,7 +1,7 @@
 /// A calendar day with no time or zone, written "YYYY-MM-DD" as the server writes it. The server says what today
 /// is, in its own time zone, so the app never works out today from the Mac's clock.
 ///
-/// No Foundation, so the core builds for Embedded Swift on Wasm: day arithmetic counts days in the proleptic
+/// Day arithmetic counts days in the proleptic
 /// Gregorian calendar instead of asking a UTC `Calendar`. Conversions to and from `Date` live in WhatDoFeatures.
 public struct LocalDate: Hashable, Comparable, Sendable, CustomStringConvertible {
   public let year: Int

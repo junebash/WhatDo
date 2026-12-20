@@ -1,6 +1,6 @@
 // swift-tools-version: 6.2
 // The WhatDo server (Hummingbird) and the native tests of the shared store. Sources/WhatDoCore, WhatDoWire and
-// WhatDoSync link to the Mac's modules, so the server builds the same files the app and the web module do.
+// WhatDoSync link to the native clients' modules, so the server builds the same files.
 import PackageDescription
 
 let package = Package(
@@ -30,6 +30,7 @@ let package = Package(
       ]
     ),
     .executableTarget(name: "whatdo-server", dependencies: ["Server"]),
+    .testTarget(name: "VectorTests", dependencies: ["WhatDoCore"]),
     .testTarget(name: "StoreTests", dependencies: ["WhatDoSync"]),
     .testTarget(
       name: "ServerTests",

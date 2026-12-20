@@ -20,7 +20,7 @@ DB_SWIFT="$out/whatdo-swift.db" whatdo-server export "$out/backup"
 # so it needs no proxy in front.
 cp "$out/whatdo-swift.db" "$out/restored/whatdo-swift.db"
 spare=${BACKUP_PORT:-$((RANDOM % 10000 + 40000))}
-DB_SWIFT="$out/restored/whatdo-swift.db" WHATDO_ACCOUNT_USER= HOST=127.0.0.1 PORT=$spare DIST="$out/restored" \
+DB_SWIFT="$out/restored/whatdo-swift.db" WHATDO_ACCOUNT_USER= HOST=127.0.0.1 PORT=$spare \
   whatdo-server >"$out/restored/server.log" 2>&1 &
 server=$!
 trap 'kill $server 2>/dev/null || true' EXIT

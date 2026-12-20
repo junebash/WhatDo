@@ -1,8 +1,7 @@
 # Shared test vectors
 
 Inputs to WhatDo's domain and the answers it has to give for them, as JSON. The Swift core in
-`swift/Sources/WhatDoCore` is checked against every file natively (the Mac's `VectorTests`), as Wasm by
-`swift/Embedded/build.sh`, and through the web app by `src/core/vectors.test.ts`, which `npm test` runs.
+`swift/Sources/WhatDoCore` is checked against every file by the native apps' `VectorTests`.
 
 The files are fixtures. The TypeScript domain the Swift core replaced wrote them (`src/domain/vectors.ts`, removed
 after commit 2bdf442), and nothing rewrites them now: they hold the answers the app gave before the switch. To cover a

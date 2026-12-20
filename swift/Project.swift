@@ -110,7 +110,7 @@ let project = Project(
     // Tasks, routines and the queries over them. Pure values.
     module("WhatDoCore", dependencies: []),
     module("WhatDoStyle", dependencies: []),
-    // The device store and the sync protocol, and the events' JSON, shared with the web module and the server.
+    // The device store, sync protocol and event JSON shared with the server.
     module("WhatDoSync", dependencies: [.target(name: "WhatDoCore"), .target(name: "WhatDoWire")]),
     module("WhatDoWire", dependencies: [.target(name: "WhatDoCore")]),
     .target(
@@ -119,7 +119,7 @@ let project = Project(
       product: .unitTests,
       bundleId: "com.junebash.whatdo.tests",
       deploymentTargets: deploymentTargets,
-      // Vectors holds the Foundation-free checks against /vectors, which Embedded/ builds for Wasm too.
+      // The server's Swift package runs these same vector checks.
       sources: ["Tests/WhatDoTests/**", "Tests/Vectors/**"],
       // Copied in whole, since Xcode Cloud runs the tests where the repository isn't checked out.
       resources: [.folderReference(path: "../vectors")],

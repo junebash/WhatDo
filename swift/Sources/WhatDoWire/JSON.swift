@@ -1,6 +1,6 @@
 /// The JSON that events, records and sync messages are written in, which only carries strings, integers, booleans,
 /// arrays and objects: nothing WhatDo sends or reads has a fraction, so numbers are integers and a double is a decoding
-/// failure. Foundation-free, so the web app's Embedded build shares it with the Mac and the server.
+/// failure.
 public enum JSON: Sendable {
   case null
   case bool(Bool)

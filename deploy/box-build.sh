@@ -4,9 +4,6 @@
 set -euo pipefail
 OAUTH2_PROXY_VERSION=7.15.4
 
-npm ci
-npm run build
-
 rm -rf bin && mkdir -p bin/lib
 curl -fsSL "https://github.com/oauth2-proxy/oauth2-proxy/releases/download/v$OAUTH2_PROXY_VERSION/oauth2-proxy-v$OAUTH2_PROXY_VERSION.linux-amd64.tar.gz" \
   | tar -xz -C bin --strip-components=1 "oauth2-proxy-v$OAUTH2_PROXY_VERSION.linux-amd64/oauth2-proxy"

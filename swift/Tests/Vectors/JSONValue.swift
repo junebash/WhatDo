@@ -1,5 +1,4 @@
-/// A JSON document, parsed without Foundation so the vector checks run the same in the Mac's tests and in the
-/// Embedded Wasm build. Object keys carry no order, as in the vectors.
+/// A JSON document whose object keys carry no order, as in the vectors.
 public indirect enum JSONValue: Equatable {
   case null
   case bool(Bool)

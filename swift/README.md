@@ -2,17 +2,16 @@
 
 Native Mac and iPhone clients for the WhatDo server, each one of the account's devices. They share everything below
 the views and most of the views too; only each app's shell differs (`Sources/WhatDo/Mac`, `Sources/WhatDo/iOS`). The
-iPhone app (scheme `WhatDoPhone`) lays the places out as the web app does on a phone: the place's title at the top,
+iPhone app (scheme `WhatDoPhone`) has the place's title at the top,
 and at the bottom the Now strip, the tabs and the capture field.
 
 The Mac app is described below; the iPhone app works the same way. It
 signs in with the server's OAuth (`/authorize`, see the root README's MCP
-section), keeps the account's events in SQLite with the same device store as
-the web app (`WhatDoSync`), and syncs them live over the Swift server's
+section), keeps the account's events in SQLite using `WhatDoSync`, and syncs them live over the Swift server's
 `/api/v1/device-sync` socket with its access token. It needs the Swift server
 (`swift/Server`) with `WHATDO_ACCOUNT_USER` set.
 
-It has three places, unlike the web's four. The Inbox asks one question per card. Today moves
+It has three places. The Inbox asks one question per card. Today moves
 through Plan (leftovers, routines due, the day's three), Do (the Now card and the list) and Wrap up (what got
 done, then what didn't), on its own from the clock and what's left, or by hand. Later holds Days, Projects,
 Someday (the backlog, oldest first, and what's waiting) and Routines. The capture field under them (⌘N) files to the
@@ -46,10 +45,9 @@ Sources/WhatDoCore      The domain, ported from src/domain: tasks, placements, r
                         and their status, events and TaskBook (the reducer and its
                         queries), Context. Book is the server's snapshot read as the
                         app's places (todayPlan, inbox, later, routineGroups)
-Sources/WhatDoWire      Events and records as JSON, shared with the web module and
-                        the server
+Sources/WhatDoWire      Events and records as JSON, shared with the server
 Sources/WhatDoSync      The device store (a state machine with no I/O) and the sync
-                        protocol, shared with the web module and the server
+                        protocol, shared with the server
 Sources/WhatDoClient    WhatDoClient, a swift-dependencies client; live, Connection
                         (OAuth: PKCE, rotating refresh tokens) and Device, which
                         runs WhatDoSync's store on a SQLite file (Disk) and the
@@ -60,20 +58,13 @@ Sources/WhatDo          SwiftUI views that render a model and call its methods, 
                         Mac/ and iOS/ hold each app and its MainView (sidebar or tabs)
 Tests/WhatDoTests       Swift Testing, on macOS and the iOS Simulator: queries, the device (store, SQLite, socket), token refresh, models,
                         and the shared vectors (/vectors)
-Tests/Vectors           The vector checks, Foundation-free so Embedded runs them too
-Embedded                WhatDoCore built with Embedded Swift for Wasm (build.sh):
-                        WhatDoWeb, the module the web app runs (src/core), and a
-                        probe checked against the same vectors in Node
+Tests/Vectors           The vector checks
 ```
 
-- **WhatDoCore builds with Embedded Swift**, for the PWA to load as Wasm: no
-  Foundation, Codable (the server's JSON is in WhatDoClient) or key paths passed
-  as values, so no CasePaths. `Embedded/build.sh` checks it.
 - **WhatDoCore answers as the TypeScript domain does.** `VectorTests` replays
   every file in `/vectors` through `TaskBook` and compares the book and each
   query with what the TypeScript domain wrote before WhatDoCore replaced it
-  on the web; `Embedded/build.sh` runs the same checks in Wasm. Routine statuses are worked out here on the server's today, not taken
-  from the server.
+  on the web.
 
 - **Views stay dumb.** A view reads a model's state and calls a method named for
   what the user did (`captureSubmitted()`, `didItButtonTapped(_:)`). Logic

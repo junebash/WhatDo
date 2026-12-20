@@ -1,179 +1,54 @@
 # WhatDo
 
-A daily to-do PWA. Capture anything without deciding, plan today on purpose,
-push things to another day or the backlog, and each morning decide what happens
-to whatever didn't get done.
+WhatDo is a daily task planner for [Mac and iPhone](swift/README.md). Both apps save changes
+locally and sync through the same Swift server. The web app has retired. The server still
+opens a browser for GitHub sign-in and OAuth consent.
 
-<table>
-  <tr>
-    <td align="center"><a href="docs/screenshots/today.png"><img src="docs/screenshots/today.png" width="120" alt="Today, with the Now card"></a><br><sub>Today</sub></td>
-    <td align="center"><a href="docs/screenshots/inbox.png"><img src="docs/screenshots/inbox.png" width="120" alt="Sorting the Inbox one card at a time"></a><br><sub>Inbox</sub></td>
-    <td align="center"><a href="docs/screenshots/later.png"><img src="docs/screenshots/later.png" width="120" alt="Later, by day"></a><br><sub>Later</sub></td>
-    <td align="center"><a href="docs/screenshots/projects.png"><img src="docs/screenshots/projects.png" width="120" alt="Later, by project"></a><br><sub>Projects</sub></td>
-    <td align="center"><a href="docs/screenshots/routines.png"><img src="docs/screenshots/routines.png" width="120" alt="Routines grouped by Due and Coming up"></a><br><sub>Routines</sub></td>
-    <td align="center"><a href="docs/screenshots/task.png"><img src="docs/screenshots/task.png" width="120" alt="A task's sheet"></a><br><sub>Task</sub></td>
-  </tr>
-  <tr>
-    <td align="center" colspan="6"><a href="docs/screenshots/board.png"><img src="docs/screenshots/board.png" width="480" alt="Later as a board on a wide window"></a><br><sub>Later as a board, 960px and wider</sub></td>
-  </tr>
-</table>
-
-Click a screenshot for the full size.
-
-The **capture bar** at the bottom of every screen is the one place to add a
-task. It asks nothing and files the task to the **Inbox**, says so, and offers
-"Do today" for the one just captured. The field keeps focus, so a brain dump is
-type, Enter, type, Enter. On Android and desktop Chrome, the installed app's
-icon menu has a "Capture" shortcut (`/?capture`) that opens the app with the
-field focused. iOS has no manifest shortcuts.
-
-Above its field, the bar has tabs for the app's three places, and Routines:
-
-- **Inbox** is everything that wants a decision, as one queue: tasks left over
-  from earlier days, then waiting tasks whose day to check back has come, then
-  captured tasks with no placement yet, then projects with no next action. Its
-  tab counts them.
-- **Today** is what's planned for today, and what got done. "Show earlier days"
-  under it lists what got done on the days before, latest first, seven days
-  at a time (skipping days with nothing done). Unchecking a task finished on
-  an earlier day sends it to the Backlog, with Undo. Past five tasks, counting
-  what's done, its first three are the ones that matter: a line follows them,
-  with the rest under "If there's time", which folds away. Dragging a task
-  across the line swaps it in, and each task done today takes one of the three.
-  Today also asks once a day which three matter; picking them puts them first,
-  and "Not now" asks again tomorrow. Narrowed to a context, it's one list.
-  Today's first task is the **Now** card. Start runs a 10-minute timer, kept
-  on the device; while it runs the rest of Today folds away, and the other
-  places show it above their tabs. Too big asks for the first physical step and
-  puts it at the top of the task's notes. Not now offers Later today (down the
-  three), Tomorrow, Pick day, or Waiting; a task put off a week or more asks what's in
-  the way instead. Dragging a task onto the card, or arrow up from the first
-  one, makes it Now. Narrowed to a context with nothing of it on Today, Now
-  offers one of its tasks from Later. Its title, or Details, opens the task's
-  sheet, as a row does, for everything else, Drop included.
-- **Later** is what comes after: the days ahead, the backlog and what's
-  waiting, listed by day or by project. Each row has a "Today" button that
-  pulls its task into today ("Ready" on a waiting task). In a window 960px
-  wide or more, by day is a board instead: a column for each day starting with
-  today (with its line and fold), then the backlog and what's waiting. A task
-  is dragged by its handle to any day, the backlog, or waiting (which asks when
-  to check back), or moved with the arrow keys on its handle. Today and the
-  Inbox stay one column at any width. "+ Add task" under a day, the backlog
-  or waiting (in either layout) adds a task right there, `@context` included;
-  one added to waiting asks when to check back first. Narrower, the list
-  shows the coming week's days even when nothing is planned on them.
-
-- **Routines** is for things done now and then, kept for "when did I last do that?".
-  Each row says how long ago it was last done, with **Did it** to log it today.
-  A routine can have a rhythm: Daily, Every other day, Every 3 days, 2× or 3× a week
-  (counted over any 7 days in a row), Weekly, Every 2 weeks, Monthly, or a
-  window ("at least a month, at most three", or no limit). It is then grouped
-  as Due, Ready, Coming up, or Whenever (no rhythm). Due and Ready put the
-  latest first, measured against each routine's rhythm rather than in days: dishes
-  every other day 9 days late come before a filter every other month two weeks
-  late, and a Ready routine nearer the end of its window comes first. A due routine offers **Not
-  yet**, which asks again in 2 days to 2 weeks without logging it. Tapping a
-  routine opens its sheet: log any of the last seven days or an earlier day, set
-  its rhythm, see and remove past times, or stop tracking it. A routine that's due,
-  ready or has no rhythm offers **Do today** (in its menu on the Mac and
-  iPhone), as does any routine's sheet. It puts the routine on Today for that day
-  only: it's listed there under Routines, with Did it and Not today, until it's done. The
-  next day it's off Today again, done or not, so a routine is planned one day at a
-  time and never counts toward the three. Routines are never in the Inbox and have
-  no streaks. While any routine not on Today is due, Today shows one line ("2
-  routines due") that opens Routines. Done today and "Show earlier
-  days" list routines done that day with a ↺ instead of a checkbox, and the ↺
-  takes the day back off, with Undo.
-
-Tapping a task opens its sheet, where it is renamed, given notes, moved (Today,
-Tomorrow, Pick day, Backlog, Waiting), given a context or a project, made its project's
-next action, or dropped. Notes hold what the title can't, such as a phone number
-or the first step; they save when you leave the field. Their first line shows
-under the task's title in lists, and its Inbox card shows them in full, where
-they can be written or edited too. Finishing, moving and dropping a task can each be undone
-from the line that confirms it.
-
-- **Waiting** is for a task you can't act on yet but will later. It asks when
-  to check back (in 3 days, next week, or a picked day), keeps the task off
-  every day until then, and doesn't count the wait as putting it off. What
-  it's waiting on goes in its notes. On the day, it comes back to the Inbox
-  asking "Can you do it now?", with "Still waiting" to pick a new day.
-
-- **Contexts** say where a task gets done, and are optional. End a captured
-  task with `@errands` to tag it, or pick one under "Where" in the task's
-  sheet or on its Inbox card; a new name makes a new context. The header's "@ All" chip narrows
-  every place to one context: the Inbox goes through only that context's tasks (its tab still
-  counts everything), and Later → By project shows only the projects with steps there, and those steps.
-- **Projects** group tasks. A project's next action is its first open task;
-  Later → By project shows that one, folds the later steps away, and flags a
-  project that has none.
-
-**Sorting.** The Inbox goes one card at a time: Today, Tomorrow, Pick day,
-Backlog, Did it, Drop or Waiting, with Undo for every decision. A card given a
-day, the Backlog or a day to check back stays up, showing where it went, so its context can still be set under
-"Where"; Next moves on. "Skip for now" leaves the task
-where it is and asks again after the others; "Think it through" walks one card
-through whether it's still wanted, its first physical step, and when. A project
-with no next action gets a card that asks for one. "Inbox as a list" under the
-header's ⋯ shows the queue as a list instead, and each device remembers which.
-After 7 days away (`welcomeBackAfterDays` in `src/ui/device.ts`), Today first
-offers to send what piled up to the Backlog.
-
-```sh
-npm install
-npm run dev        # http://localhost:5173
-npm test           # includes the shared vectors (vectors/) through the Swift core
-npm run build      # typecheck + production build with service worker
-```
+Before switching an installation over, bring any offline web clients online and confirm their
+last edits reached a native device. The server unregisters the old service worker on its next
+successful update. It doesn't clear browser storage or force open tabs to reload.
 
 ## Running the server
 
-`swift/Server` (Hummingbird) is the whole backend: one process that serves `dist/`, sync at `/api/v1/sync`, and
-(with an account) OAuth and MCP, storing everything in one SQLite file. Build it with
-`cd swift/Server && swift build -c release --product whatdo-server`. Put it behind HTTPS so the PWA can install.
+`swift/Server` runs Hummingbird and stores the journal and account in a single SQLite file.
+Build and test from the repository root with Swift and the SQLite development headers:
 
-- `PORT` (default `3000`), `DB_SWIFT` (SQLite path, default `whatdo-swift.db`), `DIST` (default `dist`)
-- `HOST` (default `0.0.0.0`) to bind only to loopback behind a proxy.
-- Without an account, sync is open to anyone who can reach it: keep it on a private network.
-- `WHATDO_ACCOUNT_USER`: the GitHub login of the one account (see Production). Unset,
-  each device keeps its own key and store.
+```sh
+swift test --package-path swift/Server
+swift build --package-path swift/Server -c release --product whatdo-server
+HOST=127.0.0.1 swift/Server/.build/release/whatdo-server
+```
+
+`HOST` defaults to `0.0.0.0`, `PORT` to `3000` and `DB_SWIFT` to `whatdo-swift.db`.
+Without `WHATDO_ACCOUNT_USER`, anyone who can reach `/api/v1/sync` can sync. Keep that
+configuration private. Native clients need an account and use OAuth at `/api/v1/device-sync`.
+Check `/api/v1/hello` directly on loopback for the protocol version. The root returns 410.
 
 ## Production
 
-Production runs behind oauth2-proxy, with GitHub sign-in as the auth gate.
-`deploy/start.sh` starts the app server on loopback and oauth2-proxy as the only
-public listener, admitting only the GitHub login in `WHATDO_ACCOUNT_USER`
-(`deploy/oauth2-proxy.yaml`); it refuses to start without it.
+`deploy/start.sh` runs the Swift server on loopback behind oauth2-proxy. Never expose the
+server directly: it trusts the proxy's `X-Forwarded-User` for consent and account management.
+The proxy admits one GitHub login. Configure:
 
-Sign in with GitHub on any device and you see the same tasks: oauth2-proxy passes the signed-in login as
-`X-Forwarded-User`, and the server opens sync only to that login. Never set `WHATDO_ACCOUNT_USER` on a server
-reachable without the proxy: anyone could send that header.
+- `WHATDO_ACCOUNT_USER`: the admitted GitHub login.
+- `TZ`: the time zone MCP uses for today.
+- `OAUTH2_PROXY_CLIENT_ID` and `OAUTH2_PROXY_CLIENT_SECRET`: credentials for a GitHub OAuth app.
+- `OAUTH2_PROXY_REDIRECT_URL`: its callback, `https://<your-server>/oauth2/callback`.
+- `OAUTH2_PROXY_COOKIE_SECRET`: 32 random bytes, URL-safe base64 encoded.
+- `PORT` (public, default `8080`), `APP_PORT` (loopback, default `3001`) and `DB_SWIFT`.
 
-`deploy/start.sh` reads:
-
-- `WHATDO_ACCOUNT_USER`: the one GitHub login admitted.
-- `TZ`: your time zone, so "today" for MCP is your today.
-- `OAUTH2_PROXY_CLIENT_ID` and `OAUTH2_PROXY_CLIENT_SECRET`: a GitHub OAuth
-  app's credentials. Its callback URL is `https://<your-server>/oauth2/callback`.
-- `OAUTH2_PROXY_COOKIE_SECRET`: 32 random bytes, e.g.
-  `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`.
-- `OAUTH2_PROXY_REDIRECT_URL`: that callback URL.
-- `PORT` (public, default `8080`), `APP_PORT` (loopback, default `3001`), `DB_SWIFT`.
-
-The `Dockerfile` builds an image that runs it, for hosts like Fly.io (mount a
-volume at `/data`).
+The Docker image expects a persistent volume at `/data`. The proxy exposes `/ready` and `/ping`.
 
 ### Deploying to an Amp box
 
-`deploy/box-build.sh` builds a release with the server and oauth2-proxy in its `bin/`,
-and `deploy/box-start.sh` runs `deploy/start.sh` with the box's port, its data
-directory for `DB_SWIFT`, and a GitHub callback on the deployment URL. A
-`.amp/box.yaml` for it looks like:
+`deploy/box-build.sh` builds the server and packages SQLite and oauth2-proxy in `bin/`.
+`deploy/box-start.sh` uses the deployment's port, persistent data directory and callback URL.
+The private deployment repository supplies `.amp/box.yaml`. For a standalone checkout use:
 
 ```yaml
 build: bash deploy/box-build.sh
 source: false
-artifacts: [bin, deploy, dist]
+artifacts: [bin, deploy]
 services:
   web:
     command: bash deploy/box-start.sh
@@ -182,150 +57,37 @@ services:
       TZ: <your time zone>
 ```
 
-Set the `OAUTH2_PROXY_*` values above (except the redirect URL) as deployment
-secrets, then run `amp boxes deploy`.
+Set the `OAUTH2_PROXY_*` values except the redirect URL as deployment secrets.
 
 ### Backing up
 
-On the box, from the release, while it runs: `DB_SWIFT=<data dir>/whatdo-swift.db bash deploy/backup.sh <dir>`. It
-copies the database consistently, exports its journal and book, and proves the copy restores: a server started on a
-scratch copy answers, and its database exports the same journal and book. `whatdo-server import` loads such a journal
+Run `DB_SWIFT=<data dir>/whatdo-swift.db bash deploy/backup.sh <dir>` in the release.
+It takes a consistent copy, exports the journal and book, starts a server on a scratch
+copy and verifies that the restored exports match. `whatdo-server import` loads a journal
 into an empty database.
 
-## MCP (Claude and other LLMs)
+## MCP
 
-The server can expose a remote MCP endpoint at `/mcp`, protected by OAuth, with
-these tools:
+Add `https://<your-server>/mcp` to an MCP client, sign in with GitHub and choose Allow.
+The server accepts HTTPS, loopback HTTP and native reverse-domain redirects such as
+`com.junebash.whatdo:/oauth`. MCP uses the same event log as the native clients.
 
-- `list_tasks` reads tasks (with their contexts, project ids and notes) and open projects.
-- `add_task`, `rename_task` and `move_task` create, retitle and reschedule tasks.
-  `move_task` also puts a task on hold with `{"_tag":"Waiting","date":…}`,
-  the day to check back.
-  `add_task` files to the Inbox unless given a `placement` (or a `project`,
-  which files it to the backlog like the app's project boxes), and also takes
-  an optional `context`, `project` and `notes`.
-- `set_task_context`, `set_task_project` and `set_task_notes` set a task's
-  context, project or notes, or clear them with `null`. Contexts are never created separately; typed text is
-  normalized like in the app (`@Phone calls` becomes `phone-calls`).
-- `create_project` and `close_project` start and finish a project.
-- `make_next_action` moves a task ahead of its project's other open tasks, like
-  "Make next action" in the app.
-- `list_routines` reads routines: the days each was done, its rhythm, and where it
-  stands today (Due, Late, Ready, Resting, put off, or Whenever).
-- `log_routine` records a routine as done today or on a past day (or takes a day
-  back off with `undone`), naming it by id or name. A name no routine has is
-  refused unless `create` is true, which starts tracking it.
+- Read tasks and open projects with `list_tasks`. Create, rename and schedule tasks with
+  `add_task`, `rename_task` and `move_task`.
+- Set details with `set_task_context`, `set_task_project` and `set_task_notes`.
+- Manage projects with `create_project`, `close_project` and `make_next_action`.
+- Check routines with `list_routines` and record or undo completions with `log_routine`.
 
-Projects must exist and be open to take a task; asking otherwise is refused
-with a message rather than leaving a task pointing at nothing. It's on whenever
-`WHATDO_ACCOUNT_USER` is set (so only behind oauth2-proxy, see Production). Also set
-`TZ` to your time zone (e.g. `America/Los_Angeles`), so "today" is your today.
+Access tokens last an hour. Refresh tokens rotate on use and lapse after 90 days unused.
+Clients can revoke their grants at `/revoke`. The authenticated account can list grants
+with `GET /connected-apps` and disconnect one with `DELETE /connected-apps/:id`.
 
-Then add `https://<your-server>/mcp` as a custom connector in claude.ai
-(Settings → Connectors) or any MCP client. It opens WhatDo in your browser: sign
-in with GitHub if you aren't already, click Allow, and the client keeps a token.
-claude.ai has to reach the server, so it needs a public HTTPS address (e.g.
-Tailscale Funnel, Caddy, Fly).
+## Shared Swift core
 
-Clients may redirect to `https`, loopback `http`, or a native app's
-reverse-domain scheme (RFC 8252), as the Mac app does with
-`com.junebash.whatdo:/oauth`.
+`WhatDoCore` derives tasks, projects and routines from events. `WhatDoWire` encodes them
+as JSON. `WhatDoSync` applies local edits immediately and resumes from the last server
+sequence number after reconnecting. Concurrent edits replay in timestamp order.
 
-Each connection shows up under **Connected apps** in the header's ⋯ menu, with
-Disconnect, which cuts the client off immediately. Access tokens last an hour;
-refresh tokens rotate on every use and lapse after 90 days unused. Replaying an
-old refresh token or a used code disconnects that client (only a copy gets
-replayed). Clients can also revoke themselves at `/revoke` (RFC 7009).
-Connections live in the `whatdo_mcp_grants` table in the `DB` file.
-
-oauth2-proxy lets `/mcp` and the OAuth endpoints clients call directly through
-without GitHub sign-in (`skip_auth_routes` in `deploy/oauth2-proxy.cfg`);
-`/authorize` and `/connected-apps` keep it, and the app allows only
-`WHATDO_ACCOUNT_USER` there.
-
-The endpoint works like another device: it holds the account's sync key, keeps
-its journal in memory, and syncs with the server over `/sync`.
-
-## How it fits together
-
-```
-src/core     the domain: event schemas and TypeScript types over the Swift core (swift/Sources/WhatDoCore),
-             which src/core/whatdo-core.wasm runs: the reducer that folds events into a TaskBook and its queries
-src/store    TaskStore — the only module that touches persistence
-src/ui       Solid components + atoms that bridge Effect into Solid
-swift        the Swift core (Sources/WhatDoCore, WhatDoWire, WhatDoSync) and what builds it: the server (Server),
-             the web module (Embedded) and the native Mac app (Tuist, SwiftUI; swift/README.md)
-```
-
-- **Every change is an event** (`TaskCreated`, `TaskRenamed`, `TaskMoved`,
-  `TaskSkipped`, `TaskSkipUndone`, `TaskRestarted`, `TaskReordered`,
-  `TaskContextSet`, `TaskProjectSet`, `TaskNotesSet`, `ProjectCreated`, `ProjectClosed`, and for routines
-  `HabitCreated`, `HabitRenamed`, `HabitRhythmSet`, `HabitLogged`, `HabitPutOff`, `HabitArchived`, `HabitPlanned`, named for what
-  routines were first called) in a local journal (IndexedDB, kept by the Swift store, `src/store/SwiftStore.ts`). The task list you see is
-  a projection of that journal, rebuilt on startup.
-- **A task's state is its placement**: `Inbox`, `Scheduled(date)`, `Backlog`,
-  `Waiting(date)`, `Done(date)`, or `Canceled`. The inbox is stored as
-  `Backlog` with `inbox: true`, and waiting as `Scheduled` on its day to check
-  back with `waiting: true`, so a build from before them reads the task as
-  backlog, or on that day, instead of failing to decode it, which would stop
-  that device's sync. Moving a task to `Waiting` clears its `firstPlanned`, so
-  the wait isn't counted as putting it off. Defer, carry over, backlog, drop, complete and
-  reopen are all one `move`. Any placement can move to any other, so there are
-  no illegal transitions to guard against.
-- **Order is one list across every view.** Dragging a task's handle (or arrow
-  keys on it) places it right before or after a neighbor, so a task keeps its
-  place among the others when it moves between days or the backlog.
-- **Contexts and next actions are queries too.** A context exists while tasks
-  carry it (and for 30 days after the last one is done), so there is nothing to
-  create or delete. A project's next action is whichever of its open tasks
-  comes first in the list, so reordering is how you choose it.
-- **A routine's status is a query too** (`Routine.status` in WhatDoCore, `src/core/Routine.ts` on the web): resting, ready, due, late
-  or put off, worked out from the days it was done and its rhythm. A build from before routines has no handler for
-  their events and skips them, so its sync keeps going.
-- **Rollover is a query, not a job.** Open tasks scheduled before today show up
-  in the Inbox, marked "From earlier", until you decide. Nothing runs at midnight
-  except the date changing.
-- **Skipping is counted, not moved.** "Skip for now" leaves a task where it is
-  and adds one to its `skips`. A task also remembers the earliest day it was
-  scheduled for (`firstPlanned`), which is where "put off N days" comes from.
-  Rewriting a task as its first step (`TaskRestarted`) clears both.
-- **Undo is a move that restores.** Taking back a decision writes a
-  `TaskMoved` with `restore`, which puts the task back with the deferrals and
-  first planned day it had, so a decision that was undone leaves no trace in
-  "put off N days". A build from before `restore` reads it as a plain move.
-- **Sync** works like Linear's: writes apply locally first, then upload; the
-  server gives each entry a sequence number and pushes new entries to every
-  connected device, and a device that was away resumes from the last sequence
-  it saw. It's the Swift sync protocol (`swift/Sources/WhatDoSync`), run by the web core in
-  `src/store/SwiftStore.ts` and by `swift/Server`. Concurrent edits resolve by
-  replaying in timestamp order, so the newest edit wins on every device.
-
-## Extending
-
-- New kind of change → add an event to `src/core/TaskEvents.ts`, the same case to `TaskEvent` and `TaskBook.apply`
-  in `swift/Sources/WhatDoCore`, its JSON to `swift/Embedded/Sources/WhatDoWeb/Codec.swift`, a vector in `vectors/`,
-  and rebuild the core (below). Events are stored forever: add new ones or
-  optional fields, never change what an existing one means.
-- New place for tasks → add a case to `Placement`. Older builds can't decode a
-  tag they don't know, and a synced entry that fails to decode stops their
-  sync, so store it the way the inbox and waiting are stored: as an optional
-  field on an existing case (see `src/core/Task.ts`).
-- New view → a query in WhatDoCore's `TaskBook.swift`, exported in `WhatDoWeb/Exports.swift` and wrapped in
-  `src/core/TaskBook.ts`, plus a component. The UI never writes
-  state directly; it calls `TaskStore` through the atoms in `src/ui/atoms.ts`.
-
-## The Swift core
-
-The web app's domain logic is the Swift package the Mac app uses, `swift/Sources/WhatDoCore`, built with Embedded Swift
-into `src/core/whatdo-core.wasm` (about 300 KB, 115 KB brotli). It's committed, so `npm` builds, the Docker image and
-the Amp box deploy need no Swift. After changing anything in WhatDoCore or `swift/Embedded`, rebuild it and commit
-both files it writes:
-
-```sh
-swift/Embedded/setup.sh   # once: Swift 6.4.3, its Wasm SDK and binaryen (Linux x86_64)
-swift/Embedded/build.sh   # writes src/core/whatdo-core.wasm and whatdo-core.wasm.sources
-```
-
-`npm test` fails while `whatdo-core.wasm.sources` doesn't match the sources, and CI also builds the module from
-source and runs the suite on it. The files in `vectors/` are fixtures, checked by `src/core/vectors.test.ts` here and
-by the Mac's `VectorTests`.
+Events stay in the journal indefinitely. Preserve existing meanings and use optional fields
+for new placements so older devices can still decode the journal. Cover changes with
+[test vectors](vectors/README.md) and run the native tests as well as the server suite.

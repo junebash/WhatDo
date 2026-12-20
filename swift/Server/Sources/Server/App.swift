@@ -5,14 +5,12 @@ import HTTPTypes
 import HummingbirdWebSocket
 import WhatDoSync
 
-/// The whole backend, one process and one SQLite file: the built PWA, sync, and (with an account) OAuth and MCP.
+/// One process and one SQLite file for sync and (with an account) OAuth and MCP.
 public struct Configuration: Sendable {
   public var host = "0.0.0.0"
   public var port = 3000
   /// DB_SWIFT. Not DB, which named the retired Bun server's file.
   public var database = "whatdo-swift.db"
-  /// The built PWA.
-  public var dist = "dist"
   /// The GitHub login oauth2-proxy signs in. Without one, sync is open to anyone who can reach it, and there's no
   /// OAuth or MCP: only for a server on a private network.
   public var accountUser: String?
@@ -25,7 +23,6 @@ public struct Configuration: Sendable {
     if let host = env["HOST"] { config.host = host }
     if let port = env["PORT"].flatMap(Int.init) { config.port = port }
     if let database = env["DB_SWIFT"] { config.database = database }
-    if let dist = env["DIST"] { config.dist = dist }
     config.accountUser = env["WHATDO_ACCOUNT_USER"].flatMap { $0.isEmpty ? nil : $0 }
     if let zone = env["TZ"].flatMap(TimeZone.init(identifier:)) { config.timeZone = zone }
     return config
@@ -53,8 +50,16 @@ public func buildRouter(
 ) throws -> (router: Router<AppContext>, log: Log) {
   let log = try Log(database: database)
   let router = Router(context: AppContext.self)
-  // Pages revalidate on every load: a browser keeping index.html by heuristic would load a bundle the deploy removed.
-  router.add(middleware: FileMiddleware(config.dist, cacheControl: .init([(.textHtml, [.noCache])]), searchForIndexHtml: true))
+  router.get("/") { _, _ in
+    text("The WhatDo web app has retired. Use WhatDo on Mac or iPhone. Sync and MCP are still available.", status: .gone)
+  }
+  // Retire installed PWAs on their next worker update without clearing unsynced data or reloading open tabs.
+  router.get("/sw.js") { _, _ in
+    text("""
+      self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+      self.addEventListener('activate', event => event.waitUntil(self.registration.unregister()));
+      """, contentType: "text/javascript", headers: [.cacheControl: "no-store"])
+  }
 
   router.get("/api/v1/hello") { _, _ in json(.object([("protocol", .int(Int64(Message.protocolVersion)))])) }
 
@@ -80,21 +85,6 @@ public func buildRouter(
     router.ws("/api/v1/sync", onUpgrade: serve)
   }
 
-  // The PWA's routes are its own: anything else that isn't a file gets the app. FileMiddleware serves a file only
-  // when the route answers 404, so a path that names one does.
-  let index = URL(fileURLWithPath: config.dist).appending(path: "index.html")
-  let dist = URL(fileURLWithPath: config.dist).standardizedFileURL.path
-  router.get("**") { request, _ in
-    let path = request.uri.path.removingPercentEncoding ?? request.uri.path
-    var isDirectory: ObjCBool = false
-    if !path.contains(".."), FileManager.default.fileExists(atPath: dist + path, isDirectory: &isDirectory),
-      !isDirectory.boolValue
-    {
-      throw HTTPError(.notFound)
-    }
-    guard let html = try? String(contentsOf: index, encoding: .utf8) else { return Response(status: .notFound) }
-    return text(html, contentType: "text/html; charset=utf-8")
-  }
   return (router, log)
 }
 

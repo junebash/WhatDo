@@ -1,8 +1,7 @@
 import WhatDoCore
 
 /// Checks WhatDoCore against one of the shared test vectors in /vectors (format in vectors/README.md): decodes its
-/// inputs, runs them through the core, renders the answers in the vector's JSON shape and compares. Foundation-free,
-/// so the Mac's tests and the Embedded Wasm build run the same checks.
+/// inputs, runs them through the core, renders the answers in the vector's JSON shape and compares.
 public enum Vectors {
   /// Every difference between what the vector expects and what WhatDoCore answers, empty when they agree.
   public static func check(_ bytes: [UInt8]) -> [String] {
