@@ -1,6 +1,7 @@
 import SwiftUI
 import WhatDoCore
 import WhatDoFeatures
+import WhatDoStyle
 
 /// A task's sheet. It saves as it goes, like the web's: the title on Return or leaving it, notes when they're left,
 /// chips at once. A move closes the sheet with Undo.
@@ -43,21 +44,7 @@ struct TaskDetailView: View {
                 Button("Waiting…", systemImage: Move.waiting(days: 0).symbol) { model.holding = true }
               }
               .sentenceToken(set: true)
-              .popover(isPresented: $pickingDay) {
-                DatePicker(
-                  "Pick a day",
-                  selection: Binding(
-                    get: { (task.placement.scheduledDay ?? today.adding(days: 1)).date(in: calendar) },
-                    set: {
-                      pickingDay = false
-                      move(.scheduled(LocalDate($0, in: calendar)))
-                    }),
-                  in: today.adding(days: 1).date(in: calendar)..., displayedComponents: .date
-                )
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .padding()
-              }
+              .dayPicker(isPresented: $pickingDay, today: today, selected: task.placement.scheduledDay) { move(.scheduled($0)) }
               Text("at")
               WhereMenu(contexts: model.main?.recentContexts ?? [], current: task.context, naming: $namingContext, icon: false) { context in
                 // Tapping the context it has takes it off, so only a change is sent.
@@ -152,51 +139,24 @@ extension View {
   }
 }
 
-/// Chips that wrap onto as many lines as they need.
-struct FlowChips<Content: View>: View {
-  @ViewBuilder var content: Content
-
-  var body: some View {
-    FlowLayout(spacing: 6) { content }
-  }
-}
-
-/// A day count, typed or stepped, and Put Off, so a routine can wait any number of days.
-struct PutOffPicker: View {
-  var controlSize: ControlSize = .regular
-  var putOff: (Int) -> Void
-  @State private var days = 3
-
-  var body: some View {
-    HStack(spacing: 8) {
-      TextField("Days", value: $days, format: .number)
-        .frame(width: 56)
-        .multilineTextAlignment(.trailing)
-        .textFieldStyle(.roundedBorder)
-        #if os(iOS)
-          .keyboardType(.numberPad)
-        #endif
-        .onSubmit { if days >= 1 { putOff(days) } }
-      Stepper("Days", value: $days, in: 1...3650)
-      Text(days == 1 ? "day" : "days")
-      Button("Put Off") { putOff(days) }.disabled(days < 1)
-    }
-    .labelsHidden()
-    .fixedSize()
-    .controlSize(controlSize)
-  }
-}
-
 /// A row of choices: one line on a Mac; on a phone they wrap onto as many lines as they need, each at its own width.
+/// Each is a button of its own with its words showing: a list would otherwise take them for one row's button, press them
+/// all together and drop their titles.
 struct ChoiceRow<Content: View>: View {
   @ViewBuilder var content: Content
 
   var body: some View {
-    #if os(iOS)
-      FlowLayout(spacing: 8) { content }
-    #else
-      HStack { content }
-    #endif
+    Group {
+      #if os(iOS)
+        FlowLayout(spacing: 8) { content }
+      #else
+        HStack { content }
+      #endif
+    }
+    .labelStyle(.titleAndIcon)
+    .buttonStyle(.bordered)
+    // Quiet, so the one that stands out is the one to press.
+    .tint(Palette.text)
   }
 }
 
@@ -216,25 +176,33 @@ struct FlowLayout: Layout {
     }
   }
 
-  /// Each subview at its own width, or the line's when it's wider than that, such as a long sentence.
+  /// Each subview at its own width, or the line's when it's wider than that, such as a long sentence, and in the middle
+  /// of its line's height.
   private func arrange(_ width: CGFloat, _ subviews: Subviews) -> (points: [CGPoint], sizes: [CGSize], size: CGSize) {
     var points: [CGPoint] = []
     var sizes: [CGSize] = []
     var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
+    var first = 0
+    func endLine() {
+      for i in first..<points.count { points[i].y += (line - sizes[i].height) / 2 }
+      first = points.count
+    }
     for subview in subviews {
       var size = subview.sizeThatFits(.unspecified)
       if size.width > width { size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
-      sizes.append(size)
       if x > 0, x + size.width > width {
+        endLine()
         x = 0
         y += line + spacing
         line = 0
       }
       points.append(CGPoint(x: x, y: y))
+      sizes.append(size)
       x += size.width + spacing
       line = max(line, size.height)
       widest = max(widest, x - spacing)
     }
+    endLine()
     return (points, sizes, CGSize(width: widest, height: y + line))
   }
 }

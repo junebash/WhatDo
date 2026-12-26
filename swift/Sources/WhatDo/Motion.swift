@@ -10,6 +10,8 @@ enum Motion {
   static let card = Animation.smooth(duration: 0.28)
   /// A row's sign turning into the mark of what was decided.
   static let mark = Animation.snappy(duration: 0.18)
+  /// One of the day's three stars landing.
+  static let stamp = Animation.snappy(duration: 0.35, extraBounce: 0.2)
 }
 
 extension AnyTransition {

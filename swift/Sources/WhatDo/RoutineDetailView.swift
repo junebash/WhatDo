@@ -1,53 +1,41 @@
 import SwiftUI
 import WhatDoCore
 import WhatDoFeatures
+import WhatDoStyle
 
-/// A routine's sheet: rename, log the last days or earlier, put off or bring back, rhythm, Put on Today, history, Stop
-/// Tracking.
+/// A routine's sheet: its name and where it stands, the last two weeks to tap, putting it on Today or off, how often,
+/// then its history and Stop Tracking.
 struct RoutineDetailView: View {
   @Bindable var model: RoutineDetailModel
   @FocusState private var naming: Bool
+  @State private var pickingEarlier = false
+  @State private var pickingPutOff = false
 
   var body: some View {
     Form {
       if let routine = model.routine, let today = model.today {
         let status = routine.status(today: today)
-        TextField("Name", text: $model.name)
-          .font(.title3.bold())
-          .labelsHidden()
-          .focused($naming)
-          .onSubmit { Task { await model.nameCommitted() } }
-        Text(summary(routine, status, today)).foregroundStyle(.secondary)
-        Section("Did it") {
-          FlowChips {
-            ForEach(0..<7, id: \.self) { back in
-              let day = today.adding(days: -back)
-              Button(back < 2 ? day.label(today: today) : day.formatted(.dateTime.weekday(.abbreviated))) {
-                Task { await model.dayTapped(day) }
-              }
-              .marked(routine.days.contains(day))
-            }
-            DayPickerButton(
-              title: "Earlier…", today: today, min: today.adding(days: -3650), max: today.adding(days: -7)
+        Section {
+          TextField("Name", text: $model.name)
+            .font(.title3.bold())
+            .labelsHidden()
+            .focused($naming)
+            .onSubmit { Task { await model.nameCommitted() } }
+          Text(summary(routine, status, today)).foregroundStyle(.secondary)
+        }
+        Section("Tap the days you did it") {
+          LastDays(done: Set(routine.days), today: today) { day in Task { await model.dayTapped(day) } }
+          Button("Earlier…", systemImage: "calendar") { pickingEarlier = true }
+            .dayPicker(
+              isPresented: $pickingEarlier, today: today, min: today.adding(days: -3650), max: today.adding(days: -LastDays.count)
             ) { day in Task { await model.earlierPicked(day) } }
-          }
         }
-        if status.isDue || status.isReady {
-          Section("Put off for") {
-            PutOffPicker { days in Task { await model.putOffTapped(days: days) } }
-          }
-        }
-        if case .putOff = status {
-          Button("Bring Back Now") { Task { await model.bringBackTapped() } }
-        }
-        Section("How often") {
-          FlowChips {
-            Button("Whenever") { Task { await model.rhythmTapped(nil) } }.marked(routine.rhythm == nil)
-            ForEach(Routine.presets, id: \.0) { label, rhythm in
-              Button(label) { Task { await model.rhythmTapped(rhythm) } }
-                .marked(!model.windowOpen && Routine.preset(routine.rhythm) == label)
-            }
-            Button("Custom…") { Task { await model.windowTapped() } }.marked(model.windowOpen)
+        actions(routine, status, today)
+        Section {
+          Picker("How often", selection: howOften(routine)) {
+            Text("Whenever").tag(HowOften.whenever)
+            ForEach(Routine.presets, id: \.0) { label, rhythm in Text(label).tag(HowOften.preset(rhythm)) }
+            Text("Custom…").tag(HowOften.custom)
           }
           if model.windowOpen, let rhythm = routine.rhythm {
             Picker("At least", selection: Binding(get: { rhythm.min }, set: { min in
@@ -63,16 +51,6 @@ struct RoutineDetailView: View {
             }
           }
         }
-        if !routine.days.contains(today) {
-          Section {
-            Button(routine.isPlanned(today: today) ? "On Today" : "Put on Today") { Task { await model.onTodayTapped() } }
-              .marked(routine.isPlanned(today: today))
-          } header: {
-            Text("Today")
-          } footer: {
-            Text("Just for today. Tomorrow it's off Today again, done or not.")
-          }
-        }
         if !routine.days.isEmpty {
           Section("History") {
             ForEach(routine.days.prefix(8), id: \.self) { day in
@@ -82,14 +60,19 @@ struct RoutineDetailView: View {
                 Spacer()
                 Button { Task { await model.removeTapped(day) } } label: { Image(systemName: "xmark") }
                   .buttonStyle(.borderless)
+                  .foregroundStyle(.secondary)
                   .help("Remove")
               }
             }
           }
         }
-        Button("Stop Tracking", role: .destructive) { Task { await model.stopTrackingTapped() } }
+        Section {
+          Button("Stop Tracking", role: .destructive) { Task { await model.stopTrackingTapped() } }
+        }
       }
     }
+    .animation(Motion.list, value: model.routine)
+    .animation(Motion.fold, value: model.windowOpen)
     .formStyle(.grouped)
     .onChange(of: naming) { if !naming { Task { await model.nameCommitted() } } }
     .toolbar {
@@ -98,6 +81,61 @@ struct RoutineDetailView: View {
       }
     }
     .detailSheet()
+  }
+
+  /// What its row offers besides Done, and Bring Back Now while it's put off.
+  @ViewBuilder
+  private func actions(_ routine: Routine, _ status: Routine.Status, _ today: LocalDate) -> some View {
+    let offered = routine.actions(today: today)
+    let onToday = offered.leading.first { $0 == .doToday || $0 == .takeOffToday }
+    let isPutOff = if case .putOff = status { true } else { false }
+    if onToday != nil || !offered.trailing.isEmpty || isPutOff {
+      Section {
+        if let onToday {
+          Button(onToday.title, systemImage: onToday.symbol) { Task { await model.onTodayTapped() } }
+        }
+        if offered.trailing.contains(.putOff) {
+          Menu {
+            PutOffChoices { days in Task { await model.putOffTapped(days: days) } }
+            Button("Pick Day…") { pickingPutOff = true }
+          } label: {
+            Label(RoutineAction.putOff.title, systemImage: RoutineAction.putOff.symbol)
+          }
+          .dayPicker(isPresented: $pickingPutOff, today: today) { day in
+            Task { await model.putOffTapped(days: today.days(until: day)) }
+          }
+        }
+        if isPutOff {
+          Button("Bring Back Now", systemImage: "arrow.uturn.backward") { Task { await model.bringBackTapped() } }
+        }
+      } footer: {
+        if onToday != nil { Text("On Today just for today. Tomorrow it's off again, done or not.") }
+      }
+    }
+  }
+
+  private enum HowOften: Hashable {
+    case whenever
+    case preset(Routine.Rhythm)
+    case custom
+  }
+
+  private func howOften(_ routine: Routine) -> Binding<HowOften> {
+    Binding {
+      if model.windowOpen { return .custom }
+      return routine.rhythm.map { rhythm in
+        // As the presets have it, since a rhythm can be stored with its one time spelled out.
+        Routine.presets.first { $0.0 == Routine.preset(rhythm) }.map { .preset($0.1) } ?? .custom
+      } ?? .whenever
+    } set: { choice in
+      Task {
+        switch choice {
+        case .whenever: await model.rhythmTapped(nil)
+        case .preset(let rhythm): await model.rhythmTapped(rhythm)
+        case .custom: await model.windowTapped()
+        }
+      }
+    }
   }
 
   private func summary(_ routine: Routine, _ status: Routine.Status, _ today: LocalDate) -> String {
@@ -115,5 +153,29 @@ struct RoutineDetailView: View {
       case .putOff(let until): "Put off. Back \(until.ahead(today: today))."
       }
     return "\(lastText) \(sentence)"
+  }
+}
+
+/// The last two weeks up to today, a week to a line, each day filled in when the routine was done. Tapping one logs it
+/// or takes it back off.
+private struct LastDays: View {
+  static let count = 14
+  let done: Set<LocalDate>
+  let today: LocalDate
+  let tapped: (LocalDate) -> Void
+
+  var body: some View {
+    Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+      ForEach([1, 0], id: \.self) { weeksBack in
+        GridRow {
+          ForEach((0..<7).reversed(), id: \.self) { back in
+            let day = today.adding(days: -(weeksBack * 7 + back))
+            DayCell(day: day, value: "\(day.day)", filled: done.contains(day), outlined: day == today) { tapped(day) }
+              .accessibilityLabel(day.label(today: today))
+              .accessibilityAddTraits(done.contains(day) ? .isSelected : [])
+          }
+        }
+      }
+    }
   }
 }

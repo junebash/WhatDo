@@ -106,6 +106,8 @@ public final class MainModel {
   /// Where rows just decided about are going. The change is already written; the lists wait a moment to follow it, so
   /// each row shows its mark before it leaves.
   private var marks: [Todo.ID: Placement] = [:]
+  /// The same for routines, each as it'll be.
+  private var routineMarks: [Routine.ID: Routine] = [:]
   /// Counts up with every mark, for the tap that goes with it.
   public private(set) var marksMade = 0
   @ObservationIgnored private var markTimer: Task<Void, Never>?
@@ -169,6 +171,9 @@ public final class MainModel {
       await markTimer?.value
       contents = snapshot.book
       marks = marks.filter { id, mark in snapshot.book.tasks.contains { $0.id == id && $0.placement != mark } }
+      routineMarks = routineMarks.filter { id, mark in snapshot.book.routines.contains {
+        $0.id == id && ($0.days, $0.putOff, $0.plannedFor) != (mark.days, mark.putOff, mark.plannedFor)
+      } }
       connectionProblem =
         snapshot.sync == .offline ? "Can't reach the server. Changes are kept on this device and sync once it's back." : nil
       bookChanged()
@@ -371,9 +376,13 @@ public final class MainModel {
   public func decide(_ task: Todo, _ placement: Placement) async {
     guard marks[task.id] == nil, task.placement != placement else { return }
     marks[task.id] = placement
+    markMade()
+    if !(await perform(.move(task, to: placement))) { marks[task.id] = nil }
+  }
+
+  private func markMade() {
     marksMade += 1
     markTimer = Task { [clock] in try? await clock.sleep(for: Self.markLingers) }
-    if !(await perform(.move(task, to: placement))) { marks[task.id] = nil }
   }
 
   public func isMarked(_ task: Todo) -> Bool { marks[task.id] != nil }
@@ -472,17 +481,32 @@ public final class MainModel {
   // MARK: Routines
 
   public func log(_ routine: Routine, on day: LocalDate? = nil, done: Bool = true) async {
-    await perform(.log(routine, on: day ?? today, done: done))
+    await decide(routine, .log(routine, on: day ?? today, done: done))
   }
 
   public func putOff(_ routine: Routine, days: Int) async {
-    await perform(.putOff(routine, days: days, today: today))
+    await decide(routine, .putOff(routine, days: days, today: today))
   }
 
   /// Puts a routine on Today, for today only, or takes it back off.
   public func planToday(_ routine: Routine, _ planned: Bool) async {
-    await perform([.routinePlanned(id: routine.id, date: planned ? today : nil)])
+    await decide(routine, .plan(routine, onToday: planned, today: today))
   }
+
+  /// Makes a decision about a routine, whose row shows it before the lists follow, as a task's does.
+  private func decide(_ routine: Routine, _ decision: Decision) async {
+    guard routineMarks[routine.id] == nil else { return }
+    var after = TaskBook(routines: [routine])
+    for event in decision.events { after.apply(Recorded(event, at: 0)) }
+    routineMarks[routine.id] = after.routines[0]
+    markMade()
+    if !(await perform(decision)) { routineMarks[routine.id] = nil }
+  }
+
+  public func isMarked(_ routine: Routine) -> Bool { routineMarks[routine.id] != nil }
+
+  /// The routine as its row shows it: as it was, or as it was just decided.
+  public func marked(_ routine: Routine) -> Routine { routineMarks[routine.id] ?? routine }
 
   public func routineTapped(_ routine: Routine) {
     let model = withDependencies(from: self) { RoutineDetailModel(routine: routine) }

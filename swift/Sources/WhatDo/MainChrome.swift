@@ -205,6 +205,7 @@ struct CaptureBar: View {
     }
     .padding(12)
     .background(Color.groupedBackground)
+    .animation(Motion.list, value: model.line)
   }
 }
 

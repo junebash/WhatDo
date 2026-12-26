@@ -43,10 +43,6 @@ extension Book {
     /// Everything planned for today, in list order, narrowed to the context when there is one.
     public var planned: [Todo]
     public var done: [Todo]
-    /// Routines put on Today and not done yet, the latest first. They never count toward the three.
-    public var routines: [Routine]
-    /// Routines done today, by name.
-    public var routinesDone: [Routine]
     /// How many of the three are still open: three, less what's done today.
     public var places: Int
     /// Whether there's a line under the three. Not while narrowed to a context: the first three of those aren't the
@@ -74,8 +70,6 @@ extension Book {
     return TodayPlan(
       planned: planned,
       done: done,
-      routines: contents.routinesOnToday(today),
-      routinesDone: contents.routinesDoneOn(today),
       places: places,
       split: hasLine(counted),
       // Counting the one being added, which can be what draws the line.
@@ -205,29 +199,40 @@ extension Book {
 // MARK: Routines
 
 extension Book {
+  /// The routines of today: due, late or put on Today, the latest against their rhythm first. One done today keeps the
+  /// place it had, so the list shows how far along the day is. They never count toward the day's three.
+  public var routinesToday: [Routine] {
+    let listed = contents.activeRoutines.filter {
+      $0.days.contains(today) || $0.isPlanned(today: today) || $0.status(today: today).isDue
+    }
+    let asOfThisMorning = listed.map { routine in
+      var routine = routine
+      routine.days.removeAll { $0 == today }
+      return routine
+    }
+    return Routine.byLateness(asOfThisMorning, today: today).compactMap { ranked in listed.first { $0.id == ranked.id } }
+  }
+
   public struct Routines: Hashable, Sendable {
-    /// Due today or late, the latest against its rhythm first.
-    public var due: [Routine]
-    /// Worth doing, nearest the end of its window first.
-    public var ready: [Routine]
-    /// Resting or put off, the soonest back first.
-    public var comingUp: [Routine]
+    public var today: [Routine]
+    /// Worth doing already, nearest the end of its window first, then resting or put off, the soonest back first.
+    public var soon: [Routine]
     /// No rhythm, the longest since it was done first.
     public var whenever: [Routine]
 
-    public var isEmpty: Bool { due.isEmpty && ready.isEmpty && comingUp.isEmpty && whenever.isEmpty }
+    public var isEmpty: Bool { today.isEmpty && soon.isEmpty && whenever.isEmpty }
   }
 
   public var routineGroups: Routines {
-    let routines = contents.activeRoutines
-    let latest = Routine.byLateness(routines, today: today)
+    let listed = routinesToday
+    let rest = contents.activeRoutines.filter { !listed.contains($0) }
     let backOn = { (routine: Routine) in routine.status(today: today).backOn }
     return Routines(
-      due: latest.filter { $0.status(today: today).isDue },
-      ready: latest.filter { $0.status(today: today).isReady },
-      comingUp: routines.filter { backOn($0) != nil }.sorted { backOn($0)! < backOn($1)! },
-      // The longest since it was done first, those never done before them.
-      whenever: routines.filter { $0.status(today: today) == .whenever }.sorted { a, b in
+      today: listed,
+      soon: Routine.byLateness(rest.filter { $0.status(today: today).isReady }, today: today)
+        + rest.filter { backOn($0) != nil }.sorted { backOn($0)! < backOn($1)! },
+      // Those never done come before the rest.
+      whenever: rest.filter { $0.status(today: today) == .whenever }.sorted { a, b in
         guard let x = a.days.first else { return b.days.first != nil }
         return b.days.first.map { x < $0 } ?? false
       }

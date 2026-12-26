@@ -2,8 +2,8 @@ import Foundation
 import Observation
 import WhatDoCore
 
-/// A routine's sheet, ported from the web's RoutineSheet: rename, log any of the last days or earlier, rhythm presets
-/// and a window, Put on Today, history, put off or bring back, Stop Tracking. Saves as it goes.
+/// A routine's sheet: rename, log any of the last days or earlier, put it on Today, off or back, set how often, see its
+/// history, Stop Tracking. Saves as it goes.
 @MainActor
 @Observable
 public final class RoutineDetailModel: Identifiable {
@@ -31,17 +31,17 @@ public final class RoutineDetailModel: Identifiable {
 
   public func dayTapped(_ day: LocalDate) async {
     guard let routine else { return }
-    await main?.log(routine, on: day, done: !routine.days.contains(day))
+    await main?.perform(.log(routine, on: day, done: !routine.days.contains(day)))
   }
 
   public func earlierPicked(_ day: LocalDate) async {
     guard let routine else { return }
-    await main?.log(routine, on: day, done: true)
+    await main?.perform(.log(routine, on: day, done: true))
   }
 
   public func removeTapped(_ day: LocalDate) async {
     guard let routine else { return }
-    await main?.log(routine, on: day, done: false)
+    await main?.perform(.log(routine, on: day, done: false))
   }
 
   public func rhythmTapped(_ rhythm: Routine.Rhythm?) async {
@@ -64,7 +64,7 @@ public final class RoutineDetailModel: Identifiable {
 
   public func onTodayTapped() async {
     guard let routine, let today else { return }
-    await main?.planToday(routine, !routine.isPlanned(today: today))
+    await main?.perform(.plan(routine, onToday: !routine.isPlanned(today: today), today: today))
   }
 
   public func putOffTapped(days: Int) async {

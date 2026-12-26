@@ -12,14 +12,20 @@ section), keeps the account's events in SQLite using `WhatDoSync`, and syncs the
 (`swift/Server`) with `WHATDO_ACCOUNT_USER` set.
 
 It has three places. The Inbox asks one question per card. Today moves
-through Plan (leftovers, routines due, the day's three), Do (the Now card and the list) and Wrap up (what got
-done, then what didn't), on its own from the clock and what's left, or by hand. Later holds Days, Projects,
+through Plan (leftovers, the day's three), Do (the Now card and the list) and Wrap up (what got
+done, then what didn't), on its own from the clock and what's left, or by hand. Each phase ends with today's
+routines: those due, late or put on Today, checked in place as they're done. Later holds Days, Projects,
 Backlog (oldest first, and what's waiting) and Routines. The capture field under them (⌘N) files to the
 Inbox, `@context` included, with "Do Today" for the task just captured. A lone `@errands` narrows every place to
 that context instead, and `@` shows everything again. Clicking a task opens its
 sheet: rename it, edit its notes or context, or move it. Changes apply and save
 on the Mac at once and go up whenever the server is reachable; other devices'
 changes arrive as they're made. "Today" is the Mac's own day.
+
+Every row works the same way on every screen. Its ring marks it done, clicking it opens its sheet, and its other
+actions are in its menu, its swipes on an iPhone and the buttons a Mac shows under the pointer. A full swipe right
+is always Done, and a full swipe left always puts it off. A decided row shows its mark for a moment before it leaves.
+An iPhone reorders with the Reorder button in the bar, a Mac by dragging.
 
 ```sh
 cd swift
@@ -69,6 +75,11 @@ Tests/Vectors           The vector checks
 - **Views stay dumb.** A view reads a model's state and calls a method named for
   what the user did (`captureSubmitted()`, `didItButtonTapped(_:)`). Logic
   lives in the models and in `Book`'s queries, where tests reach it.
+- **A row's actions are listed once.** `RowActions` in WhatDoFeatures says what each kind of row offers, and
+  `.rowActions(…)` draws the swipes, the menu and the Mac's hover buttons from it. An action's words, symbol and
+  color are in `RowActionViews.swift`. Add an action there, not to a view.
+- **Motion is named once.** Views take their animations and transitions from `Motion`. Lists animate from
+  `PlaceView`, keyed on the book, so a change from another device moves the same way as one made here.
 - **Navigation is state.** What a model presents is one optional
   `@CasePathable enum Destination` (the task sheet, an alert), and views bind to
   its cases with swift-navigation (`.sheet(item: $model.destination.taskDetail)`,

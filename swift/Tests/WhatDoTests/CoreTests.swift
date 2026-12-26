@@ -74,7 +74,46 @@ struct BookTests {
     let dishes = Routine(id: "dishes", name: "Dishes", rhythm: .init(min: 2, max: 2), days: [today.adding(days: -11)])
     let due = Routine(id: "laundry", name: "Laundry", rhythm: .init(min: 7, max: 7), days: [today.adding(days: -7)])
     let groups = Book(today: today, routines: [filter, due, dishes]).routineGroups
-    expectNoDifference(groups.due.map(\.id), ["dishes", "filter", "laundry"])
+    expectNoDifference(groups.today.map(\.id), ["dishes", "filter", "laundry"])
+  }
+
+  @Test func todaysRoutinesAreDueLateOrPutThereAndKeepTheirPlaceOnceDone() {
+    func routine(_ id: String, every days: Int?, max: Int? = nil, last: Int?, _ change: (inout Routine) -> Void = { _ in }) -> Routine {
+      var routine = Routine(
+        id: Routine.ID(rawValue: id), name: id, rhythm: days.map { .init(min: $0, max: max ?? $0) },
+        days: last.map { [today.adding(days: -$0)] } ?? [])
+      change(&routine)
+      return routine
+    }
+    let routines = [
+      routine("back tomorrow", every: 7, last: 6),
+      routine("due", every: 7, last: 7),
+      routine("late", every: 7, last: 8),
+      routine("never done", every: 7, last: nil),
+      routine("ready until tomorrow", every: 3, max: 7, last: 6),
+      routine("ready, put on today", every: 3, max: 7, last: 5) { $0.plannedFor = today },
+      routine("whenever", every: nil, last: 40),
+      routine("whenever, put on today", every: nil, last: 40) { $0.plannedFor = today },
+      routine("put on yesterday", every: nil, last: 30) { $0.plannedFor = today.adding(days: -1) },
+      routine("put off", every: 7, last: 9) { $0.putOff = .init(until: today.adding(days: 1), on: today) },
+      routine("put off until today", every: 7, last: 10) { $0.putOff = .init(until: today, on: today.adding(days: -1)) },
+      routine("stopped", every: 7, last: 9) { $0.archived = true },
+    ]
+    let book = Book(today: today, routines: routines)
+    let listed = ["put off until today", "late", "due", "never done", "ready, put on today", "whenever, put on today"]
+    expectNoDifference(book.routinesToday.map(\.id.rawValue), listed)
+    expectNoDifference(
+      book.routineGroups.soon.map(\.id.rawValue), ["ready until tomorrow", "back tomorrow", "put off"])
+    expectNoDifference(book.routineGroups.whenever.map(\.id.rawValue), ["whenever", "put on yesterday"])
+
+    // Done today, each keeps its place; one done early joins where its lateness puts it.
+    var done = book
+    for id in ["late", "whenever, put on today", "ready until tomorrow"] {
+      done.contents.apply(Recorded(.routineLogged(id: Routine.ID(rawValue: id), date: today), at: 0))
+    }
+    expectNoDifference(
+      done.routinesToday.map(\.id.rawValue),
+      ["put off until today", "late", "due", "never done", "ready until tomorrow", "ready, put on today", "whenever, put on today"])
   }
 }
 
@@ -151,6 +190,15 @@ struct DecisionTests {
     let logged = replay(book, decision.events)
     #expect(logged.routines[0].days == [today])
     #expect(replay(logged, decision.undo).routines[0] == routine)
+  }
+
+  @Test func puttingARoutineOffTakesItOffTodayAndUndoPutsItBack() {
+    let routine = Routine(id: "h", name: "Run", rhythm: .init(min: 2, max: 9), days: [today.adding(days: -4)], plannedFor: today)
+    let book = TaskBook(routines: [routine])
+    let decision = Decision.putOff(routine, days: 1, today: today)
+    let putOff = replay(book, decision.events)
+    #expect(Book(today: today, routines: putOff.routines).routinesToday.isEmpty)
+    #expect(replay(putOff, decision.undo) == book)
   }
 
   @Test func aFirstStepGoesAboveTheNotesAndUndoPutsThemBack() throws {

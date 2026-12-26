@@ -17,6 +17,7 @@ public struct Decision: Hashable, Sendable {
     case firstStep(String)
     case routineLogged(name: String, date: LocalDate, done: Bool)
     case routinePutOff(name: String, until: LocalDate)
+    case routinePlanned(name: String, onToday: Bool)
     case routineArchived(name: String)
   }
 
@@ -132,13 +133,24 @@ extension Decision {
       undo: undo)
   }
 
-  /// Puts a routine off: it's back in `days` days.
+  /// Puts a routine off: it's back in `days` days, and off Today if it was put there.
   public static func putOff(_ routine: Routine, days: Int, today: LocalDate) -> Decision {
     let until = today.adding(days: days)
+    let planned = routine.isPlanned(today: today)
     return Decision(
       summary: .routinePutOff(name: routine.name, until: until),
-      events: [.routinePutOff(id: routine.id, putOff: Routine.PutOff(until: until, on: today))],
-      undo: [.routinePutOff(id: routine.id, putOff: routine.putOff)])
+      events: [.routinePutOff(id: routine.id, putOff: Routine.PutOff(until: until, on: today))]
+        + (planned ? [.routinePlanned(id: routine.id, date: nil)] : []),
+      undo: [.routinePutOff(id: routine.id, putOff: routine.putOff)]
+        + (planned ? [.routinePlanned(id: routine.id, date: today)] : []))
+  }
+
+  /// Puts a routine on Today, for today only, or takes it back off.
+  public static func plan(_ routine: Routine, onToday: Bool, today: LocalDate) -> Decision {
+    Decision(
+      summary: .routinePlanned(name: routine.name, onToday: onToday),
+      events: [.routinePlanned(id: routine.id, date: onToday ? today : nil)],
+      undo: [.routinePlanned(id: routine.id, date: routine.plannedFor)])
   }
 
   /// Stops tracking a routine. Undo tracks it again.

@@ -20,7 +20,9 @@ struct MainView: View {
               .toolbar { toolbar(place) }
               .problemBanners(model)
               // Only under the tab in view: each tab's field would take the one focus the model has.
-              .safeAreaInset(edge: .bottom, spacing: 0) { if place == (model.place ?? .today) { bottom } }
+              .safeAreaInset(edge: .bottom, spacing: 0) {
+                if place == (model.place ?? .today) { bottom.animation(Motion.list, value: model.line) }
+              }
           }
         }
         .badge(model.badge(for: place))
@@ -92,8 +94,10 @@ struct MainView: View {
       .padding(.horizontal, 16)
       .padding(.vertical, 10)
       .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
-      .padding(.horizontal, 12)
+      // As wide as the capture field under it.
+      .padding(.horizontal, 21)
       .padding(.bottom, 6)
+      .transition(.rise)
     } else if model.contextFilter != nil {
       NarrowedChip(model: model).padding(.bottom, 6)
     }

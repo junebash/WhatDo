@@ -77,4 +77,16 @@ extension MainModel {
     case .tooBig: setNowMode(.tooBig, for: task)
     }
   }
+
+  /// `putOff` only asks, which is its row's to do.
+  public func perform(_ action: RoutineAction, on routine: Routine) async {
+    switch action {
+    case .done: await log(routine)
+    case .notDone: await log(routine, done: false)
+    case .doToday: await planToday(routine, true)
+    case .takeOffToday: await planToday(routine, false)
+    case .putOffToTomorrow: await putOff(routine, days: 1)
+    case .putOff: break
+    }
+  }
 }

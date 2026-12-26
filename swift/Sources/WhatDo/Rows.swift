@@ -77,7 +77,7 @@ struct TaskRow: View {
   @ViewBuilder
   private func facts(_ sign: Signifier) -> some View {
     let word = stateInHeader && sign.kind.isNamedByHeader && !model.isMarked(task) ? nil : sign.word
-    let facts = [sign.kind.saysWhen ? nil : meta, task.context.map { "@\($0)" }].compactMap { $0 }
+    let facts = [sign.kind.saysWhen && word != nil ? nil : meta, task.context.map { "@\($0)" }].compactMap { $0 }
     let badges = [projectBadge, task.placement.isOpen ? task.skippedLabel : nil].compactMap { $0 }
     if word != nil || !facts.isEmpty || !badges.isEmpty {
       FlowLayout(spacing: 6) {
@@ -124,6 +124,8 @@ struct Signifier {
     /// On today or in the Inbox, and put off for a week or more.
     case putOff
     case fromEarlier
+    /// A routine that isn't back yet, which can still be done early.
+    case resting
     case waiting(due: Bool)
     case ahead
     case backlog
@@ -155,7 +157,7 @@ extension Signifier.Kind {
   /// own, so reading a sign can't finish a task.
   var isCheckbox: Bool {
     switch self {
-    case .open, .putOff, .done, .dropped: true
+    case .open, .putOff, .resting, .done, .dropped: true
     case .fromEarlier, .waiting, .ahead, .backlog: false
     }
   }
@@ -167,7 +169,7 @@ extension Signifier.Kind {
   var isNamedByHeader: Bool {
     switch self {
     case .ahead, .backlog, .done: true
-    case .open, .putOff, .fromEarlier, .waiting, .dropped: false
+    case .open, .putOff, .resting, .fromEarlier, .waiting, .dropped: false
     }
   }
 
@@ -178,14 +180,14 @@ extension Signifier.Kind {
     case .waiting(due: false), .ahead: Palette.ahead
     case .backlog: Palette.backlog
     case .done: Palette.accent
-    case .dropped: Palette.textMuted
+    case .resting, .dropped: Palette.textMuted
     }
   }
 
   /// The symbol of the move that brings a task here, so a row and the button that sent it there match; nil for a ring.
   fileprivate var symbol: String? {
     switch self {
-    case .open, .putOff: nil
+    case .open, .putOff, .resting: nil
     case .fromEarlier: "arrow.uturn.forward"
     case .waiting: Move.waiting(days: 0).symbol
     case .ahead: Move.tomorrow.symbol
@@ -213,30 +215,25 @@ struct SignifierBadge: View {
   var body: some View {
     let drop = size * 0.2
     ZStack {
-      if kind == .done {
-        Circle().fill(kind.color).transition(.scale(scale: 0.4).combined(with: .opacity))
-        glyph(scale: 0.5, color: Palette.accentText)
-      } else if kind.symbol != nil {
-        RoundedRectangle(cornerRadius: size * 0.3).fill(kind.color.opacity(0.16)).transition(.opacity)
-        glyph(scale: 0.55, color: kind.color)
-      } else {
+      if kind.symbol == nil || kind == .done {
+        // Stays under the fill, so a ticked ring fills in instead of blinking out.
         Circle().strokeBorder(
           kind.color, style: StrokeStyle(lineWidth: 2, dash: kind == .putOff ? [size * 0.18, size * 0.13] : []))
           .transition(.opacity)
+        if kind == .done { Circle().fill(kind.color).transition(.scale(scale: 0.4).combined(with: .opacity)) }
+      } else {
+        RoundedRectangle(cornerRadius: size * 0.3).fill(kind.color.opacity(0.16)).transition(.opacity)
+      }
+      if let symbol = kind.symbol {
+        Image(systemName: symbol).font(.system(size: size * 0.52, weight: .bold))
+          .foregroundStyle(kind == .done ? Palette.accentText : kind.color)
+          .transition(DrawnIn())
       }
     }
     .animation(Motion.mark, value: kind)
     .frame(width: size, height: size)
     // Lines its middle up with the title's first line, as a checkbox image does.
     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + drop }
-  }
-
-  @ViewBuilder
-  private func glyph(scale: CGFloat, color: Color) -> some View {
-    if let symbol = kind.symbol {
-      Image(systemName: symbol).font(.system(size: size * scale, weight: .bold)).foregroundStyle(color)
-        .transition(DrawnIn())
-    }
   }
 }
 
@@ -349,8 +346,9 @@ struct TaskSection<Header: View, Footer: View>: View {
   let model: MainModel
   let book: Book
   let tasks: [Todo]
+  /// Said in place of the tasks when there are none.
+  var empty: String? = nil
   var meta: (Todo) -> String? = { _ in nil }
-  var inProject = false
   var stateInHeader = false
   var reorderable = true
   @ViewBuilder var header: Header
@@ -359,13 +357,13 @@ struct TaskSection<Header: View, Footer: View>: View {
   var body: some View {
     Section {
       ForEach(tasks) { task in
-        TaskRow(
-          model: model, book: book, task: task, meta: meta(task), inProject: inProject, stateInHeader: stateInHeader)
+        TaskRow(model: model, book: book, task: task, meta: meta(task), stateInHeader: stateInHeader)
       }
       .onMove(perform: reorderable && model.rowsMove ? { from, to in
         guard let first = from.first else { return }
         Task { await model.reorder(in: tasks, from: first, to: to) }
       } : nil)
+      if tasks.isEmpty, let empty { Text(empty).foregroundStyle(.secondary) }
       footer
     } header: {
       header
@@ -493,5 +491,10 @@ extension View {
   /// A few exclusive views of one place, as segments. The Mac draws white on the selected one in the tint.
   func segments() -> some View {
     pickerStyle(.segmented).labelsHidden().tint(Palette.Fill.accent)
+  }
+
+  /// The segments a place is divided into, at the same spot above every place's list.
+  func placeSegments() -> some View {
+    segments().frame(maxWidth: 420).padding(.horizontal, 16).padding(.vertical, 8)
   }
 }

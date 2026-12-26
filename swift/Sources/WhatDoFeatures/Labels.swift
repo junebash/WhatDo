@@ -120,6 +120,13 @@ extension Todo {
     }
   }
 
+  /// How long the Backlog has had it, near enough: "Added 3 weeks ago".
+  public func added(today: LocalDate, calendar: Calendar) -> String? {
+    guard createdAt > 0 else { return nil }
+    let day = LocalDate(Date(timeIntervalSince1970: Double(createdAt) / 1000), in: calendar)
+    return "Added \(Routine.since(day, today: today))"
+  }
+
   /// Why it's up for sorting.
   public var origin: String {
     switch placement {
@@ -164,7 +171,12 @@ extension Routine {
     guard let rhythm else { return nil }
     if let named = Self.preset(rhythm) { return named }
     guard let max = rhythm.max else { return "At least \(Self.span(rhythm.min))" }
-    return max == rhythm.min ? "Every \(Self.span(rhythm.min))" : "\(Self.span(rhythm.min)) to \(Self.span(max))"
+    let (low, high) = (Self.span(rhythm.min), Self.span(max))
+    if max == rhythm.min { return "Every \(low)" }
+    // "Every 1 to 2 weeks", the unit said once when both ends have the same.
+    let (from, to) = (low.split(separator: " "), high.split(separator: " "))
+    let sameUnit = from[1].hasPrefix("\(to[1].prefix(3))")
+    return "Every \(sameUnit ? String(from[0]) : low) to \(high)"
   }
 
   /// The last day it was done, not counting days ahead of today.
@@ -173,6 +185,14 @@ extension Routine {
   /// "Done 3 weeks ago", "Not done yet".
   public func lastDone(today: LocalDate) -> String {
     lastDay(today: today).map { "Done \(Self.since($0, today: today))" } ?? "Not done yet"
+  }
+
+  /// Its row's one line: where it stands, if it has a rhythm or was done today, then how often it's meant to happen.
+  public func standing(today: LocalDate) -> (state: String?, rhythm: String) {
+    let status = status(today: today)
+    let doneToday = days.contains(today)
+    let state = doneToday ? status.backOn.map { "Done. Back \($0.ahead(today: today))" } ?? "Done" : status.label(today: today)
+    return (state, rhythmLabel ?? (doneToday ? "Whenever" : lastDone(today: today)))
   }
 
   /// How long ago a day was, for "when did I last…": "today", "3 days ago", "5 weeks ago".
@@ -224,6 +244,7 @@ extension Decision.Summary {
     case .routineLogged(let name, let date, let done): return "\(name): \(done ? "done" : "not done") \(date.ago(today: today))"
     case .routinePutOff(let name, let until):
       return "\(name): back \(until.ahead(today: today))"
+    case .routinePlanned(let name, let onToday): return onToday ? "\(name) → Today" : "\(name) is off Today"
     case .routineArchived(let name): return "Stopped tracking \(name)"
     }
   }

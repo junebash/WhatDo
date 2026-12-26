@@ -287,6 +287,27 @@ struct MainModelTests {
     }
   }
 
+  @Test func aRoutineIsTickedInPlaceAndOffersOnlyWhatItsDayAllows() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let weekly = Routine.Rhythm(min: 7, max: 7)
+    let due = Routine(id: "due", name: "Laundry", rhythm: weekly, days: [today.adding(days: -7)])
+    let resting = Routine(id: "resting", name: "Bathroom", rhythm: weekly, days: [today.adding(days: -2)])
+    let whenever = Routine(id: "whenever", name: "Read")
+    let (model, _) = model(TaskBook(routines: [due, resting, whenever]), written: written)
+    let running = await start(model)
+    defer { running.cancel() }
+
+    expectNoDifference(due.actions(today: today), RowActions(leading: [.done], trailing: [.putOffToTomorrow, .putOff]))
+    expectNoDifference(resting.actions(today: today), RowActions(leading: [.done]))
+    expectNoDifference(whenever.actions(today: today), RowActions(leading: [.done, .doToday]))
+
+    await model.perform(.done, on: due)
+    // Its row says so before the lists follow.
+    #expect(model.marked(due).days.first == today)
+    #expect(model.marked(due).standing(today: today).state == "Done. Back Sat, Feb 7")
+    #expect(written.value == [.routineLogged(id: "due", date: today)])
+  }
+
   @Test func aFullSwipeRightAlwaysFinishesATask() {
     for placement in [Placement.inbox, .backlog, .scheduled(today), .scheduled(today.adding(days: 4)), .waiting(today)] {
       #expect(Todo(id: "t", title: "t", placement: placement).actions(today: today).leading.first == .move(.done))
@@ -338,6 +359,14 @@ struct MainModelTests {
     await model.cardSkipped(b)
     await settle { model.book?.tasks.last?.skips == 1 }
     #expect(model.sortQueue.current == .allSkipped(count: 1))
+
+    // Once it's empty it says how many the round went through, and the next capture starts another.
+    await model.move(b, to: .canceled)
+    await settle { model.sortQueue.current == .empty }
+    #expect(model.sortQueue.sorted == 2)
+    await model.add("C", to: .inbox)
+    await settle { model.sortQueue.current != .empty }
+    #expect(model.sortQueue.progress == "1 of 1")
   }
 
   @Test func todayIsTheMacsOwnDay() async {

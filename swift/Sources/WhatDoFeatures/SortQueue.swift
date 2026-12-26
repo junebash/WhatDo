@@ -29,6 +29,8 @@ public struct SortQueue: Equatable, Sendable {
   var round: Set<String> = []
   public internal(set) var current = Current.empty
   public internal(set) var progress = ""
+  /// How many the round went through, once nothing is left.
+  public var sorted: Int { current == .empty ? round.count : 0 }
   /// The tasks still in the queue, for "All N to backlog".
   public internal(set) var queued: [Todo] = []
   public var mode = Mode.quick
@@ -58,7 +60,10 @@ public struct SortQueue: Equatable, Sendable {
     let isAside = { (task: Todo) in task.skips >= (aside[task.id] ?? .max) }
     let tasks = queued.filter { !isAside($0) }
     let projects = inbox.stalled.filter { !passed.contains($0.id) }
-    round.formUnion(inbox.tasks.map(\.id.rawValue) + inbox.stalled.map(\.id.rawValue))
+    let asked = Set(inbox.tasks.map(\.id.rawValue) + inbox.stalled.map(\.id.rawValue))
+    // The last round is over once something new comes in after it, not when Undo brings one of its own back.
+    if current == .empty, !asked.isSubset(of: round) { round = [] }
+    round.formUnion(asked)
     let waiting = tasks.count + projects.count + (keptTask == nil ? 0 : 1)
     let total = queued.count + inbox.stalled.count + (keptTask == nil ? 0 : 1)
     progress = "\(round.count - waiting + 1) of \(round.count)"
