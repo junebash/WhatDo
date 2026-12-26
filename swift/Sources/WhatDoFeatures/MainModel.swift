@@ -83,6 +83,8 @@ public final class MainModel {
   public static let doneLogPage = 7
   /// How long the line above the capture field stays.
   static let lineLingers: Duration = .seconds(8)
+  /// How long a decided row shows its mark before the lists follow.
+  static let markLingers: Duration = .milliseconds(380)
 
   public var place: Place? = .today
   public var destination: Destination?
@@ -101,6 +103,14 @@ public final class MainModel {
   public var restShown = false
   /// How many days of the done log show; none while it's folded.
   public var doneLogShown = 0
+  /// Where rows just decided about are going. The change is already written; the lists wait a moment to follow it, so
+  /// each row shows its mark before it leaves.
+  private var marks: [Todo.ID: Placement] = [:]
+  /// Counts up with every mark, for the tap that goes with it.
+  public private(set) var marksMade = 0
+  @ObservationIgnored private var markTimer: Task<Void, Never>?
+  /// The iPhone's Reorder was turned on. It holds only where rows can be reordered.
+  private var reorderChosen = false
   public internal(set) var queue = SortQueue()
   public internal(set) var nowCard = NowCard()
 
@@ -156,7 +166,9 @@ public final class MainModel {
     let updates = await whatDo.updates()
     for await snapshot in updates {
       guard snapshot.sync != .signedOut else { return onSignedOut() }
+      await markTimer?.value
       contents = snapshot.book
+      marks = marks.filter { id, mark in snapshot.book.tasks.contains { $0.id == id && $0.placement != mark } }
       connectionProblem =
         snapshot.sync == .offline ? "Can't reach the server. Changes are kept on this device and sync once it's back." : nil
       bookChanged()
@@ -201,6 +213,23 @@ public final class MainModel {
 
   public func go(to place: Place) {
     self.place = place
+    reorderChosen = false
+  }
+
+  /// Whether rows are being put in order by their handles, as the iPhone does it, apart from swipes and menus.
+  public var isReordering: Bool { reorderChosen && canReorder }
+
+  /// Where the order of rows is the user's own: Today while it's being done, the days ahead and projects.
+  public var canReorder: Bool {
+    switch place {
+    case .today: phase == .doing && todayScreen.map { $0.running == nil && $0.shown.count > 1 } ?? false
+    case .later: grouping == .day || grouping == .project
+    case .inbox, nil: false
+    }
+  }
+
+  public func reorderButtonTapped() {
+    reorderChosen = !isReordering
   }
 
   /// The context every place is narrowed to. Falls back to none once nothing open has it.
@@ -338,15 +367,34 @@ public final class MainModel {
     await self.move(task, to: move.placement(today: today))
   }
 
+  /// Moves a task from its row, which shows where it went before it leaves.
+  public func decide(_ task: Todo, _ placement: Placement) async {
+    guard marks[task.id] == nil, task.placement != placement else { return }
+    marks[task.id] = placement
+    marksMade += 1
+    markTimer = Task { [clock] in try? await clock.sleep(for: Self.markLingers) }
+    if !(await perform(.move(task, to: placement))) { marks[task.id] = nil }
+  }
+
+  public func isMarked(_ task: Todo) -> Bool { marks[task.id] != nil }
+
+  /// The task as its row shows it: where it was, or where it was just sent.
+  public func marked(_ task: Todo) -> Todo {
+    guard let mark = marks[task.id] else { return task }
+    var task = task
+    task.placement = mark
+    return task
+  }
+
   /// Finishing a task, or reopening one, takes it out of the list in front of the user, so either can be undone. One
   /// finished today goes back on today; one finished on a day gone by goes to the Backlog, not back on that day where
   /// it would wait as a leftover, and so does a dropped one.
   public func checkboxTapped(_ task: Todo) async {
     switch task.placement {
-    case .done(let day) where day < today: await move(task, to: .backlog)
-    case .done(let day): await move(task, to: .scheduled(day))
-    case .canceled: await move(task, to: .backlog)
-    case .inbox, .scheduled, .waiting, .backlog: await move(task, to: .done(today))
+    case .done(let day) where day < today: await decide(task, .backlog)
+    case .done(let day): await decide(task, .scheduled(day))
+    case .canceled: await decide(task, .backlog)
+    case .inbox, .scheduled, .waiting, .backlog: await decide(task, .done(today))
     }
   }
 
@@ -673,12 +721,6 @@ extension MainModel {
     let stopped = storedTimer
     setTimer(nil)
     show(.offer(Offer(text: "Stopped. It stays up next.", local: .timer(stopped))))
-  }
-
-  /// Decides about the Now card's task. Its timer stops with it.
-  public func nowMove(_ task: Todo, to placement: Placement) async {
-    await move(task, to: placement)
-    if storedTimer?.id == task.id { setTimer(nil) }
   }
 
   public func laterTodayButtonTapped() async {

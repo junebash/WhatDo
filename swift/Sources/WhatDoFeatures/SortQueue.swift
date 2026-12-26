@@ -40,7 +40,15 @@ public struct SortQueue: Equatable, Sendable {
   /// The card's headline: what it asks, by why the task is in the Inbox.
   public internal(set) var question = ""
   public internal(set) var wasWaiting = false
-  var cardID: Todo.ID?
+  var taskCardID: Todo.ID?
+  /// Which card is up, so the views can tell one from the next.
+  public var cardID: String? {
+    switch current {
+    case .task(let task): task.id.rawValue
+    case .project(let project): project.id.rawValue
+    case .allSkipped, .empty: nil
+    }
+  }
 
   mutating func follow(_ inbox: Book.Inbox, book: Book, calendar: Calendar) {
     let keptTask = kept.flatMap { id in book.tasks.first { $0.id == id && $0.placement.isOpen } }
@@ -58,8 +66,8 @@ public struct SortQueue: Equatable, Sendable {
       if total == 0 { .empty } else if let task = keptTask ?? tasks.first { .task(task) } else if let project =
         projects.first
       { .project(project) } else { .allSkipped(count: total) }
-    if case .task(let task) = next, task.id != cardID {
-      cardID = task.id
+    if case .task(let task) = next, task.id != taskCardID {
+      taskCardID = task.id
       mode = .quick
       showAllOptions = false
       firstStep = task.title

@@ -257,6 +257,47 @@ struct MainModelTests {
     #expect(model.todayScreen?.threeDone == true)
   }
 
+  @Test func aRowShowsItsMarkBeforeTheListsFollow() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let task = Todo(id: "t", title: "Taxes", placement: .scheduled(today), firstPlanned: today)
+    let (model, _) = model(TaskBook(tasks: [task]), written: written)
+    let clock = TestClock()
+    await withDependencies(from: model) {
+      $0.continuousClock = clock
+    } operation: {
+      let model = MainModel()
+      let running = await start(model)
+      defer { running.cancel() }
+
+      // Written at once, while the row stays with its mark.
+      await model.perform(.move(.tomorrow), on: task)
+      #expect(written.value == [.taskMoved(id: "t", to: .scheduled(today.adding(days: 1)))])
+      #expect(model.isMarked(task))
+      #expect(model.marked(task).placement == .scheduled(today.adding(days: 1)))
+      #expect(model.todayScreen?.plan.planned == [task])
+
+      // A second swipe on it changes nothing.
+      await model.perform(.move(.done), on: task)
+      #expect(written.value.count == 1)
+
+      await clock.advance(by: .seconds(1))
+      await settle { model.todayScreen?.plan.planned.isEmpty == true }
+      #expect(model.todayScreen?.plan.planned.isEmpty == true)
+      #expect(!model.isMarked(task))
+    }
+  }
+
+  @Test func aFullSwipeRightAlwaysFinishesATask() {
+    for placement in [Placement.inbox, .backlog, .scheduled(today), .scheduled(today.adding(days: 4)), .waiting(today)] {
+      #expect(Todo(id: "t", title: "t", placement: placement).actions(today: today).leading.first == .move(.done))
+    }
+    let onTomorrow = Todo(id: "t", title: "t", placement: .scheduled(today.adding(days: 1))).actions(today: today)
+    expectNoDifference(onTomorrow.trailing, [.move(.backlog), .move(.drop)])
+    let backlog = Todo(id: "t", title: "t", placement: .backlog).actions(today: today)
+    expectNoDifference(backlog.leading, [.move(.done), .move(.today)])
+    expectNoDifference(backlog.trailing, [.move(.tomorrow), .move(.drop)])
+  }
+
   @Test func theSheetSavesAsItGoesAndAMoveClosesIt() async throws {
     let written = LockIsolated<[TaskEvent]>([])
     let task = Todo(id: "t1", title: "Call", placement: .inbox, context: "calls", notes: "555-0100")

@@ -36,6 +36,7 @@ public enum Palette {
     /// AccentColor in the asset catalog is the same color; keep the two in step.
     public static let accent = Color(light: 0x1f6f5c, dark: 0x2b7f6a)
     public static let ahead = Color(light: 0x1f5fb8, dark: 0x1f5fb8)
+    public static let today = Color(light: 0x8a6400, dark: 0x8a6400)
     public static let backlog = Color(light: 0x7a3fb0, dark: 0x7a3fb0)
     public static let attention = Color(light: 0x9a4a00, dark: 0x9a4a00)
     public static let neutral = Color(light: 0x636366, dark: 0x636366)

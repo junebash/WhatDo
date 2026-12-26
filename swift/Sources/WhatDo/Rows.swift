@@ -3,34 +3,50 @@ import WhatDoStyle
 import WhatDoCore
 import WhatDoFeatures
 
-/// One task in a list: its signifier, title, the first line of its notes, and its badges. Clicking it opens its
-/// sheet; its moves are its swipe actions, right to keep it and left to send it away, and on a Mac the buttons that
-/// show while the pointer is on it.
+/// One task in a list: its sign, title, the first line of its notes, and its badges. Clicking it opens its sheet; its
+/// moves are its row actions. It keeps only what it shows of the book, so a change elsewhere doesn't redraw it.
 struct TaskRow: View {
-  let model: MainModel
-  let book: Book
-  let task: Todo
+  private let model: MainModel
+  private let today: LocalDate
+  private let task: Todo
   /// Where the task is or how long it has been there, for a row whose sign doesn't say so.
-  var meta: String? = nil
-  /// Listed under its project, so the project isn't named again.
-  var inProject = false
+  private let meta: String?
   /// The header above names this row's one day, the Backlog or Done, so the row doesn't.
-  var stateInHeader = false
+  private let stateInHeader: Bool
   /// On Today under the Now card, so its menu can put it on the card.
-  var upNow = false
+  private let upNow: Bool
   /// One of the day's three, marked with the journal's priority star.
-  var matters = false
+  private let matters: Bool
+  private let isNextAction: Bool
+  private let projectBadge: String?
   @State private var pickingDay = false
-  #if os(macOS)
-    @State private var hovering = false
-  #endif
+
+  /// With `inProject` it's listed under its project, so the project isn't named again.
+  init(
+    model: MainModel, book: Book, task: Todo, meta: String? = nil, inProject: Bool = false, stateInHeader: Bool = false,
+    upNow: Bool = false, matters: Bool = false
+  ) {
+    self.model = model
+    self.today = book.today
+    self.task = task
+    self.meta = meta
+    self.stateInHeader = stateInHeader
+    self.upNow = upNow
+    self.matters = matters
+    let project = book.projectSteps(task.project)
+    let isNext = project?.steps.first?.id == task.id
+    isNextAction = isNext
+    projectBadge =
+      inProject ? (isNext ? "Next action" : nil) : project.map { isNext ? "Next for \($0.project.name)" : $0.project.name }
+  }
 
   var body: some View {
+    let task = model.marked(task)
     let isOpen = task.placement.isOpen
-    let sign = Signifier(task, today: book.today)
+    let sign = Signifier(task, today: today)
     HStack(alignment: .firstTextBaseline, spacing: SignifierBadge.gap) {
       if sign.kind.isCheckbox {
-        SignButton(kind: sign.kind) { await model.checkboxTapped(task) }
+        SignButton(kind: sign.kind) { await model.checkboxTapped(self.task) }
       } else {
         SignifierBadge(kind: sign.kind).accessibilityHidden(true)
       }
@@ -46,42 +62,21 @@ struct TaskRow: View {
     }
     .padding(.vertical, 2)
     .contentShape(Rectangle())
-    .onTapGesture { model.taskTapped(task) }
-    .accessibilityAction(named: "Details") { model.taskTapped(task) }
-    #if os(macOS)
-      .overlay(alignment: .trailing) { if hovering, isOpen { hoverMoves(sign) } }
-      .onHover { hovering = $0 }
-    #endif
-    .contextMenu { menu(sign) }
-    .dayPicker(isPresented: $pickingDay, today: book.today, selected: task.placement.scheduledDay) { day in
-      Task { await model.move(task, .day(day)) }
+    .onTapGesture { model.taskTapped(self.task) }
+    .accessibilityAction(named: "Details") { model.taskTapped(self.task) }
+    .rowActions(
+      self.task.actions(today: today), onSign: sign.kind.isCheckbox ? (isOpen ? .move(.done) : .reopen) : nil,
+      perform: { await model.perform($0, on: self.task) }, more: { more })
+    .dayPicker(isPresented: $pickingDay, today: today, selected: self.task.placement.scheduledDay) { day in
+      Task { await model.decide(self.task, .scheduled(day)) }
     }
-    // A full swipe takes the first button. Right brings the task into today, and once it's there finishes it, so a
-    // task that isn't up yet is never finished by a careless swipe.
-    .swipeActions(edge: .leading) {
-      if !isOpen {
-        Button("Reopen", systemImage: "circle") { Task { await model.checkboxTapped(task) } }.tint(Palette.Fill.accent)
-      } else if offers(.today) {
-        button(.today).tint(Palette.Fill.accent)
-        button(.done).tint(Palette.Fill.neutral)
-      } else {
-        button(.done).tint(Palette.Fill.accent)
-      }
-    }
-    // Left sends it away, the gentlest first; Drop is never first.
-    .swipeActions(edge: .trailing) {
-      if isOpen {
-        if offers(.tomorrow) { button(.tomorrow).tint(Palette.Fill.ahead) }
-        if offers(.backlog) { button(.backlog).tint(Palette.Fill.backlog) }
-        button(.drop).tint(Palette.Fill.danger)
-      }
-    }
+    .allowsHitTesting(!model.isMarked(self.task))
   }
 
   /// The state in words beside the sign, so the sign never has to be learned to be read, then the rest.
   @ViewBuilder
   private func facts(_ sign: Signifier) -> some View {
-    let word = stateInHeader && sign.kind.isNamedByHeader ? nil : sign.word
+    let word = stateInHeader && sign.kind.isNamedByHeader && !model.isMarked(task) ? nil : sign.word
     let facts = [sign.kind.saysWhen ? nil : meta, task.context.map { "@\($0)" }].compactMap { $0 }
     let badges = [projectBadge, task.placement.isOpen ? task.skippedLabel : nil].compactMap { $0 }
     if word != nil || !facts.isEmpty || !badges.isEmpty {
@@ -91,76 +86,29 @@ struct TaskRow: View {
           if !facts.isEmpty { Text(facts.joined(separator: " · ")) }
         }
         .padding(.vertical, Badge.inset)
-        ForEach(badges, id: \.self) { Badge(text: $0, accent: $0 == projectBadge && book.isNextAction(task)) }
+        ForEach(badges, id: \.self) { Badge(text: $0, accent: $0 == projectBadge && isNextAction) }
       }
       .font(.caption)
       .foregroundStyle(.secondary)
     }
   }
 
-  @ViewBuilder
-  private func menu(_ sign: Signifier) -> some View {
+  /// What its menu adds to the row's actions.
+  @ViewBuilder private var more: some View {
     if task.placement.isOpen {
-      if upNow { Button("Up Now", systemImage: "arrow.up.to.line") { Task { await model.upNow(task) } } }
-      button(.done)
-      Divider()
-      if offers(.today) { button(.today) }
-      if offers(.tomorrow) { button(.tomorrow) }
-      Button("Pick Day…", systemImage: Move.day(book.today).symbol) { pickingDay = true }
-      if offers(.backlog) { button(.backlog) }
+      Button("Pick Day…", systemImage: Move.day(today).symbol) { pickingDay = true }
       Menu("Waiting", systemImage: Move.waiting(days: 0).symbol) {
-        Button("Check Back in 3 Days") { Task { await model.move(task, .waiting(days: 3)) } }
-        Button("Check Back Next Week") { Task { await model.move(task, .waiting(days: 7)) } }
+        Button("Check Back in 3 Days") { Task { await model.perform(.move(.waiting(days: 3)), on: task) } }
+        Button("Check Back Next Week") { Task { await model.perform(.move(.waiting(days: 7)), on: task) } }
       }
       Divider()
-    } else {
-      Button("Reopen", systemImage: "circle") { Task { await model.checkboxTapped(task) } }
+      if upNow { Button("Up Now", systemImage: "arrow.up.to.line") { Task { await model.upNow(task) } } }
     }
     Button("Details…", systemImage: "info.circle") { model.taskTapped(task) }
-    if task.placement.isOpen { button(.drop) }
-  }
-
-  #if os(macOS)
-    /// The swipes' moves for a mouse, over the row's end, so a row at rest gives them no room.
-    private func hoverMoves(_ sign: Signifier) -> some View {
-      HStack(spacing: 0) {
-        if !sign.kind.isCheckbox { button(.done).help("Mark done") }
-        ForEach([Move.today, .tomorrow, .backlog].filter(offers), id: \.self) { button($0).help("Move to \($0.title)") }
-      }
-      .labelStyle(HoverMoveLabelStyle())
-      .buttonStyle(.borderless)
-      .padding(.horizontal, 4)
-      .background(.regularMaterial, in: Capsule())
-    }
-  #endif
-
-  /// Whether `move` would take the task anywhere else than where it is.
-  private func offers(_ move: Move) -> Bool { move.placement(today: book.today) != task.placement }
-
-  private func button(_ move: Move) -> some View {
-    Button(move.title, systemImage: move.symbol, role: move == .drop ? .destructive : nil) {
-      Task { await model.move(task, move) }
-    }
   }
 
   private var title: Text { matters ? .starred(task.title) : Text(task.title) }
-
-  private var projectBadge: String? {
-    guard let entry = book.projectSteps(task.project) else { return nil }
-    let next = entry.steps.first?.id == task.id
-    if inProject { return next ? "Next action" : nil }
-    return next ? "Next for \(entry.project.name)" : entry.project.name
-  }
 }
-
-#if os(macOS)
-  /// An icon with room around it that counts as the button, so the buttons meet with no dead gap between them.
-  private struct HoverMoveLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-      configuration.icon.frame(width: 28, height: 26).contentShape(Rectangle())
-    }
-  }
-#endif
 
 extension Text {
   /// A title behind the journal's priority star, which VoiceOver reads as what it means.
@@ -264,22 +212,31 @@ struct SignifierBadge: View {
 
   var body: some View {
     let drop = size * 0.2
-    Group {
-      if kind == .done, let symbol = kind.symbol {
-        Circle().fill(kind.color)
-          .overlay { Image(systemName: symbol).font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(Palette.accentText) }
-      } else if let symbol = kind.symbol {
-        RoundedRectangle(cornerRadius: size * 0.3)
-          .fill(kind.color.opacity(0.16))
-          .overlay { Image(systemName: symbol).font(.system(size: size * 0.55, weight: .bold)).foregroundStyle(kind.color) }
+    ZStack {
+      if kind == .done {
+        Circle().fill(kind.color).transition(.scale(scale: 0.4).combined(with: .opacity))
+        glyph(scale: 0.5, color: Palette.accentText)
+      } else if kind.symbol != nil {
+        RoundedRectangle(cornerRadius: size * 0.3).fill(kind.color.opacity(0.16)).transition(.opacity)
+        glyph(scale: 0.55, color: kind.color)
       } else {
         Circle().strokeBorder(
           kind.color, style: StrokeStyle(lineWidth: 2, dash: kind == .putOff ? [size * 0.18, size * 0.13] : []))
+          .transition(.opacity)
       }
     }
+    .animation(Motion.mark, value: kind)
     .frame(width: size, height: size)
     // Lines its middle up with the title's first line, as a checkbox image does.
     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + drop }
+  }
+
+  @ViewBuilder
+  private func glyph(scale: CGFloat, color: Color) -> some View {
+    if let symbol = kind.symbol {
+      Image(systemName: symbol).font(.system(size: size * scale, weight: .bold)).foregroundStyle(color)
+        .transition(DrawnIn())
+    }
   }
 }
 
@@ -337,13 +294,16 @@ struct ListRowButton: View {
   let title: String
   let systemImage: String
   var accent = false
+  /// Its icon turned a quarter to the right, as an open fold's chevron is.
+  var turned = false
   let action: () -> Void
   @ScaledMetric(relativeTo: .body) private var iconWidth = SignifierBadge.size
 
   var body: some View {
     Button(action: action) {
       HStack(alignment: .firstTextBaseline, spacing: SignifierBadge.gap) {
-        Image(systemName: systemImage).imageScale(.small).frame(width: iconWidth).accessibilityHidden(true)
+        Image(systemName: systemImage).imageScale(.small).rotationEffect(.degrees(turned ? 90 : 0)).frame(width: iconWidth)
+          .accessibilityHidden(true)
         Text(title)
         Spacer()
       }
@@ -352,6 +312,17 @@ struct ListRowButton: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
+  }
+}
+
+/// The row that opens and closes a fold, the same on every screen.
+struct FoldRow: View {
+  let title: String
+  let isOpen: Bool
+  let toggle: () -> Void
+
+  var body: some View {
+    ListRowButton(title: title, systemImage: "chevron.right", turned: isOpen) { withAnimation(Motion.fold) { toggle() } }
   }
 }
 
@@ -391,7 +362,7 @@ struct TaskSection<Header: View, Footer: View>: View {
         TaskRow(
           model: model, book: book, task: task, meta: meta(task), inProject: inProject, stateInHeader: stateInHeader)
       }
-      .onMove(perform: reorderable ? { from, to in
+      .onMove(perform: reorderable && model.rowsMove ? { from, to in
         guard let first = from.first else { return }
         Task { await model.reorder(in: tasks, from: first, to: to) }
       } : nil)

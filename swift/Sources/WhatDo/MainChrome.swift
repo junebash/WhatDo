@@ -38,6 +38,7 @@ private struct MainChrome: ViewModifier {
       .alert($model.destination.alert) { action in
         await model.alertButtonTapped(action)
       }
+      .sensoryFeedback(.impact(weight: .light), trigger: model.marksMade)
   }
 }
 
@@ -60,6 +61,33 @@ struct PlaceView: View {
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Color.groupedBackground)
+    // Rows arrive, leave and change places the same way everywhere, whichever device the change came from.
+    .animation(Motion.list, value: model.book)
+    .animation(Motion.list, value: model.phase)
+    .rowHandles(model)
+  }
+}
+
+extension MainModel {
+  /// Whether dragging a row reorders it. On an iPhone it would fight with the row's swipes and menu, so it's a mode.
+  var rowsMove: Bool {
+    #if os(iOS)
+      isReordering
+    #else
+      true
+    #endif
+  }
+}
+
+extension View {
+  /// The iPhone's handles to drag rows by while they're being reordered.
+  @ViewBuilder
+  fileprivate func rowHandles(_ model: MainModel) -> some View {
+    #if os(iOS)
+      environment(\.editMode, .constant(model.isReordering ? .active : .inactive))
+    #else
+      self
+    #endif
   }
 }
 

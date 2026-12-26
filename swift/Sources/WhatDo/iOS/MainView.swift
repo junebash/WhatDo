@@ -41,6 +41,13 @@ struct MainView: View {
         if place == .today { Text(model.dateSubtitle).font(.subheadline).fontDesign(.serif).foregroundStyle(.secondary) }
       }
     }
+    if place == model.place, model.canReorder {
+      ToolbarItem(placement: .topBarTrailing) {
+        Button(model.isReordering ? "Finish" : "Reorder", systemImage: model.isReordering ? "checkmark" : "arrow.up.arrow.down") {
+          withAnimation(Motion.list) { model.reorderButtonTapped() }
+        }
+      }
+    }
     ToolbarItem(placement: .topBarLeading) {
       Menu {
         Button("Sign Out…", role: .destructive) { model.signOutButtonTapped() }
