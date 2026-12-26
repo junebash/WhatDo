@@ -454,23 +454,48 @@ private struct DayPicker: ViewModifier {
     content
       .popover(isPresented: $isPresented) {
         let first = min ?? today.adding(days: 1)
-        // A leftover's own day is gone by, so the calendar opens on the first that can be picked.
-        let shown = selected.map { $0 < first ? first : $0 } ?? first
-        let high = (max ?? today.adding(days: 3650)).date(in: calendar)
-        DatePicker(
-          "Pick a day",
-          selection: Binding(
-            get: { shown.date(in: calendar) },
-            set: { date in
-              isPresented = false
-              pick(LocalDate(date, in: calendar))
-            }),
-          in: first.date(in: calendar)...high, displayedComponents: .date
-        )
-        .datePickerStyle(.graphical)
-        .labelsHidden()
-        .padding()
+        let last = max ?? today.adding(days: 3650)
+        month(first, last)
+          .labelsHidden()
+          // Its own, since a popover takes the tint of the button it's on.
+          .tint(Palette.accent)
+          .padding()
+          .presentationDetents([.medium])
       }
+  }
+
+  #if os(iOS)
+    /// `DatePicker` always has a day picked and ignores a tap on it, so this starts with none unless there's one to show,
+    /// and a tap on that one counts too.
+    private func month(_ first: LocalDate, _ last: LocalDate) -> some View {
+      let shown = selected.flatMap { (first...last).contains($0) ? $0 : nil }
+      return MultiDatePicker(
+        "Pick a day",
+        selection: Binding(
+          get: { Set([shown].compactMap { $0 }.map { calendar.dateComponents([.era, .year, .month, .day], from: $0.date(in: calendar)) }) },
+          set: { days in
+            let days = days.compactMap { calendar.date(from: $0) }.map { LocalDate($0, in: calendar) }
+            if let day = days.first(where: { $0 != shown }) ?? shown { picked(day) }
+          }),
+        // The day the range ends on can be picked too, so it ends within the last one.
+        in: first.date(in: calendar)..<last.date(in: calendar).addingTimeInterval(1))
+    }
+  #else
+    private func month(_ first: LocalDate, _ last: LocalDate) -> some View {
+      // Opens on the day nearest today when there's none to show: a leftover's own day is gone by.
+      let shown = Swift.min(Swift.max(selected ?? today, first), last)
+      return DatePicker(
+        "Pick a day",
+        selection: Binding(get: { shown.date(in: calendar) }, set: { picked(LocalDate($0, in: calendar)) }),
+        in: first.date(in: calendar)...last.date(in: calendar), displayedComponents: .date
+      )
+      .datePickerStyle(.graphical)
+    }
+  #endif
+
+  private func picked(_ day: LocalDate) {
+    isPresented = false
+    pick(day)
   }
 }
 
