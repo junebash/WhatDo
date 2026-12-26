@@ -64,20 +64,22 @@ extension Book {
 
   public var todayPlan: TodayPlan { todayPlan(in: nil) }
 
-  public func todayPlan(in context: String?) -> TodayPlan {
+  /// With `keepsThree`, the day's three were picked, so the line stays however few tasks are left.
+  public func todayPlan(in context: String?, keepsThree: Bool = false) -> TodayPlan {
     let planned = Self.narrow(contents.scheduledOn(today), to: context)
     let done = contents.doneOn(today)
     let places = max(0, 3 - done.count)
     let counted = planned.count + done.count
+    func hasLine(_ count: Int) -> Bool { context == nil && (keepsThree || count > Self.lineAfter) }
     return TodayPlan(
       planned: planned,
       done: done,
       routines: contents.routinesOnToday(today),
       routinesDone: contents.routinesDoneOn(today),
       places: places,
-      split: context == nil && counted > Self.lineAfter,
+      split: hasLine(counted),
       // Counting the one being added, which can be what draws the line.
-      landing: context == nil && counted + 1 > Self.lineAfter && places < planned.count ? planned[places].id : nil
+      landing: hasLine(counted + 1) && places < planned.count ? planned[places].id : nil
     )
   }
 

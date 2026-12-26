@@ -230,6 +230,33 @@ struct MainModelTests {
     #expect(evening.phase == .wrapUp)
   }
 
+  @Test func finishingTheThreeLeavesTheRestOfTodayInView() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let tasks = ["a", "b", "c", "d", "e", "f"].map {
+      Todo(id: Todo.ID(rawValue: $0), title: $0, placement: .scheduled(today), firstPlanned: today)
+    }
+    let (model, _) = model(TaskBook(tasks: tasks), written: written)
+    let running = await start(model)
+    defer { running.cancel() }
+    func shown() -> [String] { model.todayScreen?.shown.map(\.id.rawValue) ?? [] }
+
+    // Picking the three folds the rest away.
+    for task in tasks.prefix(3) { await model.pickTapped(task) }
+    await settle { shown() == ["a", "b", "c"] }
+    #expect(shown() == ["a", "b", "c"])
+
+    for task in tasks.prefix(3) { await model.move(task, .done) }
+    await settle { shown() == ["d", "e", "f"] }
+    #expect(shown() == ["d", "e", "f"])
+    #expect(model.todayScreen?.threeDone == true)
+
+    // The day keeps its three once they're picked, even with too few tasks left to draw the line.
+    await model.move(tasks[5], .tomorrow)
+    await settle { shown() == ["d", "e"] }
+    #expect(shown() == ["d", "e"])
+    #expect(model.todayScreen?.threeDone == true)
+  }
+
   @Test func theSheetSavesAsItGoesAndAMoveClosesIt() async throws {
     let written = LockIsolated<[TaskEvent]>([])
     let task = Todo(id: "t1", title: "Call", placement: .inbox, context: "calls", notes: "555-0100")

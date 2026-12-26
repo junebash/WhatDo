@@ -57,8 +57,12 @@ public final class MainModel {
 
   /// What Today's "which three matter" has been told on this Mac today. Each day starts with neither.
   public struct TodayLine: Equatable, Sendable {
-    /// Picked three or said not now, so it isn't asked again today.
-    public var answered = false
+    public enum Answer: String, Sendable {
+      case unasked, picked, skipped
+    }
+
+    /// Anything but unasked isn't asked again today.
+    public var answer = Answer.unasked
     /// What comes after the three is folded away.
     public var folded = false
   }
@@ -483,28 +487,30 @@ extension MainModel {
     /// With a context chosen and nothing of it on Today, the first of its tasks from Later, offered as Now.
     public var fromLater: Todo?
 
-    public var folded: Bool { plan.split && line.folded }
+    public var folded: Bool { line.folded && plan.split && !threeDone && underTheLine > 0 }
+    /// All of the day's three are done and something else is still open.
+    public var threeDone: Bool { plan.split && plan.places == 0 && !plan.planned.isEmpty }
     /// "N on Today. Which three matter?"
-    public var asking: Bool { plan.split && plan.places > 0 && !line.answered && running == nil }
+    public var asking: Bool { plan.split && plan.places > 0 && line.answer == .unasked && running == nil }
     /// The first of the day's three. Once all three are done, Today is back to a list.
-    public var now: Todo? { plan.split && plan.places == 0 ? nil : plan.planned.first }
+    public var now: Todo? { threeDone ? nil : plan.planned.first }
     /// What's listed: everything planned, or only the three while the rest is folded away.
     public var shown: [Todo] { folded ? Array(plan.planned.prefix(plan.places)) : plan.planned }
     /// Where the line goes in `shown`, before the task at this index; nil without one.
-    public var lineAt: Int? { plan.split && !folded ? plan.places : nil }
+    public var lineAt: Int? { plan.split && !folded && !threeDone ? plan.places : nil }
     /// Where Later today puts the Now card's task among the rest: after the third of the three, so it stays among
     /// them; with fewer tasks, last. Nil when nothing else is there to come first.
     public var laterAt: Int? {
       plan.planned.count < 2 ? nil : min(max(plan.places, 2), plan.planned.count) - 1
     }
     /// "1 of 3".
-    public var position: String { "1 of \(plan.split ? plan.places : plan.planned.count)" }
-    public var underTheLine: Int { plan.planned.count - plan.places }
+    public var position: String { "1 of \(plan.split ? plan.three.count : plan.planned.count)" }
+    public var underTheLine: Int { plan.ifThereIsTime.count }
   }
 
   public var todayScreen: TodayScreen? {
     guard let book else { return nil }
-    let plan = book.todayPlan(in: contextFilter)
+    let plan = book.todayPlan(in: contextFilter, keepsThree: todayLine.answer == .picked)
     return TodayScreen(
       plan: plan, line: todayLine, running: runningTask,
       fromLater: contextFilter.flatMap { plan.planned.isEmpty ? book.fromLater($0) : nil })
@@ -513,11 +519,12 @@ extension MainModel {
   public internal(set) var todayLine: TodayLine {
     get {
       let parts = storedTodayLine.split(separator: " ")
-      guard parts.count == 3, parts[0] == today.description[...] else { return TodayLine() }
-      return TodayLine(answered: parts[1] == "1", folded: parts[2] == "1")
+      guard parts.count == 3, parts[0] == today.description[...], let answer = TodayLine.Answer(rawValue: String(parts[1]))
+      else { return TodayLine() }
+      return TodayLine(answer: answer, folded: parts[2] == "1")
     }
     set {
-      $storedTodayLine.withLock { $0 = "\(today) \(newValue.answered ? 1 : 0) \(newValue.folded ? 1 : 0)" }
+      $storedTodayLine.withLock { $0 = "\(today) \(newValue.answer.rawValue) \(newValue.folded ? 1 : 0)" }
     }
   }
 
@@ -533,7 +540,7 @@ extension MainModel {
     if let i = picked.firstIndex(of: task.id) { picked.remove(at: i) } else { picked.append(task.id) }
     guard picked.count >= screen.plan.places else { return picks = picked }
     picks = []
-    todayLine = TodayLine(answered: true, folded: true)
+    todayLine = TodayLine(answer: .picked, folded: true)
     let tasks = picked.compactMap { id in screen.plan.planned.first { $0.id == id } }
     let decision = Decision.putFirst(tasks, in: screen.plan.planned)
     guard await perform(decision.events) else { return }
@@ -542,7 +549,7 @@ extension MainModel {
 
   public func notNowPickingButtonTapped() {
     let before = todayLine
-    todayLine.answered = true
+    todayLine.answer = .skipped
     show(.offer(Offer(text: "Asks again tomorrow.", local: .todayLine(before))))
   }
 

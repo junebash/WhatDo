@@ -27,10 +27,15 @@ struct TodayView: View {
   private func doing(_ screen: MainModel.TodayScreen) -> some View {
     let plan = screen.plan
     let three = Set(plan.split ? plan.three.map(\.id) : [])
-    Section {
-      if plan.split, plan.places == 0, !plan.planned.isEmpty {
-        Text("Your three are done.").foregroundStyle(.secondary)
+    if screen.threeDone, screen.running == nil {
+      Section {
+        VStack(alignment: .leading, spacing: 2) {
+          Text("Your three are done.")
+          Text("Stopping here is fine.").font(.callout).foregroundStyle(.secondary)
+        }
       }
+    }
+    Section {
       if let running = screen.running {
         NowCardView(model: model, book: book, screen: screen, task: running, position: "", matters: three.contains(running.id))
         let rest = plan.planned.filter { $0.id != running.id }
@@ -64,6 +69,12 @@ struct TodayView: View {
           Task { await moved(from: from, to: to, in: rows, screen) }
         }
         if screen.folded { FoldToggle(model: model, screen: screen) }
+      } else if screen.threeDone {
+        ForEach(plan.planned) { TaskRow(model: model, book: book, task: $0) }
+          .onMove { from, to in
+            guard let from = from.first else { return }
+            Task { await model.reorder(in: plan.planned, from: from, to: to) }
+          }
       } else if let task = screen.fromLater {
         NowCardView(model: model, book: book, screen: screen, task: task, position: "From Later", fromLater: true)
       }
@@ -77,6 +88,8 @@ struct TodayView: View {
         }
       }
       AddToToday(model: model, book: book, plan: plan)
+    } header: {
+      if screen.threeDone, screen.running == nil { Text("If there's time · \(plan.planned.count)") }
     }
     if !plan.routines.isEmpty {
       Section("Routines · \(plan.routines.count)") {
