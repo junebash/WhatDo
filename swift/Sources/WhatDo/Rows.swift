@@ -169,7 +169,7 @@ extension Text {
   }
 }
 
-/// A row's Bullet Journal sign: what state the task is in, and the same state in words.
+/// A row's sign: what state the task is in, and the same state in words.
 struct Signifier {
   enum Kind: Hashable {
     case open
@@ -229,26 +229,27 @@ extension Signifier.Kind {
     case .putOff, .fromEarlier, .waiting(due: true): Palette.attention
     case .waiting(due: false), .ahead: Palette.ahead
     case .backlog: Palette.backlog
-    case .done, .dropped: Palette.textMuted
+    case .done: Palette.accent
+    case .dropped: Palette.textMuted
     }
   }
 
-  /// The glyph as a symbol, so all of them come out one size; nil for a ring.
+  /// The symbol of the move that brings a task here, so a row and the button that sent it there match; nil for a ring.
   fileprivate var symbol: String? {
     switch self {
     case .open, .putOff: nil
     case .fromEarlier: "arrow.uturn.forward"
-    case .waiting: "ellipsis"
-    case .ahead: "chevron.right"
-    case .backlog: "chevron.left"
-    case .done: "xmark"
-    case .dropped: "minus"
+    case .waiting: Move.waiting(days: 0).symbol
+    case .ahead: Move.tomorrow.symbol
+    case .backlog: Move.backlog.symbol
+    case .done: Move.done.symbol
+    case .dropped: Move.drop.symbol
     }
   }
 }
 
-/// The sign drawn as a badge: an open task is an empty ring to tick, dashed once it's been put off for long; every
-/// other state is its glyph on a tint of its color.
+/// The sign drawn as a badge: an open task is an empty ring to tick, dashed once it's been put off for long, and a done
+/// one is that ring filled in; every other state is its glyph on a tint of its color.
 struct SignifierBadge: View {
   let kind: Signifier.Kind
   @ScaledMetric(relativeTo: .body) private var size = Self.size
@@ -264,7 +265,10 @@ struct SignifierBadge: View {
   var body: some View {
     let drop = size * 0.2
     Group {
-      if let symbol = kind.symbol {
+      if kind == .done, let symbol = kind.symbol {
+        Circle().fill(kind.color)
+          .overlay { Image(systemName: symbol).font(.system(size: size * 0.5, weight: .bold)).foregroundStyle(Palette.accentText) }
+      } else if let symbol = kind.symbol {
         RoundedRectangle(cornerRadius: size * 0.3)
           .fill(kind.color.opacity(0.16))
           .overlay { Image(systemName: symbol).font(.system(size: size * 0.55, weight: .bold)).foregroundStyle(kind.color) }
@@ -317,7 +321,7 @@ extension Move {
     switch self {
     case .today: "sun.max"
     case .tomorrow: "arrow.right"
-    case .backlog: "tray"
+    case .backlog: "archivebox"
     case .day: "calendar"
     case .waiting: "hourglass"
     case .done: "checkmark"
@@ -398,10 +402,10 @@ struct TaskSection<Header: View, Footer: View>: View {
   }
 }
 
-/// "+ Add task" that opens a field right where the task will be; the field stays for the next one.
+/// "+ Add Task" that opens a field right where the task will be; the field stays for the next one.
 struct AddHere: View {
   let prompt: String
-  var label = "Add task"
+  var label = "Add Task"
   let add: (String) async -> Bool
   @State private var open = false
   @State private var text = ""
@@ -437,11 +441,11 @@ struct CheckBackButtons: View {
   let pick: (LocalDate) -> Void
 
   var body: some View {
-    choice("In 3 days", today.adding(days: 3))
-    choice("Next week", today.adding(days: 7))
+    choice("In 3 Days", today.adding(days: 3))
+    choice("Next Week", today.adding(days: 7))
     let soon = [today.adding(days: 3), today.adding(days: 7)]
     DayPickerButton(
-      title: current.flatMap { soon.contains($0) ? nil : $0.label(today: today) } ?? "Pick day",
+      title: current.flatMap { soon.contains($0) ? nil : $0.label(today: today) } ?? "Pick Day",
       today: today, selected: current, pick: pick)
   }
 

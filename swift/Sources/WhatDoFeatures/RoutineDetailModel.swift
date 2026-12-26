@@ -3,7 +3,7 @@ import Observation
 import WhatDoCore
 
 /// A routine's sheet, ported from the web's RoutineSheet: rename, log any of the last days or earlier, rhythm presets
-/// and a window, Put on Today, past times, Not yet or Ask now, Stop tracking. Saves as it goes.
+/// and a window, Put on Today, history, put off or bring back, Stop Tracking. Saves as it goes.
 @MainActor
 @Observable
 public final class RoutineDetailModel: Identifiable {
@@ -67,13 +67,13 @@ public final class RoutineDetailModel: Identifiable {
     await main?.planToday(routine, !routine.isPlanned(today: today))
   }
 
-  public func notYetTapped(days: Int) async {
+  public func putOffTapped(days: Int) async {
     guard let routine else { return }
     main?.destination = nil
-    await main?.notYet(routine, days: days)
+    await main?.putOff(routine, days: days)
   }
 
-  public func askNowTapped() async {
+  public func bringBackTapped() async {
     await main?.perform([.routinePutOff(id: id, putOff: nil)])
   }
 

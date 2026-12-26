@@ -140,7 +140,7 @@ public struct Routine: Identifiable, Hashable, Sendable {
     }
   }
 
-  /// "Not yet": asked again on `until`. Only counts while it's newer than the last time, so doing it clears it.
+  /// Put off: back on `until`. Only counts while it's newer than the last time, so doing it clears it.
   public struct PutOff: Hashable, Sendable {
     public var until: LocalDate
     /// The day it was put off.
@@ -158,7 +158,7 @@ public struct Routine: Identifiable, Hashable, Sendable {
     case whenever
     /// Too soon since the last time.
     case resting(until: LocalDate)
-    /// The user said not yet.
+    /// The user put it off.
     case putOff(until: LocalDate)
     /// Worth doing; due by that day, the last before it's late, or never late.
     case ready(dueBy: LocalDate?)

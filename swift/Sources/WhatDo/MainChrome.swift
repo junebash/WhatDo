@@ -210,7 +210,7 @@ struct CaptureStatus: View {
         Text(onToday ? "On Today" : "Added to Inbox").bold()
         Text(title).foregroundStyle(.secondary).lineLimit(large ? 2 : 1)
         if !onToday, model.capturedTask != nil {
-          Button("Do today") { Task { await model.doTodayButtonTapped() } }.buttonStyle(.textLink)
+          Button("Do Today") { Task { await model.doTodayButtonTapped() } }.buttonStyle(.textLink)
         }
       }
       .font(.callout)

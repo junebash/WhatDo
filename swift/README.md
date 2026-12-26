@@ -14,8 +14,8 @@ section), keeps the account's events in SQLite using `WhatDoSync`, and syncs the
 It has three places. The Inbox asks one question per card. Today moves
 through Plan (leftovers, routines due, the day's three), Do (the Now card and the list) and Wrap up (what got
 done, then what didn't), on its own from the clock and what's left, or by hand. Later holds Days, Projects,
-Someday (the backlog, oldest first, and what's waiting) and Routines. The capture field under them (⌘N) files to the
-Inbox, `@context` included, with "Do today" for the task just captured. A lone `@errands` narrows every place to
+Backlog (oldest first, and what's waiting) and Routines. The capture field under them (⌘N) files to the
+Inbox, `@context` included, with "Do Today" for the task just captured. A lone `@errands` narrows every place to
 that context instead, and `@` shows everything again. Clicking a task opens its
 sheet: rename it, edit its notes or context, or move it. Changes apply and save
 on the Mac at once and go up whenever the server is reachable; other devices'

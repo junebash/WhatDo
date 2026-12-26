@@ -2,8 +2,8 @@ import SwiftUI
 import WhatDoCore
 import WhatDoFeatures
 
-/// A routine's sheet: rename, log the last days or earlier, Not yet or Ask now, rhythm, Put on Today, past times, Stop
-/// tracking.
+/// A routine's sheet: rename, log the last days or earlier, put off or bring back, rhythm, Put on Today, history, Stop
+/// Tracking.
 struct RoutineDetailView: View {
   @Bindable var model: RoutineDetailModel
   @FocusState private var naming: Bool
@@ -33,12 +33,12 @@ struct RoutineDetailView: View {
           }
         }
         if status.isDue || status.isReady {
-          Section("Not yet, ask again in") {
-            NotYetPicker { days in Task { await model.notYetTapped(days: days) } }
+          Section("Put off for") {
+            PutOffPicker { days in Task { await model.putOffTapped(days: days) } }
           }
         }
         if case .putOff = status {
-          Button("Ask now instead") { Task { await model.askNowTapped() } }
+          Button("Bring Back Now") { Task { await model.bringBackTapped() } }
         }
         Section("How often") {
           FlowChips {
@@ -47,7 +47,7 @@ struct RoutineDetailView: View {
               Button(label) { Task { await model.rhythmTapped(rhythm) } }
                 .marked(!model.windowOpen && Routine.preset(routine.rhythm) == label)
             }
-            Button("Window…") { Task { await model.windowTapped() } }.marked(model.windowOpen)
+            Button("Custom…") { Task { await model.windowTapped() } }.marked(model.windowOpen)
           }
           if model.windowOpen, let rhythm = routine.rhythm {
             Picker("At least", selection: Binding(get: { rhythm.min }, set: { min in
@@ -74,7 +74,7 @@ struct RoutineDetailView: View {
           }
         }
         if !routine.days.isEmpty {
-          Section("Times") {
+          Section("History") {
             ForEach(routine.days.prefix(8), id: \.self) { day in
               HStack {
                 Text(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
@@ -87,7 +87,7 @@ struct RoutineDetailView: View {
             }
           }
         }
-        Button("Stop tracking", role: .destructive) { Task { await model.stopTrackingTapped() } }
+        Button("Stop Tracking", role: .destructive) { Task { await model.stopTrackingTapped() } }
       }
     }
     .formStyle(.grouped)
@@ -111,8 +111,8 @@ struct RoutineDetailView: View {
       case .late(let days): "\(days) \(days == 1 ? "day" : "days") late."
       case .due: last == nil ? "Due: not done yet." : "Due today."
       case .ready(let dueBy): dueBy.map { "Ready. Due by \($0.ahead(today: today))." } ?? "Ready. Never late."
-      case .resting(let until): "Ready \(until.ahead(today: today))."
-      case .putOff(let until): "Not yet. Asks again \(until.ahead(today: today))."
+      case .resting(let until): "Back \(until.ahead(today: today))."
+      case .putOff(let until): "Put off. Back \(until.ahead(today: today))."
       }
     return "\(lastText) \(sentence)"
   }

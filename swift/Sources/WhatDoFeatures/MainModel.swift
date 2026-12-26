@@ -21,7 +21,7 @@ public final class MainModel {
 
   /// Later's segments: the days ahead, projects, the backlog and what's waiting, and routines.
   public enum Grouping: Hashable, CaseIterable, Sendable {
-    case day, project, someday, routines
+    case day, project, backlog, routines
   }
 
   @CasePathable
@@ -427,7 +427,7 @@ public final class MainModel {
     await perform(.log(routine, on: day ?? today, done: done))
   }
 
-  public func notYet(_ routine: Routine, days: Int) async {
+  public func putOff(_ routine: Routine, days: Int) async {
     await perform(.putOff(routine, days: days, today: today))
   }
 
@@ -547,7 +547,7 @@ extension MainModel {
     show(.offer(Offer(text: decision.summary.text(today: today), undo: decision.undo, local: .todayLine(TodayLine()))))
   }
 
-  public func notNowPickingButtonTapped() {
+  public func skipPickingTapped() {
     let before = todayLine
     todayLine.answer = .skipped
     show(.offer(Offer(text: "Asks again tomorrow.", local: .todayLine(before))))
@@ -631,7 +631,7 @@ extension MainModel {
   /// The Now card's own state: which of its questions is up, for which task.
   public struct NowCard: Equatable, Sendable {
     public enum Mode: Equatable, Sendable {
-      case quick, tooBig, notNow, stuck, wait
+      case quick, tooBig, putOff, stuck, wait
     }
 
     var taskID: Todo.ID?
@@ -655,9 +655,9 @@ extension MainModel {
 
   public var timer: NowTimer? { runningTask == nil ? nil : storedTimer }
 
-  /// Not now asks what's in the way once the task has been put off a week or more.
-  public func notNowButtonTapped(_ task: Todo) {
-    setNowMode(task.daysPutOff(today: today) >= Todo.putOffFromDays ? .stuck : .notNow, for: task)
+  /// Put Off asks what's in the way once the task has been put off a week or more.
+  public func putOffButtonTapped(_ task: Todo) {
+    setNowMode(task.daysPutOff(today: today) >= Todo.putOffFromDays ? .stuck : .putOff, for: task)
   }
 
   /// Starts ten minutes on a task. One offered from Later comes onto Today first.

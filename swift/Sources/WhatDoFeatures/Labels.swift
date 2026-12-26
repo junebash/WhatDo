@@ -93,7 +93,7 @@ extension Todo {
     switch placement {
     case .waiting: "Can you do it now?"
     case .scheduled(let day) where day < today: "Planned for \(day.ago(today: today)), didn't happen. When now?"
-    default: "When will you look at this?"
+    default: "When will you do it?"
     }
   }
 
@@ -145,7 +145,7 @@ extension Routine {
   /// Spans offered for a window's two ends, in days.
   public static let spans = [1, 2, 3, 4, 5, 7, 10, 14, 21, 30, 45, 60, 90, 120, 180, 365]
 
-  /// "Not yet" choices, in days.
+  /// A number of days in words.
   public static func span(_ days: Int) -> String {
     let (n, unit) =
       days % 365 == 0 ? (days / 365, "year")
@@ -193,8 +193,7 @@ extension Routine.Status {
     case .late(let days): "\(days) \(days == 1 ? "day" : "days") late"
     case .due: "Due today"
     case .ready(let dueBy): dueBy.map { "Due by \($0.ahead(today: today))" } ?? "Ready any time"
-    case .resting(let until): "Ready \(until.ahead(today: today))"
-    case .putOff(let until): "Asks again \(until.ahead(today: today))"
+    case .resting(let until), .putOff(let until): "Back \(until.ahead(today: today))"
     case .whenever: nil
     }
   }
@@ -224,7 +223,7 @@ extension Decision.Summary {
     case .firstStep(let step): return "First step: \(brief(step))"
     case .routineLogged(let name, let date, let done): return "\(name): \(done ? "done" : "not done") \(date.ago(today: today))"
     case .routinePutOff(let name, let until):
-      return "\(name): asks again \(today.days(until: until) == 1 ? "tomorrow" : until.label(today: today))"
+      return "\(name): back \(until.ahead(today: today))"
     case .routineArchived(let name): return "Stopped tracking \(name)"
     }
   }

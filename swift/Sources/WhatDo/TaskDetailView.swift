@@ -161,8 +161,8 @@ struct FlowChips<Content: View>: View {
   }
 }
 
-/// "Not yet": a day count, typed or stepped, and Put off, so a routine can wait any number of days.
-struct NotYetPicker: View {
+/// A day count, typed or stepped, and Put Off, so a routine can wait any number of days.
+struct PutOffPicker: View {
   var controlSize: ControlSize = .regular
   var putOff: (Int) -> Void
   @State private var days = 3
@@ -179,7 +179,7 @@ struct NotYetPicker: View {
         .onSubmit { if days >= 1 { putOff(days) } }
       Stepper("Days", value: $days, in: 1...3650)
       Text(days == 1 ? "day" : "days")
-      Button("Put off") { putOff(days) }.disabled(days < 1)
+      Button("Put Off") { putOff(days) }.disabled(days < 1)
     }
     .labelsHidden()
     .fixedSize()

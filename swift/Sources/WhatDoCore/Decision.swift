@@ -132,7 +132,7 @@ extension Decision {
       undo: undo)
   }
 
-  /// "Not yet": asks about a routine again in `days` days.
+  /// Puts a routine off: it's back in `days` days.
   public static func putOff(_ routine: Routine, days: Int, today: LocalDate) -> Decision {
     let until = today.adding(days: days)
     return Decision(

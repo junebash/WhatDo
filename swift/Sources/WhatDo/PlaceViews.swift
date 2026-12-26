@@ -337,12 +337,12 @@ struct PickList: View {
       }
       .buttonStyle(.plain)
     }
-    Button("Not Today") { model.notNowPickingButtonTapped() }.buttonStyle(.textLink)
+    Button("Skip Picking") { model.skipPickingTapped() }.buttonStyle(.textLink)
   }
 }
 
-/// Today's first task as a card that helps finish it: its checkbox marks it done, Start runs ten minutes, Too big asks
-/// for the first step, Not now asks when instead. Put off a week or more, Not now asks what's in the way.
+/// Today's first task as a card that helps finish it: its checkbox marks it done, Start runs ten minutes, Too Big asks
+/// for the first step, Put Off asks when instead. Put off a week or more, it asks what's in the way first.
 struct NowCardView: View {
   @Bindable var model: MainModel
   let book: Book
@@ -398,7 +398,7 @@ struct NowCardView: View {
       if running == nil, !fromLater {
         Button("Done", systemImage: "checkmark") { Task { await model.nowMove(task, to: .done(today)) } }
         Button("Too Big…", systemImage: "square.split.2x2") { model.setNowMode(.tooBig, for: task) }
-        Button("Not Now…", systemImage: "clock.arrow.circlepath") { model.notNowButtonTapped(task) }
+        Button("Put Off…", systemImage: "clock.arrow.circlepath") { model.putOffButtonTapped(task) }
         Divider()
       }
       Button("Details…", systemImage: "info.circle") { model.taskTapped(task) }
@@ -414,7 +414,7 @@ struct NowCardView: View {
     }
     .swipeActions(edge: .trailing) {
       if running == nil, !fromLater {
-        Button("Not Now…", systemImage: "clock.arrow.circlepath") { model.notNowButtonTapped(task) }.tint(Palette.Fill.neutral)
+        Button("Put Off…", systemImage: "clock.arrow.circlepath") { model.putOffButtonTapped(task) }.tint(Palette.Fill.neutral)
         Button("Too Big…", systemImage: "square.split.2x2") { model.setNowMode(.tooBig, for: task) }.tint(Palette.Fill.attention)
       }
     }
@@ -432,7 +432,7 @@ struct NowCardView: View {
           .foregroundStyle(Palette.accent).layoutPriority(1)
         Spacer()
         Menu("More") {
-          Button("Not Now…", systemImage: "clock.arrow.circlepath") { model.notNowButtonTapped(task) }
+          Button("Put Off…", systemImage: "clock.arrow.circlepath") { model.putOffButtonTapped(task) }
           Button("Too Big…", systemImage: "square.split.2x2") { model.setNowMode(.tooBig, for: task) }
         }
         .menuStyle(.button)
@@ -452,14 +452,14 @@ struct NowCardView: View {
       Text("It goes first in the task's notes.").font(.callout).foregroundStyle(.secondary)
       ChoiceRow {
         Button("Back") { model.setNowMode(.quick, for: task) }
-        Button("Save step") { Task { await model.saveStepButtonTapped(task) } }.buttonStyle(.borderedProminent).tint(Palette.accent)
+        Button("Save Step") { Task { await model.saveStepButtonTapped(task) } }.buttonStyle(.borderedProminent).tint(Palette.accent)
       }
-    case .notNow:
-      Text("When, then?").font(.headline)
+    case .putOff:
+      Text("When will you do it?").font(.headline)
       ChoiceRow {
         laterToday
         Button("Tomorrow", systemImage: Move.tomorrow.symbol) { Task { await model.nowMove(task, to: .scheduled(today.adding(days: 1))) } }
-        DayPickerButton(title: "Pick day", today: today) { day in Task { await model.nowMove(task, to: .scheduled(day)) } }
+        DayPickerButton(title: "Pick Day", today: today) { day in Task { await model.nowMove(task, to: .scheduled(day)) } }
         Button("Backlog", systemImage: Move.backlog.symbol) { Task { await model.nowMove(task, to: .backlog) } }
         Button("Waiting…", systemImage: Move.waiting(days: 0).symbol) { model.setNowMode(.wait, for: task) }
       }
@@ -467,9 +467,9 @@ struct NowCardView: View {
     case .stuck:
       Text("Put off \(task.daysPutOff(today: today)) days. What's in the way?").font(.headline)
       ChoiceRow {
-        Button("Too big") { model.setNowMode(.tooBig, for: task) }
-        DayPickerButton(title: "Wrong day", today: today) { day in Task { await model.nowMove(task, to: .scheduled(day)) } }
-        Button("Not happening", role: .destructive) { Task { await model.nowMove(task, to: .canceled) } }
+        Button("Too Big") { model.setNowMode(.tooBig, for: task) }
+        DayPickerButton(title: "Wrong Day", today: today) { day in Task { await model.nowMove(task, to: .scheduled(day)) } }
+        Button("Drop", role: .destructive) { Task { await model.nowMove(task, to: .canceled) } }
         laterToday
       }
       back
@@ -486,7 +486,7 @@ struct NowCardView: View {
 
   @ViewBuilder private var laterToday: some View {
     if screen.laterAt != nil {
-      Button("Later today") { Task { await model.laterTodayButtonTapped() } }
+      Button("Later Today") { Task { await model.laterTodayButtonTapped() } }
     }
   }
 
@@ -504,7 +504,7 @@ struct DoneLog: View {
     let days = book.contents.doneBefore(book.today)
     if !days.isEmpty {
       ListRowButton(
-        title: model.doneLogShown > 0 ? "Hide earlier days" : "Show earlier days",
+        title: model.doneLogShown > 0 ? "Hide Earlier Days" : "Show Earlier Days",
         systemImage: model.doneLogShown > 0 ? "chevron.down" : "chevron.right"
       ) { model.showEarlierDaysTapped() }
       ForEach(days.prefix(model.doneLogShown), id: \.date) { day in
@@ -514,7 +514,7 @@ struct DoneLog: View {
         }
       }
       if model.doneLogShown > 0, days.count > model.doneLogShown {
-        ListRowButton(title: "Show more days", systemImage: "chevron.down") { model.showMoreDaysTapped() }
+        ListRowButton(title: "Show More Days", systemImage: "chevron.down") { model.showMoreDaysTapped() }
       }
     }
   }
@@ -593,7 +593,7 @@ struct InboxView: View {
             case .allSkipped(let count):
               HStack {
                 Text("\(count) skipped, still here")
-                Button("Go through again") { model.goThroughAgainTapped() }
+                Button("Go Through Again") { model.goThroughAgainTapped() }
               }
             case .empty: EmptyView()
             }
@@ -632,14 +632,14 @@ struct SortCard: View {
       NotesEditor(model: model, task: task)
       Text(meta(today, decided: decided)).font(.callout).foregroundStyle(.secondary)
       if queue.isStuck(task, today: today) {
-        Text("Skipped \(task.skips) times. What’s in the way?").font(.headline)
+        Text("Skipped \(task.skips) times. What's in the way?").font(.headline)
         ChoiceRow {
-          Button("Too big") { model.sortQueue.mode = .firstStep }
-          DayPickerButton(title: "Wrong day", today: today) { day in move(.scheduled(day)) }
+          Button("Too Big") { model.sortQueue.mode = .firstStep }
+          DayPickerButton(title: "Wrong Day", today: today) { day in move(.scheduled(day)) }
           Button("Backlog") { move(.backlog) }
-          Button("Not happening", role: .destructive) { move(.canceled) }
+          Button("Drop", role: .destructive) { move(.canceled) }
         }
-        Button("Show all options") { model.sortQueue.showAllOptions = true }.buttonStyle(.textLink)
+        Button("Show All Options") { model.sortQueue.showAllOptions = true }.buttonStyle(.textLink)
       } else {
         steps(today)
       }
@@ -655,7 +655,7 @@ struct SortCard: View {
             }
             .buttonStyle(.textLink)
             Spacer()
-            Button("Skip", systemImage: "arrow.uturn.forward") { Task { await model.cardSkipped(task) } }.buttonStyle(.textLink)
+            Button("Skip", systemImage: "forward") { Task { await model.cardSkipped(task) } }.buttonStyle(.textLink)
           }
         }
       }
@@ -680,7 +680,7 @@ struct SortCard: View {
         Menu("More") {
           Button("Done", systemImage: Move.done.symbol) { move(.done(today)) }
           Button("Think It Through", systemImage: "lightbulb") { model.sortQueue.mode = .want }
-          Button("Skip", systemImage: "arrow.uturn.forward") { Task { await model.cardSkipped(task) } }
+          Button("Skip", systemImage: "forward") { Task { await model.cardSkipped(task) } }
           Divider()
           Button("Drop", systemImage: "trash", role: .destructive) { move(.canceled) }
         }
@@ -697,14 +697,14 @@ struct SortCard: View {
       Text("Step 1 of 3: Still want to do this?").font(.headline)
       ChoiceRow {
         Button("Yes") { model.sortQueue.mode = .firstStep }
-        Button("No, drop it", role: .destructive) { move(.canceled) }
+        Button("Drop", role: .destructive) { move(.canceled) }
       }
     case .firstStep:
       ChoiceRow {
         Text("Under two minutes? Do it now.").foregroundStyle(.secondary)
         Button("Done") { move(.done(today)) }
       }
-      Text("Step 2 of 3: What’s the first thing you’d physically do?").font(.headline)
+      Text("Step 2 of 3: What's the first thing you'd physically do?").font(.headline)
       TextField("First step", text: $model.sortQueue.firstStep)
         .textFieldStyle(.roundedBorder)
         .onSubmit { Task { await model.takeFirstStepTapped(task) } }
@@ -716,7 +716,7 @@ struct SortCard: View {
       Text("Step 3 of 3: When will you do it?").font(.headline)
       ChoiceRow {
         when(today)
-        Button("Waiting") { model.sortQueue.mode = .wait }
+        Button("Waiting…") { model.sortQueue.mode = .wait }
       }
       WhereChips(model: model, task: task)
     }
@@ -729,7 +729,7 @@ struct SortCard: View {
     Button("Today", systemImage: Move.today.symbol) { move(.scheduled(today)) }.marked(day == today)
     Button("Tomorrow", systemImage: Move.tomorrow.symbol) { move(.scheduled(tomorrow)) }.marked(day == tomorrow)
     let picked = day.flatMap { $0 > tomorrow ? $0 : nil }
-    DayPickerButton(title: picked?.label(today: today) ?? "Pick day", today: today, selected: day, marked: picked != nil) {
+    DayPickerButton(title: picked?.label(today: today) ?? "Pick Day", today: today, selected: day, marked: picked != nil) {
       move(.scheduled($0))
     }
     Button("Backlog", systemImage: Move.backlog.symbol) { move(.backlog) }.marked(task.placement == .backlog)
@@ -762,11 +762,11 @@ struct ProjectCard: View {
       .font(.caption).foregroundStyle(.secondary)
       Text(project.name).font(.title2.bold())
       Text("No next action").foregroundStyle(.secondary)
-      AddHere(prompt: "What's the next action?", label: "Next action") { await model.add($0, to: .backlog, project: project.id) }
+      AddHere(prompt: "What's the next action?", label: "Add Next Action") { await model.add($0, to: .backlog, project: project.id) }
       ChoiceRow {
-        Button("Project is finished") { Task { await model.closeProject(project) } }
+        Button("Finish Project") { Task { await model.closeProject(project) } }
         Spacer()
-        Button("Skip for now") { model.projectSkipped(project) }
+        Button("Skip") { model.projectSkipped(project) }
       }
     }
     .padding(16)
@@ -870,7 +870,7 @@ struct LaterView: View {
       .padding(8)
       switch model.grouping {
       case .project: ProjectsView(model: model, book: book)
-      case .someday: SomedayView(model: model, book: book)
+      case .backlog: BacklogView(model: model, book: book)
       case .routines: RoutinesView(model: model, book: book)
       case .day:
         GeometryReader { geometry in
@@ -890,7 +890,7 @@ extension MainModel.Grouping {
     switch self {
     case .day: "Days"
     case .project: "Projects"
-    case .someday: "Someday"
+    case .backlog: "Backlog"
     case .routines: "Routines"
     }
   }
@@ -1003,7 +1003,7 @@ struct WeekStrip: View {
 }
 
 /// The backlog, the oldest first so the longest-sitting tasks come up, and what's waiting.
-struct SomedayView: View {
+struct BacklogView: View {
   let model: MainModel
   let book: Book
 
@@ -1140,7 +1140,7 @@ struct ProjectsView: View {
     List {
       ForEach(projects, id: \.project.id) { ProjectSection(model: model, book: book, entry: $0) }
       if model.contextFilter == nil {
-        AddHere(prompt: "New project", label: "New project") { name in
+        AddHere(prompt: "New project", label: "New Project") { name in
           await model.startProject(name)
           return true
         }
@@ -1172,7 +1172,7 @@ struct ProjectSection: View {
         if steps.isEmpty {
           Badge(text: "No next action", warn: true)
         } else if model.contextFilter == nil {
-          Button(unfolded ? "Hide later steps" : steps.count == 1 ? "Add a step" : "\(steps.count - 1) later \(steps.count == 2 ? "step" : "steps")") {
+          Button(unfolded ? "Hide Later Steps" : steps.count == 1 ? "Add Step" : "\(steps.count - 1) later \(steps.count == 2 ? "step" : "steps")") {
             unfolded.toggle()
           }
           .buttonStyle(.textLink)
@@ -1180,10 +1180,10 @@ struct ProjectSection: View {
       }
     } footer: {
       if steps.isEmpty {
-        AddHere(prompt: "What's the next action?", label: "Next action") { await model.add($0, to: .backlog, project: entry.project.id) }
-        Button("Project is finished") { Task { await model.closeProject(entry.project) } }
+        AddHere(prompt: "What's the next action?", label: "Add Next Action") { await model.add($0, to: .backlog, project: entry.project.id) }
+        Button("Finish Project") { Task { await model.closeProject(entry.project) } }
       } else if unfolded, model.contextFilter == nil {
-        AddHere(prompt: "Add a step", label: "Add a step") { await model.add($0, to: .backlog, project: entry.project.id) }
+        AddHere(prompt: "Add a step", label: "Add Step") { await model.add($0, to: .backlog, project: entry.project.id) }
       }
     }
   }
@@ -1206,7 +1206,7 @@ struct RoutinesView: View {
       section("Ready", groups.ready)
       section("Coming up", groups.comingUp)
       section("Whenever", groups.whenever)
-      AddHere(prompt: "New routine", label: "New routine") { await model.addRoutine($0) }
+      AddHere(prompt: "New routine", label: "New Routine") { await model.addRoutine($0) }
     }
   }
 
@@ -1246,9 +1246,9 @@ struct RoutineRow: View {
       if asking, status.isDue {
         ChoiceRow {
           Text("Ask again in").font(.caption).foregroundStyle(.secondary)
-          NotYetPicker(controlSize: .small) { days in
+          PutOffPicker(controlSize: .small) { days in
             asking = false
-            Task { await model.notYet(routine, days: days) }
+            Task { await model.putOff(routine, days: days) }
           }
         }
       }
@@ -1259,14 +1259,14 @@ struct RoutineRow: View {
     .contextMenu {
       if !routine.days.contains(today) {
         if routine.isPlanned(today: today) {
-          Button("Not Today", systemImage: "sun.min") {
+          Button("Take Off Today", systemImage: "sun.min") {
             Task { await model.planToday(routine, false) }
           }
         } else if status.backOn == nil {
           Button("Do Today", systemImage: "sun.max") { Task { await model.planToday(routine, true) } }
         }
         if status.isDue, !routine.isPlanned(today: today) {
-          Button("Not Yet…", systemImage: "clock") { asking = true }
+          Button("Put Off…", systemImage: "clock.arrow.circlepath") { asking = true }
         }
       }
       Button("Details…", systemImage: "info.circle") { model.routineTapped(routine) }
