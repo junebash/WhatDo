@@ -53,8 +53,8 @@ extension RoutineAction: ShownAction {
     case .done: Move.done.title
     case .notDone: "Not Done"
     case .doToday: "Do Today"
-    case .takeOffToday: "Take Off Today"
-    case .putOffToTomorrow: Move.tomorrow.title
+    case .unplan: "Unplan"
+    case .moveToTomorrow, .putOffToTomorrow: Move.tomorrow.title
     case .putOff: "Put Off…"
     }
   }
@@ -64,8 +64,8 @@ extension RoutineAction: ShownAction {
     case .done: Move.done.symbol
     case .notDone: "circle"
     case .doToday: Move.today.symbol
-    case .takeOffToday: "sun.min"
-    case .putOffToTomorrow: Move.tomorrow.symbol
+    case .unplan: "calendar.badge.minus"
+    case .moveToTomorrow, .putOffToTomorrow: Move.tomorrow.symbol
     case .putOff: "clock.arrow.circlepath"
     }
   }
@@ -74,8 +74,8 @@ extension RoutineAction: ShownAction {
     switch self {
     case .done: Palette.Fill.accent
     case .doToday: Palette.Fill.today
-    case .putOffToTomorrow: Palette.Fill.ahead
-    case .notDone, .takeOffToday, .putOff: Palette.Fill.neutral
+    case .moveToTomorrow, .putOffToTomorrow: Palette.Fill.ahead
+    case .notDone, .unplan, .putOff: Palette.Fill.neutral
     }
   }
 

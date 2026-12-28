@@ -218,7 +218,7 @@ struct Mcp: Sendable {
         throw ToolError.rejected("A task can't be put next to itself: pick another task as the anchor.")
       }
       try await requireTasks(id, anchor)
-      try await write(.taskReordered(id: .init(rawValue: id), anchor: .init(rawValue: anchor), side: side == "after" ? .after : .before))
+      try await write(.reordered(.task(.init(rawValue: id)), anchor: .task(.init(rawValue: anchor)), side: side == "after" ? .after : .before))
       return nil
 
     case "set_task_context":
@@ -296,6 +296,7 @@ struct Mcp: Sendable {
           writer.key("putOff")
           writer.putOff(putOff)
         }
+        writer.plans(routine)
         if routine.archived {
           writer.key("archived")
           writer.bool(true)
@@ -339,7 +340,7 @@ struct Mcp: Sendable {
         throw ToolError.rejected("The task isn't in an open project. Use set_task_project first.")
       }
       if let first = steps.first, first.id != task.id {
-        try await write(.taskReordered(id: task.id, anchor: first.id, side: .before))
+        try await write(.reordered(.task(task.id), anchor: .task(first.id), side: .before))
       }
       return nil
 

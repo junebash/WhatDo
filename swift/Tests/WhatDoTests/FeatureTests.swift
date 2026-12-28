@@ -158,11 +158,10 @@ struct MainModelTests {
     defer { running.cancel() }
     func listed() -> [Todo] { model.todayScreen?.plan.planned ?? [] }
     func order() -> [String] { listed().map(\.id.rawValue) }
-    let (a, c, d) = (tasks[0], tasks[2], tasks[3])
     #expect(model.todayScreen?.now?.id == "a")
 
     // The Now card's task, dropped before c, moves down there and b is up now.
-    await model.dropped(a, before: c)
+    await model.dropped(from: 0, to: 2)
     await settle { order() == ["b", "a", "c", "d"] }
     #expect(order() == ["b", "a", "c", "d"])
     guard case .offer(let offer) = model.line else { Issue.record("no undo offered"); return }
@@ -172,26 +171,23 @@ struct MainModelTests {
     #expect(order() == ["a", "b", "c", "d"])
 
     // Dropped below the last row, it goes last.
-    await model.dropped(a, before: nil)
+    await model.dropped(from: 0, to: 4)
     await settle { order() == ["b", "c", "d", "a"] }
     #expect(order() == ["b", "c", "d", "a"])
 
     // Dropped where it already is, or onto itself, nothing is written.
     let before = written.value.count
-    await model.dropped(listed()[0], before: listed()[1])
-    await model.dropped(d, before: d)
+    await model.dropped(from: 0, to: 1)
+    await model.dropped(from: 2, to: 2)
     #expect(written.value.count == before)
 
-    // Another task dropped on the card is up now; the card's own task dropped on it stays.
-    await model.droppedOnNowCard(d)
+    // Another task dropped above the card is up now.
+    await model.dropped(from: 2, to: 0)
     await settle { order() == ["d", "b", "c", "a"] }
     #expect(order() == ["d", "b", "c", "a"])
-    let count = written.value.count
-    await model.droppedOnNowCard(d)
-    #expect(written.value.count == count)
 
     // A task of the list dropped before another takes its place; the card's task stays.
-    await model.dropped(listed()[3], before: listed()[1])
+    await model.dropped(from: 3, to: 1)
     await settle { order() == ["d", "a", "b", "c"] }
     #expect(order() == ["d", "a", "b", "c"])
   }
@@ -238,7 +234,7 @@ struct MainModelTests {
     let (model, _) = model(TaskBook(tasks: tasks), written: written)
     let running = await start(model)
     defer { running.cancel() }
-    func shown() -> [String] { model.todayScreen?.shown.map(\.id.rawValue) ?? [] }
+    func shown() -> [String] { model.todayScreen?.shown.map(\.title) ?? [] }
 
     // Picking the three folds the rest away.
     for task in tasks.prefix(3) { await model.pickTapped(task) }
@@ -255,6 +251,33 @@ struct MainModelTests {
     await settle { shown() == ["d", "e"] }
     #expect(shown() == ["d", "e"])
     #expect(model.todayScreen?.threeDone == true)
+  }
+
+  @Test func whileTheRestIsFoldedPlannedRoutinesShowAndTheThreeStayTheThree() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let tasks = ["a", "b", "c", "d", "e", "f"].map {
+      Todo(id: Todo.ID(rawValue: $0), title: $0, placement: .scheduled(today), firstPlanned: today)
+    }
+    let run = Routine(id: "run", name: "Run", plannedDays: [today])
+    let (model, _) = model(TaskBook(tasks: tasks, routines: [run]), written: written)
+    let running = await start(model)
+    defer { running.cancel() }
+    func shown() -> [String] { model.todayScreen?.shown.map(\.title) ?? [] }
+
+    for task in tasks.prefix(3) { await model.pickTapped(task) }
+    await settle { shown() == ["a", "b", "c", "Run"] }
+    #expect(shown() == ["a", "b", "c", "Run"])
+
+    // Dropped after Run, which comes after the folded tasks, a would otherwise leave the three and bring d in.
+    await model.dropped(from: 0, to: 4)
+    await settle { shown() == ["b", "c", "a", "Run"] }
+    #expect(shown() == ["b", "c", "a", "Run"])
+
+    // The routine goes anywhere, and the task under it is still up now.
+    await model.dropped(from: 3, to: 0)
+    await settle { shown() == ["Run", "b", "c", "a"] }
+    #expect(shown() == ["Run", "b", "c", "a"])
+    #expect(model.todayScreen?.now?.id == "b")
   }
 
   @Test func aRowShowsItsMarkBeforeTheListsFollow() async throws {
@@ -297,7 +320,7 @@ struct MainModelTests {
     let running = await start(model)
     defer { running.cancel() }
 
-    expectNoDifference(due.actions(today: today), RowActions(leading: [.done], trailing: [.putOffToTomorrow, .putOff]))
+    expectNoDifference(due.actions(today: today), RowActions(leading: [.done, .doToday], trailing: [.putOffToTomorrow, .putOff]))
     expectNoDifference(resting.actions(today: today), RowActions(leading: [.done]))
     expectNoDifference(whenever.actions(today: today), RowActions(leading: [.done, .doToday]))
 
@@ -306,6 +329,96 @@ struct MainModelTests {
     #expect(model.marked(due).days.first == today)
     #expect(model.marked(due).standing(today: today).state == "Done. Back Sat, Feb 7")
     #expect(written.value == [.routineLogged(id: "due", date: today)])
+  }
+
+  @Test func aPlannedRoutineSaysSoInsteadOfOverdueAndMovesByItsDay() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let (tomorrow, thursday) = (today.adding(days: 1), today.adding(days: 5))
+    let late = Routine(id: "h", name: "Laundry", rhythm: .init(min: 7, max: 7), days: [today.adding(days: -9)])
+    #expect(late.standing(today: today) == ("2 days late", "Weekly"))
+    var planned = late
+    planned.plannedDays = [today, thursday]
+    #expect(planned.standing(today: today, on: today) == ("Planned", "2 days late · Weekly"))
+    #expect(planned.standing(today: today, on: thursday) == ("Planned", "Weekly"))
+    planned.plannedDays = [thursday]
+    #expect(planned.standing(today: today) == ("2 days late", "Planned Thursday · Weekly"))
+
+    expectNoDifference(
+      planned.actions(today: today, on: thursday),
+      RowActions(leading: [.done, .doToday], trailing: [.moveToTomorrow, .unplan]))
+    let (model, device) = model(TaskBook(routines: [planned]), written: written)
+    let running = await start(model)
+    defer { running.cancel() }
+    await model.perform(.moveToTomorrow, on: planned, listedOn: thursday)
+    #expect(device.book.value.routines[0].plannedDays == [tomorrow])
+    await model.undoButtonTapped()
+    #expect(device.book.value.routines[0] == planned)
+  }
+
+  @Test func aMissedPlanIsAskedAboutWithTheLeftoversUntilItsDecided() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let yesterday = today.adding(days: -1)
+    let task = Todo(id: "t", title: "Taxes", placement: .scheduled(yesterday), firstPlanned: yesterday)
+    let late = Routine(
+      id: "h", name: "Run", rhythm: .init(min: 2, max: 2), days: [today.adding(days: -4)], plannedDays: [yesterday])
+    let (model, device) = model(TaskBook(tasks: [task], routines: [late]), written: written)
+    let running = await start(model)
+    defer { running.cancel() }
+
+    #expect(model.phase == .plan)
+    #expect(model.badge(for: .inbox) == 2)
+    // Asked about once, not also among the routines that are due.
+    #expect(model.book?.routinesNotPlanned.isEmpty == true)
+    #expect(late.standing(today: today, on: yesterday) == ("From yesterday", "2 days late · Every other day"))
+    expectNoDifference(
+      late.actions(today: today, on: yesterday),
+      RowActions(leading: [.done, .doToday], trailing: [.moveToTomorrow, .unplan]))
+
+    // Its card comes after the tasks, and skipping sets it aside.
+    #expect(model.sortQueue.current == .task(task))
+    await model.move(task, to: .backlog)
+    await settle { model.sortQueue.current == .routine(late, on: yesterday) }
+    #expect(model.sortQueue.current == .routine(late, on: yesterday))
+    #expect(model.sortQueue.progress == "2 of 2")
+    model.routineSkipped(late, on: yesterday)
+    #expect(model.sortQueue.current == .allSkipped(count: 1))
+    #expect(model.phase == .plan)
+
+    // Clearing the pile takes it off its day, and Undo asks again.
+    await model.allToBacklog(model.sortQueue.pile)
+    guard case .offer(let offer) = model.line else { Issue.record("no undo offered"); return }
+    #expect(offer.text == "1 routine unplanned")
+    await settle { model.phase == .doing }
+    #expect(model.phase == .doing)
+    await model.undoButtonTapped()
+    await settle { model.phase == .plan }
+    #expect(device.book.value.routines[0] == late)
+
+    // Do Today moves the plan instead of adding one.
+    await model.perform(.doToday, on: late, listedOn: yesterday)
+    #expect(device.book.value.routines[0].plannedDays == [today])
+  }
+
+  @Test func aDaysNotesAreSavedAndGoWithItWhenItMoves() async throws {
+    let written = LockIsolated<[TaskEvent]>([])
+    let tomorrow = today.adding(days: 1)
+    let run = Routine(id: "run", name: "Run", plannedDays: [today])
+    let (model, device) = model(TaskBook(routines: [run]), written: written)
+    let running = await start(model)
+    defer { running.cancel() }
+
+    model.routineTapped(run)
+    let sheet = try #require(model.destination?[case: \.routineDetail])
+    // Moved while its notes are still being typed.
+    sheet.notesTyped("Easy 5k ", on: today)
+    await sheet.planMoved(from: today, to: tomorrow)
+    #expect(device.book.value.routines[0].plannedDays == [tomorrow])
+    #expect(device.book.value.routines[0].notes == [tomorrow: "Easy 5k"])
+
+    await settle { sheet.notes(on: tomorrow) == "Easy 5k" }
+    sheet.notesTyped(" ", on: tomorrow)
+    await sheet.closeTapped()
+    #expect(device.book.value.routines[0].notes.isEmpty)
   }
 
   @Test func aFullSwipeRightAlwaysFinishesATask() {

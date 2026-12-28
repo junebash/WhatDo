@@ -1,5 +1,5 @@
 {
-  "description": "A routine put on Today is on it that day only, whatever its status (Repot is resting), until it's done that day (Water plants). The day after, it's off again, done or not (Run, put on yesterday; nothing on the 22nd). The latest plan wins (Yoga), one without a date takes it off (Walk), archived routines leave (Old), and planning a routine not seen yet changes nothing. Those on Today are the latest against their rhythm first, like routinesByLateness. The record keeps the day as plannedFor; one never planned leaves it out.",
+  "description": "A routine planned with HabitPlanned, which builds before HabitDayPlanned wrote, is on Today that day only, whatever its status (Repot is resting), until it's done that day (Water plants). The day after, it's off again, done or not (Run, put on yesterday; nothing on the 22nd). The latest plan wins (Yoga), one without a date takes it off (Walk), archived routines leave (Old), and planning a routine not seen yet changes nothing. Those on Today are the latest against their rhythm first, like routinesByLateness. The day's items keep the order they were planned in, and one done stays. The record keeps the day in plannedDays; one with none leaves it out.",
   "events": [
     {
       "at": 1790870460000,
@@ -326,7 +326,9 @@
         "name": "Stretch",
         "days": [],
         "archived": false,
-        "plannedFor": "2026-10-21",
+        "plannedDays": [
+          "2026-10-21"
+        ],
         "createdAt": 1790870520000
       },
       {
@@ -340,7 +342,9 @@
           "2026-10-19"
         ],
         "archived": false,
-        "plannedFor": "2026-10-21",
+        "plannedDays": [
+          "2026-10-21"
+        ],
         "createdAt": 1790870580000
       },
       {
@@ -354,7 +358,9 @@
           "2026-10-20"
         ],
         "archived": false,
-        "plannedFor": "2026-10-21",
+        "plannedDays": [
+          "2026-10-21"
+        ],
         "createdAt": 1790870640000
       },
       {
@@ -368,7 +374,9 @@
           "2026-10-15"
         ],
         "archived": false,
-        "plannedFor": "2026-10-20",
+        "plannedDays": [
+          "2026-10-20"
+        ],
         "createdAt": 1790870700000
       },
       {
@@ -382,7 +390,9 @@
           "2026-10-21"
         ],
         "archived": false,
-        "plannedFor": "2026-10-21",
+        "plannedDays": [
+          "2026-10-21"
+        ],
         "createdAt": 1790870760000
       },
       {
@@ -396,7 +406,9 @@
           "2026-10-17"
         ],
         "archived": false,
-        "plannedFor": "2026-10-21",
+        "plannedDays": [
+          "2026-10-21"
+        ],
         "createdAt": 1790870820000
       },
       {
@@ -430,7 +442,9 @@
         },
         "days": [],
         "archived": true,
-        "plannedFor": "2026-10-21",
+        "plannedDays": [
+          "2026-10-21"
+        ],
         "createdAt": 1790871000000
       },
       {
@@ -442,7 +456,9 @@
         },
         "days": [],
         "archived": false,
-        "plannedFor": "2026-10-21",
+        "plannedDays": [
+          "2026-10-21"
+        ],
         "createdAt": 1790871060000
       }
     ]
@@ -548,6 +564,14 @@
         "read",
         "stretch",
         "plants"
+      ],
+      "items": [
+        "floss 2026-10-21",
+        "read 2026-10-21",
+        "stretch 2026-10-21",
+        "plants 2026-10-21",
+        "water 2026-10-21",
+        "yoga 2026-10-21"
       ],
       "doneBefore": [
         {

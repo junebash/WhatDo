@@ -31,7 +31,8 @@ public func isKnownEventTag(_ tag: String) -> Bool {
   switch tag {
   case "TaskCreated", "TaskRenamed", "TaskMoved", "TaskReordered", "TaskContextSet", "TaskProjectSet", "TaskNotesSet",
     "TaskSkipped", "TaskSkipUndone", "TaskRestarted", "ProjectCreated", "ProjectClosed", "HabitCreated", "HabitRenamed",
-    "HabitRhythmSet", "HabitLogged", "HabitPutOff", "HabitArchived", "HabitPlanned":
+    "HabitRhythmSet", "HabitLogged", "HabitPutOff", "HabitArchived", "HabitPlanned",
+    "HabitDayPlanned", "HabitDayNotesSet":
     true
   default: false
   }
@@ -64,7 +65,14 @@ public func decodeEvent(_ json: JSON) -> TaskEvent? {
     guard let anchor = string("anchor"), let side = string("side"), side == "before" || side == "after" else {
       return nil
     }
-    return .taskReordered(id: .init(rawValue: id), anchor: .init(rawValue: anchor), side: side == "after" ? .after : .before)
+    // With a day, the id is a routine's, planned for that day. A build from before that finds no task with the id and
+    // leaves its order alone.
+    func item(_ id: String, _ dayKey: String) -> DayItem.ID? {
+      guard let json = payload[dayKey] else { return .task(.init(rawValue: id)) }
+      return date(json).map { .routine(.init(rawValue: id), on: $0) }
+    }
+    guard let moved = item(id, "date"), let anchor = item(anchor, "anchorDate") else { return nil }
+    return .reordered(moved, anchor: anchor, side: side == "after" ? .after : .before)
   case "TaskContextSet": return .taskContextSet(id: .init(rawValue: id), context: string("context"))
   case "TaskProjectSet":
     return .taskProjectSet(id: .init(rawValue: id), project: string("project").map { .init(rawValue: $0) })
@@ -99,7 +107,14 @@ public func decodeEvent(_ json: JSON) -> TaskEvent? {
       guard let decoded = date(json) else { return nil }
       planned = decoded
     }
-    return .routinePlanned(id: .init(rawValue: id), date: planned)
+    return .routinePlannedOnly(id: .init(rawValue: id), date: planned)
+  case "HabitDayPlanned":
+    guard let day = date(payload["date"]), let planned = payload["planned"]?.bool else { return nil }
+    return .routineDayPlanned(id: .init(rawValue: id), date: day, planned: planned)
+  case "HabitDayNotesSet":
+    return date(payload["date"]).map {
+      .routineDayNotesSet(id: .init(rawValue: id), date: $0, notes: string("notes"))
+    }
   default:
     return nil
   }
@@ -152,6 +167,16 @@ public func decodeRoutine(_ json: JSON) -> Routine? {
     guard let decoded = date(day) else { return nil }
     days.append(decoded)
   }
+  var plannedDays: [LocalDate] = []
+  for day in json["plannedDays"]?.array ?? [] {
+    guard let decoded = date(day) else { return nil }
+    plannedDays.append(decoded)
+  }
+  var notes: [LocalDate: String] = [:]
+  for note in json["notes"]?.array ?? [] {
+    guard let day = date(note["date"]), let text = note["notes"]?.string else { return nil }
+    notes[day] = text
+  }
   var putOff: Routine.PutOff?
   if let json = json["putOff"] {
     guard let decoded = decodePutOff(json) else { return nil }
@@ -160,7 +185,7 @@ public func decodeRoutine(_ json: JSON) -> Routine? {
   return Routine(
     id: .init(rawValue: json["id"]?.string ?? ""), name: json["name"]?.string ?? "",
     rhythm: json["rhythm"].flatMap(decodeRhythm), days: days, putOff: putOff,
-    archived: json["archived"]?.bool ?? false, plannedFor: date(json["plannedFor"]),
+    archived: json["archived"]?.bool ?? false, plannedDays: plannedDays, notes: notes,
     createdAt: json["createdAt"]?.int64 ?? 0)
 }
 
@@ -275,13 +300,33 @@ extension JSONWriter {
     }
     key("archived")
     bool(routine.archived)
-    if let plannedFor = routine.plannedFor {
-      key("plannedFor")
-      date(plannedFor)
-    }
+    plans(routine)
     key("createdAt")
     int(routine.createdAt)
     endObject()
+  }
+
+  /// A routine's `plannedDays` and its days' `notes`, each left out when there are none.
+  public mutating func plans(_ routine: Routine) {
+    if !routine.plannedDays.isEmpty {
+      key("plannedDays")
+      beginArray()
+      for day in routine.plannedDays { date(day) }
+      endArray()
+    }
+    if !routine.notes.isEmpty {
+      key("notes")
+      beginArray()
+      for (day, text) in routine.notes.sorted(by: { $0.key < $1.key }) {
+        beginObject()
+        key("date")
+        date(day)
+        key("notes")
+        string(text)
+        endObject()
+      }
+      endArray()
+    }
   }
 
   public mutating func rhythm(_ rhythm: Routine.Rhythm) {
@@ -365,11 +410,14 @@ extension JSONWriter {
           $0.endObject()
         }
       }
-    case let .taskReordered(id, anchor, side):
+    case let .reordered(id, anchor, side):
       string("TaskReordered")
-      payload(id.rawValue) {
+      let (id, day) = id.parts, (anchor, anchorDay) = anchor.parts
+      payload(id) {
+        $0.optional("date", day?.description)
         $0.key("anchor")
-        $0.string(anchor.rawValue)
+        $0.string(anchor)
+        $0.optional("anchorDate", anchorDay?.description)
         $0.key("side")
         $0.string(side == .after ? "after" : "before")
       }
@@ -448,13 +496,28 @@ extension JSONWriter {
         $0.key("archived")
         $0.bool(archived)
       }
-    case let .routinePlanned(id, date):
+    case let .routinePlannedOnly(id, date):
       string("HabitPlanned")
       payload(id.rawValue) {
         if let date {
           $0.key("date")
           $0.date(date)
         }
+      }
+    case let .routineDayPlanned(id, date, planned):
+      string("HabitDayPlanned")
+      payload(id.rawValue) {
+        $0.key("date")
+        $0.date(date)
+        $0.key("planned")
+        $0.bool(planned)
+      }
+    case let .routineDayNotesSet(id, date, notes):
+      string("HabitDayNotesSet")
+      payload(id.rawValue) {
+        $0.key("date")
+        $0.date(date)
+        $0.optional("notes", notes)
       }
     }
     endObject()
@@ -501,5 +564,15 @@ extension JSONWriter {
       int(days)
     }
     endObject()
+  }
+}
+
+extension DayItem.ID {
+  /// The id as a reorder stores it: a task's, or a routine's with the day it's planned for.
+  fileprivate var parts: (id: String, day: LocalDate?) {
+    switch self {
+    case .task(let id): (id.rawValue, nil)
+    case .routine(let id, let day): (id.rawValue, day)
+    }
   }
 }

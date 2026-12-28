@@ -61,7 +61,10 @@ public enum Vectors {
       guard let anchor = string("anchor"), let side = string("side"), side == "before" || side == "after" else {
         return nil
       }
-      return .taskReordered(id: .init(rawValue: id), anchor: .init(rawValue: anchor), side: side == "after" ? .after : .before)
+      let item = { (id: String, dayKey: String) -> DayItem.ID in
+        date(dayKey).map { .routine(.init(rawValue: id), on: $0) } ?? .task(.init(rawValue: id))
+      }
+      return .reordered(item(id, "date"), anchor: item(anchor, "anchorDate"), side: side == "after" ? .after : .before)
     case "TaskContextSet": return .taskContextSet(id: .init(rawValue: id), context: string("context"))
     case "TaskProjectSet":
       return .taskProjectSet(id: .init(rawValue: id), project: string("project").map { .init(rawValue: $0) })
@@ -94,7 +97,12 @@ public enum Vectors {
       return payload["archived"]?.bool.map { .routineArchived(id: .init(rawValue: id), archived: $0) }
     case "HabitPlanned":
       if payload["date"] != nil, date("date") == nil { return nil }
-      return .routinePlanned(id: .init(rawValue: id), date: date("date"))
+      return .routinePlannedOnly(id: .init(rawValue: id), date: date("date"))
+    case "HabitDayPlanned":
+      guard let day = date("date"), let planned = payload["planned"]?.bool else { return nil }
+      return .routineDayPlanned(id: .init(rawValue: id), date: day, planned: planned)
+    case "HabitDayNotesSet":
+      return date("date").map { .routineDayNotesSet(id: .init(rawValue: id), date: $0, notes: string("notes")) }
     default:
       return nil
     }
@@ -190,7 +198,15 @@ public enum Vectors {
               ),
               ("days", .array(routine.days.map { .string($0.description) })),
               ("putOff", routine.putOff.map { object([("until", day($0.until)), ("on", day($0.on))]) }),
-              ("archived", .bool(routine.archived)), ("plannedFor", day(routine.plannedFor)),
+              ("archived", .bool(routine.archived)),
+              ("plannedDays", routine.plannedDays.isEmpty ? nil : .array(routine.plannedDays.map { .string($0.description) })),
+              (
+                "notes",
+                routine.notes.isEmpty
+                  ? nil
+                  : .array(
+                    routine.notes.sorted { $0.key < $1.key }.map { object([("date", day($0.key)), ("notes", string($0.value))]) })
+              ),
               ("createdAt", .number(Double(routine.createdAt))),
             ])
           })
@@ -200,6 +216,8 @@ public enum Vectors {
 
   static func views(_ book: TaskBook, today: LocalDate, since: LocalDate) -> JSONValue {
     let routines = book.activeRoutines
+    let items = book.items(on: today)
+    let missed = book.missedRoutines(today: today)
     var daysPutOff: [(String, JSONValue?)] = []
     for task in book.tasks { daysPutOff.append((task.id.rawValue, int(task.daysPutOff(today: today)))) }
     return object([
@@ -232,6 +250,8 @@ public enum Vectors {
       ("routinesByLateness", ids(Routine.byLateness(routines, today: today))),
       ("routinesDoneOn", ids(book.routinesDoneOn(today))),
       ("routinesOnToday", ids(book.routinesOnToday(today))),
+      ("items", items.contains { $0.task == nil } ? ids(items) : nil),
+      ("missed", missed.isEmpty ? nil : ids(missed)),
       (
         "doneBefore",
         .array(

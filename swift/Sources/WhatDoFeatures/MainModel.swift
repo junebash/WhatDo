@@ -172,7 +172,7 @@ public final class MainModel {
       contents = snapshot.book
       marks = marks.filter { id, mark in snapshot.book.tasks.contains { $0.id == id && $0.placement != mark } }
       routineMarks = routineMarks.filter { id, mark in snapshot.book.routines.contains {
-        $0.id == id && ($0.days, $0.putOff, $0.plannedFor) != (mark.days, mark.putOff, mark.plannedFor)
+        $0.id == id && ($0.days, $0.putOff, $0.plannedDays) != (mark.days, mark.putOff, mark.plannedDays)
       } }
       connectionProblem =
         snapshot.sync == .offline ? "Can't reach the server. Changes are kept on this device and sync once it's back." : nil
@@ -419,23 +419,23 @@ public final class MainModel {
     var events: [TaskEvent] = [
       .taskCreated(id: id, title: title, placement: placement, context: context ?? contextFilter, project: project)
     ]
-    if let before { events.append(.taskReordered(id: id, anchor: before, side: .before)) }
+    if let before { events.append(.reordered(.task(id), anchor: .task(before), side: .before)) }
     return await perform(events)
   }
 
-  /// Puts `task` right before or after `anchor`.
-  public func reorder(_ task: Todo, _ side: TaskEvent.Side, _ anchor: Todo) async {
-    guard task.id != anchor.id else { return }
-    await perform([.taskReordered(id: task.id, anchor: anchor.id, side: side)])
+  /// Puts a task or a planned routine right before or after `anchor`.
+  public func reorder(_ item: DayItem.ID, _ side: TaskEvent.Side, _ anchor: DayItem.ID) async {
+    guard item != anchor else { return }
+    await perform([.reordered(item, anchor: anchor, side: side)])
   }
 
-  /// Moves the task at `from` in `list` so it lands at `to` (as `List.onMove` counts: before the task there now).
-  public func reorder(in list: [Todo], from: Int, to: Int) async {
+  /// Moves the item at `from` in `list` so it lands at `to` (as `List.onMove` counts: before the item there now).
+  public func reorder(in list: [DayItem], from: Int, to: Int) async {
     guard list.indices.contains(from), to != from, to != from + 1 else { return }
     if to >= list.count {
-      await reorder(list[from], .after, list[list.count - 1])
+      await reorder(list[from].id, .after, list[list.count - 1].id)
     } else {
-      await reorder(list[from], .before, list[to])
+      await reorder(list[from].id, .before, list[to].id)
     }
   }
 
@@ -464,12 +464,15 @@ public final class MainModel {
   /// Puts a task ahead of its project's next action, so it becomes the next action.
   public func makeNextAction(_ task: Todo) async {
     guard let first = book?.projectSteps(task.project)?.steps.first, first.id != task.id else { return }
-    await reorder(task, .before, first)
+    await reorder(.task(task.id), .before, .task(first.id))
   }
 
-  public func allToBacklog(_ tasks: [Todo]) async {
-    guard !tasks.isEmpty else { return }
-    await perform(.allToBacklog(tasks))
+  public func allToBacklog(_ tasks: [Todo]) async { await allToBacklog(tasks.map(DayItem.task)) }
+
+  /// Tasks go to the Backlog; routines come off the day they were planned for.
+  public func allToBacklog(_ pile: [DayItem]) async {
+    guard !pile.isEmpty else { return }
+    await perform(.allToBacklog(pile, today: today))
   }
 
   public func taskTapped(_ task: Todo) {
@@ -488,13 +491,16 @@ public final class MainModel {
     await decide(routine, .putOff(routine, days: days, today: today))
   }
 
-  /// Puts a routine on Today, for today only, or takes it back off.
-  public func planToday(_ routine: Routine, _ planned: Bool) async {
-    await decide(routine, .plan(routine, onToday: planned, today: today))
+  /// Plans a routine for `day`. One listed on another day it's planned for (`from`) moves from there with its notes,
+  /// and so does one whose plan was missed.
+  public func plan(_ routine: Routine, on day: LocalDate, from: LocalDate? = nil) async {
+    let from = from ?? routine.missedDays(today: today).first
+    guard !routine.isPlanned(on: day) || from != nil && from != day else { return }
+    await decide(routine, from.map { .movePlan(routine, from: $0, to: day, today: today) } ?? .plan(routine, on: day))
   }
 
   /// Makes a decision about a routine, whose row shows it before the lists follow, as a task's does.
-  private func decide(_ routine: Routine, _ decision: Decision) async {
+  func decide(_ routine: Routine, _ decision: Decision) async {
     guard routineMarks[routine.id] == nil else { return }
     var after = TaskBook(routines: [routine])
     for event in decision.events { after.apply(Recorded(event, at: 0)) }
@@ -566,10 +572,15 @@ extension MainModel {
     public var asking: Bool { plan.split && plan.places > 0 && line.answer == .unasked && running == nil }
     /// The first of the day's three. Once all three are done, Today is back to a list.
     public var now: Todo? { threeDone ? nil : plan.planned.first }
-    /// What's listed: everything planned, or only the three while the rest is folded away.
-    public var shown: [Todo] { folded ? Array(plan.planned.prefix(plan.places)) : plan.planned }
-    /// Where the line goes in `shown`, before the task at this index; nil without one.
-    public var lineAt: Int? { plan.split && !folded && !threeDone ? plan.places : nil }
+    /// What's listed: the whole day, or while the rest is folded away only the three and the planned routines, which
+    /// aren't there only if there's time.
+    public var shown: [DayItem] {
+      guard folded else { return plan.items }
+      let three = Set(plan.three.map(\.id))
+      return plan.items.filter { $0.task.map { three.contains($0.id) } ?? true }
+    }
+    /// Where the line goes in `shown`, before the item at this index; nil without one.
+    public var lineAt: Int? { folded || threeDone ? nil : plan.lineIndex }
     /// Where Later today puts the Now card's task among the rest: after the third of the three, so it stays among
     /// them; with fewer tasks, last. Nil when nothing else is there to come first.
     public var laterAt: Int? {
@@ -614,7 +625,7 @@ extension MainModel {
     picks = []
     todayLine = TodayLine(answer: .picked, folded: true)
     let tasks = picked.compactMap { id in screen.plan.planned.first { $0.id == id } }
-    let decision = Decision.putFirst(tasks, in: screen.plan.planned)
+    let decision = Decision.putFirst(tasks, in: screen.plan.items)
     guard await perform(decision.events) else { return }
     show(.offer(Offer(text: decision.summary.text(today: today), undo: decision.undo, local: .todayLine(TodayLine()))))
   }
@@ -654,7 +665,7 @@ extension MainModel {
     guard let book, let screen = todayScreen else { return .doing }
     if screen.running != nil { return .doing }
     if evening { return .wrapUp }
-    if welcomeBack != nil || !book.inbox(in: contextFilter).leftovers.isEmpty || screen.asking { return .plan }
+    if welcomeBack != nil || !book.inbox(in: contextFilter).fromEarlier.isEmpty || screen.asking { return .plan }
     return .doing
   }
 
@@ -683,8 +694,8 @@ extension MainModel {
   // MARK: Welcome back
 
   /// On the day the app is opened again after a while away, offered in place of a pile to face first.
-  public var welcomeBack: [Todo]? {
-    guard !welcomeAnswered, welcomeBackDay == today.description, let leftovers = book?.inbox.leftovers,
+  public var welcomeBack: [DayItem]? {
+    guard !welcomeAnswered, welcomeBackDay == today.description, let leftovers = book?.inbox.fromEarlier,
       !leftovers.isEmpty
     else { return nil }
     return leftovers
@@ -748,42 +759,33 @@ extension MainModel {
   }
 
   public func laterTodayButtonTapped() async {
-    guard let screen = todayScreen, let at = screen.laterAt, let decision = Decision.putLaterToday(screen.plan.planned, at: at)
+    guard let screen = todayScreen, let at = screen.laterAt, let decision = Decision.putLaterToday(screen.plan.items, at: at)
     else { return }
     await perform(decision)
   }
 
   /// Puts a task of Today first, where the Now card takes it from.
   public func upNow(_ task: Todo) async {
-    guard let planned = todayScreen?.plan.planned else { return }
-    await perform(.putUpNow(task, in: planned))
+    guard let day = todayScreen?.plan.items else { return }
+    await perform(.putUpNow(task, in: day))
   }
 
-  /// A task dragged onto the Now card goes up now, as on the web. The card's own task dropped on it stays.
-  public func droppedOnNowCard(_ task: Todo) async {
-    guard let planned = todayScreen?.plan.planned, task.id != planned.first?.id else { return }
-    await upNow(task)
-  }
-
-  /// A task of Today dropped right before `anchor` in its list, or last without one. The Now card's task is the first
-  /// of the day, so dropping it lower moves it down, with Undo, and the next is up now.
-  public func dropped(_ task: Todo, before anchor: Todo?) async {
-    guard let planned = todayScreen?.plan.planned, planned.contains(where: { $0.id == task.id }), task.id != anchor?.id
-    else { return }
-    if task.id == planned.first?.id {
-      let rest = Array(planned.dropFirst())
-      var at = rest.count
-      if let anchor {
-        guard let found = rest.firstIndex(where: { $0.id == anchor.id }) else { return }
-        at = found
-      }
-      guard at > 0, let decision = Decision.putLaterToday(planned, at: at) else { return }
-      await perform(decision)
-    } else if let anchor {
-      await reorder(task, .before, anchor)
-    } else if let last = planned.last {
-      await reorder(task, .after, last)
+  /// The row at `from` of `shown` moved to `to`, as `List.onMove` counts: before the row there now. The Now card's
+  /// task is the first of the day, so a task moved above it is up now, and moving it below another puts that one up.
+  /// A task moved past where the rest is folded away goes right before it, so it stays one of the three.
+  public func dropped(from: Int, to: Int) async {
+    guard let screen = todayScreen, screen.shown.indices.contains(from) else { return }
+    let shown = screen.shown
+    let item = shown[from]
+    let day = screen.plan.items
+    var anchor = to < shown.count ? shown[to] : nil
+    if screen.folded, item.task != nil, let fold = screen.plan.lineIndex,
+      day.firstIndex(where: { $0.id == anchor?.id }) ?? day.count > fold
+    {
+      anchor = day[fold]
     }
+    guard let decision = Decision.put(item, before: anchor, in: day) else { return }
+    await perform(decision)
   }
 
   public func saveStepButtonTapped(_ task: Todo) async {

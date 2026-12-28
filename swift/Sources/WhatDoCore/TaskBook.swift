@@ -1,18 +1,43 @@
 /// Every task, project and routine, as the events made them. Ported from src/domain/TaskBook.ts: `apply` is its
 /// reducer and the rest its queries. The book holds no clock, so queries that depend on the day take it.
 public struct TaskBook: Hashable, Sendable {
-  /// In list order: creation order, as rearranged by reorders. Every query keeps it, so a task keeps its place
-  /// relative to the others when it moves between lists.
-  public var tasks: [Todo]
+  /// The one list order: creation order, as rearranged by reorders. Every query keeps it, so a task keeps its place
+  /// relative to the others when it moves between lists. Among the tasks, each day a routine was ever planned for
+  /// holds a place, which it keeps when it's taken off that day, so that putting it back changes nothing.
+  private var list: [Place]
   /// In creation order.
   public var projects: [Project]
   /// In creation order, archived ones included.
   public var routines: [Routine]
 
+  private enum Place: Hashable, Sendable {
+    case task(Todo)
+    case routine(Routine.ID, on: LocalDate)
+
+    var id: DayItem.ID {
+      switch self {
+      case .task(let task): .task(task.id)
+      case .routine(let id, let day): .routine(id, on: day)
+      }
+    }
+
+    var task: Todo? { if case .task(let task) = self { task } else { nil } }
+  }
+
+  /// The days `routines` are planned for come after the tasks.
   public init(tasks: [Todo] = [], projects: [Project] = [], routines: [Routine] = []) {
-    self.tasks = tasks
     self.projects = projects
     self.routines = routines
+    list = tasks.map(Place.task) + routines.flatMap { routine in routine.plannedDays.map { .routine(routine.id, on: $0) } }
+  }
+
+  /// In list order.
+  public var tasks: [Todo] {
+    get { list.compactMap(\.task) }
+    set {
+      var rest = newValue[...]
+      list = list.compactMap { $0.task == nil ? $0 : rest.popFirst().map(Place.task) } + rest.map(Place.task)
+    }
   }
 
   public init(replaying history: some Sequence<Recorded>) {
@@ -29,11 +54,12 @@ extension TaskBook {
   public mutating func apply(_ recorded: Recorded) {
     switch recorded.event {
     case let .taskCreated(id, title, placement, context, project, notes):
-      guard !tasks.contains(where: { $0.id == id }) else { return }
-      tasks.append(
-        Todo(
-          id: id, title: title, placement: placement, context: context, project: project, notes: notes,
-          createdAt: recorded.at, firstPlanned: earliestPlanned(nil, placement)))
+      guard index(of: .task(id)) == nil else { return }
+      list.append(
+        .task(
+          Todo(
+            id: id, title: title, placement: placement, context: context, project: project, notes: notes,
+            createdAt: recorded.at, firstPlanned: earliestPlanned(nil, placement))))
     case let .taskRenamed(id, title):
       updateTask(id) { $0.title = title }
     case let .taskMoved(id, to, restore):
@@ -50,13 +76,11 @@ extension TaskBook {
         }
         task.placement = to
       }
-    case let .taskReordered(id, anchor, side):
-      guard id != anchor, let from = tasks.firstIndex(where: { $0.id == id }),
-        tasks.contains(where: { $0.id == anchor })
-      else { return }
-      let task = tasks.remove(at: from)
-      let at = tasks.firstIndex { $0.id == anchor }!
-      tasks.insert(task, at: side == .after ? at + 1 : at)
+    case let .reordered(id, anchor, side):
+      guard id != anchor, let from = index(of: id), index(of: anchor) != nil else { return }
+      let moved = list.remove(at: from)
+      let at = index(of: anchor)!
+      list.insert(moved, at: side == .after ? at + 1 : at)
     case let .taskContextSet(id, context):
       updateTask(id) { $0.context = context }
     case let .taskProjectSet(id, project):
@@ -94,13 +118,36 @@ extension TaskBook {
       updateRoutine(id) { $0.putOff = putOff }
     case let .routineArchived(id, archived):
       updateRoutine(id) { $0.archived = archived }
-    case let .routinePlanned(id, date):
-      updateRoutine(id) { $0.plannedFor = date }
+    case let .routinePlannedOnly(id, date):
+      updateRoutine(id) {
+        $0.plannedDays = date.map { [$0] } ?? []
+        $0.plannedOnlyFor = date
+      }
+      if let date { makePlace(for: id, on: date) }
+    case let .routineDayPlanned(id, date, planned):
+      updateRoutine(id) { routine in
+        let others = routine.plannedDays.filter { $0 != date }
+        routine.plannedDays = planned ? (others + [date]).sorted() : others
+        if routine.plannedOnlyFor == date { routine.plannedOnlyFor = nil }
+      }
+      if planned { makePlace(for: id, on: date) }
+    case let .routineDayNotesSet(id, date, notes):
+      updateRoutine(id) { $0.notes[date] = notes }
     }
   }
 
+  private func index(of id: DayItem.ID) -> Int? { list.firstIndex { $0.id == id } }
+
+  /// Last in the list, unless the routine has had a place on that day before.
+  private mutating func makePlace(for id: Routine.ID, on date: LocalDate) {
+    guard routines.contains(where: { $0.id == id }), index(of: .routine(id, on: date)) == nil else { return }
+    list.append(.routine(id, on: date))
+  }
+
   private mutating func updateTask(_ id: Todo.ID, _ change: (inout Todo) -> Void) {
-    if let i = tasks.firstIndex(where: { $0.id == id }) { change(&tasks[i]) }
+    guard let i = index(of: .task(id)), var task = list[i].task else { return }
+    change(&task)
+    list[i] = .task(task)
   }
 
   private mutating func updateRoutine(_ id: Routine.ID, _ change: (inout Routine) -> Void) {
@@ -121,6 +168,19 @@ extension TaskBook {
     tasks.filter { $0.placement == .scheduled(date) }
   }
 
+  /// What the user means to do on `date`, in list order: its tasks still open and the routines planned for it, which
+  /// stay once they're done.
+  public func items(on date: LocalDate) -> [DayItem] {
+    let planned = activeRoutines.filter { $0.isPlanned(on: date) }
+    return list.compactMap { place in
+      switch place {
+      case .task(let task): task.placement == .scheduled(date) ? .task(task) : nil
+      case .routine(let id, date): planned.first { $0.id == id }.map { .routine($0, on: date) }
+      case .routine: nil
+      }
+    }
+  }
+
   public func doneOn(_ date: LocalDate) -> [Todo] {
     tasks.filter { $0.placement == .done(date) }
   }
@@ -128,6 +188,13 @@ extension TaskBook {
   /// Open tasks from days already past, the earliest first. These wait for the user to decide their fate.
   public func leftovers(today: LocalDate) -> [Todo] {
     tasks.filter { $0.placement.scheduledDay.map { $0 < today } ?? false }.sorted(by: byDay)
+  }
+
+  /// Routines planned for a day already past and not done since, each once, on the latest such day; the earliest day
+  /// first. These wait for a decision as leftovers do.
+  public func missedRoutines(today: LocalDate) -> [DayItem] {
+    activeRoutines.compactMap { routine in routine.missedDays(today: today).first.map { (routine, $0) } }
+      .sorted { $0.1 < $1.1 }.map { .routine($0, on: $1) }
   }
 
   /// Tasks on days after today, the soonest first.
@@ -183,7 +250,8 @@ extension TaskBook {
 
   /// Every project that isn't closed, with what's left to do in it.
   public var openProjects: [ProjectSteps] {
-    projects.filter { !$0.closed }.map { project in
+    let tasks = tasks
+    return projects.filter { !$0.closed }.map { project in
       ProjectSteps(project: project, steps: tasks.filter { $0.project == project.id && $0.placement.isOpen })
     }
   }
@@ -198,10 +266,9 @@ extension TaskBook {
     Routine.byName(activeRoutines.filter { $0.days.contains(date) })
   }
 
-  /// Routines put on Today for `today` and not done yet that day, the latest against its rhythm first. One put on an
-  /// earlier day is off Today again, done or not.
+  /// Routines planned for `today` and not done yet that day, the latest against its rhythm first.
   public func routinesOnToday(_ today: LocalDate) -> [Routine] {
-    Routine.byLateness(activeRoutines.filter { $0.plannedFor == today && !$0.days.contains(today) }, today: today)
+    Routine.byLateness(activeRoutines.filter { $0.isPlanned(on: today) && !$0.days.contains(today) }, today: today)
   }
 
   public struct DoneDay: Hashable, Sendable {

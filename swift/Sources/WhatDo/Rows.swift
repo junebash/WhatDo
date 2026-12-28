@@ -341,7 +341,45 @@ struct Badge: View {
   }
 }
 
-/// A list's tasks, reorderable by dragging.
+/// A day's item: its task's row, or its routine's. `matters` and `upNow` are a task's.
+struct DayItemRow: View {
+  let model: MainModel
+  let book: Book
+  let item: DayItem
+  var stateInHeader = false
+  var upNow = false
+  var matters = false
+
+  var body: some View {
+    switch item {
+    case .task(let task):
+      TaskRow(model: model, book: book, task: task, stateInHeader: stateInHeader, upNow: upNow, matters: matters)
+    case .routine(let routine, let day): RoutineRow(model: model, routine: routine, today: book.today, day: day)
+    }
+  }
+}
+
+/// A day's tasks and planned routines, in one order that dragging changes.
+struct DaySection<Footer: View>: View {
+  let model: MainModel
+  let book: Book
+  let day: Book.Later.Day
+  @ViewBuilder var footer: Footer
+
+  var body: some View {
+    let label = day.date.label(today: book.today)
+    Section(day.items.isEmpty ? label : "\(label) · \(day.items.count)") {
+      ForEach(day.items) { DayItemRow(model: model, book: book, item: $0, stateInHeader: true) }
+        .onMove(perform: model.rowsMove ? { from, to in
+          guard let first = from.first else { return }
+          Task { await model.reorder(in: day.items, from: first, to: to) }
+        } : nil)
+      footer
+    }
+  }
+}
+
+/// A list of tasks that keeps an order of its own, so dragging doesn't change it.
 struct TaskSection<Header: View, Footer: View>: View {
   let model: MainModel
   let book: Book
@@ -350,7 +388,6 @@ struct TaskSection<Header: View, Footer: View>: View {
   var empty: String? = nil
   var meta: (Todo) -> String? = { _ in nil }
   var stateInHeader = false
-  var reorderable = true
   @ViewBuilder var header: Header
   @ViewBuilder var footer: Footer
 
@@ -359,10 +396,6 @@ struct TaskSection<Header: View, Footer: View>: View {
       ForEach(tasks) { task in
         TaskRow(model: model, book: book, task: task, meta: meta(task), stateInHeader: stateInHeader)
       }
-      .onMove(perform: reorderable && model.rowsMove ? { from, to in
-        guard let first = from.first else { return }
-        Task { await model.reorder(in: tasks, from: first, to: to) }
-      } : nil)
       if tasks.isEmpty, let empty { Text(empty).foregroundStyle(.secondary) }
       footer
     } header: {

@@ -47,21 +47,32 @@ public enum RoutineAction: Hashable, Sendable {
   case done
   case notDone
   case doToday
-  case takeOffToday
+  /// Off the day it's planned for.
+  case unplan
+  /// What's planned for one day is planned for tomorrow instead.
+  case moveToTomorrow
   case putOffToTomorrow
   /// Asks how long.
   case putOff
 }
 
 extension Routine {
-  public func actions(today: LocalDate) -> RowActions<RoutineAction> {
-    guard !days.contains(today) else { return RowActions(leading: [.notDone]) }
+  /// On its row in the list of a `day` it's planned for, they're about that day's plan; elsewhere, about today's when
+  /// there is one. Without a plan, one that's due or ready is put off by its rhythm.
+  public func actions(today: LocalDate, on day: LocalDate? = nil) -> RowActions<RoutineAction> {
+    let doneToday = days.contains(today)
+    if let day, day > today {
+      return RowActions(
+        leading: doneToday ? [] : [.done, .doToday],
+        trailing: (day == today.adding(days: 1) ? [] : [.moveToTomorrow]) + [.unplan])
+    }
+    guard !doneToday else { return RowActions(leading: [.notDone]) }
+    if isPlanned(on: today) { return RowActions(leading: [.done], trailing: [.moveToTomorrow, .unplan]) }
+    if let day, day < today { return RowActions(leading: [.done, .doToday], trailing: [.moveToTomorrow, .unplan]) }
     let status = status(today: today)
-    // A due one is on Today by itself, so it's neither put there nor taken off by hand.
-    let onToday: [RoutineAction] =
-      status.isDue ? [] : isPlanned(today: today) ? [.takeOffToday] : status.backOn == nil ? [.doToday] : []
     return RowActions(
-      leading: [.done] + onToday, trailing: status.isDue || status.isReady ? [.putOffToTomorrow, .putOff] : [])
+      leading: [.done] + (status.backOn == nil ? [.doToday] : []),
+      trailing: status.isDue || status.isReady ? [.putOffToTomorrow, .putOff] : [])
   }
 }
 
@@ -78,13 +89,20 @@ extension MainModel {
     }
   }
 
-  /// `putOff` only asks, which is its row's to do.
-  public func perform(_ action: RoutineAction, on routine: Routine) async {
+  /// `day` is the one whose list the routine's row is in. `putOff` only asks, which is its row's to do.
+  public func perform(_ action: RoutineAction, on routine: Routine, listedOn day: LocalDate? = nil) async {
+    guard let today = book?.today else { return }
     switch action {
-    case .done: await log(routine)
+    case .done:
+      if let day, day > today {
+        await decide(routine, .doEarly(routine, plannedFor: day, today: today))
+      } else {
+        await log(routine)
+      }
     case .notDone: await log(routine, done: false)
-    case .doToday: await planToday(routine, true)
-    case .takeOffToday: await planToday(routine, false)
+    case .doToday: await plan(routine, on: today, from: day)
+    case .unplan: await decide(routine, .movePlan(routine, from: day ?? today, to: nil, today: today))
+    case .moveToTomorrow: await plan(routine, on: today.adding(days: 1), from: day ?? today)
     case .putOffToTomorrow: await putOff(routine, days: 1)
     case .putOff: break
     }

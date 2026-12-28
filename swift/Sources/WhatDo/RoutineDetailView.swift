@@ -3,13 +3,16 @@ import WhatDoCore
 import WhatDoFeatures
 import WhatDoStyle
 
-/// A routine's sheet: its name and where it stands, the last two weeks to tap, putting it on Today or off, how often,
-/// then its history and Stop Tracking.
+/// A routine's sheet: its name and where it stands, the days it's planned for with notes for each, the last two weeks to
+/// tap, putting it off, how often, then its history and Stop Tracking.
 struct RoutineDetailView: View {
   @Bindable var model: RoutineDetailModel
   @FocusState private var naming: Bool
   @State private var pickingEarlier = false
   @State private var pickingPutOff = false
+  @State private var planning = false
+  /// The day of the history whose notes were opened to write in.
+  @State private var writing: LocalDate?
 
   var body: some View {
     Form {
@@ -22,6 +25,22 @@ struct RoutineDetailView: View {
             .focused($naming)
             .onSubmit { Task { await model.nameCommitted() } }
           Text(summary(routine, status, today)).foregroundStyle(.secondary)
+        }
+        Section("Planned") {
+          ForEach(model.plannedDays, id: \.self) { day in
+            VStack(alignment: .leading, spacing: 4) {
+              HStack {
+                DayPickerButton(title: day.label(today: today), today: today, min: today, selected: day) { other in
+                  Task { await model.planMoved(from: day, to: other) }
+                }
+                Spacer()
+                RemoveButton(help: "Unplan") { await model.unplanTapped(day) }
+              }
+              DayNotes(model: model, day: day)
+            }
+          }
+          Button("Plan a Day…", systemImage: "calendar.badge.plus") { planning = true }
+            .dayPicker(isPresented: $planning, today: today, min: today) { day in Task { await model.planTapped(day) } }
         }
         Section("Tap the days you did it") {
           LastDays(done: Set(routine.days), today: today) { day in Task { await model.dayTapped(day) } }
@@ -51,17 +70,24 @@ struct RoutineDetailView: View {
             }
           }
         }
-        if !routine.days.isEmpty {
+        let history = model.history
+        if !history.isEmpty {
           Section("History") {
-            ForEach(routine.days.prefix(8), id: \.self) { day in
-              HStack {
-                Text(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                Text("· \(Routine.since(day, today: today))").foregroundStyle(.secondary)
-                Spacer()
-                Button { Task { await model.removeTapped(day) } } label: { Image(systemName: "xmark") }
-                  .buttonStyle(.borderless)
-                  .foregroundStyle(.secondary)
-                  .help("Remove")
+            ForEach(history.prefix(8), id: \.self) { day in
+              let done = routine.days.contains(day)
+              let noted = !model.notes(on: day).isEmpty || writing == day
+              VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                  Text(day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                  Text("· \(done ? Routine.since(day, today: today) : "Planned, not done")").foregroundStyle(.secondary)
+                  Spacer()
+                  if !noted {
+                    Button("Add Notes", systemImage: "square.and.pencil") { writing = day }
+                      .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary).help("Add notes")
+                  }
+                  RemoveButton(help: "Remove") { if done { await model.removeTapped(day) } else { await model.unplanTapped(day) } }
+                }
+                if noted { DayNotes(model: model, day: day, startsFocused: writing == day) }
               }
             }
           }
@@ -74,6 +100,8 @@ struct RoutineDetailView: View {
     .animation(Motion.list, value: model.routine)
     .animation(Motion.fold, value: model.windowOpen)
     .formStyle(.grouped)
+    // Pulled down, a sheet closes without Close.
+    .onDisappear { Task { await model.notesCommitted() } }
     .onChange(of: naming) { if !naming { Task { await model.nameCommitted() } } }
     .toolbar {
       ToolbarItem(placement: .confirmationAction) {
@@ -83,16 +111,17 @@ struct RoutineDetailView: View {
     .detailSheet()
   }
 
-  /// What its row offers besides Done, and Bring Back Now while it's put off.
+  /// What its row offers besides Done and its planned days, and Bring Back Now while it's put off.
   @ViewBuilder
   private func actions(_ routine: Routine, _ status: Routine.Status, _ today: LocalDate) -> some View {
     let offered = routine.actions(today: today)
-    let onToday = offered.leading.first { $0 == .doToday || $0 == .takeOffToday }
     let isPutOff = if case .putOff = status { true } else { false }
-    if onToday != nil || !offered.trailing.isEmpty || isPutOff {
+    if offered.leading.contains(.doToday) || offered.trailing.contains(.putOff) || isPutOff {
       Section {
-        if let onToday {
-          Button(onToday.title, systemImage: onToday.symbol) { Task { await model.onTodayTapped() } }
+        if offered.leading.contains(.doToday) {
+          Button(RoutineAction.doToday.title, systemImage: RoutineAction.doToday.symbol) {
+            Task { await model.planTapped(today) }
+          }
         }
         if offered.trailing.contains(.putOff) {
           Menu {
@@ -108,8 +137,6 @@ struct RoutineDetailView: View {
         if isPutOff {
           Button("Bring Back Now", systemImage: "arrow.uturn.backward") { Task { await model.bringBackTapped() } }
         }
-      } footer: {
-        if onToday != nil { Text("On Today just for today. Tomorrow it's off again, done or not.") }
       }
     }
   }
@@ -153,6 +180,41 @@ struct RoutineDetailView: View {
       case .putOff(let until): "Put off. Back \(until.ahead(today: today))."
       }
     return "\(lastText) \(sentence)"
+  }
+}
+
+/// What the user wrote about doing the routine on one day, saved when the field is left.
+private struct DayNotes: View {
+  let model: RoutineDetailModel
+  let day: LocalDate
+  var startsFocused = false
+  @FocusState private var focused: Bool
+
+  var body: some View {
+    TextField(
+      "Notes for this day", text: Binding(get: { model.notes(on: day) }, set: { model.notesTyped($0, on: day) }),
+      prompt: Text("Add notes"), axis: .vertical
+    )
+    .labelsHidden()
+    .lineLimit(1...6)
+    .textFieldStyle(.plain)
+    .foregroundStyle(.secondary)
+    .focused($focused)
+    .onAppear { if startsFocused { focused = true } }
+    .onChange(of: focused) { if !focused { Task { await model.notesCommitted(on: day) } } }
+  }
+}
+
+private struct RemoveButton: View {
+  let help: String
+  let action: () async -> Void
+
+  var body: some View {
+    Button(help, systemImage: "xmark") { Task { await action() } }
+      .labelStyle(.iconOnly)
+      .buttonStyle(.borderless)
+      .foregroundStyle(.secondary)
+      .help(help)
   }
 }
 

@@ -187,12 +187,26 @@ extension Routine {
     lastDay(today: today).map { "Done \(Self.since($0, today: today))" } ?? "Not done yet"
   }
 
-  /// Its row's one line: where it stands, if it has a rhythm or was done today, then how often it's meant to happen.
-  public func standing(today: LocalDate) -> (state: String?, rhythm: String) {
+  /// Its row's one line: first that it's planned, on the list of a `day` it's planned for, or was, or else where its
+  /// rhythm has it, so a plan never reads as something overdue. Then the rest: how late a planned one is, the next day
+  /// another is planned for, and how often it's meant to happen.
+  public func standing(today: LocalDate, on day: LocalDate? = nil) -> (state: String?, rest: String) {
     let status = status(today: today)
-    let doneToday = days.contains(today)
-    let state = doneToday ? status.backOn.map { "Done. Back \($0.ahead(today: today))" } ?? "Done" : status.label(today: today)
-    return (state, rhythmLabel ?? (doneToday ? "Whenever" : lastDone(today: today)))
+    if let day, day > today, isPlanned(on: day) { return ("Planned", rhythmLabel ?? lastDone(today: today)) }
+    if days.contains(today) {
+      return (status.backOn.map { "Done. Back \($0.ahead(today: today))" } ?? "Done", rhythmLabel ?? "Whenever")
+    }
+    let often = rhythmLabel ?? lastDone(today: today)
+    if isPlanned(on: today) {
+      return (day == nil ? "Planned today" : "Planned", [status.isDue ? status.label(today: today) : nil, often].joined())
+    }
+    if let day, day < today, isPlanned(on: day) {
+      return ("From \(day.ago(today: today))", [status.isDue ? status.label(today: today) : nil, often].joined())
+    }
+    let planned =
+      missedDays(today: today).first.map { "Planned \($0.ago(today: today))" }
+      ?? nextPlanned(after: today).map { "Planned \($0.ahead(today: today))" }
+    return (status.label(today: today), [planned, often].joined())
   }
 
   /// How long ago a day was, for "when did I last…": "today", "3 days ago", "5 weeks ago".
@@ -233,7 +247,9 @@ extension Decision.Summary {
       case .backlog: "\(title) → Backlog"
       case .inbox: "\(title) → Inbox"
       }
-    case .allToBacklog(let count): return "\(count) moved to Backlog"
+    case .allToBacklog(let tasks, let routines):
+      let unplanned = "\(routines) \(routines == 1 ? "routine" : "routines") unplanned"
+      return routines == 0 ? "\(tasks) moved to Backlog" : tasks == 0 ? unplanned : "\(tasks) moved to Backlog, \(unplanned)"
     case .skipped(let title, let inInbox): return "Skipped \(brief(title)). It stays \(inInbox ? "in the inbox" : "here")."
     case .picked(let count):
       let counted = ["None", "One", "Two", "Three"]
@@ -244,10 +260,17 @@ extension Decision.Summary {
     case .routineLogged(let name, let date, let done): return "\(name): \(done ? "done" : "not done") \(date.ago(today: today))"
     case .routinePutOff(let name, let until):
       return "\(name): back \(until.ahead(today: today))"
-    case .routinePlanned(let name, let onToday): return onToday ? "\(name) → Today" : "\(name) is off Today"
+    case .rearranged(let title): return "\(brief(title)) moved"
+    case .routinePlanned(let name, let day, let planned):
+      return planned ? "\(name) → \(day.label(today: today))" : "\(name) is off \(day.label(today: today))"
     case .routineArchived(let name): return "Stopped tracking \(name)"
     }
   }
+}
+
+extension [String?] {
+  /// The facts there are, on one line.
+  fileprivate func joined() -> String { compactMap { $0 }.joined(separator: " · ") }
 }
 
 /// Cut short, so what happened to a task stays in view after a long title.

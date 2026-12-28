@@ -124,7 +124,9 @@ struct StoreTests {
       .taskMoved(id: "t", to: .done(LocalDate(year: 2026, month: 1, day: 2)),
         restore: .init(deferrals: 2, firstPlanned: LocalDate(year: 2025, month: 12, day: 31))),
       .taskMoved(id: "t", to: .canceled),
-      .taskReordered(id: "t", anchor: "u", side: .after),
+      .reordered(.task("t"), anchor: .task("u"), side: .after),
+      .reordered(.routine("h", on: LocalDate(year: 2026, month: 3, day: 2)), anchor: .task("u"), side: .before),
+      .reordered(.task("t"), anchor: .routine("h", on: LocalDate(year: 2026, month: 3, day: 2)), side: .after),
       .taskContextSet(id: "t", context: nil), .taskProjectSet(id: "t", project: "p"), .taskNotesSet(id: "t", notes: nil),
       .taskSkipped(id: "t"), .taskSkipUndone(id: "t"), .taskRestarted(id: "t"),
       .projectCreated(id: "p", name: "P"), .projectClosed(id: "p"),
@@ -133,7 +135,11 @@ struct StoreTests {
       .routineLogged(id: "h", date: LocalDate(year: 2026, month: 2, day: 28), undone: true),
       .routinePutOff(id: "h", putOff: .init(until: LocalDate(year: 2026, month: 3, day: 1), on: LocalDate(year: 2026, month: 2, day: 27))),
       .routinePutOff(id: "h", putOff: nil), .routineArchived(id: "h", archived: false),
-      .routinePlanned(id: "h", date: LocalDate(year: 2026, month: 3, day: 2)), .routinePlanned(id: "h", date: nil),
+      .routinePlannedOnly(id: "h", date: LocalDate(year: 2026, month: 3, day: 2)), .routinePlannedOnly(id: "h", date: nil),
+      .routineDayPlanned(id: "h", date: LocalDate(year: 2026, month: 3, day: 2), planned: true),
+      .routineDayPlanned(id: "h", date: LocalDate(year: 2026, month: 3, day: 2), planned: false),
+      .routineDayNotesSet(id: "h", date: LocalDate(year: 2026, month: 3, day: 2), notes: "Bring a towel"),
+      .routineDayNotesSet(id: "h", date: LocalDate(year: 2026, month: 3, day: 2), notes: nil),
     ]
     let sent = all.enumerated().map { entry("id\($0.offset)", Int64($0.offset), $0.element) }
     let read = try #require(Message(Message.push(sent).text))

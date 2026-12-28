@@ -164,7 +164,8 @@ extension TaskEvent {
     case .taskRenamed(let id, _), .taskMoved(let id, _, _), .taskContextSet(let id, _), .taskProjectSet(let id, _),
       .taskNotesSet(let id, _), .taskSkipped(let id), .taskSkipUndone(let id), .taskRestarted(let id):
       [id]
-    case .taskReordered(let id, let anchor, _): [id, anchor]
+    case .reordered(let id, let anchor, _):
+      [id, anchor].compactMap { if case .task(let id) = $0 { id } else { nil } }
     default: []
     }
   }

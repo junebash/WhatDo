@@ -1,0 +1,626 @@
+{
+  "description": "A routine can be planned for several days, each with its own notes, whether or not it's due. Planned days and tasks share one list order: TaskReordered with a date moves a routine's planned day, and with an anchorDate moves something next to one. Without them the ids are tasks', so a routine's id alone, or a day it was never planned for, moves nothing. A day taken off and planned again keeps its place (Swim), and one done stays (Run). HabitPlanned, from older builds, leaves only its own day (Stretch), and that day is never missed. Swim, not done since the 22nd, is missed until it is; Run isn't missed on the 24th, when it's planned again, and is on the 25th.",
+  "events": [
+    {
+      "at": 1790870460000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "a",
+          "title": "A",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870520000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "b",
+          "title": "B",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870580000,
+      "event": {
+        "_tag": "TaskCreated",
+        "payload": {
+          "id": "c",
+          "title": "C",
+          "placement": {
+            "_tag": "Scheduled",
+            "date": "2026-10-22"
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870640000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "run",
+          "name": "Run",
+          "rhythm": {
+            "min": 2,
+            "max": 2
+          }
+        }
+      }
+    },
+    {
+      "at": 1790870700000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "swim",
+          "name": "Swim"
+        }
+      }
+    },
+    {
+      "at": 1790870760000,
+      "event": {
+        "_tag": "HabitCreated",
+        "payload": {
+          "id": "stretch",
+          "name": "Stretch"
+        }
+      }
+    },
+    {
+      "at": 1790870820000,
+      "event": {
+        "_tag": "HabitDayPlanned",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-24",
+          "planned": true
+        }
+      }
+    },
+    {
+      "at": 1790870880000,
+      "event": {
+        "_tag": "HabitDayPlanned",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-22",
+          "planned": true
+        }
+      }
+    },
+    {
+      "at": 1790870940000,
+      "event": {
+        "_tag": "HabitDayPlanned",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-22",
+          "planned": true
+        }
+      }
+    },
+    {
+      "at": 1790871000000,
+      "event": {
+        "_tag": "HabitDayPlanned",
+        "payload": {
+          "id": "swim",
+          "date": "2026-10-22",
+          "planned": true
+        }
+      }
+    },
+    {
+      "at": 1790871060000,
+      "event": {
+        "_tag": "HabitDayPlanned",
+        "payload": {
+          "id": "nobody",
+          "date": "2026-10-22",
+          "planned": true
+        }
+      }
+    },
+    {
+      "at": 1790871120000,
+      "event": {
+        "_tag": "HabitDayNotesSet",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-22",
+          "notes": "Easy 5k\nNew shoes"
+        }
+      }
+    },
+    {
+      "at": 1790871180000,
+      "event": {
+        "_tag": "HabitDayNotesSet",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-24",
+          "notes": "Hills"
+        }
+      }
+    },
+    {
+      "at": 1790871240000,
+      "event": {
+        "_tag": "HabitDayNotesSet",
+        "payload": {
+          "id": "swim",
+          "date": "2026-10-22",
+          "notes": "Bring a towel"
+        }
+      }
+    },
+    {
+      "at": 1790871300000,
+      "event": {
+        "_tag": "HabitDayNotesSet",
+        "payload": {
+          "id": "swim",
+          "date": "2026-10-22"
+        }
+      }
+    },
+    {
+      "at": 1790871360000,
+      "event": {
+        "_tag": "HabitDayNotesSet",
+        "payload": {
+          "id": "nobody",
+          "date": "2026-10-22",
+          "notes": "Lost"
+        }
+      }
+    },
+    {
+      "at": 1790871420000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-22",
+          "anchor": "b",
+          "side": "before"
+        }
+      }
+    },
+    {
+      "at": 1790871480000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "c",
+          "anchor": "run",
+          "anchorDate": "2026-10-22",
+          "side": "before"
+        }
+      }
+    },
+    {
+      "at": 1790871540000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-23",
+          "anchor": "a",
+          "side": "before"
+        }
+      }
+    },
+    {
+      "at": 1790871600000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "run",
+          "anchor": "a",
+          "side": "before"
+        }
+      }
+    },
+    {
+      "at": 1790871660000,
+      "event": {
+        "_tag": "TaskReordered",
+        "payload": {
+          "id": "swim",
+          "date": "2026-10-22",
+          "anchor": "a",
+          "side": "before"
+        }
+      }
+    },
+    {
+      "at": 1790871720000,
+      "event": {
+        "_tag": "HabitDayPlanned",
+        "payload": {
+          "id": "swim",
+          "date": "2026-10-22",
+          "planned": false
+        }
+      }
+    },
+    {
+      "at": 1790871780000,
+      "event": {
+        "_tag": "HabitDayPlanned",
+        "payload": {
+          "id": "swim",
+          "date": "2026-10-22",
+          "planned": true
+        }
+      }
+    },
+    {
+      "at": 1790871840000,
+      "event": {
+        "_tag": "HabitDayPlanned",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-26",
+          "planned": true
+        }
+      }
+    },
+    {
+      "at": 1790871900000,
+      "event": {
+        "_tag": "HabitDayPlanned",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-26",
+          "planned": false
+        }
+      }
+    },
+    {
+      "at": 1790871960000,
+      "event": {
+        "_tag": "HabitDayPlanned",
+        "payload": {
+          "id": "stretch",
+          "date": "2026-10-22",
+          "planned": true
+        }
+      }
+    },
+    {
+      "at": 1790872020000,
+      "event": {
+        "_tag": "HabitDayPlanned",
+        "payload": {
+          "id": "stretch",
+          "date": "2026-10-25",
+          "planned": true
+        }
+      }
+    },
+    {
+      "at": 1790872080000,
+      "event": {
+        "_tag": "HabitPlanned",
+        "payload": {
+          "id": "stretch",
+          "date": "2026-10-23"
+        }
+      }
+    },
+    {
+      "at": 1790872140000,
+      "event": {
+        "_tag": "HabitLogged",
+        "payload": {
+          "id": "run",
+          "date": "2026-10-22"
+        }
+      }
+    }
+  ],
+  "book": {
+    "tasks": [
+      {
+        "id": "a",
+        "title": "A",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-22"
+        },
+        "createdAt": 1790870460000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-22"
+      },
+      {
+        "id": "c",
+        "title": "C",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-22"
+        },
+        "createdAt": 1790870580000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-22"
+      },
+      {
+        "id": "b",
+        "title": "B",
+        "placement": {
+          "_tag": "Scheduled",
+          "date": "2026-10-22"
+        },
+        "createdAt": 1790870520000,
+        "deferrals": 0,
+        "skips": 0,
+        "firstPlanned": "2026-10-22"
+      }
+    ],
+    "projects": [],
+    "routines": [
+      {
+        "id": "run",
+        "name": "Run",
+        "rhythm": {
+          "min": 2,
+          "max": 2
+        },
+        "days": [
+          "2026-10-22"
+        ],
+        "archived": false,
+        "plannedDays": [
+          "2026-10-22",
+          "2026-10-24"
+        ],
+        "notes": [
+          {
+            "date": "2026-10-22",
+            "notes": "Easy 5k\nNew shoes"
+          },
+          {
+            "date": "2026-10-24",
+            "notes": "Hills"
+          }
+        ],
+        "createdAt": 1790870640000
+      },
+      {
+        "id": "swim",
+        "name": "Swim",
+        "days": [],
+        "archived": false,
+        "plannedDays": [
+          "2026-10-22"
+        ],
+        "createdAt": 1790870700000
+      },
+      {
+        "id": "stretch",
+        "name": "Stretch",
+        "days": [],
+        "archived": false,
+        "plannedDays": [
+          "2026-10-23"
+        ],
+        "createdAt": 1790870760000
+      }
+    ]
+  },
+  "views": [
+    {
+      "today": "2026-10-22",
+      "since": "2026-09-22",
+      "scheduledOn": [
+        "a",
+        "c",
+        "b"
+      ],
+      "doneOn": [],
+      "leftovers": [],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "routines": [
+        {
+          "id": "run",
+          "status": {
+            "_tag": "Resting",
+            "until": "2026-10-24"
+          }
+        },
+        {
+          "id": "swim",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "stretch",
+          "status": {
+            "_tag": "Whenever"
+          }
+        }
+      ],
+      "routinesByLateness": [
+        "run",
+        "swim",
+        "stretch"
+      ],
+      "routinesDoneOn": [
+        "run"
+      ],
+      "routinesOnToday": [
+        "swim"
+      ],
+      "items": [
+        "swim 2026-10-22",
+        "a",
+        "c",
+        "run 2026-10-22",
+        "b"
+      ],
+      "doneBefore": [],
+      "daysPutOff": {
+        "a": 0,
+        "b": 0,
+        "c": 0
+      }
+    },
+    {
+      "today": "2026-10-24",
+      "since": "2026-09-24",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [
+        "a",
+        "c",
+        "b"
+      ],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "routines": [
+        {
+          "id": "run",
+          "status": {
+            "_tag": "Due"
+          },
+          "lateness": 0
+        },
+        {
+          "id": "swim",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "stretch",
+          "status": {
+            "_tag": "Whenever"
+          }
+        }
+      ],
+      "routinesByLateness": [
+        "run",
+        "swim",
+        "stretch"
+      ],
+      "routinesDoneOn": [],
+      "routinesOnToday": [
+        "run"
+      ],
+      "items": [
+        "run 2026-10-24"
+      ],
+      "missed": [
+        "swim 2026-10-22"
+      ],
+      "doneBefore": [
+        {
+          "date": "2026-10-22",
+          "tasks": [],
+          "routines": [
+            "run"
+          ]
+        }
+      ],
+      "daysPutOff": {
+        "a": 2,
+        "b": 2,
+        "c": 2
+      }
+    },
+    {
+      "today": "2026-10-25",
+      "since": "2026-09-25",
+      "scheduledOn": [],
+      "doneOn": [],
+      "leftovers": [
+        "a",
+        "c",
+        "b"
+      ],
+      "upcoming": [],
+      "backlog": [],
+      "waiting": [],
+      "checkBack": [],
+      "inbox": [],
+      "contexts": [],
+      "contextsSince": [],
+      "projects": [],
+      "routines": [
+        {
+          "id": "run",
+          "status": {
+            "_tag": "Late",
+            "days": 1
+          },
+          "lateness": 0.5
+        },
+        {
+          "id": "swim",
+          "status": {
+            "_tag": "Whenever"
+          }
+        },
+        {
+          "id": "stretch",
+          "status": {
+            "_tag": "Whenever"
+          }
+        }
+      ],
+      "routinesByLateness": [
+        "run",
+        "swim",
+        "stretch"
+      ],
+      "routinesDoneOn": [],
+      "routinesOnToday": [],
+      "missed": [
+        "swim 2026-10-22",
+        "run 2026-10-24"
+      ],
+      "doneBefore": [
+        {
+          "date": "2026-10-22",
+          "tasks": [],
+          "routines": [
+            "run"
+          ]
+        }
+      ],
+      "daysPutOff": {
+        "a": 3,
+        "b": 3,
+        "c": 3
+      }
+    }
+  ]
+}

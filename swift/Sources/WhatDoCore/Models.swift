@@ -102,8 +102,12 @@ public struct Todo: Identifiable, Hashable, Sendable {
 
   /// The first line of the notes, as lists show it under the title.
   public var notesPreview: String? {
-    notes?.split(whereSeparator: { $0.isNewline }).first.map(String.init)
+    notes.flatMap(firstLine)
   }
+}
+
+private func firstLine(_ text: String) -> String? {
+  text.split(whereSeparator: { $0.isNewline }).first.map(String.init)
 }
 
 /// An outcome that takes more than one task. Its next action is its first open task in list order.
@@ -121,8 +125,8 @@ public struct Project: Identifiable, Hashable, Sendable {
   }
 }
 
-/// Something done now and then, kept for "when did I last do that?". Never planned, never on a day: its rhythm only
-/// says when it's due.
+/// Something done now and then, kept for "when did I last do that?". Two separate things can put it in front of the
+/// user: its rhythm says when it's due (`status`), and the user plans it for days of their choosing (`plannedDays`).
 public struct Routine: Identifiable, Hashable, Sendable {
   public typealias ID = Identifier<Routine>
 
@@ -191,14 +195,20 @@ public struct Routine: Identifiable, Hashable, Sendable {
   public var putOff: PutOff?
   /// No longer kept track of. Hidden everywhere, history included.
   public var archived: Bool
-  /// The day it was put on Today, which it's on only that day (`TaskBook.routinesOnToday`).
-  public var plannedFor: LocalDate?
+  /// The days the user means to do it, the soonest first, due or not. It has a place among each day's tasks
+  /// (`TaskBook.items(on:)`), and one gone by without it being done waits for a decision (`missedDays`).
+  public var plannedDays: [LocalDate]
+  /// The planned day that came from `routinePlannedOnly`, which was for that day whether or not it was done, so it's
+  /// never missed.
+  var plannedOnlyFor: LocalDate?
+  /// What the user wrote about doing it on a day, planned or done.
+  public var notes: [LocalDate: String]
   /// When it was created, in milliseconds since 1970.
   public var createdAt: Int64
 
   public init(
     id: ID, name: String, rhythm: Rhythm? = nil, days: [LocalDate] = [], putOff: PutOff? = nil,
-    archived: Bool = false, plannedFor: LocalDate? = nil, createdAt: Int64 = 0
+    archived: Bool = false, plannedDays: [LocalDate] = [], notes: [LocalDate: String] = [:], createdAt: Int64 = 0
   ) {
     self.id = id
     self.name = name
@@ -206,12 +216,26 @@ public struct Routine: Identifiable, Hashable, Sendable {
     self.days = days
     self.putOff = putOff
     self.archived = archived
-    self.plannedFor = plannedFor
+    self.plannedDays = plannedDays
+    self.notes = notes
     self.createdAt = createdAt
   }
 
-  /// Whether it's on Today: put there for this very day.
-  public func isPlanned(today: LocalDate) -> Bool { plannedFor == today }
+  public func isPlanned(on day: LocalDate) -> Bool { plannedDays.contains(day) }
+
+  /// The planned days gone by that it hasn't been done on or since, the latest first. None once it's planned for
+  /// today, which says when instead.
+  public func missedDays(today: LocalDate) -> [LocalDate] {
+    guard !isPlanned(on: today) else { return [] }
+    let last = days.first { $0 <= today }
+    return plannedDays.filter { day in day < today && day != plannedOnlyFor && last.map { $0 < day } ?? true }.reversed()
+  }
+
+  /// The next day after `today` it's planned for.
+  public func nextPlanned(after today: LocalDate) -> LocalDate? { plannedDays.first { $0 > today } }
+
+  /// The first line of a day's notes, as lists show it under the name.
+  public func notesPreview(on day: LocalDate) -> String? { notes[day].flatMap(firstLine) }
 
   public func status(today: LocalDate) -> Status {
     guard let rhythm else { return .whenever }
@@ -264,6 +288,48 @@ public struct Routine: Identifiable, Hashable, Sendable {
       if x != y { return x.unicodeScalars.lexicographicallyPrecedes(y.unicodeScalars) }
       for (p, q) in zip(a.name.unicodeScalars, b.name.unicodeScalars) where p != q { return p.properties.isLowercase }
       return false
+    }
+  }
+}
+
+/// Something to do on a day: a task scheduled for it, or a routine planned for it. A day's are in one order.
+public enum DayItem: Identifiable, Hashable, Sendable {
+  case task(Todo)
+  case routine(Routine, on: LocalDate)
+
+  public enum ID: Hashable, Sendable, CustomStringConvertible {
+    case task(Todo.ID)
+    case routine(Routine.ID, on: LocalDate)
+
+    public var description: String {
+      switch self {
+      case .task(let id): id.rawValue
+      case .routine(let id, let day): "\(id) \(day)"
+      }
+    }
+  }
+
+  public var id: ID {
+    switch self {
+    case .task(let task): .task(task.id)
+    case .routine(let routine, let day): .routine(routine.id, on: day)
+    }
+  }
+
+  public var task: Todo? { if case .task(let task) = self { task } else { nil } }
+
+  public var title: String {
+    switch self {
+    case .task(let task): task.title
+    case .routine(let routine, _): routine.name
+    }
+  }
+
+  /// Still to do.
+  public var isOpen: Bool {
+    switch self {
+    case .task(let task): task.placement.isOpen
+    case .routine(let routine, let day): !routine.days.contains(day)
     }
   }
 }

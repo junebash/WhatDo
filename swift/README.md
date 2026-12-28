@@ -13,14 +13,20 @@ section), keeps the account's events in SQLite using `WhatDoSync`, and syncs the
 
 It has three places. The Inbox asks one question per card. Today moves
 through Plan (leftovers, the day's three), Do (the Now card and the list) and Wrap up (what got
-done, then what didn't), on its own from the clock and what's left, or by hand. Each phase ends with today's
-routines: those due, late or put on Today, checked in place as they're done. Later holds Days, Projects,
+done, then what didn't), on its own from the clock and what's left, or by hand. Later holds Days, Projects,
 Backlog (oldest first, and what's waiting) and Routines. The capture field under them (⌘N) files to the
 Inbox, `@context` included, with "Do Today" for the task just captured. A lone `@errands` narrows every place to
 that context instead, and `@` shows everything again. Clicking a task opens its
 sheet: rename it, edit its notes or context, or move it. Changes apply and save
 on the Mac at once and go up whenever the server is reachable; other devices'
 changes arrive as they're made. "Today" is the Mac's own day.
+
+A routine being due and a routine being planned are two different things. Its rhythm says when it's due or late, and
+until there's a plan for it Today lists it under "Routines due". Planning it for a day, from its row's menu or its
+sheet, puts it in that day's list among the tasks, in whatever order they're dragged into, and its row says "Planned".
+One planned for a day ahead isn't asked about before then. A plan that didn't happen waits with the leftover tasks, in
+Plan and in the Inbox, until the routine is done, moved to another day or unplanned. After several missed days it's
+asked about once, for the latest. Each day has its own notes.
 
 Every row works the same way on every screen. Its ring marks it done, clicking it opens its sheet, and its other
 actions are in its menu, its swipes on an iPhone and the buttons a Mac shows under the pointer. A full swipe right

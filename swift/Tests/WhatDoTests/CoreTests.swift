@@ -91,10 +91,11 @@ struct BookTests {
       routine("late", every: 7, last: 8),
       routine("never done", every: 7, last: nil),
       routine("ready until tomorrow", every: 3, max: 7, last: 6),
-      routine("ready, put on today", every: 3, max: 7, last: 5) { $0.plannedFor = today },
+      routine("ready, put on today", every: 3, max: 7, last: 5) { $0.plannedDays = [today] },
       routine("whenever", every: nil, last: 40),
-      routine("whenever, put on today", every: nil, last: 40) { $0.plannedFor = today },
-      routine("put on yesterday", every: nil, last: 30) { $0.plannedFor = today.adding(days: -1) },
+      routine("whenever, put on today", every: nil, last: 40) { $0.plannedDays = [today] },
+      routine("put on yesterday", every: nil, last: 30) { $0.plannedDays = [today.adding(days: -1)] },
+      routine("late, planned for tomorrow", every: 7, last: 12) { $0.plannedDays = [today.adding(days: 1)] },
       routine("put off", every: 7, last: 9) { $0.putOff = .init(until: today.adding(days: 1), on: today) },
       routine("put off until today", every: 7, last: 10) { $0.putOff = .init(until: today, on: today.adding(days: -1)) },
       routine("stopped", every: 7, last: 9) { $0.archived = true },
@@ -103,7 +104,14 @@ struct BookTests {
     let listed = ["put off until today", "late", "due", "never done", "ready, put on today", "whenever, put on today"]
     expectNoDifference(book.routinesToday.map(\.id.rawValue), listed)
     expectNoDifference(
-      book.routineGroups.soon.map(\.id.rawValue), ["ready until tomorrow", "back tomorrow", "put off"])
+      book.routineGroups.soon.map(\.id.rawValue), ["late, planned for tomorrow", "ready until tomorrow", "back tomorrow", "put off"])
+    // The two planned for today are in the day's own list instead of among those due with no plan.
+    expectNoDifference(book.routinesNotPlanned.map(\.id.rawValue), ["put off until today", "late", "due", "never done"])
+    expectNoDifference(
+      book.todayPlan.items.map(\.id),
+      [.routine("ready, put on today", on: today), .routine("whenever, put on today", on: today)])
+    expectNoDifference(book.later.days.map(\.date), [today.adding(days: 1)])
+    expectNoDifference(book.inbox.missed.map(\.title), ["put on yesterday"])
     expectNoDifference(book.routineGroups.whenever.map(\.id.rawValue), ["whenever", "put on yesterday"])
 
     // Done today, each keeps its place; one done early joins where its lateness puts it.
@@ -169,7 +177,7 @@ struct DecisionTests {
   @Test func laterTodayMovesTheFirstTaskDownAndUndoPutsTheOrderBack() throws {
     let tasks = ["a", "b", "c", "d"].map { Todo(id: Todo.ID(rawValue: $0), title: $0, placement: .scheduled(today)) }
     let book = TaskBook(tasks: tasks)
-    let decision = try #require(Decision.putLaterToday(tasks, at: 2))
+    let decision = try #require(Decision.putLaterToday(tasks.map(DayItem.task), at: 2))
     #expect(decision.summary == .movedDown(title: "a", upNow: "b"))
     let moved = replay(book, decision.events)
     expectNoDifference(moved.tasks.map(\.id), ["b", "c", "a", "d"])
@@ -178,7 +186,7 @@ struct DecisionTests {
 
   @Test func putsThePicksFirstInTheOrderPicked() {
     let tasks = ["a", "b", "c", "d", "e"].map { Todo(id: Todo.ID(rawValue: $0), title: $0, placement: .scheduled(today)) }
-    let decision = Decision.putFirst([tasks[3], tasks[1]], in: tasks)
+    let decision = Decision.putFirst([tasks[3], tasks[1]], in: tasks.map(DayItem.task))
     expectNoDifference(replay(TaskBook(tasks: tasks), decision.events).tasks.map(\.id), ["d", "b", "a", "c", "e"])
   }
 
@@ -192,13 +200,71 @@ struct DecisionTests {
     #expect(replay(logged, decision.undo).routines[0] == routine)
   }
 
-  @Test func puttingARoutineOffTakesItOffTodayAndUndoPutsItBack() {
-    let routine = Routine(id: "h", name: "Run", rhythm: .init(min: 2, max: 9), days: [today.adding(days: -4)], plannedFor: today)
+  @Test func movingAPlannedDayTakesItsNotesAlongAndUndoPutsBothBack() {
+    let tomorrow = today.adding(days: 1)
+    let routine = Routine(
+      id: "h", name: "Run", days: [today.adding(days: -4)], plannedDays: [today, tomorrow],
+      notes: [today: "Easy 5k", tomorrow: "New shoes"])
+    // Between two tasks, so putting it back has a place to miss.
+    let tasks = ["a", "b"].map { Todo(id: Todo.ID(rawValue: $0), title: $0, placement: .scheduled(today)) }
+    let book = replay(
+      TaskBook(tasks: tasks, routines: [routine]),
+      [.reordered(.routine("h", on: today), anchor: .task("b"), side: .before)])
+
+    let moved = replay(book, Decision.movePlan(routine, from: today, to: tomorrow, today: today).events)
+    #expect(moved.routines[0].plannedDays == [tomorrow])
+    #expect(moved.routines[0].notes == [tomorrow: "New shoes\nEasy 5k"])
+    #expect(replay(moved, Decision.movePlan(routine, from: today, to: tomorrow, today: today).undo) == book)
+
+    let early = Decision.doEarly(routine, plannedFor: tomorrow, today: today)
+    let done = replay(book, early.events)
+    #expect(done.routines[0].plannedDays == [today] && done.routines[0].days.first == today)
+    #expect(replay(done, early.undo) == book)
+  }
+
+  @Test func decidingAboutAMissedDaySettlesTheOnesBeforeItButNotThePlansAhead() {
+    let day = { (offset: Int) in today.adding(days: offset) }
+    let routine = Routine(
+      id: "h", name: "Run", days: [day(-5)], plannedDays: [day(-6), day(-3), day(-1), day(2)], notes: [day(-1): "Hills"])
     let book = TaskBook(routines: [routine])
-    let decision = Decision.putOff(routine, days: 1, today: today)
-    let putOff = replay(book, decision.events)
-    #expect(Book(today: today, routines: putOff.routines).routinesToday.isEmpty)
-    #expect(replay(putOff, decision.undo) == book)
+    #expect(routine.missedDays(today: today) == [day(-1), day(-3)])
+    #expect(Book(today: today, routines: [routine]).inbox.count == 1)
+
+    for (to, planned) in [(day(0), [day(-6), day(0), day(2)]), (day(4), [day(-6), day(2), day(4)]), (nil, [day(-6), day(2)])] {
+      let decision = Decision.movePlan(routine, from: day(-1), to: to, today: today)
+      let decided = replay(book, decision.events)
+      #expect(decided.routines[0].plannedDays == planned)
+      #expect(decided.missedRoutines(today: today).isEmpty)
+      #expect(replay(decided, decision.undo).routines == book.routines)
+    }
+    // Moving a day ahead decides nothing about the missed ones.
+    let ahead = replay(book, Decision.movePlan(routine, from: day(2), to: day(4), today: today).events)
+    #expect(ahead.routines[0].missedDays(today: today) == [day(-1), day(-3)])
+    // Done since, even on the missed day itself, there's nothing left to ask.
+    #expect(replay(book, [.routineLogged(id: "h", date: day(-1))]).missedRoutines(today: today).isEmpty)
+  }
+
+  @Test func rearrangingTasksLeavesPlannedRoutinesWhereTheyAreInTheDay() throws {
+    let tasks = ["a", "b", "c", "d"].map { Todo(id: Todo.ID(rawValue: $0), title: $0, placement: .scheduled(today)) }
+    var book = TaskBook(tasks: tasks, routines: [Routine(id: "h", name: "Run", plannedDays: [today])])
+    let run = DayItem.ID.routine("h", on: today)
+    book = replay(book, [.reordered(run, anchor: .task("a"), side: .after)])
+    func order(_ book: TaskBook) -> [String] { book.items(on: today).map(\.title) }
+    #expect(order(book) == ["a", "Run", "b", "c", "d"])
+
+    let day = book.items(on: today)
+    for (decision, expected) in [
+      (Decision.putFirst([tasks[3], tasks[1]], in: day), ["d", "Run", "b", "a", "c"]),
+      (Decision.putUpNow(tasks[2], in: day), ["c", "Run", "a", "b", "d"]),
+      (try #require(Decision.putLaterToday(day, at: 2)), ["b", "Run", "c", "a", "d"]),
+      (try #require(Decision.put(day[1], before: nil, in: day)), ["a", "b", "c", "d", "Run"]),
+      (try #require(Decision.put(day[4], before: day[1], in: day)), ["a", "d", "Run", "b", "c"]),
+    ] {
+      let changed = replay(book, decision.events)
+      #expect(order(changed) == expected)
+      #expect(order(replay(changed, decision.undo)) == order(book))
+    }
+    #expect(Decision.put(day[1], before: day[2], in: day) == nil)
   }
 
   @Test func aFirstStepGoesAboveTheNotesAndUndoPutsThemBack() throws {

@@ -42,45 +42,50 @@ struct TodayView: View {
         }
       } else if let running = screen.running {
         NowCardView(model: model, book: book, screen: screen, task: running, position: "", matters: three.contains(running.id))
-        let rest = plan.planned.filter { $0.id != running.id }
+        let rest = plan.items.filter { $0.isOpen && $0.task?.id != running.id }
         if !rest.isEmpty {
           FoldRow(title: "\(rest.count) more", isOpen: model.restShown) { model.restShown.toggle() }
           if model.restShown {
-            ForEach(rest) { TaskRow(model: model, book: book, task: $0, matters: three.contains($0.id)) }
+            ForEach(rest) { DayItemRow(model: model, book: book, item: $0, matters: $0.task.map { three.contains($0.id) } ?? false) }
           }
         }
-      } else if let now = screen.now {
-        // The card and the rows are one reorderable list, on the Mac and the iPhone alike: a task moved to the
-        // card's place goes up now, and the card's own task moved down goes there. The list's own reordering
-        // leaves the rows' swipes working, which `.draggable` doesn't on iOS.
-        let rows = ListedRow.rows(screen)
-        ForEach(rows) { row in
+      } else {
+        // The card and the rows are one reorderable list, on the Mac and the iPhone alike: a task moved above the
+        // card goes up now, and the card's own task moved down goes there. Planned routines sit where the user put
+        // them, above the card too. The list's own reordering leaves the rows' swipes working, which `.draggable`
+        // doesn't on iOS.
+        let lineAt = screen.lineAt
+        ForEach(ListedRow.rows(screen.shown, lineAt: lineAt)) { row in
           switch row {
-          case .task(let task) where task.id == now.id:
+          case .item(.task(let task)) where task.id == screen.now?.id:
             NowCardView(
               model: model, book: book, screen: screen, task: task, position: screen.position,
               matters: three.contains(task.id))
-          case .task(let task):
-            TaskRow(model: model, book: book, task: task, upNow: true, matters: three.contains(task.id))
+          case .item(let item):
+            DayItemRow(
+              model: model, book: book, item: item, upNow: true, matters: item.task.map { three.contains($0.id) } ?? false)
           case .line:
             FoldToggle(model: model, screen: screen).moveDisabled(true)
           }
         }
         .onMove(perform: model.rowsMove ? { from, to in
           guard let from = from.first else { return }
-          Task { await moved(from: from, to: to, in: rows, screen) }
+          // The line isn't an item, so what's under it counts one less.
+          let item = { (row: Int) in row > lineAt ?? .max ? row - 1 : row }
+          Task { await model.dropped(from: item(from), to: item(to)) }
         } : nil)
         if screen.folded { FoldToggle(model: model, screen: screen) }
-      } else if let task = screen.fromLater {
-        NowCardView(model: model, book: book, screen: screen, task: task, position: "From Later", fromLater: true)
+        if let task = screen.fromLater {
+          NowCardView(model: model, book: book, screen: screen, task: task, position: "From Later", fromLater: true)
+        }
       }
       if plan.planned.isEmpty, screen.fromLater == nil {
         if let context = model.contextFilter {
           Text("Nothing for @\(context) today.").foregroundStyle(.secondary)
-        } else if !plan.done.isEmpty {
-          Text("All done for today.").foregroundStyle(.secondary)
-        } else {
+        } else if plan.items.isEmpty, plan.done.isEmpty {
           nothingPlanned
+        } else if !plan.items.contains(where: \.isOpen) {
+          Text("All done for today.").foregroundStyle(.secondary)
         }
       }
       if !finished { AddToToday(model: model, book: book, plan: plan) }
@@ -95,15 +100,15 @@ struct TodayView: View {
     }
     if finished {
       Section("If there's time · \(plan.planned.count)") {
-        ForEach(plan.planned) { TaskRow(model: model, book: book, task: $0) }
+        ForEach(plan.items) { DayItemRow(model: model, book: book, item: $0) }
           .onMove(perform: model.rowsMove ? { from, to in
             guard let from = from.first else { return }
-            Task { await model.reorder(in: plan.planned, from: from, to: to) }
+            Task { await model.dropped(from: from, to: to) }
           } : nil)
         AddToToday(model: model, book: book, plan: plan)
       }
     }
-    RoutinesToday(model: model, book: book)
+    RoutinesToday(model: model, today: book.today, routines: book.routinesNotPlanned, title: "Routines due")
     if !plan.done.isEmpty {
       ListRowButton(title: "\(plan.done.count) done today", systemImage: Move.done.symbol) { model.phaseTapped(.wrapUp) }
     }
@@ -197,7 +202,7 @@ struct PlanPhase: View {
 
   var body: some View {
     let plan = screen.plan
-    let leftovers = book.inbox(in: model.contextFilter).leftovers
+    let leftovers = book.inbox(in: model.contextFilter).fromEarlier
     if let pile = model.welcomeBack {
       Section {
         VStack(alignment: .leading, spacing: 8) {
@@ -216,7 +221,7 @@ struct PlanPhase: View {
       // Migration, as the journal does it each morning: each leftover comes into today, goes to another day, or is
       // dropped, from its own row here or one at a time in the Inbox, which asks about each.
       Section {
-        ForEach(leftovers) { TaskRow(model: model, book: book, task: $0) }
+        ForEach(leftovers) { DayItemRow(model: model, book: book, item: $0) }
         ListRowButton(title: "Go Through Them", systemImage: "rectangle.stack", accent: true) { model.go(to: .inbox) }
         ListRowButton(title: "All to Backlog", systemImage: Move.backlog.symbol) { Task { await model.allToBacklog(leftovers) } }
       } header: {
@@ -227,21 +232,25 @@ struct PlanPhase: View {
         #endif
       }
     }
-    Section(screen.asking ? "Which \(matter(plan.places))?" : withCount("Today", plan.planned.count)) {
+    Section(screen.asking ? "Which \(matter(plan.places))?" : withCount("Today", plan.items.count(where: \.isOpen))) {
       if screen.asking {
         PickList(model: model, plan: plan, picks: model.picks)
-      } else if plan.planned.isEmpty {
+        ForEach(plan.items.filter { $0.task == nil }) { DayItemRow(model: model, book: book, item: $0) }
+      } else if plan.items.isEmpty {
         Text("Nothing planned yet.").foregroundStyle(.secondary)
       } else {
-        ForEach(plan.three) { TaskRow(model: model, book: book, task: $0, matters: plan.split) }
-        if !plan.ifThereIsTime.isEmpty {
-          Text("If there's time").font(.callout).foregroundStyle(.secondary)
-          ForEach(plan.ifThereIsTime) { TaskRow(model: model, book: book, task: $0) }
+        let three = Set(plan.split ? plan.three.map(\.id) : [])
+        ForEach(ListedRow.rows(plan.items, lineAt: plan.lineIndex)) { row in
+          switch row {
+          case .item(let item):
+            DayItemRow(model: model, book: book, item: item, matters: item.task.map { three.contains($0.id) } ?? false)
+          case .line: Text("If there's time").font(.callout).foregroundStyle(.secondary)
+          }
         }
       }
       AddToToday(model: model, book: book, plan: plan)
     }
-    RoutinesToday(model: model, book: book)
+    RoutinesToday(model: model, today: book.today, routines: book.routinesNotPlanned, title: "Routines due")
     Section {
       Button { model.phaseTapped(.doing) } label: {
         Text("Start the Day").frame(maxWidth: .infinity)
@@ -262,7 +271,7 @@ struct WrapUpPhase: View {
   let plan: Book.TodayPlan
 
   var body: some View {
-    if plan.planned.isEmpty, model.contextFilter == nil {
+    if !plan.items.contains(where: \.isOpen), model.contextFilter == nil {
       let tasks = plan.done.count
       let routines = book.routinesToday.count { $0.days.contains(book.today) }
       let done = [
@@ -289,25 +298,12 @@ struct WrapUpPhase: View {
         ListRowButton(title: "All to Backlog", systemImage: Move.backlog.symbol) { Task { await model.allToBacklog(plan.planned) } }
       }
     }
-    RoutinesToday(model: model, book: book)
+    RoutinesToday(model: model, today: book.today, routines: book.routinesToday, title: "Routines today")
     DoneLog(model: model, book: book)
   }
 }
 
 extension TodayView {
-  /// The task at `from` in `rows` moved to `to`, counted as `onMove` counts: before the row there now. Moved to the
-  /// card's place, it goes up now; anywhere else, before the next task, which may be one folded away.
-  private func moved(from: Int, to: Int, in rows: [ListedRow], _ screen: MainModel.TodayScreen) async {
-    guard let task = rows[from].task, to != from, to != from + 1 else { return }
-    let planned = screen.plan.planned
-    let anchor = rows[min(to, rows.count)...].lazy.compactMap(\.task).first ?? planned.dropFirst(screen.shown.count).first
-    if anchor?.id == planned.first?.id {
-      await model.droppedOnNowCard(task)
-    } else {
-      await model.dropped(task, before: anchor)
-    }
-  }
-
   @ViewBuilder private var pickFrom: some View {
     Button("Inbox") { model.go(to: .inbox) }.buttonStyle(.textLink)
     Text("or").foregroundStyle(.secondary)
@@ -320,25 +316,20 @@ private func counted(_ n: Int) -> String { ["", "one", "two", "three"][min(n, 3)
 private func withCount(_ title: String, _ count: Int) -> String { count == 0 ? title : "\(title) · \(count)" }
 private func matter(_ n: Int) -> String { "\(counted(n)) \(n == 1 ? "matters" : "matter")" }
 
-/// Tasks listed as one reorderable run with the line of a fold among them: Today's before what comes after the three, a
+/// Items listed as one reorderable run with the line of a fold among them: Today's before what comes after the three, a
 /// project's after its next action.
 enum ListedRow: Identifiable {
-  case task(Todo)
+  case item(DayItem)
   case line
 
-  var id: String {
-    switch self {
-    case .task(let task): task.id.rawValue
-    case .line: "line"
-    }
+  /// Nil for the line.
+  var id: DayItem.ID? {
+    if case .item(let item) = self { item.id } else { nil }
   }
 
-  var task: Todo? {
-    if case .task(let task) = self { task } else { nil }
-  }
-
-  static func rows(_ screen: MainModel.TodayScreen) -> [ListedRow] {
-    screen.shown.enumerated().flatMap { i, task in screen.lineAt == i ? [.line, .task(task)] : [.task(task)] }
+  /// The line goes before the item at `lineAt`.
+  static func rows(_ items: [DayItem], lineAt: Int?) -> [ListedRow] {
+    items.enumerated().flatMap { i, item in lineAt == i ? [.line, .item(item)] : [.item(item)] }
   }
 }
 
@@ -592,8 +583,8 @@ struct InboxView: View {
           .segments()
           .fixedSize()
           Spacer()
-          if queue.queued.count > 1 {
-            Button("All \(queue.queued.count) to Backlog") { Task { await model.allToBacklog(queue.queued) } }
+          if queue.pile.count > 1 {
+            Button("All \(queue.pile.count) to Backlog") { Task { await model.allToBacklog(queue.pile) } }
               .buttonStyle(.textLink)
           }
         }
@@ -605,6 +596,7 @@ struct InboxView: View {
           ForEach(inbox.tasks) { task in
             TaskRow(model: model, book: book, task: task, meta: task.since(today: book.today, calendar: model.calendar))
           }
+          ForEach(inbox.missed) { DayItemRow(model: model, book: book, item: $0) }
           ForEach(inbox.stalled) { ProjectSection(model: model, book: book, entry: TaskBook.ProjectSteps(project: $0, steps: [])) }
         }
         .scrollContentBackground(.hidden)
@@ -622,6 +614,9 @@ struct InboxView: View {
           VStack(alignment: .leading, spacing: 12) {
             switch queue.current {
             case .task(let task): SortCard(model: model, book: book, task: task).id(task.id).transition(.nextCard)
+            case .routine(let routine, let day):
+              RoutineCard(model: model, routine: routine, day: day, today: book.today, progress: queue.progress)
+                .id(queue.cardID).transition(.nextCard)
             case .project(let project):
               ProjectCard(model: model, project: project, progress: queue.progress).id(project.id).transition(.nextCard)
             case .allSkipped(let count):
@@ -782,6 +777,50 @@ struct SortCard: View {
   }
 }
 
+/// A routine planned for a day gone by and not done since: when now, or not at all.
+struct RoutineCard: View {
+  let model: MainModel
+  let routine: Routine
+  let day: LocalDate
+  let today: LocalDate
+  let progress: String
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 10) {
+      HStack {
+        Text(progress)
+        Spacer()
+        Text("Routine")
+      }
+      .font(.caption).foregroundStyle(.secondary)
+      Text("Planned for \(day.ago(today: today)), didn't happen. When now?").font(.headline)
+      Text(routine.name).font(.title2.bold())
+      if let notes = routine.notes[day] { Text(notes).foregroundStyle(.secondary) }
+      Text(routine.standing(today: today, on: day).rest).font(.callout).foregroundStyle(.secondary)
+      FlowLayout(spacing: 8) {
+        Button("Today", systemImage: Move.today.symbol) { perform(.doToday) }
+        Button("Tomorrow", systemImage: Move.tomorrow.symbol) { perform(.moveToTomorrow) }
+        DayPickerButton(title: "Pick Day", today: today) { picked in
+          Task { await model.plan(routine, on: picked, from: day) }
+        }
+        Button(RoutineAction.unplan.title, systemImage: RoutineAction.unplan.symbol) { perform(.unplan) }
+        Button("Done", systemImage: Move.done.symbol) { perform(.done) }
+        Button("Skip", systemImage: "forward") { model.routineSkipped(routine, on: day) }
+      }
+      .buttonStyle(.bordered)
+    }
+    .padding(16)
+    .background(Color.rowBackground, in: RoundedRectangle(cornerRadius: 12))
+    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.separator))
+    .tint(Palette.text)
+    .allowsHitTesting(!model.isMarked(routine))
+  }
+
+  private func perform(_ action: RoutineAction) {
+    Task { await model.perform(action, on: routine, listedOn: day) }
+  }
+}
+
 /// A project with nothing to do next: it gets a next action, is finished, or waits.
 struct ProjectCard: View {
   let model: MainModel
@@ -930,7 +969,7 @@ extension MainModel.Grouping {
   }
 }
 
-/// The coming week as a strip of counts, then only the days with something planned, then later months folded to a
+/// The coming week as a strip of counts, then only the days with a task or a routine planned, then later months folded to a
 /// line each, so distant time takes less room.
 struct ByDayView: View {
   let model: MainModel
@@ -944,7 +983,7 @@ struct ByDayView: View {
     let week = Array(later.listed.prefix(Book.emptyDaysListed))
     let weekEnd = book.today.adding(days: Book.emptyDaysListed)
     let months = MonthGroup.groups(later.days.filter { $0.date > weekEnd }, today: book.today)
-    let shown = week.filter { !$0.tasks.isEmpty || $0.date == selected }
+    let shown = week.filter { !$0.items.isEmpty || $0.date == selected }
     ScrollViewReader { proxy in
       WeekStrip(days: week, today: book.today, selected: $selected)
         .padding(.horizontal, 16)
@@ -954,9 +993,7 @@ struct ByDayView: View {
           Text("Nothing planned this week. Tap a day to add to it.").foregroundStyle(.secondary)
         }
         ForEach(shown) { day in
-          TaskSection(model: model, book: book, tasks: day.tasks, stateInHeader: true) {
-            Text(withCount(day.date.label(today: book.today), day.tasks.count))
-          } footer: {
+          DaySection(model: model, book: book, day: day) {
             AddHere(prompt: "Add to \(day.date.label(today: book.today))") { await model.add($0, to: .scheduled(day.date)) }
           }
         }
@@ -964,11 +1001,11 @@ struct ByDayView: View {
           Section("After that") {
             ForEach(months) { month in
               let open = openMonths.contains(month.id)
-              FoldRow(title: "\(month.title) · \(month.tasks.count)", isOpen: open) {
+              FoldRow(title: "\(month.title) · \(month.items.count)", isOpen: open) {
                 if open { openMonths.remove(month.id) } else { openMonths.insert(month.id) }
               }
               if open {
-                ForEach(month.tasks) { TaskRow(model: model, book: book, task: $0) }
+                ForEach(month.items) { DayItemRow(model: model, book: book, item: $0) }
               }
             }
           }
@@ -983,28 +1020,28 @@ struct ByDayView: View {
   }
 }
 
-/// Tasks planned in one month past the coming week.
+/// What's planned in one month past the coming week.
 struct MonthGroup: Identifiable {
   let id: String
   let title: String
-  var tasks: [Todo]
+  var items: [DayItem]
 
   static func groups(_ days: [Book.Later.Day], today: LocalDate) -> [MonthGroup] {
     var groups: [MonthGroup] = []
     for day in days {
       let id = "\(day.date.year)-\(day.date.month)"
       if groups.last?.id == id {
-        groups[groups.count - 1].tasks += day.tasks
+        groups[groups.count - 1].items += day.items
       } else {
         let format: Date.FormatStyle = day.date.year == today.year ? .dateTime.month(.wide) : .dateTime.month(.wide).year()
-        groups.append(MonthGroup(id: id, title: day.date.formatted(format), tasks: day.tasks))
+        groups.append(MonthGroup(id: id, title: day.date.formatted(format), items: day.items))
       }
     }
     return groups
   }
 }
 
-/// Seven days, each a weekday and how many tasks are planned on it; a dot for none. Tapping one goes to it.
+/// Seven days, each a weekday and how many tasks and routines are planned on it; a dot for none. Tapping one goes to it.
 struct WeekStrip: View {
   let days: [Book.Later.Day]
   let today: LocalDate
@@ -1015,9 +1052,9 @@ struct WeekStrip: View {
       ForEach(days) { day in
         let on = selected == day.date
         DayCell(
-          day: day.date, value: day.tasks.isEmpty ? "·" : "\(day.tasks.count)", quiet: day.tasks.isEmpty, outlined: on
+          day: day.date, value: day.items.isEmpty ? "·" : "\(day.items.count)", quiet: day.items.isEmpty, outlined: on
         ) { selected = day.date }
-        .accessibilityLabel("\(day.date.label(today: today)), \(day.tasks.count) planned")
+        .accessibilityLabel("\(day.date.label(today: today)), \(day.items.count) planned")
         .accessibilityAddTraits(on ? .isSelected : [])
       }
     }
@@ -1067,14 +1104,14 @@ struct BacklogView: View {
     List {
       TaskSection(
         model: model, book: book, tasks: oldest, empty: "Nothing in the Backlog.",
-        meta: { $0.added(today: book.today, calendar: model.calendar) }, stateInHeader: true, reorderable: false
+        meta: { $0.added(today: book.today, calendar: model.calendar) }, stateInHeader: true
       ) {
         Text(withCount("Backlog, oldest first", oldest.count))
       } footer: {
         AddHere(prompt: "Add to Backlog") { await model.add($0, to: .backlog) }
       }
       TaskSection(
-        model: model, book: book, tasks: later.waiting, empty: "Not waiting on anyone.", reorderable: false
+        model: model, book: book, tasks: later.waiting, empty: "Not waiting on anyone."
       ) {
         Text(withCount("Waiting", later.waiting.count))
       } footer: {
@@ -1112,7 +1149,8 @@ struct AddWaiting: View {
   }
 }
 
-/// Later's days side by side, then the backlog and what's waiting. Tasks are dragged between columns.
+/// Later's days side by side, then the backlog and what's waiting. Tasks are dragged between columns, and planned
+/// routines between days.
 struct BoardView: View {
   let model: MainModel
   let book: Book
@@ -1124,8 +1162,8 @@ struct BoardView: View {
       ScrollView(.horizontal) {
         HStack(alignment: .top, spacing: 8) {
           ForEach(book.boardDays, id: \.self) { day in
-            let tasks = day == book.today ? screen.shown : later.days.first { $0.date == day }?.tasks ?? []
-            column(day.label(today: book.today), tasks: tasks, to: .scheduled(day)) {
+            let items = day == book.today ? screen.shown : later.days.first { $0.date == day }?.items ?? []
+            column(day.label(today: book.today), items: items, to: .scheduled(day)) {
               AddHere(prompt: "Add to \(day.label(today: book.today))") { text in
                 await model.add(text, to: .scheduled(day), before: day == book.today ? screen.plan.landing : nil)
               }
@@ -1136,10 +1174,10 @@ struct BoardView: View {
       }
       Divider()
       VStack(alignment: .leading, spacing: 8) {
-        column("Backlog", tasks: later.backlog, empty: "Nothing in the Backlog.", to: .backlog) {
+        column("Backlog", items: later.backlog.map(DayItem.task), empty: "Nothing in the Backlog.", to: .backlog) {
           AddHere(prompt: "Add to Backlog") { await model.add($0, to: .backlog) }
         }
-        column("Waiting", tasks: later.waiting, empty: "Not waiting on anyone.", to: nil) { AddWaiting(model: model, today: book.today) }
+        column("Waiting", items: later.waiting.map(DayItem.task), empty: "Not waiting on anyone.", to: nil) { AddWaiting(model: model, today: book.today) }
       }
       .frame(width: 280)
       .padding(8)
@@ -1147,18 +1185,18 @@ struct BoardView: View {
   }
 
   private func column<Footer: View>(
-    _ title: String, tasks: [Todo], empty: String = "Nothing planned", to placement: Placement?, @ViewBuilder footer: () -> Footer
+    _ title: String, items: [DayItem], empty: String = "Nothing planned", to placement: Placement?, @ViewBuilder footer: () -> Footer
   ) -> some View {
     VStack(alignment: .leading, spacing: 4) {
-      Text(withCount(title, tasks.count)).font(.headline)
+      Text(withCount(title, items.count)).font(.headline)
       ScrollView {
         VStack(alignment: .leading, spacing: 2) {
-          ForEach(tasks) { task in
-            TaskRow(model: model, book: book, task: task, stateInHeader: true)
-              .draggable(task.id.rawValue)
-              .dropDestination(for: String.self) { ids, _ in drop(ids, onto: task, in: placement) }
+          ForEach(items) { item in
+            DayItemRow(model: model, book: book, item: item, stateInHeader: true)
+              .draggable(item.id.description)
+              .dropDestination(for: String.self) { ids, _ in drop(ids, onto: item, in: placement) }
           }
-          if tasks.isEmpty { Text(empty).font(.callout).foregroundStyle(.tertiary) }
+          if items.isEmpty { Text(empty).font(.callout).foregroundStyle(.tertiary) }
           footer()
         }
       }
@@ -1171,10 +1209,20 @@ struct BoardView: View {
     .dropDestination(for: String.self) { ids, _ in drop(ids, onto: nil, in: placement) }
   }
 
-  /// Moves the dropped task to the column, before `anchor` when it's dropped on a task. Dropped on Waiting, it opens
-  /// the sheet, which asks when to check back.
-  private func drop(_ ids: [String], onto anchor: Todo?, in placement: Placement?) -> Bool {
-    guard let id = ids.first, let task = book.tasks.first(where: { $0.id.rawValue == id }) else { return false }
+  /// Moves what's dropped to the column, before `anchor` when it's dropped on a row. A task dropped on Waiting opens
+  /// its sheet, which asks when to check back. A routine only goes on days.
+  private func drop(_ ids: [String], onto anchor: DayItem?, in placement: Placement?) -> Bool {
+    guard let id = ids.first else { return false }
+    let planned = book.routines.lazy.flatMap { routine in routine.plannedDays.map { (routine, $0) } }
+    if let (routine, day) = planned.first(where: { DayItem.ID.routine($0.id, on: $1).description == id }) {
+      guard let to = placement?.scheduledDay else { return false }
+      Task {
+        await model.plan(routine, on: to, from: day)
+        if let anchor { await model.reorder(.routine(routine.id, on: to), .before, anchor.id) }
+      }
+      return true
+    }
+    guard let task = book.tasks.first(where: { $0.id.rawValue == id }) else { return false }
     guard let placement else {
       model.taskTapped(task)
       if case .taskDetail(let detail) = model.destination { detail.holding = true }
@@ -1182,7 +1230,7 @@ struct BoardView: View {
     }
     Task {
       if task.placement != placement { await model.move(task, to: placement) }
-      if let anchor, anchor.id != task.id { await model.reorder(task, .before, anchor) }
+      if let anchor { await model.reorder(.task(task.id), .before, anchor.id) }
     }
     return true
   }
@@ -1227,13 +1275,15 @@ struct ProjectSection: View {
     // Narrowed to a context, every step in it shows.
     let folds = model.contextFilter == nil && steps.count > 1
     let rows: [ListedRow] =
-      steps.prefix(1).map(ListedRow.task) + (folds ? [.line] : [])
-      + (folds && !unfolded ? [] : steps.dropFirst().map(ListedRow.task))
+      steps.prefix(1).map { .item(.task($0)) } + (folds ? [.line] : [])
+      + (folds && !unfolded ? [] : steps.dropFirst().map { .item(.task($0)) })
     Section {
       ForEach(rows) { row in
         switch row {
-        case .task(let task):
-          TaskRow(model: model, book: book, task: task, meta: task.whenLabel(today: book.today), inProject: true)
+        case .item(let item):
+          if let task = item.task {
+            TaskRow(model: model, book: book, task: task, meta: task.whenLabel(today: book.today), inProject: true)
+          }
         case .line:
           FoldRow(title: "\(steps.count - 1) later \(steps.count == 2 ? "step" : "steps")", isOpen: unfolded) { unfolded.toggle() }
             .moveDisabled(true)
@@ -1243,7 +1293,7 @@ struct ProjectSection: View {
         guard let from = from.first else { return }
         // The line isn't a step, so what's under it counts one less.
         let step = { (row: Int) in folds && row > 1 ? row - 1 : row }
-        Task { await model.reorder(in: steps, from: step(from), to: step(to)) }
+        Task { await model.reorder(in: steps.map(DayItem.task), from: step(from), to: step(to)) }
       } : nil)
       if entry.steps.isEmpty {
         AddHere(prompt: "What's the next action?", label: "Add Next Action") { await add($0) }

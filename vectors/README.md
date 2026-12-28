@@ -48,11 +48,17 @@ creates. `event._tag` names an event in `src/core/TaskEvents.ts`, and `payload` 
 The reducer is total. An event it can't apply, such as one for a task or routine it hasn't seen or a reorder against a
 missing anchor, changes nothing. Several vectors depend on that.
 
+Three shapes are newer than the TypeScript domain, and `routine-days.json` covers them. `HabitDayPlanned` (`date`,
+`planned`) plans a routine for one day or takes that day off. `HabitDayNotesSet` (`date`, `notes`) sets a day's notes,
+or clears them without `notes`. `TaskReordered` with a `date` moves the routine `id` planned for that day, and with an
+`anchorDate` its `anchor` is one.
+
 ### `book`
 
 This is the state after every event, with each collection in its order: tasks in list order (creation order as
 rearranged by `TaskReordered`), and projects and routines in creation order, archived routines included. The fields match
-`Task`, `Project` and `Routine` in `src/core`.
+`Task`, `Project` and `Routine` in `src/core`, except that a routine has `plannedDays`, soonest first, and `notes`, a
+`{"date":…,"notes":…}` per day that has any.
 
 ### `views`
 
@@ -70,7 +76,9 @@ id.
 | `routines` | `TaskBook.routines` (unarchived, creation order), each with `Routine.status` and `Routine.lateness` (left out when undefined) |
 | `routinesByLateness` | the same routines stably sorted by `Routine.byLateness`, so ties keep creation order |
 | `routinesDoneOn` | `TaskBook.routinesDoneOn` for `today`, by name |
-| `routinesOnToday` | `TaskBook.routinesOnToday` for `today`: routines whose `plannedFor` is `today` and weren't done `today`, sorted as `routinesByLateness` |
+| `routinesOnToday` | `TaskBook.routinesOnToday` for `today`: routines with `today` in `plannedDays` that weren't done `today`, sorted as `routinesByLateness` |
+| `items` | `TaskBook.items(on:)` for `today`: its open tasks by id and the routines planned for it by id and day, in list order. Left out when no routine is planned for `today`, since then it's `scheduledOn` |
+| `missed` | `TaskBook.missedRoutines` for `today`: routines planned for an earlier day and not done on it or since, by id and the latest such day, sorted by day. None that's planned for `today`, and never for a day `HabitPlanned` planned. Left out when empty |
 | `doneBefore` | `TaskBook.doneBefore` for `today`: one entry per day, latest first, with tasks in list order and routines by name |
 | `daysPutOff` | `Task.daysPutOff` for every task in the book, keyed by id |
 
