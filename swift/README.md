@@ -112,6 +112,20 @@ Run the tests with ⌘U in Xcode, or:
 xcodebuild -workspace WhatDo.xcworkspace -scheme WhatDo -destination 'platform=macOS' test
 ```
 
+## TestFlight
+
+`testflight.sh` builds either app and signs it with the Apple Distribution certificate; its header lists the
+credentials it needs. Don't archive for TestFlight with automatic signing: on a fresh Mac that creates another Apple
+Development certificate each time, and the account has a limit.
+
+```sh
+./testflight.sh iphone 55 /tmp/iphone            # export the signed .ipa, to check it
+./testflight.sh iphone 55 /tmp/iphone --upload   # build and upload it
+./testflight.sh mac 56 /tmp/mac --upload
+```
+
+Use the next free build number in App Store Connect. After Apple processes the build, add it to a TestFlight group.
+
 ## Xcode Cloud
 
 CI runs on Xcode Cloud, with the `WhatDo` scheme. `ci_scripts/ci_post_clone.sh`
