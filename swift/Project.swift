@@ -33,6 +33,7 @@ let project = Project(
         "CFBundleShortVersionString": "$(MARKETING_VERSION)",
         "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
         "LSApplicationCategoryType": "public.app-category.productivity",
+        "ITSAppUsesNonExemptEncryption": false,
         // For a server on this Mac during development (http://localhost:3000).
         "NSAppTransportSecurity": ["NSAllowsLocalNetworking": true],
       ]),
